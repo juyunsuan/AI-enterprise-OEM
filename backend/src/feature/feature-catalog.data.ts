@@ -1,7 +1,7 @@
 /**
  * §5.10 功能目录种子与「code → API 前缀」映射（方案设计的代码侧常量）。
  *
- * - 目录树与 frontend/src/config/routes.ts 的 enterpriseRoute 六组菜单一一对应（懒播种进 feature_catalog 表）；
+ * - 目录树与 frontend/src/config/routes.ts 的 enterpriseRoute 五组菜单一一对应（懒播种进 feature_catalog 表）；
  * - DB 行只存展示与状态（title/path/protected/sortOrder），API 前缀映射放这里，改映射＝发版、改状态＝后台点开关；
  * - 拦截按「最长前缀命中」：/enterprise/content/digital-assets/upload 先命中 assets，再落 content-tools 的 /enterprise/content；
  * - 不映射的共享通道（/enterprise/connections、/enterprise/market/:domain、/enterprise/external、
@@ -99,6 +99,16 @@ export const FEATURE_SEED: FeatureSeedNode[] = [
     10,
   ),
   menu('assets', 'workbench', '数字资产管理', '/assets', 70),
+  // ---------- 企业经营工具（工作台下的子分组） ----------
+  group('enterprise-ops', '企业经营工具', 75, 'workbench'),
+  menu('crm', 'enterprise-ops', 'CRM', '/crm', 10),
+  menu('bi', 'enterprise-ops', 'BI智能分析', '/bi', 20),
+  menu('oa', 'enterprise-ops', 'OA', '/oa', 30),
+  menu('okr', 'enterprise-ops', 'OKR计划', '/okr', 40),
+  menu('service-desk', 'enterprise-ops', 'AI客服', '/service-desk', 50),
+  menu('hrm', 'enterprise-ops', 'HR工作台', '/hrm', 60),
+  menu('project', 'enterprise-ops', '项目管理', '/project', 70),
+  menu('erp', 'enterprise-ops', '进销存', '/erp', 80),
   // ---------- 建站管理（卡片页：小程序三板块 + Web建站；插在营销工具之后、智慧分析之前）----------
   menu('site-builder', 'workbench', '建站管理', '/site-builder', 62),
   menu('knowledge-pay', 'site-builder', '知识付费云课堂', '/knowledge-pay', 10),
@@ -152,18 +162,34 @@ export const FEATURE_SEED: FeatureSeedNode[] = [
   menu('insight-trends', 'insight', '流行趋势分析', '/insight/trends', 20),
   menu('insight-fde', 'insight', 'AI-FDE实施分析', '/insight/fde', 30),
   menu('insight-consulting', 'insight', '企业咨询', '/insight/consulting', 40),
+  menu(
+    'insight-asset',
+    'insight',
+    '资产研究分析',
+    '/insight/asset-research',
+    50,
+  ),
+  menu(
+    'insight-portfolio',
+    'insight',
+    '组合与策略分析',
+    '/insight/portfolio',
+    60,
+  ),
+  menu('insight-credit', 'insight', '信贷组合分析', '/insight/credit', 70),
+  menu(
+    'insight-credit-model',
+    'insight',
+    '信用建模与结构化融资',
+    '/insight/credit-model',
+    80,
+  ),
+  menu('insight-rwa', 'insight', '链上资产分析', '/insight/rwa', 90),
   menu('mail', 'workbench', 'AI邮箱服务', '/mail', 80),
-  menu('crm', 'workbench', 'CRM', '/crm', 90),
-  menu('bi', 'workbench', 'BI智能分析', '/bi', 100),
-  menu('oa', 'workbench', 'OA', '/oa', 110),
-  menu('okr', 'workbench', 'OKR计划', '/okr', 120),
-  menu('service-desk', 'workbench', 'AI客服', '/service-desk', 130),
   menu('app-center', 'workbench', '应用中心', '/app-center', 140),
-  menu('question-hall', 'workbench', '专题大厅', '/question-hall', 150),
   menu('kb', 'workbench', '知识库', '/kb', 160),
-  menu('hrm', 'workbench', 'HR工作台', '/hrm', 170),
-  menu('project', 'workbench', '项目管理', '/project', 180),
-  menu('erp', 'workbench', '进销存', '/erp', 190),
+  // ---------- 智能硬件（工作台下的单菜单；页内四个页签：广场 / 添加硬件 / MCP / API） ----------
+  menu('hardware', 'workbench', '智能硬件', '/hardware', 200),
   // ---------- 业务服务 ----------
   group('business-services', '业务服务', 20),
   menu('marketing', 'business-services', '营销服务', '/marketing', 10),
@@ -178,10 +204,11 @@ export const FEATURE_SEED: FeatureSeedNode[] = [
   menu('think-tank', 'business-services', '智库服务', '/think-tank', 100),
   menu('asset-trading', 'business-services', '资产交易', '/asset', 110),
   menu('market-hub', 'business-services', '供需市场', '/market', 120),
-  // ---------- 商务人脉 ----------
-  group('networking', '商务人脉', 30),
-  // 社交与招聘全部由 AIworkin 的 DSH 社交插件提供，本站只有入口与 Key 准入。
-  menu('ai-social', 'networking', 'AI社交', '/ai-social', 10),
+  // ---------- 商业圈 ----------
+  group('networking', '商业圈', 30),
+  menu('question-hall', 'networking', '专题大厅', '/question-hall', 10),
+  // 商业社交由 AIworkin 的 DSH 社交插件提供，本站只有入口与 Key 准入。
+  menu('ai-social', 'networking', '商业社交', '/ai-social', 20),
   // ---------- 管理设置（identity/points/invite 属合规退出与账户计费，protected 不可关） ----------
   group('manage-settings', '管理设置', 40),
   menu('identity', 'manage-settings', '身份与资质', '/identity', 10, true),
@@ -226,12 +253,6 @@ export const FEATURE_SEED: FeatureSeedNode[] = [
     '/developer/mechanisms',
     50,
   ),
-  // ---------- 智能硬件（「开放集成」下的子分组，与前端三级菜单同构） ----------
-  group('hardware', '智能硬件', 60, 'open-integration'),
-  menu('hardware-plaza', 'hardware', '硬件广场', '/hardware', 10),
-  menu('hardware-devices', 'hardware', '添加硬件', '/hardware/devices', 20),
-  menu('hardware-mcp', 'hardware', '硬件MCP', '/hardware/mcp', 30),
-  menu('hardware-api', 'hardware', '硬件API', '/hardware/api', 40),
   // ---------- AI增值服务（外链，menu-only） ----------
   group('ai-services', 'AI增值服务', 60),
   menu('ai-compute', 'ai-services', '算力服务', 'https://app.aipdd.work', 10),
@@ -272,7 +293,12 @@ export const FEATURE_API_PREFIXES: Record<string, string[]> = {
   assets: ['/enterprise/content/digital-assets'],
   // 采集 SKILL 包清单挂板块底座码：两个工具各配自己那组采集目的，但下载同一份包清单，
   // 关掉其中一个工具不应把另一个工具的下载入口藏掉。
-  insight: ['/enterprise/insight/skills'],
+  insight: [
+    '/enterprise/insight/skills',
+    '/enterprise/insight/asset',
+    '/enterprise/insight/analysis',
+    '/enterprise/insight/agent',
+  ],
   // 智慧分析：热点工具接管 /insight/hotspot、/subscriptions、/metrics 与热点侧采集配置
   'insight-hotspot': [
     '/enterprise/insight/hotspot',
@@ -287,6 +313,15 @@ export const FEATURE_API_PREFIXES: Record<string, string[]> = {
   'insight-fde': ['/enterprise/insight/fde'],
   // 企业咨询：独立工具码，整段 /consulting 前缀受功能开关控制
   'insight-consulting': ['/enterprise/insight/consulting'],
+  // 资产分析五工具：共享数据台挂在 insight 组；各工具自己的分析前缀独立开关。
+  'insight-asset': ['/enterprise/insight/asset-research'],
+  'insight-portfolio': ['/enterprise/insight/portfolio'],
+  'insight-credit': ['/enterprise/insight/credit'],
+  'insight-credit-model': [
+    '/enterprise/insight/credit-model',
+    '/enterprise/insight/model',
+  ],
+  'insight-rwa': ['/enterprise/insight/rwa'],
   community: ['/enterprise/community'],
   // 知识付费小程序工具：管理端整域拦截；小程序终端会员走 /api/public/knowledge-pay（免登录通道不受功能开关影响）
   'knowledge-pay': ['/enterprise/knowledge-pay'],
@@ -386,10 +421,6 @@ export const FEATURE_API_PREFIXES: Record<string, string[]> = {
   // 智能硬件：用户侧与后台共用 /enterprise/hardware；对外机器通道 /api/v1/hardware（含 MCP 端点）。
   // 设备通道 /api/public/hardware/** 刻意不映射——关板块不能把已接入设备的心跳掐死。
   hardware: ['/enterprise/hardware', '/api/v1/hardware'],
-  'hardware-plaza': [],
-  'hardware-devices': [],
-  'hardware-mcp': [],
-  'hardware-api': [],
   'ai-compute': [],
   'ai-a2a': [],
 };

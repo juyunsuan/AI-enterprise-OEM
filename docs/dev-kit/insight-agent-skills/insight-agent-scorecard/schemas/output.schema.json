@@ -1,0 +1,1 @@
+{"type":"object","required":["bins","coefficients","metrics","scorecard"],"properties":{"bins":{"type":"array"},"coefficients":{"type":"object"},"metrics":{"type":"object"},"scorecard":{"type":"array"}},"additionalProperties":true}

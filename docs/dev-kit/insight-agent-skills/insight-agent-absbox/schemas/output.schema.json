@@ -1,0 +1,1 @@
+{"type":"object","required":["cashflows","tranches","scenarios"],"properties":{"cashflows":{"type":"array"},"tranches":{"type":"array"},"scenarios":{"type":"array"}},"additionalProperties":true}

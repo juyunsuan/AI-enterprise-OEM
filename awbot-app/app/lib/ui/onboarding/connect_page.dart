@@ -9,6 +9,7 @@ import '../../state/account_state.dart';
 import '../../state/app_capabilities.dart';
 import '../../state/onboarding_state.dart';
 import '../account/account_widgets.dart';
+import '../awbot/awbot_scan_page.dart';
 import '../common/progress_halo.dart';
 import '../providers/provider_form_page.dart';
 import '../theme/app_icons.dart';
@@ -17,17 +18,18 @@ import 'api_key_page.dart';
 import 'onboarding_scaffold.dart';
 import 'setup_progress.dart';
 
-/// First-run "connect DeepSeek" step: DeepSeek account sign-in first (no API
-/// key needed), the API key as the alternative, another provider (own Base URL
-/// and key), or skip for now.
+/// First-run "connect AIPDD" step: sign in to the AIPDD account by scanning a
+/// QR code (no API key needed; the platform matches one after the scan), the
+/// API key as the alternative, another provider (own Base URL and key), or
+/// skip for now.
 ///
-/// The engine is started as soon as this page shows: the browser callback is
-/// served by the local engine, and both paths need it anyway.
+/// The engine is started as soon as this page shows: the models behind both
+/// ways run on it, so waiting for it here only costs time later.
 ///
-/// While the runtime still unpacks (first run, set up beside it) the account
-/// way has to wait for it: 「用 DeepSeek 账号登录」 then shows the unpack
-/// with 「就绪后自动打开 DeepSeek 登录」 and goes on by itself once it is
-/// done. The API key needs no engine and is saved at once.
+/// The DeepSeek browser sign-in (compiled out of this distribution by
+/// [deepSeekAccountLoginEnabled]) has to wait for it, since the local engine
+/// serves its browser callback: 「用 AIPDD 账号登录」 then shows the unpack
+/// with 「就绪后自动打开 DeepSeek 登录」 and goes on by itself once it is done.
 class ConnectPage extends ConsumerStatefulWidget {
   const ConnectPage({super.key, required this.onDone});
 
@@ -167,6 +169,15 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
     widget.onDone();
   }
 
+  /// 扫码登录 AIPDD 账号：扫平台或桌面端出的码，配对后模型渠道自动跟过来。
+  Future<void> _scanSignIn() async {
+    ref.read(accountProvider.notifier).dismissFailure();
+    final paired = await Navigator.of(context).push<bool>(AWBotScanPage.route());
+    if (paired != true || !mounted) return;
+    await ref.read(onboardingPrefsProvider.notifier).setKeySkipped(true);
+    widget.onDone();
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(accountProvider.select((s) => s.signedIn), (prev, signedIn) {
@@ -190,6 +201,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
         key: const ValueKey('choose'),
         state: state,
         onSignIn: _signIn,
+        onScanSignIn: _scanSignIn,
         onApiKey: () {
           ref.read(accountProvider.notifier).dismissFailure();
           setState(() => _keyEntry = true);
@@ -225,6 +237,7 @@ class _Choose extends StatelessWidget {
     super.key,
     required this.state,
     required this.onSignIn,
+    required this.onScanSignIn,
     required this.onApiKey,
     required this.onOther,
     required this.onSkip,
@@ -232,6 +245,7 @@ class _Choose extends StatelessWidget {
 
   final AccountState state;
   final VoidCallback onSignIn;
+  final VoidCallback onScanSignIn;
   final VoidCallback onApiKey;
   final VoidCallback onOther;
   final VoidCallback onSkip;
@@ -241,7 +255,6 @@ class _Choose extends StatelessWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final colors = DshColors.of(context);
     final unsupported = !deepSeekAccountLoginEnabled || state.phase == AccountPhase.unsupported;
     return OnboardingScaffold(
       children: [
@@ -256,19 +269,12 @@ class _Choose extends StatelessWidget {
         if (state.failure case final failure?) ...[const SizedBox(height: 16), SignInFailureCard(failure: failure)],
         const Spacer(flex: 2),
         const SizedBox(height: 24),
+        // The way in with an account: scan here, browser sign-in where the engine allows it.
         if (unsupported)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              l10n.shellAccountSignInUnsupported,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(color: colors.warning),
-            ),
-          )
-        else ...[
+          FilledButton(onPressed: onScanSignIn, child: Text(l10n.shellScanSignInAipdd))
+        else
           FilledButton(onPressed: onSignIn, child: Text(l10n.shellSignInDeepSeek)),
-          const SizedBox(height: 10),
-        ],
+        const SizedBox(height: 10),
         OutlinedButton(onPressed: onApiKey, child: Text(l10n.shellUseApiKey)),
         const SizedBox(height: 6),
         // Two equal halves: the quieter ways on.

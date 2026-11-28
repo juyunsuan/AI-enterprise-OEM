@@ -21,7 +21,7 @@ export interface SiteConfig {
   aipddReferralCode?: string;
   /** 被隐藏的用户侧菜单路径（管理员配置，仅控制菜单显示）：站内以 / 开头，外链存完整 URL */
   hiddenMenuPaths?: string[];
-  /** 被隐藏的「业务服务」板块页签（管理员配置，仅控制展示）：token = `<板块>:<角色>`，角色 demand＝需求信息 / services＝服务市集 */
+  /** 被隐藏的「业务服务」板块页签（管理员配置，仅控制展示）：token = `<板块>:<角色>`，角色 demand＝需求信息 / services＝服务撮合 */
   hiddenBoardTabs?: string[];
   /** 默认语言码（zh-CN / en / vi / ja / ar / fr / es / ru）：管理员配置，新用户首次进站按此语言展示 */
   defaultLanguage?: string;

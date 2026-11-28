@@ -9,6 +9,7 @@ import type {
 } from "@enterprise/contracts";
 import { contentApi } from "@/api/content";
 import { Notice, Panel } from "@/components/ui/panel";
+import { SharedFoldersPanel } from "./asset-folders-panel";
 
 function errText(error: unknown) {
   return (error as Error)?.message || "操作失败";
@@ -244,6 +245,7 @@ export function SharedAssetsPanel({ onChanged }: { onChanged?: () => void }) {
   return (
     <>
       {error ? <Notice variant="error">{`共享资料读取失败：${error}`}</Notice> : null}
+      <SharedFoldersPanel />
       <Panel
         title="收到的共享"
         titleExtra={

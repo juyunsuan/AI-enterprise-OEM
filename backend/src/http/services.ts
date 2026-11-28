@@ -154,6 +154,10 @@ import { BigdataQueryService } from '../bigdata/bigdata-query.service';
 import { BigdataQueryController } from '../bigdata/bigdata-query.controller';
 import { InsightService } from '../insight/insight.service';
 import { InsightController } from '../insight/insight.controller';
+import { InsightAssetService } from '../insight/asset.service';
+import { InsightAssetController } from '../insight/asset.controller';
+import { InsightAnalysisService } from '../insight/analysis.service';
+import { InsightAnalysisController } from '../insight/analysis.controller';
 import { InsightScheduler } from '../insight/insight.scheduler';
 import { EcomPdpService } from '../ecom-pdp/ecom-pdp.service';
 import { EcomPdpController } from '../ecom-pdp/ecom-pdp.controller';
@@ -219,6 +223,7 @@ import { ContentJobWorkerPool } from '../content/content-job.worker-pool';
 import { CanvasProjectService } from '../content/canvas.service';
 import { DigitalAssetService } from '../content/digital-asset.service';
 import { AssetShareService } from '../content/asset-share.service';
+import { AssetFolderService } from '../content/asset-folder.service';
 import { VideoTemplateService } from '../content/video-template.service';
 import { VideoTemplateController } from '../content/video-template.controller';
 import { VideoTemplateSyncScheduler } from '../content/video-template.sync.scheduler';
@@ -500,6 +505,11 @@ import { SkillReviewService } from '../feature/skill-review.service';
 import { SkillReviewRunner } from '../feature/skill-review.runner';
 import { PointsSettingsService } from '../points/points-settings.service';
 import { PointsService } from '../points/points.service';
+import { ServiceMarketService } from '../service-market/service-market.service';
+import {
+  ServiceMarketAdminController,
+  ServiceMarketController,
+} from '../service-market/service-market.controller';
 import { PricingService } from '../points/pricing.service';
 import { BillingRuleService } from '../points/billing-rule.service';
 import { ModelUpstreamService } from '../model-plaza/upstream.service';
@@ -546,7 +556,12 @@ import {
   PointsBillingController,
 } from '../feature/governance.controller';
 import { WechatPayClient } from '../points/wechat-pay.client';
+import { StripePayClient } from '../points/stripe-pay.client';
 import { RechargeService } from '../points/recharge.service';
+import { RechargeRefundService } from '../points/recharge-refund.service';
+import { PaymentEventLogService } from '../points/payment-event-log.service';
+import { StripeWebhookService } from '../points/stripe-webhook.service';
+import { PaymentReconciliationService } from '../points/payment-reconciliation.service';
 import { CardService } from '../points/card.service';
 import { CardTemplateService } from '../points/card-template.service';
 import { AdminCardController, CardController } from '../points/card.controller';
@@ -1150,6 +1165,20 @@ export function createServices() {
     dataTableService,
   );
   const insightController = new InsightController(insightService);
+  const insightAssetService = new InsightAssetService(
+    prismaService,
+    identityService,
+  );
+  const insightAssetController = new InsightAssetController(
+    insightAssetService,
+  );
+  const insightAnalysisService = new InsightAnalysisService(
+    prismaService,
+    identityService,
+  );
+  const insightAnalysisController = new InsightAnalysisController(
+    insightAnalysisService,
+  );
   const insightScheduler = new InsightScheduler(insightService);
   const aliyunCallService = new AliyunCallService(
     prismaService,
@@ -1335,6 +1364,8 @@ export function createServices() {
   // 智慧分析：快报产物入数字资产、采集派发复用浏览器代理计划任务、打标复用视觉理解。
   insightService.deliverableSink = (userId, input) =>
     contentDigitalAssetService.registerDeliverable(userId, input);
+  insightAnalysisService.deliverableSink = (userId, input) =>
+    contentDigitalAssetService.registerDeliverable(userId, input);
   insightService.schedule = rpaChromeScheduleService;
   insightService.hostChannel = botHostService;
   insightService.vision = new AssetVisionService(prismaService);
@@ -1479,6 +1510,12 @@ export function createServices() {
     prismaService,
     userLookupService,
   );
+  // 数字资产虚拟文件夹：分组与三种分享范围（公开 / 组织内指定成员 / 关联组织全员）。
+  const contentAssetFolderService = new AssetFolderService(
+    prismaService,
+    userLookupService,
+    contentAssetShareService,
+  );
   // 工作流服务依赖 orgContextService（在文件后半段构造）；Agent 工具目录要读到
   // 已共享工作流，故先占位、构造完成后回填，ContentController 惰性取用。
   const workflowRef: { service?: WorkflowService } = {};
@@ -1492,6 +1529,7 @@ export function createServices() {
     contentAgentScheduleService,
     contentAgentAssistantService,
     contentAssetShareService,
+    contentAssetFolderService,
     contentAgentConnectorService,
     contentAgentSkillService,
     canvasProjectService,
@@ -1563,6 +1601,8 @@ export function createServices() {
   );
   // 微信支付 v3 客户端（积分充值与自营店铺收款共用一个实例，凭据按次传入）
   const wechatPayClient = new WechatPayClient();
+  // Stripe 客户端（美元充值 + 退款）：走统一 httpRequest，不引 SDK。
+  const stripePayClient = new StripePayClient();
   // 工具用量计量：圈子等模块在装配早期就要注入，声明必须早于使用点。
   const toolLaunchMeterService = new ToolLaunchMeterService(prismaService);
 
@@ -2680,6 +2720,19 @@ export function createServices() {
     accountCrypto,
   );
   const pointsService = new PointsService(prismaService, pointsSettingsService);
+  const serviceMarketService = new ServiceMarketService(
+    prismaService,
+    pointsService,
+    pointsSettingsService,
+  );
+  const serviceMarketController = new ServiceMarketController(
+    serviceMarketService,
+    identityService,
+  );
+  const serviceMarketAdminController = new ServiceMarketAdminController(
+    serviceMarketService,
+    identityService,
+  );
   // GEO 独立站按月出账：依赖积分台账，构造晚于 pointsService。
   const geoSiteBillingService = new GeoSiteBillingService(
     prismaService,
@@ -3754,11 +3807,33 @@ export function createServices() {
       return { text: result.text, usage: result.usage };
     },
   });
+  const paymentEventLogService = new PaymentEventLogService(prismaService);
   const rechargeService = new RechargeService(
     prismaService,
     pointsSettingsService,
     pointsService,
     wechatPayClient,
+    stripePayClient,
+    paymentEventLogService,
+  );
+  const rechargeRefundService = new RechargeRefundService(
+    prismaService,
+    pointsSettingsService,
+    pointsService,
+    wechatPayClient,
+    stripePayClient,
+    paymentEventLogService,
+  );
+  const stripeWebhookService = new StripeWebhookService(
+    prismaService,
+    pointsSettingsService,
+    stripePayClient,
+    rechargeService,
+    rechargeRefundService,
+    paymentEventLogService,
+  );
+  const paymentReconciliationService = new PaymentReconciliationService(
+    prismaService,
   );
   const awcoinClient = new AwcoinClient(prismaService, accountCrypto);
   const pointsBillingService = new PointsBillingService(
@@ -3767,6 +3842,7 @@ export function createServices() {
     pointsService,
     rechargeService,
     cardService,
+    rechargeRefundService,
   );
   // 实时扣费：BI 每查一次、OA 每提交一单、AI 客服每开一个新会话，均按价目计费；
   // chargeSafely 余额不足只转欠费状态，不回滚已完成的业务。
@@ -4216,6 +4292,8 @@ export function createServices() {
     qxySettings: qxySettingsService,
     capability: capabilityService,
     digitalAsset: contentDigitalAssetService,
+    // 数字资产虚拟文件夹：公开分享页在根 app 上直接取用（免登录）。
+    assetFolders: contentAssetFolderService,
     // 创意社区：service 给路由与调度器取 Key，scheduler 由 main.ts 启停。
     community: {
       service: communityService,
@@ -4295,7 +4373,12 @@ export function createServices() {
       billingRule: billingRuleService,
       aiEval: aiEvalService,
       pay: wechatPayClient,
+      stripe: stripePayClient,
       recharge: rechargeService,
+      refund: rechargeRefundService,
+      reconciliation: paymentReconciliationService,
+      stripeWebhook: stripeWebhookService,
+      paymentEvents: paymentEventLogService,
       awcoin: awcoinClient,
       billing: pointsBillingService,
       crypto: accountCrypto,
@@ -4393,6 +4476,8 @@ export function createServices() {
       helpController,
       bigdataQueryController,
       insightController,
+      insightAssetController,
+      insightAnalysisController,
       aliyunCallController,
       aliyunMailController,
       agentMemoryController,
@@ -4419,6 +4504,8 @@ export function createServices() {
       takeoutController,
       cardShopController,
       cardShopAdminController,
+      serviceMarketController,
+      serviceMarketAdminController,
       kuaidiController,
       kuaidiAdminController,
       circleController,

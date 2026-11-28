@@ -51,6 +51,16 @@
 | `Content_restoreSkill` | POST | `/enterprise/content/agent/skills/:id/restore` | 恢复技能 | 写 | session(会话) | id |  |  | data |
 | `Content_skillRevisions` | GET | `/enterprise/content/agent/skills/:id/revisions` | 技能版本 | 读 | session(会话) | id |  |  | data |
 | `Content_agentTools` | GET | `/enterprise/content/agent/tools` | 代理人工具 | 读 | session(会话) |  |  |  | data |
+| `Content_assetFolders` | GET | `/enterprise/content/asset-folders` | 资产FOLDERS | 读 | session(会话) |  | assetId |  | data |
+| `Content_createAssetFolder` | POST | `/enterprise/content/asset-folders` | 新建资产FOLDER | 写 | session(会话) |  |  | name, description | data |
+| `Content_deleteAssetFolder` | DELETE | `/enterprise/content/asset-folders/:id` | 删除资产FOLDER | 写 | session(会话) | id |  |  | data |
+| `Content_assetFolderDetail` | GET | `/enterprise/content/asset-folders/:id` | 资产FOLDER详情 | 读 | session(会话) | id |  |  | data |
+| `Content_updateAssetFolder` | PUT | `/enterprise/content/asset-folders/:id` | 修改资产FOLDER | 写 | session(会话) | id |  | name, description | data |
+| `Content_saveAssetFolderGrants` | PUT | `/enterprise/content/asset-folders/:id/grants` | 保存资产FOLDER授权 | 写 | session(会话) | id |  | publicEnabled, userIds, orgs | data |
+| `Content_addAssetFolderItems` | POST | `/enterprise/content/asset-folders/:id/items` | 添加资产FOLDER明细 | 写 | session(会话) | id |  | assetIds | data |
+| `Content_removeAssetFolderItem` | DELETE | `/enterprise/content/asset-folders/:id/items/:assetId` | 删除资产FOLDER明细 | 写 | session(会话) | id, assetId |  |  | data |
+| `Content_sharedAssetFolders` | GET | `/enterprise/content/asset-folders/shared` | 共享资产FOLDERS | 读 | session(会话) |  |  |  | data |
+| `Content_assetFolderTargets` | GET | `/enterprise/content/asset-folders/targets` | 资产FOLDER目标 | 读 | session(会话) |  |  |  | data |
 | `Content_assets` | GET | `/enterprise/content/assets` | 资产 | 读 | session(会话) |  | page, pageSize |  | data |
 | `Content_registerAsset` | POST | `/enterprise/content/assets/:id/register` | 登记数字资产 | 写 | session(会话) | id |  |  | data |
 | `Content_canvases` | GET | `/enterprise/content/canvas` | CANVASES | 读 | session(会话) |  | page, pageSize, keyword, status |  | data |

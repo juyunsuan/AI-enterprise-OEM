@@ -469,7 +469,7 @@ void main() {
       expect(container.read(activeHostProvider), HostRef.local);
     });
 
-    testWidgets('no model yet: on to 连接 DeepSeek, and leaving it does not come back', (tester) async {
+    testWidgets('no model yet: on to 连接 AIPDD, and leaving it does not come back', (tester) async {
       final (runtime, container) = await pump(tester, settings: const AppSettings(loaded: true));
       await tester.tap(find.widgetWithText(FilledButton, '安装'));
       await _frames(tester, 3);

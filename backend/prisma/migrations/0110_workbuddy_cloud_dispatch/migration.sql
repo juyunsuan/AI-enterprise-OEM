@@ -1,0 +1,3 @@
+-- 历史迁移 0110_workbuddy_cloud_dispatch 于 2026-11-14 执行失败并已回滚。
+-- 工作台云端派发表随后由 0101 / 0112 / 0115 等有效迁移落地；
+-- 此占位文件仅用于让 Prisma 将该失败记录 resolve 为 rolled-back，不执行 DDL。

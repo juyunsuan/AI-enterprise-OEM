@@ -53,6 +53,7 @@ export type DemandPageProps<TRow extends DemandPageRow> = {
   demandTabKey?: string;
   serviceTab?: ReactNode;
   providersTab?: ReactNode;
+  digitalMarketTab?: ReactNode;
   /** 新增/修改表单正文（各板块字段与占位文案不同） */
   formBody: (editing: TRow | null) => ReactNode;
 };
@@ -73,6 +74,7 @@ export function DemandPage<TRow extends DemandPageRow>({
   demandTabKey = "requests",
   serviceTab,
   providersTab,
+  digitalMarketTab,
   formBody,
 }: DemandPageProps<TRow>) {
   return (
@@ -86,7 +88,9 @@ export function DemandPage<TRow extends DemandPageRow>({
         onTabChange={onTabChange}
       />
 
-      {activeTab === "services" && serviceTab != null ? (
+      {activeTab === "digital-market" && digitalMarketTab != null ? (
+        digitalMarketTab
+      ) : activeTab === "services" && serviceTab != null ? (
         serviceTab
       ) : activeTab === "providers" && providersTab != null ? (
         providersTab

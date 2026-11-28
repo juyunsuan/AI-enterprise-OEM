@@ -5,7 +5,7 @@ import { PageHero } from "@/components/ui/panel";
 import { QuestionBoard, type QuestionHallView } from "./_components/question-board";
 
 /**
- * 专题大厅（工作台）：专题讨论列表 + 发起专题 + 详情（两层楼层、AI 结案、关闭/删除）。
+ * 专题大厅（商业圈）：专题讨论列表 + 发起专题 + 详情（两层楼层、AI 结案、关闭/删除）。
  * 页签只切筛选条件，列表与详情都在同一个面板里。
  */
 export default function QuestionHallPage() {

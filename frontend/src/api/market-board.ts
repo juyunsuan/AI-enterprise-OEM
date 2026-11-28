@@ -10,7 +10,7 @@ export const marketBoardApi = {
   updateDemand: endpoint(endpoints.MarketBoard_updateDemand),
   removeDemand: endpoint(endpoints.MarketBoard_removeDemand),
   services: endpoint(endpoints.MarketBoard_services),
-  /** 服务市集：AIworkin SUPPLY 公开池（全平台服务商在该板块已发布的服务）。 */
+  /** 服务撮合：AIworkin SUPPLY 公开池（全平台服务商在该板块已发布的服务）。 */
   marketplace: endpoint(endpoints.MarketBoard_marketplace),
   marketplaceDetail: endpoint(endpoints.MarketBoard_marketplaceDetail),
   createService: endpoint(endpoints.MarketBoard_createService),

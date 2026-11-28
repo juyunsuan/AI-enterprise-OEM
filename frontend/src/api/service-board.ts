@@ -55,7 +55,7 @@ export const serviceBoardApi = {
       return localPage(domain, cursor, signal);
     }
     // 「全部服务」＝AIworkin 公开池：
-    // 服务市集（营销 / 出海 / 灵工 / 物流 / IT / 知产 / 法律 / 智库 / 资产交易）走市集公开池。
+    // 服务撮合（营销 / 出海 / 灵工 / 物流 / IT / 知产 / 法律 / 智库 / 资产交易）走市集公开池。
     if (pool)
       return parseData(
         cursorPageSchema(serviceViewSchema),

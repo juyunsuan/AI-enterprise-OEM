@@ -168,6 +168,14 @@ Client desktop AWBotDSH có thể dùng **các chat web đã đăng nhập** là
 | **Trung tâm ứng dụng** | Lối vào gộp ứng dụng tích hợp và chợ ứng dụng: trang chủ tìm theo từ khóa「tôi dựng / doanh nghiệp này dựng / ứng dụng chợ ứng dụng」, còn có bốn tab doanh nghiệp tạo, tôi tạo, tôi tham gia, chợ ứng dụng. Thực thể ứng dụng tích hợp đặt trên bảng đa chiều, thành viên đọc ghi theo quyền vai trò; chợ ứng dụng là hiển thị chỉ đọc của danh mục công khai bên ngoài, site này không lưu ứng dụng, không lên kệ thay và không đánh giá thay. |
 | **Sảnh chuyên đề** | Đăng thảo luận chuyên đề nội bộ doanh nghiệp hoặc công khai: nội bộ do nhân viên tổ chức này và đối tác ký kết / nhận thầu tham gia, công khai mở cho mọi tài khoản đăng nhập; người khởi xướng có thể kết án (AI tóm tắt toàn bộ phát biểu và trả lời), kết án lại, đóng hoặc xóa; phát biểu có thể ký tên bản thân hoặc phân thân số. |
 
+- **Phân tích thông minh — phân tích tài sản:** năm công cụ mới: **Nghiên cứu tài sản** (`/insight/asset-research`) và **Danh mục đầu tư & chiến lược** (`/insight/portfolio`).
+- Thêm **Danh mục tín dụng** (`/insight/credit`), **Mô hình tín dụng & tài trợ có cấu trúc** (`/insight/credit-model`) và **Tài sản RWA trên chuỗi** (`/insight/rwa`).
+- Bàn dữ liệu tài sản chung hỗ trợ tải XLSX / CSV / TSV, ánh xạ cột bằng AI, xem trước bảng và kiểm tra từng dòng trước khi nhập; JSON dùng ở chế độ nâng cao.
+- Bản ghi phân tích có thể xuất XLSX / PPTX và đăng ký làm tài sản số.
+- Các năng lực nặng như qlib, Riskfolio, scorecard/toad, AbsBox, openLGD và OpenBB chạy dưới dạng kỹ năng Agent trong môi trường Python của chính người dùng; nền tảng không chạy thay, người dùng tự dùng kênh hoặc tín dụng tính toán của mình.
+- RWA chỉ quan sát ở chế độ chỉ đọc và gọi `eth_call` từng điểm: không kết nối ví, không ký, không phát hành giao dịch.
+- Nội dung chỉ phục vụ nghiên cứu rủi ro nội bộ, không phải tư vấn đầu tư hay phê duyệt tín dụng tự động.
+
 ### 4. Dịch vụ nghiệp vụ (11 dây dịch vụ + Chợ cung cầu)
 
 Hình thái thống nhất: **thư viện tài nguyên nhà cung cấp dịch vụ** (duyệt danh sách → chi tiết → phát khởi ký kết) + **kênh tin nhu cầu / chợ dịch vụ** + **sổ nghiệp vụ**.

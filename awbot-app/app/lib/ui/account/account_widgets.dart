@@ -421,7 +421,7 @@ class AccountFacts extends StatelessWidget {
     return Column(
       children: [
         OnboardingFact(icon: AppIcons.balance, text: l10n.engineAccountUsageFact),
-        OnboardingFact(icon: AppIcons.browser, text: l10n.engineAccountBrowserFact),
+        OnboardingFact(icon: AppIcons.qrCode, text: l10n.engineAccountBrowserFact),
         OnboardingFact(icon: AppIcons.localOnly, text: l10n.engineAccountCredentialsFact),
       ],
     );

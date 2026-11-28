@@ -326,7 +326,7 @@ const AGENT_ACTION_NOUNS: Record<string, string> = {
   location: "地区",
   log: "日志",
   logistics: "物流",
-  marketplace: "服务市集",
+  marketplace: "服务撮合",
   material: "材料",
   matrix: "矩阵",
   me: "本人",

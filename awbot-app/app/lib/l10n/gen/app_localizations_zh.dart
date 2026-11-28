@@ -6316,7 +6316,7 @@ class L10nZh extends L10n {
   String get engineAccountUsageFact => '用量从账号余额中扣除';
 
   @override
-  String get engineAccountBrowserFact => '在浏览器中登录，密码不经过 DSH';
+  String get engineAccountBrowserFact => '扫码登录，不需要密码';
 
   @override
   String get engineAccountCredentialsFact => '登录凭据只保存在本机';
@@ -8961,7 +8961,7 @@ class L10nZh extends L10n {
   String get hubSettingsSignInAccount => '扫码登录平台，或填写 API Key';
 
   @override
-  String get hubSettingsOrApiKey => '无需 DeepSeek 账号';
+  String get hubSettingsOrApiKey => '扫码连接同步 API Key';
 
   @override
   String get hubPluginShare => '分享插件';
@@ -17471,16 +17471,16 @@ class L10nZh extends L10n {
   String get shellAipddKeyHint => '请登录 www.aipdd.work，即可获取 API Key。';
 
   @override
-  String get shellConnectDeepSeek => '连接 DeepSeek';
+  String get shellConnectDeepSeek => '连接 AIPDD';
 
   @override
-  String get shellConnectDeepSeekMessage => '登录 DeepSeek 账号即可开始，无需 API Key';
+  String get shellConnectDeepSeekMessage => '登录 AIPDD 账号即可开始，无需 API Key';
 
   @override
-  String get shellAccountSignInUnsupported => '当前引擎不支持账号登录';
+  String get shellSignInDeepSeek => '用 AIPDD 账号登录';
 
   @override
-  String get shellSignInDeepSeek => '用 DeepSeek 账号登录';
+  String get shellScanSignInAipdd => '扫码登录 AIPDD 账号';
 
   @override
   String get shellUseApiKey => '使用 API Key';

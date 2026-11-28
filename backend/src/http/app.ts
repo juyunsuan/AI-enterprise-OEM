@@ -59,6 +59,7 @@ import { registerServiceDeskPublic } from '../service-desk/service-desk.public';
 import { registerSurveyPublic } from '../survey/survey.public';
 import { registerQuizPublic } from '../quiz/quiz.public';
 import { registerMechanismPublic } from '../mechanisms/mechanism.public';
+import { registerAssetFolderPublic } from '../content/asset-folder.public';
 import { registerScrmPublic } from '../wecom-scrm/scrm-callback';
 import { registerScrmSidebarPublic } from '../wecom-scrm/scrm-sidebar.service';
 import { registerGapsPublic } from '../gaps/gaps.public';
@@ -537,6 +538,8 @@ export function createApp(services: Services) {
   registerQuizPublic(app, services);
   // 资产公开分享与 OIDC 外部身份源回跳：免登录，路径带 /api/public 前缀。
   registerMechanismPublic(app, services);
+  // 数字资产虚拟文件夹公开页：分享给互联网所有人（含未登录），关闭即刻失效。
+  registerAssetFolderPublic(app, services);
   // 企微事件回调（安全模式验签）与员工侧边栏 H5：免登录，靠密钥/票据自证。
   registerScrmPublic(app, services);
   registerScrmSidebarPublic(app, services);

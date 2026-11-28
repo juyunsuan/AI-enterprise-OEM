@@ -22,6 +22,8 @@ import {
   type PointTxRow,
   type PricingRow,
   type RechargeOrderRow,
+  type ReconciliationResult,
+  type RefundOrderRow,
   type UsageEventRow,
 } from "@/api/points";
 import { billingRuleApi, type BillingRule } from "@/api/governance";
@@ -76,9 +78,76 @@ function fmtPoints(value: number | null | undefined) {
   return Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
 }
 
-function fmtYuan(cents: number | null | undefined) {
-  return `¥${((Number(cents) || 0) / 100).toFixed(2)}`;
+function fmtMoney(cents: number | null | undefined, currency: string) {
+  return `${currency === "USD" ? "$" : "¥"}${((Number(cents) || 0) / 100).toFixed(2)}`;
 }
+
+const CURRENCY_LABEL: Record<string, string> = {
+  CNY: "人民币",
+  USD: "美元",
+};
+
+const CHANNEL_LABEL: Record<string, string> = {
+  WECHAT: "微信支付",
+  STRIPE: "Stripe",
+};
+
+const REFUND_STATUS: Record<string, { label: string; cls: string }> = {
+  PENDING_REVIEW: { label: "待审核", cls: "badge-orange" },
+  CREATED: { label: "待退款", cls: "badge-sky" },
+  PROCESSING: { label: "退款中", cls: "badge-sky" },
+  SUCCESS: { label: "已退款", cls: "badge-green" },
+  FAILED: { label: "退款失败", cls: "badge-red" },
+  REJECTED: { label: "已驳回", cls: "badge-gray" },
+  CLOSED: { label: "已关闭", cls: "badge-gray" },
+};
+
+const ORDER_REFUND_STATUS: Record<string, string> = {
+  NONE: "未退款",
+  PARTIAL: "部分退款",
+  FULL: "已全额退款",
+};
+
+const EVENT_RESULT_LABEL: Record<string, string> = {
+  RECEIVED: "已接收",
+  VERIFIED: "已验签",
+  REJECTED: "已拒绝",
+  IGNORED: "已忽略",
+  PROCESSED: "已处理",
+  FAILED: "失败",
+};
+
+const EVENT_TYPE_LABEL: Record<string, string> = {  "stripe.checkout.create": "Stripe 下单",
+  "wechat.checkout.create": "微信下单",
+  "checkout.session.completed": "Stripe 支付完成",
+  "checkout.session.async_payment_succeeded": "Stripe 异步支付成功",
+  "checkout.session.async_payment_failed": "Stripe 异步支付失败",
+  "checkout.session.expired": "Stripe 会话过期",
+  "stripe.query.fallback": "Stripe 查单补结算",
+  "wechat.query.fallback": "微信查单补结算",
+  "wechat.notify": "微信支付回调",
+  "stripe.webhook.rejected": "Stripe 回调验签失败",
+  "wechat.notify.rejected": "微信回调验签失败",
+  "wechat.refund-notify.rejected": "微信退款回调验签失败",
+  "refund.requested": "退款申请",
+  "refund.rejected": "退款驳回",
+  "refund.provider.result": "渠道退款结果",
+  "refund.provider.failed": "渠道退款失败",
+  "refund.points.settled": "积分已冲回",
+  "refund.points.failed": "积分冲回失败",
+  "refund.updated": "Stripe 退款更新",
+  "refund.created": "Stripe 退款创建",
+  "charge.refunded": "Stripe 交易退款",
+  "stripe.expire.fallback": "Stripe 过期补结算",
+  "wechat.expire.fallback": "微信过期补结算",
+};
+
+const ANOMALY_LABEL: Record<string, string> = {
+  PAID_WITHOUT_POINTS: "已支付未入账",
+  REFUND_POINTS_UNSETTLED: "退款未冲回积分",
+  REFUND_OVER_ORDER: "退款超过订单金额",
+  PAYMENT_EVENT_FAILED: "支付事件失败",
+};
 
 function stateBadge(map: Record<string, { label: string; cls: string }>, key: string) {
   const meta = map[key] || { label: key || "—", cls: "badge-gray" };
@@ -94,7 +163,7 @@ export function PointsTab() {
       onChange={setTab}
       items={[
         { key: "settings", label: "计费设置", children: <SettingsPane /> },
-        { key: "wechat", label: "微信支付", children: <WechatPane /> },
+        { key: "channels", label: "支付渠道", children: <PaymentChannelsPane /> },
         { key: "pricing", label: "价目与用量", children: <PricingPane /> },
         { key: "billing", label: "用量计费", children: <BillingRulesPane /> },
         { key: "accounts", label: "账户与调整", children: <AccountsPane /> },
@@ -109,7 +178,79 @@ export function PointsTab() {
 
 /* ---------------------------------------------------------------- 计费设置 */
 
-type TierDraft = { yuan: number; bonusPercent: number };
+type TierDraft = { amount: number; bonusPercent: number };
+
+function TierEditor({
+  value,
+  onChange,
+  symbol,
+  step,
+}: {
+  value: TierDraft[];
+  onChange: (next: TierDraft[]) => void;
+  symbol: string;
+  step: number;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {value.length === 0 ? (
+        <span className="text-12 muted">
+          暂无档位：用户端只显示自定义金额，且自定义金额不享受赠送。
+        </span>
+      ) : null}
+      {value.map((tier, index) => (
+        <div key={index} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <InputNumber
+            min={0.01}
+            step={step}
+            prefix={symbol}
+            style={{ width: 150 }}
+            value={tier.amount}
+            onChange={(next) =>
+              onChange(
+                value.map((row, i) =>
+                  i === index ? { ...row, amount: Number(next) || 0 } : row,
+                ),
+              )
+            }
+          />
+          <InputNumber
+            min={0}
+            max={100}
+            suffix="% 赠送"
+            style={{ width: 150 }}
+            value={tier.bonusPercent}
+            onChange={(next) =>
+              onChange(
+                value.map((row, i) =>
+                  i === index
+                    ? { ...row, bonusPercent: Number(next) || 0 }
+                    : row,
+                ),
+              )
+            }
+          />
+          <Button
+            danger
+            size="small"
+            onClick={() => onChange(value.filter((_, i) => i !== index))}
+          >
+            删除
+          </Button>
+        </div>
+      ))}
+      <Button
+        size="small"
+        onClick={() =>
+          onChange([...value, { amount: symbol === "$" ? 10 : 100, bonusPercent: 0 }])
+        }
+        style={{ alignSelf: "flex-start" }}
+      >
+        添加一档
+      </Button>
+    </div>
+  );
+}
 
 function SettingsPane() {
   const { message } = App.useApp();
@@ -118,12 +259,17 @@ function SettingsPane() {
     pointsAdminApi.settings({ signal }),
   );
   const [tiers, setTiers] = useState<TierDraft[]>([]);
+  const [tiersUsd, setTiersUsd] = useState<TierDraft[]>([]);
 
   useEffect(() => {
     if (!data) return;
     form.setFieldsValue({
+      currency: data.currency,
       rate: data.rate,
       rechargeMinYuan: data.rechargeMinCents / 100,
+      rateUsd: data.rateUsd,
+      rechargeMinUsd: data.rechargeMinCentsUsd / 100,
+      rechargePendingLimit: data.rechargePendingLimit,
       signupBonus: data.signupBonus,
       inviteRewardSignup: data.inviteRewardSignup,
       inviteRechargePercent: data.inviteRechargePercent,
@@ -137,7 +283,18 @@ function SettingsPane() {
       transferFeePercent: data.transferFeePercent,
       arrearsGraceDays: data.arrearsGraceDays,
     });
-    setTiers(data.rechargeTiers.map((t) => ({ yuan: t.cents / 100, bonusPercent: t.bonusPercent })));
+    setTiers(
+      data.rechargeTiers.map((t) => ({
+        amount: t.cents / 100,
+        bonusPercent: t.bonusPercent,
+      })),
+    );
+    setTiersUsd(
+      data.rechargeTiersUsd.map((t) => ({
+        amount: t.cents / 100,
+        bonusPercent: t.bonusPercent,
+      })),
+    );
   }, [data, form]);
 
   const save = useOperationMutation(
@@ -145,26 +302,39 @@ function SettingsPane() {
     ["points-settings", "points-pricing", "*"],
   );
 
-  const onSubmit = async (values: Record<string, number | boolean>) => {
-    if (!tiers.length || tiers.some((t) => !(Number(t.yuan) > 0))) {
-      message.error("充值档位至少保留一档，且每档金额必须大于 0");
-      return;
-    }
+  const onSubmit = async (values: Record<string, number | boolean | string>) => {
+    const toCents = (rows: TierDraft[], label: string) => {
+      const parsed = rows.map((row) => ({
+        cents: Math.round(Number(row.amount) * 100),
+        bonusPercent: Math.max(0, Math.min(100, Number(row.bonusPercent) || 0)),
+      }));
+      if (parsed.some((row) => !Number.isInteger(row.cents) || row.cents <= 0)) {
+        throw new Error(`${label}档位金额必须大于 0`);
+      }
+      if (new Set(parsed.map((row) => row.cents)).size !== parsed.length) {
+        throw new Error(`${label}档位金额不能重复`);
+      }
+      return parsed.sort((a, b) => a.cents - b.cents);
+    };
     try {
+      const cnyTiers = toCents(tiers, "人民币");
+      const usdTiers = toCents(tiersUsd, "美元");
       await save.mutateAsync({
+        currency: String(values.currency || "CNY"),
         rate: Number(values.rate),
         recharge_min_cents: Math.max(1, Math.round(Number(values.rechargeMinYuan) * 100)),
-        recharge_tiers: tiers.map((t) => ({
-          cents: Math.max(1, Math.round(Number(t.yuan) * 100)),
-          bonusPercent: Math.max(0, Number(t.bonusPercent) || 0),
-        })),
+        recharge_tiers: cnyTiers,
+        rate_usd: Number(values.rateUsd),
+        recharge_min_cents_usd: Math.max(50, Math.round(Number(values.rechargeMinUsd) * 100)),
+        recharge_tiers_usd: usdTiers,
+        recharge_pending_limit: Number(values.rechargePendingLimit),
         signup_bonus: Number(values.signupBonus),
         invite_reward_signup: Number(values.inviteRewardSignup),
         invite_recharge_percent: Number(values.inviteRechargePercent),
         invite_recharge_cap: Number(values.inviteRechargeCap),
         invite_daily_count: Number(values.inviteDailyCount),
         reward_daily_cap: Number(values.rewardDailyCap),
-        // 开关以 '1'/'0' 字符串落库（后端按 !== '0' 判定）
+        // 开关以 '1'/'0' 字符串落库
         transfer_enabled: values.transferEnabled ? "1" : "0",
         transfer_min: Number(values.transferMin),
         transfer_daily_count: Number(values.transferDailyCount),
@@ -175,8 +345,10 @@ function SettingsPane() {
       message.success("积分与计费设置已保存，即时生效");
       await reload();
     } catch (error) {
-      if (error instanceof Error)
-        presentMutationError(error, (text) => message.error(text));
+      if (error instanceof Error) {
+        if (error.message.includes("档位")) message.error(error.message);
+        else presentMutationError(error, (text) => message.error(text));
+      }
     }
   };
 
@@ -193,6 +365,15 @@ function SettingsPane() {
           <WalletOutlined aria-hidden /> 这里配置的是「赚分、花分」的全部数量口径：汇率、充值档位赠送、
           注册/邀请奖励、赠送限额与风控（欠费宽限）。
         </Notice>
+        {data &&
+        ((data.currency === "CNY" &&
+          !(data.wechatEnabled && data.wechatConfigured && data.rate > 0)) ||
+          (data.currency === "USD" &&
+            !(data.stripeEnabled && data.stripeConfigured && data.rateUsd > 0))) ? (
+          <Notice variant="warn">
+            当前默认币种对应的支付渠道不可用，充值页会自动回落到另一个可用币种；请在「支付渠道」配齐凭据并打开开关。
+          </Notice>
+        ) : null}
         <Form
           form={form}
           layout="vertical"
@@ -200,7 +381,26 @@ function SettingsPane() {
           onFinish={onSubmit}
           style={{ marginTop: 12, maxWidth: 960 }}
         >
-          <Divider titlePlacement="start">汇率与充值</Divider>
+          <Divider titlePlacement="start">币种与充值</Divider>
+          <div className="text-12 muted" style={{ marginBottom: 10 }}>
+            全站消费统一用积分结算；人民币与美元只用于购买积分。两套汇率互不换算，
+            档位完全由管理员配置（程序不预置），允许 0 档。
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+            <Form.Item name="currency" label="默认展示币种" extra="充值页初始展示；对应渠道不可用时自动回落">
+              <Select
+                options={[
+                  { value: "CNY", label: "人民币（CNY）" },
+                  { value: "USD", label: "美元（USD）" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item name="rechargePendingLimit" label="每人待支付订单上限" extra="默认 5 笔，防止刷收银台会话">
+              <InputNumber min={1} max={50} step={1} style={{ width: "100%" }} />
+            </Form.Item>
+          </div>
+
+          <Divider titlePlacement="start">人民币（微信支付）</Divider>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
             <Form.Item name="rate" label="积分汇率（1 元 = N 积分）">
               <InputNumber min={0.01} step={0.5} style={{ width: "100%" }} />
@@ -209,49 +409,21 @@ function SettingsPane() {
               <InputNumber min={0.01} step={1} style={{ width: "100%" }} />
             </Form.Item>
           </div>
-          <Form.Item label="充值档位（金额 / 赠送百分比）" style={{ marginBottom: 8 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {tiers.map((tier, index) => (
-                <div key={index} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <InputNumber
-                    min={0.01}
-                    step={10}
-                    prefix="¥"
-                    style={{ width: 140 }}
-                    value={tier.yuan}
-                    onChange={(value) =>
-                      setTiers((rows) =>
-                        rows.map((row, i) => (i === index ? { ...row, yuan: Number(value) || 0 } : row)),
-                      )
-                    }
-                  />
-                  <InputNumber
-                    min={0}
-                    max={100}
-                    suffix="% 赠送"
-                    style={{ width: 150 }}
-                    value={tier.bonusPercent}
-                    onChange={(value) =>
-                      setTiers((rows) =>
-                        rows.map((row, i) =>
-                          i === index ? { ...row, bonusPercent: Number(value) || 0 } : row,
-                        ),
-                      )
-                    }
-                  />
-                  <Button danger size="small" onClick={() => setTiers((rows) => rows.filter((_, i) => i !== index))}>
-                    删除
-                  </Button>
-                </div>
-              ))}
-              <Button
-                size="small"
-                onClick={() => setTiers((rows) => [...rows, { yuan: 100, bonusPercent: 0 }])}
-                style={{ alignSelf: "flex-start" }}
-              >
-                添加一档
-              </Button>
-            </div>
+          <Form.Item label="人民币充值档位（金额 / 赠送百分比）" style={{ marginBottom: 8 }}>
+            <TierEditor value={tiers} onChange={setTiers} symbol="¥" step={10} />
+          </Form.Item>
+
+          <Divider titlePlacement="start">美元（Stripe）</Divider>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+            <Form.Item name="rateUsd" label="积分汇率（1 美元 = N 积分）" extra="0 = 未配置，美元渠道不可下单">
+              <InputNumber min={0} step={1} style={{ width: "100%" }} />
+            </Form.Item>
+            <Form.Item name="rechargeMinUsd" label="最低充值金额（美元）" extra="不得低于 Stripe 最低 $0.50">
+              <InputNumber min={0.5} step={1} style={{ width: "100%" }} />
+            </Form.Item>
+          </div>
+          <Form.Item label="美元充值档位（金额 / 赠送百分比）" style={{ marginBottom: 8 }}>
+            <TierEditor value={tiersUsd} onChange={setTiersUsd} symbol="$" step={5} />
           </Form.Item>
 
           <Divider titlePlacement="start">赚分：注册与邀请奖励</Divider>
@@ -318,6 +490,10 @@ function WechatPane() {
     siteBase || SITE_BASE_PLACEHOLDER,
     "/api/pay/wechat/notify",
   );
+  const refundNotifyHint = joinSiteUrl(
+    siteBase || SITE_BASE_PLACEHOLDER,
+    "/api/pay/wechat/refund-notify",
+  );
   const { data, denied, loading, reload } = useAdminData("points-settings", (signal) =>
     pointsAdminApi.settings({ signal }),
   );
@@ -328,6 +504,7 @@ function WechatPane() {
       appId: data.wechatAppId,
       mchId: data.wechatMchId,
       notifyUrl: data.wechatNotifyUrl,
+      refundNotifyUrl: data.wechatRefundNotifyUrl,
     });
   }, [data, form]);
 
@@ -339,6 +516,11 @@ function WechatPane() {
     () => pointsAdminApi.testWechat(),
     ["points-settings"],
   );
+  const toggle = useOperationMutation(
+    (enabled: boolean) =>
+      pointsAdminApi.saveSettings({ wechat_enabled: enabled ? 1 : 0 }),
+    ["points-settings", "*"],
+  );
 
   const onSubmit = async (values: Record<string, string>) => {
     // 敏感项（APIv3 密钥 / 证书序列号 / 商户私钥）留空 = 保持不变；填写则覆盖
@@ -346,6 +528,7 @@ function WechatPane() {
       appId: values.appId || "",
       mchId: values.mchId || "",
       notifyUrl: values.notifyUrl || "",
+      refundNotifyUrl: values.refundNotifyUrl || "",
     };
     if (values.apiv3Key) body.apiv3Key = values.apiv3Key;
     if (values.certSerial) body.certSerial = values.certSerial;
@@ -391,6 +574,26 @@ function WechatPane() {
           五项（AppID / 商户号 / APIv3 密钥 / 证书序列号 / 商户私钥）配齐后才允许用户充值下单；
           敏感项加密落库、任何接口永不回显明文。留空保存表示保持原值。
         </Notice>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
+          <span>开放微信人民币支付</span>
+          <Switch
+            checked={Boolean(data?.wechatEnabled)}
+            loading={toggle.isPending || loading}
+            checkedChildren="开"
+            unCheckedChildren="关"
+            onChange={async (checked) => {
+              try {
+                await toggle.mutateAsync(checked);
+                message.success(checked ? "微信支付已开放" : "微信支付已关闭（存量订单仍可结算/退款）");
+                await reload();
+              } catch (error) {
+                if (error instanceof Error)
+                  presentMutationError(error, (text) => message.error(text));
+              }
+            }}
+          />
+          <span className="text-12 muted">关闭只停新下单，已支付订单仍会到账</span>
+        </div>
         <Form
           form={form}
           layout="vertical"
@@ -424,8 +627,293 @@ function WechatPane() {
           >
             <Input placeholder={notifyHint} maxLength={512} />
           </Form.Item>
+          <Form.Item
+            name="refundNotifyUrl"
+            label="退款回调地址"
+            extra={
+              siteBase
+                ? `留空则用 ${refundNotifyHint}；仅退款结果通知，不影响支付回调`
+                : `建议填写公网 HTTPS 地址：${refundNotifyHint}`
+            }
+          >
+            <Input placeholder={refundNotifyHint} maxLength={512} />
+          </Form.Item>
           <Button type="primary" htmlType="submit" loading={save.isPending}>
             保存微信支付配置
+          </Button>
+        </Form>
+      </Panel>
+    </>
+  );
+}
+
+/* ---------------------------------------------------------------- 支付渠道 */
+
+function PaymentChannelsPane() {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <WechatPane />
+      <StripePane />
+      <RefundRulesPane />
+    </div>
+  );
+}
+
+function StripePane() {
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const siteBase = useSiteBase();
+  const webhookHint = joinSiteUrl(
+    siteBase || SITE_BASE_PLACEHOLDER,
+    "/api/pay/stripe/webhook",
+  );
+  const { data, denied, loading, reload } = useAdminData("points-settings", (signal) =>
+    pointsAdminApi.settings({ signal }),
+  );
+
+  useEffect(() => {
+    if (!data) return;
+    form.setFieldsValue({
+      publishableKey: data.stripePublishableKey,
+      successUrl: data.stripeSuccessUrl,
+      cancelUrl: data.stripeCancelUrl,
+      promotionCodes: data.stripePromotionCodes,
+    });
+  }, [data, form]);
+
+  const save = useOperationMutation(
+    (body: {
+      secretKey?: string;
+      webhookSecret?: string;
+      publishableKey?: string;
+      successUrl?: string;
+      cancelUrl?: string;
+      promotionCodes?: boolean;
+    }) => pointsAdminApi.saveStripe(body),
+    ["points-settings", "*"],
+  );
+  const test = useOperationMutation(
+    () => pointsAdminApi.testStripe(),
+    ["points-settings"],
+  );
+  const toggle = useOperationMutation(
+    (enabled: boolean) =>
+      pointsAdminApi.saveSettings({ stripe_enabled: enabled ? 1 : 0 }),
+    ["points-settings", "*"],
+  );
+
+  const onSubmit = async (values: Record<string, string | boolean>) => {
+    const body: {
+      secretKey?: string;
+      webhookSecret?: string;
+      publishableKey?: string;
+      successUrl?: string;
+      cancelUrl?: string;
+      promotionCodes?: boolean;
+    } = {
+      publishableKey: String(values.publishableKey || ""),
+      successUrl: String(values.successUrl || ""),
+      cancelUrl: String(values.cancelUrl || ""),
+      promotionCodes: Boolean(values.promotionCodes),
+    };
+    if (values.secretKey) body.secretKey = String(values.secretKey);
+    if (values.webhookSecret) body.webhookSecret = String(values.webhookSecret);
+    try {
+      await save.mutateAsync(body);
+      message.success("Stripe 配置已保存（密钥密文入库，不回显）");
+      form.setFieldsValue({ secretKey: "", webhookSecret: "" });
+      await reload();
+    } catch (error) {
+      if (error instanceof Error)
+        presentMutationError(error, (text) => message.error(text));
+    }
+  };
+
+  const onTest = async () => {
+    try {
+      await test.mutateAsync();
+      message.success("Stripe 连接正常");
+    } catch (error) {
+      if (error instanceof Error)
+        presentMutationError(error, (text) => message.error(text));
+    }
+  };
+
+  const modeLabel =
+    data?.stripeMode === "live"
+      ? "生产模式"
+      : data?.stripeMode === "test"
+        ? "测试模式"
+        : "模式未识别";
+
+  return (
+    <>
+      <PermissionNotice denied={denied} />
+      <Panel
+        title="Stripe（美元）"
+        titleBadge={
+          <span className={`badge ${data?.stripeConfigured ? "badge-green" : "badge-orange"}`}>
+            {data?.stripeConfigured ? `已配齐 · ${modeLabel}` : "未配齐，美元充值不可用"}
+          </span>
+        }
+        extra={
+          <Button onClick={() => void onTest()} loading={test.isPending}>
+            测试连接
+          </Button>
+        }
+      >
+        <Notice variant="info">
+          Stripe 只收美元。Webhook 地址：<span className="mono text-12">{webhookHint}</span>；
+          需订阅事件：<span className="mono text-12">checkout.session.completed</span>、
+          <span className="mono text-12">checkout.session.async_payment_succeeded</span>、
+          <span className="mono text-12">checkout.session.async_payment_failed</span>、
+          <span className="mono text-12">checkout.session.expired</span>、
+          <span className="mono text-12">refund.updated</span>。
+        </Notice>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
+          <span>开放 Stripe 美元支付</span>
+          <Switch
+            checked={Boolean(data?.stripeEnabled)}
+            loading={toggle.isPending || loading}
+            checkedChildren="开"
+            unCheckedChildren="关"
+            onChange={async (checked) => {
+              try {
+                await toggle.mutateAsync(checked);
+                message.success(checked ? "Stripe 支付已开放" : "Stripe 支付已关闭（存量订单仍可结算/退款）");
+                await reload();
+              } catch (error) {
+                if (error instanceof Error)
+                  presentMutationError(error, (text) => message.error(text));
+              }
+            }}
+          />
+          <span className="text-12 muted">关闭只停新下单，已支付订单仍可结算与退款</span>
+        </div>
+        <Form
+          form={form}
+          layout="vertical"
+          disabled={loading}
+          onFinish={onSubmit}
+          style={{ marginTop: 12, maxWidth: 720 }}
+        >
+          <Form.Item name="secretKey" label="Secret Key" extra="sk_live_ / sk_test_ / rk_；留空保持不变，更换时直接填新值">
+            <Input.Password placeholder="sk_live_..." maxLength={256} autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item name="webhookSecret" label="Webhook Secret" extra="whsec_...；留空保持不变">
+            <Input.Password placeholder="whsec_..." maxLength={256} autoComplete="new-password" />
+          </Form.Item>
+          <Form.Item name="publishableKey" label="Publishable Key（可选）" extra="托管收银台不需要，留作后续内嵌组件">
+            <Input placeholder="pk_live_..." maxLength={256} />
+          </Form.Item>
+          <Form.Item name="successUrl" label="支付成功回跳地址（可选）" extra="留空自动用站点域名拼 /points?tab=recharge&paid=1">
+            <Input placeholder="https://example.com/points?tab=recharge&paid=1" maxLength={512} />
+          </Form.Item>
+          <Form.Item name="cancelUrl" label="取消支付回跳地址（可选）" extra="留空自动用站点域名拼 /points?tab=recharge&canceled=1">
+            <Input placeholder="https://example.com/points?tab=recharge&canceled=1" maxLength={512} />
+          </Form.Item>
+          <Form.Item name="promotionCodes" label="允许 Stripe 优惠码" valuePropName="checked">
+            <Switch checkedChildren="开" unCheckedChildren="关" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" loading={save.isPending}>
+            保存 Stripe 配置
+          </Button>
+        </Form>
+      </Panel>
+    </>
+  );
+}
+
+function RefundRulesPane() {
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const { data, denied, loading, reload } = useAdminData("points-settings", (signal) =>
+    pointsAdminApi.settings({ signal }),
+  );
+
+  useEffect(() => {
+    if (!data) return;
+    form.setFieldsValue({
+      refundEnabled: data.refundEnabled,
+      refundWindowDays: data.refundWindowDays,
+      refundMaxPercent: data.refundMaxPercent,
+      refundMinCents: data.refundMinCents,
+      refundNeedReview: data.refundNeedReview,
+      refundAllowNegative: data.refundAllowNegative,
+    });
+  }, [data, form]);
+
+  const save = useOperationMutation(
+    (body: Record<string, unknown>) => pointsAdminApi.saveSettings(body),
+    ["points-settings", "*"],
+  );
+
+  const onSubmit = async (values: Record<string, number | boolean>) => {
+    try {
+      await save.mutateAsync({
+        refund_enabled: values.refundEnabled ? 1 : 0,
+        refund_window_days: Number(values.refundWindowDays),
+        refund_max_percent: Number(values.refundMaxPercent),
+        refund_min_cents: Number(values.refundMinCents),
+        refund_need_review: values.refundNeedReview ? 1 : 0,
+        refund_allow_negative: values.refundAllowNegative ? 1 : 0,
+      });
+      message.success("退款规则已保存，即时生效");
+      await reload();
+    } catch (error) {
+      if (error instanceof Error)
+        presentMutationError(error, (text) => message.error(text));
+    }
+  };
+
+  return (
+    <>
+      <PermissionNotice denied={denied} />
+      <Panel
+        title="退款规则（全渠道）"
+        titleBadge={
+          <span className={`badge ${data?.refundEnabled ? "badge-green" : "badge-gray"}`}>
+            {data?.refundEnabled ? "用户端已开放退款" : "用户端不显示退款入口"}
+          </span>
+        }
+      >
+        <Notice variant="warn">
+          退款含全额与部分退；只有这里打开总开关，用户端才会出现退款入口。退款只能原路退回。
+        </Notice>
+        <Form
+          form={form}
+          layout="vertical"
+          disabled={loading}
+          onFinish={onSubmit}
+          style={{ marginTop: 12, maxWidth: 960 }}
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
+            <Form.Item name="refundEnabled" label="开放用户退款" valuePropName="checked">
+              <Switch checkedChildren="开" unCheckedChildren="关" />
+            </Form.Item>
+            <Form.Item name="refundWindowDays" label="支付后多少天内可退" extra="0 = 不限">
+              <InputNumber min={0} max={3650} step={1} style={{ width: "100%" }} />
+            </Form.Item>
+            <Form.Item name="refundMaxPercent" label="累计最多可退比例（%）" extra="100 = 可全退；50 = 最多退一半">
+              <InputNumber min={1} max={100} step={1} style={{ width: "100%" }} />
+            </Form.Item>
+            <Form.Item name="refundMinCents" label="单次最低退款（分 / 美分）">
+              <InputNumber min={1} step={1} style={{ width: "100%" }} />
+            </Form.Item>
+            <Form.Item name="refundNeedReview" label="退款需要管理员审核" valuePropName="checked">
+              <Switch checkedChildren="开" unCheckedChildren="关" />
+            </Form.Item>
+            <Form.Item
+              name="refundAllowNegative"
+              label="积分不足时允许退款并欠费"
+              valuePropName="checked"
+              extra="关闭时按当前余额限制可退金额"
+            >
+              <Switch checkedChildren="开" unCheckedChildren="关" />
+            </Form.Item>
+          </div>
+          <Button type="primary" htmlType="submit" loading={save.isPending}>
+            保存退款规则
           </Button>
         </Form>
       </Panel>
@@ -1078,12 +1566,36 @@ function TransactionsTable({ userId }: { userId: string }) {
 
 /* ---------------------------------------------------------------- 充值订单 */
 
+type OrderDetail = Awaited<ReturnType<typeof pointsAdminApi.orderDetail>>;
+
 function OrdersPane() {
+  const [tab, setTab] = useState("orders");
+  return (
+    <PanelTabs
+      value={tab}
+      onChange={setTab}
+      items={[
+        { key: "orders", label: "充值订单", children: <RechargeOrdersSubPane /> },
+        { key: "refunds", label: "退款单", children: <RefundsPane /> },
+        { key: "recon", label: "对账", children: <ReconciliationPane /> },
+      ]}
+    />
+  );
+}
+
+function RechargeOrdersSubPane() {
+  const { message } = App.useApp();
   const [status, setStatus] = useState("");
+  const [channel, setChannel] = useState("");
+  const [currency, setCurrency] = useState("");
   const [keyword, setKeyword] = useState("");
   const [page, setPage] = useState(1);
+  const [detail, setDetail] = useState<OrderDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const params = {
     status: status || undefined,
+    channel: channel || undefined,
+    currency: currency || undefined,
     keyword: keyword || undefined,
     page,
     size: 20,
@@ -1094,6 +1606,19 @@ function OrdersPane() {
     params,
   );
 
+  const openDetail = async (orderNo: string) => {
+    setDetailLoading(true);
+    try {
+      const result = await pointsAdminApi.orderDetail(orderNo);
+      setDetail(result);
+    } catch (error) {
+      if (error instanceof Error)
+        presentMutationError(error, (text) => message.error(text));
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
   return (
     <>
       <PermissionNotice denied={denied} />
@@ -1101,11 +1626,11 @@ function OrdersPane() {
         title="充值订单"
         titleBadge={<span className="text-12 muted">共 {data?.total ?? 0} 单</span>}
         extra={
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Select
               allowClear
               placeholder="全部状态"
-              style={{ width: 130 }}
+              style={{ width: 120 }}
               value={status || undefined}
               onChange={(value) => {
                 setStatus(value || "");
@@ -1116,10 +1641,38 @@ function OrdersPane() {
                 label: meta.label,
               }))}
             />
+            <Select
+              allowClear
+              placeholder="全部渠道"
+              style={{ width: 120 }}
+              value={channel || undefined}
+              onChange={(value) => {
+                setChannel(value || "");
+                setPage(1);
+              }}
+              options={Object.entries(CHANNEL_LABEL).map(([value, label]) => ({
+                value,
+                label,
+              }))}
+            />
+            <Select
+              allowClear
+              placeholder="全部币种"
+              style={{ width: 120 }}
+              value={currency || undefined}
+              onChange={(value) => {
+                setCurrency(value || "");
+                setPage(1);
+              }}
+              options={Object.entries(CURRENCY_LABEL).map(([value, label]) => ({
+                value,
+                label,
+              }))}
+            />
             <Input
               allowClear
-              placeholder="订单号 / 用户名 / 邀请码"
-              style={{ width: 220 }}
+              placeholder="订单号 / 用户名"
+              style={{ width: 180 }}
               value={keyword}
               onChange={(event) => {
                 setKeyword(event.target.value.trim());
@@ -1147,18 +1700,32 @@ function OrdersPane() {
             columns={[
               {
                 title: "订单号",
-                width: 200,
+                width: 190,
                 render: (_, row) => <span className="mono text-12">{row.orderNo}</span>,
               },
               {
                 title: "用户",
-                width: 150,
+                width: 130,
                 render: (_, row) => row.username || row.userId,
               },
-              { title: "金额", width: 100, render: (_, row) => fmtYuan(row.amountCents) },
+              {
+                title: "币种 / 渠道",
+                width: 130,
+                render: (_, row) => (
+                  <span className="text-12">
+                    {CURRENCY_LABEL[row.currency] || row.currency} ·{" "}
+                    {CHANNEL_LABEL[row.channel] || row.channel}
+                  </span>
+                ),
+              },
+              {
+                title: "金额",
+                width: 110,
+                render: (_, row) => fmtMoney(row.amountCents, row.currency),
+              },
               {
                 title: "到账积分",
-                width: 130,
+                width: 140,
                 render: (_, row) => (
                   <span>
                     {fmtPoints(row.pointsAmount)}
@@ -1171,24 +1738,405 @@ function OrdersPane() {
                   </span>
                 ),
               },
-              { title: "状态", width: 100, render: (_, row) => stateBadge(ORDER_STATUS, row.status) },
+              { title: "状态", width: 90, render: (_, row) => stateBadge(ORDER_STATUS, row.status) },
               {
-                title: "微信交易号",
-                width: 200,
-                render: (_, row) => <span className="mono text-12">{row.transactionId || "—"}</span>,
+                title: "退款",
+                width: 150,
+                render: (_, row) => (
+                  <span className="text-12">
+                    {ORDER_REFUND_STATUS[row.refundStatus] || row.refundStatus || "未退款"}
+                    {row.refundedAmountMinor > 0 ? (
+                      <span className="muted">
+                        {" "}
+                        {fmtMoney(row.refundedAmountMinor, row.currency)}
+                      </span>
+                    ) : null}
+                  </span>
+                ),
+              },
+              {
+                title: "渠道交易号",
+                width: 190,
+                render: (_, row) => (
+                  <span className="mono text-12">{row.transactionId || row.providerRef || "—"}</span>
+                ),
               },
               {
                 title: "创建时间",
-                width: 160,
+                width: 150,
                 render: (_, row) => <span className="text-12 muted">{fmtTime(row.createdAt)}</span>,
               },
               {
-                title: "支付时间",
-                width: 160,
+                title: "操作",
+                width: 80,
                 render: (_, row) => (
-                  <span className="text-12 muted">{row.paidAt ? fmtTime(row.paidAt) : "—"}</span>
+                  <Button size="small" onClick={() => void openDetail(row.orderNo)}>
+                    详情
+                  </Button>
                 ),
               },
+            ]}
+          />
+        </div>
+      </Panel>
+      <Modal
+        open={Boolean(detail) || detailLoading}
+        title={`订单详情 ${detail?.order.orderNo || ""}`}
+        footer={null}
+        width={980}
+        onCancel={() => setDetail(null)}
+      >
+        {detail ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))", gap: 8 }}>
+              <span>用户：{detail.order.username || detail.order.userId}</span>
+              <span>币种：{CURRENCY_LABEL[detail.order.currency] || detail.order.currency}</span>
+              <span>渠道：{CHANNEL_LABEL[detail.order.channel] || detail.order.channel}</span>
+              <span>金额：{fmtMoney(detail.order.amountCents, detail.order.currency)}</span>
+              <span>汇率：1 : {detail.order.rateAmount}</span>
+              <span>积分：{fmtPoints(detail.order.pointsAmount)} + {fmtPoints(detail.order.bonusPointsAmount)} 赠送</span>
+              <span>已退：{fmtMoney(detail.order.refundedAmountMinor, detail.order.currency)}</span>
+              <span>退款状态：{ORDER_REFUND_STATUS[detail.order.refundStatus] || detail.order.refundStatus}</span>
+            </div>
+            <Divider titlePlacement="start" style={{ margin: 0 }}>支付事件</Divider>
+            <Table
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={detail.events}
+              locale={{ emptyText: <EmptyState text="暂无事件日志" /> }}
+              columns={[
+                { title: "时间", width: 160, render: (_, row) => fmtTime(row.createdAt) },
+                { title: "事件", width: 220, render: (_, row) => <span title={row.eventType}>{EVENT_TYPE_LABEL[row.eventType] || row.eventType}</span> },
+                { title: "结果", width: 100, render: (_, row) => EVENT_RESULT_LABEL[row.result] || row.result },
+                { title: "金额", width: 110, render: (_, row) => fmtMoney(row.amountMinor, row.currency || detail.order.currency) },
+                { title: "说明", render: (_, row) => row.message || "—" },
+              ]}
+            />
+            <Divider titlePlacement="start" style={{ margin: 0 }}>退款单</Divider>
+            <Table
+              rowKey="refundNo"
+              size="small"
+              pagination={false}
+              dataSource={detail.refunds}
+              locale={{ emptyText: <EmptyState text="暂无退款" /> }}
+              columns={[
+                { title: "退款单号", width: 190, render: (_, row) => <span className="mono text-12">{row.refundNo}</span> },
+                { title: "金额", width: 100, render: (_, row) => fmtMoney(row.amountMinor, row.currency) },
+                { title: "冲回积分", width: 120, render: (_, row) => fmtPoints(row.pointsAmount + row.bonusPointsAmount) },
+                { title: "状态", width: 100, render: (_, row) => stateBadge(REFUND_STATUS, row.status) },
+                { title: "渠道退款号", width: 180, render: (_, row) => <span className="mono text-12">{row.providerRefundId || "—"}</span> },
+                { title: "时间", render: (_, row) => <span className="text-12 muted">{fmtTime(row.createdAt)}</span> },
+              ]}
+            />
+          </div>
+        ) : (
+          <div className="muted">加载中…</div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+function RefundsPane() {
+  const { message, modal } = App.useApp();
+  const [status, setStatus] = useState("");
+  const [channel, setChannel] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [page, setPage] = useState(1);
+  const params = {
+    status: status || undefined,
+    channel: channel || undefined,
+    currency: currency || undefined,
+    keyword: keyword || undefined,
+    page,
+    size: 20,
+  };
+  const { data, denied, loading, reload } = useAdminData(
+    "points-refunds",
+    (signal) => pointsAdminApi.refunds(params, { signal }),
+    params,
+  );
+  const review = useOperationMutation(
+    ({ refundNo, approve, reason }: { refundNo: string; approve: boolean; reason?: string }) =>
+      pointsAdminApi.reviewRefund(refundNo, { approve, reason }),
+    ["points-refunds", "points-orders", "*"],
+  );
+  const retry = useOperationMutation(
+    (refundNo: string) => pointsAdminApi.retryRefund(refundNo),
+    ["points-refunds", "points-orders", "*"],
+  );
+
+  const askReview = (row: RefundOrderRow, approve: boolean) => {
+    modal.confirm({
+      title: approve ? "通过退款？" : "驳回退款？",
+      content: approve
+        ? `将通过 ${row.refundNo} 向用户原路退款 ${fmtMoney(row.amountMinor, row.currency)}`
+        : `将驳回 ${row.refundNo}，不发起渠道退款`,
+      okText: approve ? "通过并退款" : "驳回",
+      cancelText: "取消",
+      onOk: async () => {
+        try {
+          await review.mutateAsync({ refundNo: row.refundNo, approve });
+          message.success(approve ? "退款已通过" : "退款已驳回");
+          await reload();
+        } catch (error) {
+          if (error instanceof Error)
+            presentMutationError(error, (text) => message.error(text));
+        }
+      },
+    });
+  };
+
+  const onRetry = async (row: RefundOrderRow) => {
+    try {
+      await retry.mutateAsync(row.refundNo);
+      message.success("已重新发起退款/冲回");
+      await reload();
+    } catch (error) {
+      if (error instanceof Error)
+        presentMutationError(error, (text) => message.error(text));
+    }
+  };
+
+  return (
+    <>
+      <PermissionNotice denied={denied} />
+      <Panel
+        title="退款单"
+        titleBadge={<span className="text-12 muted">共 {data?.total ?? 0} 单</span>}
+        extra={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Select
+              allowClear
+              placeholder="全部状态"
+              style={{ width: 130 }}
+              value={status || undefined}
+              onChange={(value) => {
+                setStatus(value || "");
+                setPage(1);
+              }}
+              options={Object.entries(REFUND_STATUS).map(([value, meta]) => ({
+                value,
+                label: meta.label,
+              }))}
+            />
+            <Select
+              allowClear
+              placeholder="全部渠道"
+              style={{ width: 120 }}
+              value={channel || undefined}
+              onChange={(value) => {
+                setChannel(value || "");
+                setPage(1);
+              }}
+              options={Object.entries(CHANNEL_LABEL).map(([value, label]) => ({ value, label }))}
+            />
+            <Select
+              allowClear
+              placeholder="全部币种"
+              style={{ width: 120 }}
+              value={currency || undefined}
+              onChange={(value) => {
+                setCurrency(value || "");
+                setPage(1);
+              }}
+              options={Object.entries(CURRENCY_LABEL).map(([value, label]) => ({ value, label }))}
+            />
+            <Input
+              allowClear
+              placeholder="退款单号 / 订单号 / 用户名"
+              style={{ width: 200 }}
+              value={keyword}
+              onChange={(event) => {
+                setKeyword(event.target.value.trim());
+                setPage(1);
+              }}
+            />
+            <Button onClick={() => void reload()}>刷新</Button>
+          </div>
+        }
+      >
+        <div className="table-wrap">
+          <Table<RefundOrderRow>
+            rowKey="refundNo"
+            loading={loading}
+            dataSource={data?.list ?? []}
+            size="middle"
+            pagination={{
+              current: page,
+              pageSize: 20,
+              total: data?.total ?? 0,
+              showSizeChanger: false,
+              onChange: setPage,
+            }}
+            locale={{ emptyText: <EmptyState text="暂无退款单" /> }}
+            columns={[
+              { title: "退款单号", width: 190, render: (_, row) => <span className="mono text-12">{row.refundNo}</span> },
+              { title: "订单号", width: 180, render: (_, row) => <span className="mono text-12">{row.orderNo}</span> },
+              { title: "用户", width: 120, render: (_, row) => row.username || row.userId },
+              {
+                title: "币种 / 渠道",
+                width: 130,
+                render: (_, row) => `${CURRENCY_LABEL[row.currency] || row.currency} · ${CHANNEL_LABEL[row.channel] || row.channel}`,
+              },
+              { title: "退款金额", width: 110, render: (_, row) => fmtMoney(row.amountMinor, row.currency) },
+              { title: "冲回积分", width: 120, render: (_, row) => fmtPoints(row.pointsAmount + row.bonusPointsAmount) },
+              { title: "状态", width: 100, render: (_, row) => stateBadge(REFUND_STATUS, row.status) },
+              {
+                title: "积分冲回",
+                width: 100,
+                render: (_, row) => (row.pointsSettledAt ? "已完成" : row.status === "SUCCESS" ? "待重试" : "—"),
+              },
+              { title: "渠道退款号", width: 190, render: (_, row) => <span className="mono text-12">{row.providerRefundId || "—"}</span> },
+              { title: "申请时间", width: 150, render: (_, row) => <span className="text-12 muted">{fmtTime(row.createdAt)}</span> },
+              {
+                title: "操作",
+                width: 160,
+                render: (_, row) => (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {row.status === "PENDING_REVIEW" ? (
+                      <>
+                        <Button size="small" type="primary" onClick={() => askReview(row, true)}>
+                          通过
+                        </Button>
+                        <Button size="small" danger onClick={() => askReview(row, false)}>
+                          驳回
+                        </Button>
+                      </>
+                    ) : null}
+                    {["FAILED", "CLOSED", "PROCESSING", "CREATED"].includes(row.status) ||
+                    (row.status === "SUCCESS" && !row.pointsSettledAt) ? (
+                      <Button size="small" onClick={() => void onRetry(row)}>
+                        重试
+                      </Button>
+                    ) : null}
+                  </div>
+                ),
+              },
+            ]}
+          />
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+function ReconciliationPane() {
+  const toDate = (date: Date) => date.toISOString().slice(0, 10);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [channel, setChannel] = useState("");
+  const [currency, setCurrency] = useState("");
+  useEffect(() => {
+    const now = new Date();
+    setTo(toDate(now));
+    setFrom(toDate(new Date(now.getTime() - 30 * 86400_000)));
+  }, []);
+  const params = {
+    from: from ? `${from}T00:00:00` : undefined,
+    to: to ? `${to}T23:59:59` : undefined,
+    channel: channel || undefined,
+    currency: currency || undefined,
+  };
+  const { data, denied, loading, reload } = useAdminData(
+    "points-reconciliation",
+    (signal) => pointsAdminApi.reconciliation(params, { signal }),
+    params,
+  );
+
+  return (
+    <>
+      <PermissionNotice denied={denied} />
+      <Panel
+        title="对账视图"
+        titleBadge={<span className="text-12 muted">人民币与美元分开统计</span>}
+        extra={
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} style={{ width: 150 }} />
+            <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} style={{ width: 150 }} />
+            <Select
+              allowClear
+              placeholder="全部渠道"
+              style={{ width: 120 }}
+              value={channel || undefined}
+              onChange={(value) => setChannel(value || "")}
+              options={Object.entries(CHANNEL_LABEL).map(([value, label]) => ({ value, label }))}
+            />
+            <Select
+              allowClear
+              placeholder="全部币种"
+              style={{ width: 120 }}
+              value={currency || undefined}
+              onChange={(value) => setCurrency(value || "")}
+              options={Object.entries(CURRENCY_LABEL).map(([value, label]) => ({ value, label }))}
+            />
+            <Button onClick={() => void reload()}>刷新</Button>
+          </div>
+        }
+      >
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+          {(data?.totals ?? []).map((total) => (
+            <div key={total.currency} className="panel" style={{ padding: 12, minWidth: 220 }}>
+              <div className="text-12 muted">{CURRENCY_LABEL[total.currency] || total.currency}</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginTop: 6 }}>
+                <span>实收</span>
+                <strong>{fmtMoney(total.paidAmountMinor, total.currency)}</strong>
+                <span>退款</span>
+                <strong>{fmtMoney(total.refundedAmountMinor, total.currency)}</strong>
+                <span>净收</span>
+                <strong>{fmtMoney(total.netAmountMinor, total.currency)}</strong>
+                <span>发放积分</span>
+                <strong>{fmtPoints(total.pointsIssued)}</strong>
+                <span>冲回积分</span>
+                <strong>{fmtPoints(total.pointsRefunded)}</strong>
+              </div>
+            </div>
+          ))}
+          <div className="panel" style={{ padding: 12, minWidth: 180 }}>
+            <div className="text-12 muted">待处理</div>
+            <div style={{ marginTop: 6 }}>待支付订单：{data?.pending.orders ?? 0}</div>
+            <div>处理中退款：{data?.pending.refunds ?? 0}</div>
+          </div>
+        </div>
+        <div className="table-wrap">
+          <Table<ReconciliationResult["rows"][number]>
+            rowKey={(row) => `${row.date}-${row.channel}-${row.currency}`}
+            loading={loading}
+            dataSource={data?.rows ?? []}
+            size="small"
+            pagination={false}
+            locale={{ emptyText: <EmptyState text="区间内暂无充值数据" /> }}
+            columns={[
+              { title: "日期", width: 110, dataIndex: "date" },
+              { title: "渠道", width: 100, render: (_, row) => CHANNEL_LABEL[row.channel] || row.channel },
+              { title: "币种", width: 90, render: (_, row) => CURRENCY_LABEL[row.currency] || row.currency },
+              { title: "支付单数", width: 90, dataIndex: "paidOrders" },
+              { title: "实收", width: 110, render: (_, row) => fmtMoney(row.paidAmountMinor, row.currency) },
+              { title: "退款单数", width: 90, dataIndex: "refundOrders" },
+              { title: "退款", width: 110, render: (_, row) => fmtMoney(row.refundedAmountMinor, row.currency) },
+              { title: "净收", width: 110, render: (_, row) => fmtMoney(row.netAmountMinor, row.currency) },
+              { title: "发放积分", width: 110, render: (_, row) => fmtPoints(row.pointsIssued) },
+              { title: "冲回积分", width: 110, render: (_, row) => fmtPoints(row.pointsRefunded) },
+            ]}
+          />
+        </div>
+        <Divider titlePlacement="start" style={{ marginTop: 16 }}>异常清单</Divider>
+        <div className="table-wrap">
+          <Table
+            rowKey={(row) => `${row.type}-${row.orderNo}-${row.createdAt || ""}-${row.message}`}
+            dataSource={data?.anomalies ?? []}
+            size="small"
+            pagination={false}
+            locale={{ emptyText: <EmptyState text="没有发现异常" /> }}
+            columns={[
+              { title: "类型", width: 190, render: (_, row: ReconciliationResult["anomalies"][number]) => <span title={row.type}>{ANOMALY_LABEL[row.type] || row.type}</span> },
+              { title: "订单号", width: 180, render: (_, row: ReconciliationResult["anomalies"][number]) => <span className="mono text-12">{row.orderNo || "—"}</span> },
+              { title: "渠道", width: 90, render: (_, row: ReconciliationResult["anomalies"][number]) => CHANNEL_LABEL[row.channel] || row.channel },
+              { title: "币种", width: 80, render: (_, row: ReconciliationResult["anomalies"][number]) => CURRENCY_LABEL[row.currency] || row.currency || "—" },
+              { title: "说明", render: (_, row: ReconciliationResult["anomalies"][number]) => row.message },
+              { title: "时间", width: 150, render: (_, row: ReconciliationResult["anomalies"][number]) => (row.createdAt ? fmtTime(row.createdAt) : "—") },
             ]}
           />
         </div>

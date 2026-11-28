@@ -80,6 +80,13 @@ import { parkOpsEndpoints } from "./park-ops";
 import { brandMallEndpoints } from "./brand-mall";
 import { takeoutEndpoints } from "./takeout";
 import { insightEndpoints } from "./insight";
+import { insightAssetEndpoints } from "./insight-asset";
+import {
+  insightAgentEndpoints,
+  insightAnalysisEndpoints,
+  insightModelEndpoints,
+  insightRwaEndpoints,
+} from "./insight-analysis";
 import { agentDispatchEndpoints } from "./agent-dispatch";
 import { cardShopEndpoints } from "./card-shop";
 import { digitalHumanEndpoints } from "./digital-human";
@@ -88,6 +95,7 @@ import { kuaidiEndpoints } from "./kuaidi";
 import { circleEndpoints } from "./circle";
 import { errandEndpoints } from "./errand";
 import { marketplaceEndpoints } from "./marketplace";
+import { serviceMarketEndpoints } from "./service-market";
 import { toolLaunchEndpoints } from "./tool-launch";
 import { miniGuideEndpoints } from "./mini-guide";
 import { devGuideEndpoints } from "./dev-guide";
@@ -15667,6 +15675,11 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof brandMallEndpoints &
   typeof takeoutEndpoints &
   typeof insightEndpoints &
+  typeof insightAssetEndpoints &
+  typeof insightAnalysisEndpoints &
+  typeof insightModelEndpoints &
+  typeof insightRwaEndpoints &
+  typeof insightAgentEndpoints &
   typeof agentDispatchEndpoints &
   typeof cardShopEndpoints &
   typeof digitalHumanEndpoints &
@@ -15675,6 +15688,7 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof circleEndpoints &
   typeof errandEndpoints &
   typeof marketplaceEndpoints &
+  typeof serviceMarketEndpoints &
   typeof toolLaunchEndpoints &
   typeof miniGuideEndpoints &
   typeof devGuideEndpoints;
@@ -15746,6 +15760,11 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...parkEndpoints,
   ...parkOpsEndpoints,
   ...insightEndpoints,
+  ...insightAssetEndpoints,
+  ...insightAnalysisEndpoints,
+  ...insightModelEndpoints,
+  ...insightRwaEndpoints,
+  ...insightAgentEndpoints,
   ...agentDispatchEndpoints,
   ...cardShopEndpoints,
   ...digitalHumanEndpoints,
@@ -15754,6 +15773,7 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...circleEndpoints,
   ...errandEndpoints,
   ...marketplaceEndpoints,
+  ...serviceMarketEndpoints,
   ...toolLaunchEndpoints,
   ...miniGuideEndpoints,
   ...devGuideEndpoints,

@@ -1,0 +1,1 @@
+{"type":"object","required":["quotes","config"],"properties":{"quotes":{"type":"array"},"config":{"type":"object"}},"additionalProperties":true}

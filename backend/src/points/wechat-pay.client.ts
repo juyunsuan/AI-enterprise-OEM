@@ -21,7 +21,24 @@ export type WechatCredentials = {
   certSerial: string;
   privateKey: string;
   notifyUrl: string;
+  /** 退款回调独立地址；为空时退款接口不带 notify_url，靠查单兜底。 */
+  refundNotifyUrl?: string;
   configured: boolean;
+};
+
+export type WechatRefundNotify = {
+  out_refund_no?: string;
+  refund_id?: string;
+  refund_status?: string;
+  event_type?: string;
+  amount?: {
+    total?: number;
+    refund?: number;
+    payer_total?: number;
+    payer_refund?: number;
+    currency?: string;
+  };
+  success_time?: string;
 };
 
 export type WechatTransaction = {
@@ -370,6 +387,48 @@ export class WechatPayClient {
   }
 
   /**
+   * 退款提交（积分充值退款专用）：返回渠道状态给调用方判断，不在客户端里把
+   * PROCESSING / ABNORMAL 一律当失败。这样退款单可以停在「处理中」等回调或查单收敛。
+   * 现有 `refund` 的「只认 SUCCESS」语义保留给商城等业务，不在这里改变。
+   */
+  async refundSubmit(
+    credentials: WechatCredentials,
+    input: {
+      outTradeNo: string;
+      outRefundNo: string;
+      reason: string;
+      totalCents: number;
+      refundCents: number;
+      notifyUrl?: string;
+      timeoutMs?: number;
+    },
+  ) {
+    const data = await this.call(
+      credentials,
+      'POST',
+      '/v3/refund/domestic/refunds',
+      {
+        out_trade_no: input.outTradeNo,
+        out_refund_no: input.outRefundNo,
+        reason: input.reason.slice(0, 80),
+        ...(input.notifyUrl ? { notify_url: input.notifyUrl } : {}),
+        amount: {
+          refund: input.refundCents,
+          total: input.totalCents,
+          currency: 'CNY',
+        },
+      },
+      'wechat:refund',
+      input.timeoutMs,
+    );
+    return {
+      refundId: text(data.refund_id),
+      status: text(data.status),
+      raw: data,
+    };
+  }
+
+  /**
    * 按商户退款单号查退款状态。
    *
    * 有了它，「退款受理中」才是可收敛的状态而不是悬案：需要时（人工对账、
@@ -462,11 +521,12 @@ export class WechatPayClient {
    * 回调处理：验签（平台证书公钥）→ 解密 resource → 返回交易明文。
    * 验签不过直接抛错，调用方按微信规范回 4xx/5xx 让其重试。
    */
-  async parseNotify(
+  /** 回调验签 + 解密 resource：支付回调与退款回调共用一套平台证书与 APIv3 密钥。 */
+  private async decryptNotifyResource(
     credentials: WechatCredentials,
     headers: Record<string, string>,
     rawBody: string,
-  ): Promise<WechatTransaction> {
+  ): Promise<{ envelope: Record<string, unknown>; plain: string }> {
     const certs = await this.loadCertificates(credentials);
     const serial = headers['wechatpay-serial'] || '';
     const nonce = headers['wechatpay-nonce-str'] || '';
@@ -493,15 +553,46 @@ export class WechatPayClient {
         '微信支付回调时间戳异常',
       );
     }
-    const payload = JSON.parse(rawBody || '{}') as Record<string, unknown>;
-    const resource = (payload?.resource || {}) as Record<string, unknown>;
+    const envelope = JSON.parse(rawBody || '{}') as Record<string, unknown>;
+    const resource = (envelope?.resource || {}) as Record<string, unknown>;
     const plain = decryptApiV3(
       credentials.apiv3Key,
       text(resource.associated_data),
       text(resource.nonce),
       text(resource.ciphertext),
     );
+    return { envelope, plain };
+  }
+
+  async parseNotify(
+    credentials: WechatCredentials,
+    headers: Record<string, string>,
+    rawBody: string,
+  ): Promise<WechatTransaction> {
+    const { plain } = await this.decryptNotifyResource(
+      credentials,
+      headers,
+      rawBody,
+    );
     return JSON.parse(plain) as WechatTransaction;
+  }
+
+  /** 退款回调：结构与支付回调相同（event_type + 加密 resource），只是 resource 字段不同。 */
+  async parseRefundNotify(
+    credentials: WechatCredentials,
+    headers: Record<string, string>,
+    rawBody: string,
+  ): Promise<WechatRefundNotify> {
+    const { envelope, plain } = await this.decryptNotifyResource(
+      credentials,
+      headers,
+      rawBody,
+    );
+    const resource = JSON.parse(plain || '{}') as Record<string, unknown>;
+    return {
+      ...(resource as WechatRefundNotify),
+      event_type: text(envelope?.event_type),
+    };
   }
 
   /** 测试连接：下载平台证书验证五项配置与签名链路（不产生交易）。 */

@@ -1,0 +1,1 @@
+{"type":"object","required":["metrics","equityCurve","trades"],"properties":{"metrics":{"type":"object"},"equityCurve":{"type":"array"},"trades":{"type":"array"}},"additionalProperties":true}

@@ -1,0 +1,1 @@
+{"type":"object","required":["pool","structure","assumptions"],"properties":{"pool":{"type":"object"},"structure":{"type":"object"},"assumptions":{"type":"object"}},"additionalProperties":true}

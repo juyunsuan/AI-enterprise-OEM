@@ -1,0 +1,1 @@
+{"type":"object","required":["returns","constraints"],"properties":{"returns":{"type":"array"},"constraints":{"type":"object"}},"additionalProperties":true}

@@ -5,6 +5,10 @@ import { ConfigProvider } from "antd";
 import { useState } from "react";
 import { MarketDemandTab } from "@/components/market-demand-tab";
 import { ServicePublishTab } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { PageHero, type HeroTab } from "@/components/ui/panel";
 import { PAGE_META } from "@/config/routes";
 import { filterBoardTabs } from "@/lib/board-tabs";
@@ -13,6 +17,7 @@ import { useSiteBrand } from "@/lib/site-brand";
 /** 供需市场两个页签：需求与服务都直接读 AIworkin 平台公开池（跨板块，不按账号身份收窄）；读取走平台通道，未绑定 Key 也能浏览，发布才用本人 Key。 */
 const TABS: HeroTab[] = [
   { key: "demands", label: <><FileTextOutlined aria-hidden /> 需求</> },
+  digitalMarketTab("服务商城"),
   { key: "services", label: <><ShopOutlined aria-hidden /> 服务</> },
 ];
 
@@ -34,13 +39,15 @@ export default function MarketPage() {
       {activeTab === "demands" ? (
         <MarketDemandTab
           domain="HUB"
-          label="供需市场"
+          label="服务商城"
           demandNoun="需求"
           allowAnyIdentity
           icon={<FileTextOutlined aria-hidden />}
           titlePlaceholder="如：需要一名熟悉跨境电商的财务顾问"
           descPlaceholder="说明要解决的问题、期望结果与时间要求"
         />
+      ) : activeTab === "digital-market" ? (
+        <BoardDigitalMarketTab domain="" label="服务商城" />
       ) : activeTab === "services" ? (
         <ServicePublishTab domain="HUB" platform />
       ) : null}

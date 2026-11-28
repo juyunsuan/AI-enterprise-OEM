@@ -251,13 +251,46 @@ export class AssetShareService {
         text(item.displayName) || text(item.username) || item.id,
       ]),
     );
+    const purchased = await this.prisma.serviceMarketDigitalAccess.findMany({
+      where: {
+        buyerUserId: user.userId,
+        scopeType: 'FILE',
+        status: 'ACTIVE',
+      },
+      orderBy: { id: 'desc' },
+      take: 500,
+    });
+    const purchasedRows: ShareRow[] = [];
+    for (const access of purchased) {
+      const entry = await this.prisma.digitalAssetEntry.findFirst({
+        where: {
+          userId: access.ownerUserId,
+          aipddAssetId: Number(access.assetId),
+        },
+      });
+      if (!entry) continue;
+      purchasedRows.push({
+        id: -access.id,
+        ownerUserId: access.ownerUserId,
+        assetId: access.assetId,
+        assetName: entry.name || access.assetId,
+        assetType: entry.type,
+        assetSize: entry.fileSize,
+        assetUrl: entry.url || entry.ossKey,
+        targetUserId: user.userId,
+        createdAt: access.grantedAt,
+      });
+    }
     return {
       sent: rows
         .filter((row) => row.ownerUserId === user.userId)
         .map((row) => this.view(row, 'SENT', names)),
-      received: rows
-        .filter((row) => row.targetUserId === user.userId)
-        .map((row) => this.view(row, 'RECEIVED', names)),
+      received: [
+        ...rows
+          .filter((row) => row.targetUserId === user.userId)
+          .map((row) => this.view(row, 'RECEIVED', names)),
+        ...purchasedRows.map((row) => this.view(row, 'RECEIVED', names)),
+      ],
     };
   }
 

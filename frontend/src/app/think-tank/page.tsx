@@ -4,6 +4,10 @@ import { TeamOutlined, UnorderedListOutlined, UserOutlined } from "@ant-design/i
 import { ConfigProvider } from "antd";
 import { useState } from "react";
 import { ServicePublishTab, serviceMarketTab } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { PageHero, type HeroTab } from "@/components/ui/panel";
 import { filterBoardTabs } from "@/lib/board-tabs";
 import { useSiteBrand } from "@/lib/site-brand";
@@ -16,8 +20,9 @@ export default function ThinkTankPage() {
   const tabs: HeroTab[] = [
     { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求消息</> },
     // 资源库页签恒排末尾（全站口径）：市集紧接机构（服务商）资源库之后，专家库最后
+    digitalMarketTab("智库服务商城"),
     { key: "organization", label: <><TeamOutlined aria-hidden /> 机构资源库</> },
-    serviceMarketTab("咨询服务市集"),
+    serviceMarketTab("咨询服务撮合"),
     { key: "expert", label: <><UserOutlined aria-hidden /> 专家资源库</> },
   ];
   // 站点级「业务服务板块页签显隐」：被隐藏的页签不渲染，命中当前页签则回退到第一个可见页签。
@@ -29,13 +34,15 @@ export default function ThinkTankPage() {
     <ConfigProvider button={{ autoInsertSpace: false }}>
       <PageHero
         title="智库服务"
-        desc="机构资源库 / 专家资源库 · 需求消息 · 咨询服务市集"
+        desc="机构资源库 / 专家资源库 · 需求消息 · 咨询服务撮合"
         tabs={visibleTabs}
         activeTab={activeTab}
         onTabChange={setTab}
       />
 
-      {activeTab === "services" ? (
+      {activeTab === "digital-market" ? (
+        <BoardDigitalMarketTab domain="THINK_TANK" label="智库服务商城" />
+      ) : activeTab === "services" ? (
         <ServicePublishTab domain="THINK_TANK" pool />
       ) : activeTab === "organization" ? (
         <ResourceTab kind="ORGANIZATION" />

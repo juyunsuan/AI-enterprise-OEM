@@ -6,6 +6,7 @@ import {
   CopyOutlined,
   DeleteOutlined,
   FileOutlined,
+  FolderOutlined,
   PictureOutlined,
   RadarChartOutlined,
   ReloadOutlined,
@@ -40,6 +41,11 @@ import {
   SharedAssetsPanel,
   ShareAssetModal,
 } from "./_components/shared-assets-panel";
+import {
+  AssetFolderPicker,
+  AssetFoldersPanel,
+} from "./_components/asset-folders-panel";
+import { DigitalMallPanel } from "./_components/digital-mall-panel";
 
 const TYPE_LABEL: Record<string, string> = {
   image: "图片",
@@ -69,7 +75,9 @@ const TYPE_TABS: HeroTab[] = [
 ];
 const VIEW_TABS: HeroTab[] = [
   { key: "assets", label: "数字资产" },
+  { key: "folders", label: "文件夹" },
   { key: "shared", label: "共享资料" },
+  { key: "mall", label: "数字商城" },
 ];
 const TYPES = [
   { value: "image", label: "图片" },
@@ -100,7 +108,14 @@ function formatSize(mb: number) {
 export default function DigitalAssetsPage() {
   const { message } = App.useApp();
   const [view, setView] = useState("assets");
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("view");
+    if (wanted && VIEW_TABS.some((item) => item.key === wanted)) {
+      setView(wanted);
+    }
+  }, []);
   const [sharing, setSharing] = useState<ContentDigitalAsset | null>(null);
+  const [folderAsset, setFolderAsset] = useState<ContentDigitalAsset | null>(null);
   const [type, setType] = useState("all");
   const [keyword, setKeyword] = useState("");
   const [appliedKeyword, setAppliedKeyword] = useState("");
@@ -352,14 +367,18 @@ export default function DigitalAssetsPage() {
     <div>
       <PageHero
         title="数字资产管理"
-        desc="数字资产对应本账号：只看/管本账号上传或生成过的资产，可打标、上传、共享与删除；字节统一存本站 OSS，「共享资料」把资产按账号共享给同组织内用户（已认证企业或服务商），文件仍归上传者"
+        desc="数字资产对应本账号：只看/管本账号上传或生成过的资产，可打标、上传、共享与删除；字节统一存本站 OSS。虚拟文件夹只做分组与分享，一个资产可进多个文件夹，支持公开链接、指定组织成员与关联组织全员三种范围"
         tabs={VIEW_TABS}
         activeTab={view}
         onTabChange={setView}
       />
 
-      {view === "shared" ? (
+      {view === "folders" ? (
+        <AssetFoldersPanel />
+      ) : view === "shared" ? (
         <SharedAssetsPanel />
+      ) : view === "mall" ? (
+        <DigitalMallPanel />
       ) : (
         <>
       {error ? <Notice variant="error">{`数字资产读取失败：${error}`}</Notice> : null}
@@ -576,6 +595,12 @@ export default function DigitalAssetsPage() {
                   onClick={() => setSharing(asset)}
                 >
                   共享
+                </Button>
+                <Button
+                  icon={<FolderOutlined aria-hidden />}
+                  onClick={() => setFolderAsset(asset)}
+                >
+                  文件夹
                 </Button>
                 <Popconfirm
                   title="删除这个资产？"
@@ -804,6 +829,11 @@ export default function DigitalAssetsPage() {
         asset={sharing}
         onClose={() => setSharing(null)}
         onShared={() => void load()}
+      />
+
+      <AssetFolderPicker
+        asset={folderAsset}
+        onClose={() => setFolderAsset(null)}
       />
 
       <AiCopilot

@@ -32,7 +32,7 @@
 | `collab` | 协作底座 | 16 | `collab.md` |
 | `community` | 创意社区 | 18 | `community.md` |
 | `connections` | 达人建联 | 10 | `connections.md` |
-| `content` | 内容创作与 Agent | 89 | `content.md` |
+| `content` | 内容创作与 Agent | 99 | `content.md` |
 | `contracts` | 签约管理 | 18 | `contracts.md` |
 | `crm` | CRM | 155 | `crm.md` |
 | `data-tables` | 多维表格 | 38 | `data-tables.md` |
@@ -58,7 +58,7 @@
 | `im` | IM 连接 | 26 | `im.md` |
 | `im-sync` | 飞书企微同步 | 7 | `im-sync.md` |
 | `import` | 数据导入 | 6 | `import.md` |
-| `insight` | 智慧分析 | 43 | `insight.md` |
+| `insight` | 智慧分析 | 85 | `insight.md` |
 | `invoice-requests` | 开票申请 | 9 | `invoice-requests.md` |
 | `ip` | 知识产权 | 19 | `ip.md` |
 | `kb` | 知识库 | 35 | `kb.md` |
@@ -102,6 +102,7 @@
 | `rules` | 规则引擎 | 4 | `rules.md` |
 | `seo` | SEO 工作台 | 78 | `seo.md` |
 | `service-desk` | 客服工单 | 45 | `service-desk.md` |
+| `service-market` | service-market | 47 | `service-market.md` |
 | `services` | 服务发布 | 7 | `services.md` |
 | `shares` | 公开分享 | 4 | `shares.md` |
 | `skillhub` | 技能市场 | 3 | `skillhub.md` |

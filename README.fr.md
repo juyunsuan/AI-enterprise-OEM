@@ -174,6 +174,14 @@ Le client bureau AWBotDSH peut utiliser vos **chats web déjà connectés** comm
 | **Centre d'applications** | Entrée fusionnée des applications internes et de la place de marché : la page d'accueil recherche par mot-clé « ce que j'ai construit / ce que l'entreprise a construit / les applications de la place », plus quatre onglets : création d'entreprise, mes créations, mes adhésions, place de marché. Les entités d'application internes se déposent en tableaux multidimensionnels, les membres lisant et écrivant selon les permissions de rôle ; la place de marché est une vitrine en lecture seule d'un annuaire public externe, ce site n'hébergeant pas d'applications et n'assurant ni publication ni évaluation. |
 | **Grand hall thématique** | Publier des discussions thématiques internes à l'entreprise ou publiques : en interne, participation des employés de l'organisation et des partenaires signataires / sous-traitants ; en public, ouvert à tous les comptes connectés ; l'initiateur peut clore (l'IA résume tous les propos et réponses), rouvrir la clôture, fermer ou supprimer ; les propos peuvent être signés par soi-même ou par un double numérique. |
 
+- **Analyse intelligente — analyse d'actifs :** cinq nouveaux outils : **recherche d'actifs** (`/insight/asset-research`) et **portefeuille & stratégie** (`/insight/portfolio`).
+- Ainsi que **portefeuille de crédit** (`/insight/credit`), **modélisation du crédit & financement structuré** (`/insight/credit-model`) et **actifs RWA on-chain** (`/insight/rwa`).
+- Une console de données d'actifs commune accepte les fichiers XLSX / CSV / TSV avec correspondance des champs par IA, aperçu tabulaire et validation ligne par ligne avant import ; JSON reste disponible en mode avancé.
+- Les enregistrements d'analyse peuvent être exportés en XLSX / PPTX et enregistrés comme actifs numériques.
+- Les capacités lourdes telles que qlib, Riskfolio, scorecard/toad, AbsBox, openLGD et OpenBB s'exécutent comme compétences Agent dans l'environnement Python de l'utilisateur ; la plateforme ne les exécute pas à sa place, et l'utilisateur mobilise ses propres canaux ou crédits de calcul.
+- Le RWA offre uniquement l'observation en lecture seule et des appels `eth_call` individuels : aucune connexion de portefeuille, signature ou transaction.
+- Le contenu sert uniquement à la recherche interne sur les risques ; il ne constitue ni un conseil en investissement ni une approbation de crédit automatique.
+
 ### 4. Services métier (11 lignes de service + marché de l'offre et de la demande)
 
 Forme unifiée : **bibliothèque de ressources de fournisseurs** (parcourir la liste → détail → lancer une signature) + **informations de demande / marché de services** + **registre métier**.

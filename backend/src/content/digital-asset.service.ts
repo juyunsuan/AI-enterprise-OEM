@@ -1165,6 +1165,13 @@ export class DigitalAssetService {
       this.prisma.contentSharedAsset.deleteMany({
         where: { ownerUserId: user.userId, assetId: String(assetId) },
       }),
+      // 虚拟文件夹里的成员随资产删除一起移除；文件夹本身与分享设置保留。
+      this.prisma.contentAssetFolderItem.deleteMany({
+        where: {
+          assetId: String(assetId),
+          folder: { ownerUserId: user.userId },
+        },
+      }),
     ]);
     await this.identity.audit(
       user.userId,

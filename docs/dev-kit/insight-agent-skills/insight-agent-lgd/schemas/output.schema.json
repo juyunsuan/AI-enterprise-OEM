@@ -1,0 +1,1 @@
+{"type":"object","required":["coefficients","metrics","groups"],"properties":{"coefficients":{"type":"object"},"metrics":{"type":"object"},"groups":{"type":"array"}},"additionalProperties":true}

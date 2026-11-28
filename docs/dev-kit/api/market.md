@@ -12,8 +12,8 @@
 | `MarketBoard_demandDetail` | GET | `/enterprise/market/:domain/demands/:id` | 需求详情 | 读 | session(会话) | domain, id |  |  | data |
 | `MarketBoard_updateDemand` | PATCH | `/enterprise/market/:domain/demands/:id` | 修改需求 | 写 | session(会话) | domain, id |  |  | data |
 | `MarketBoard_demandMessages` | GET | `/enterprise/market/:domain/demands/:id/messages` | 需求留言 | 读 | session(会话) | domain, id |  |  | data |
-| `MarketBoard_marketplace` | GET | `/enterprise/market/:domain/marketplace` | 服务市集 | 读 | session(会话) | domain | province, city, cursor, pageSize |  | data |
-| `MarketBoard_marketplaceDetail` | GET | `/enterprise/market/:domain/marketplace/:id` | 服务市集详情 | 读 | session(会话) | domain, id |  |  | data |
+| `MarketBoard_marketplace` | GET | `/enterprise/market/:domain/marketplace` | 服务撮合 | 读 | session(会话) | domain | province, city, cursor, pageSize |  | data |
+| `MarketBoard_marketplaceDetail` | GET | `/enterprise/market/:domain/marketplace/:id` | 服务撮合详情 | 读 | session(会话) | domain, id |  |  | data |
 | `MarketBoard_services` | GET | `/enterprise/market/:domain/services` | 服务 | 读 | session(会话) | domain | province, city, subCategoryId, scope, cursor, pageSize |  | data |
 | `MarketBoard_createService` | POST | `/enterprise/market/:domain/services` | 新建服务 | 写 | session(会话) | domain |  |  | data |
 | `MarketBoard_removeService` | DELETE | `/enterprise/market/:domain/services/:id` | 删除服务 | 写 | session(会话) | domain, id |  |  | data |

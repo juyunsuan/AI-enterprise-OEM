@@ -69,7 +69,7 @@
   "hubSettingsNoApiKey": "No API key set",
   "hubSettingsApiKeyHint": "Add an API key to start chatting",
   "hubSettingsSignInAccount": "Scan to sign in, or add an API key",
-  "hubSettingsOrApiKey": "No DeepSeek account needed",
+  "hubSettingsOrApiKey": "Connect by QR to sync the API key",
   "hubPluginShare": "Share plugin",
   "hubPluginDetails": "Plugin details",
   "hubPluginFeatured": "Featured on dshfind",

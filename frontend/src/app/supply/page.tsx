@@ -18,6 +18,10 @@ import {
   ServicePublishTab,
   serviceMarketTab,
 } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { filterBoardTabs } from "@/lib/board-tabs";
 import { canPublishService } from "@/lib/provider-categories";
 import { useSession } from "@/lib/session";
@@ -31,25 +35,26 @@ import { ServiceTab } from "./_components/service-tab";
 import { StationTab } from "./_components/station-tab";
 
 /**
- * 「🛍️ 供销网络服务市集」在本页的页签键改为 publish：全站通用的 `services` 已被经营性栏目
+ * 「🛍️ 供销网络服务撮合」在本页的页签键改为 publish：全站通用的 `services` 已被经营性栏目
  * 「服务项目」（本地供销服务项目）占用，两个页签不能同键；文案与其余市集逐字一致
  * （2026-11-09 由「服务发布」改名，读公开池 + 我发布的服务）。
  */
 const SUPPLY_SERVICE_MARKET_TAB: HeroTab = {
-  ...serviceMarketTab("供销网络服务市集"),
+  ...serviceMarketTab("供销网络服务撮合"),
   key: "publish",
 };
 
 /**
  * 企业侧（需求方）：看签约服务商与可采购的资源——「商品管理 + 商品订货」并为一个栏目
  * 「服务项目 + 服务预约」并为一个栏目；费用科目不设栏目，其他费用由服务商在报价时自行填写。
- * 企业侧同样展示「供销网络服务市集」（2026-11-09）：市集全站可逛，但企业不能发布服务——
+ * 企业侧同样展示「供销网络服务撮合」（2026-11-09）：市集全站可逛，但企业不能发布服务——
  * 发布入口由 `ServicePublishTab` 按身份不渲染，后端 `assertPublishAllowed` 同口径拦截。
  */
 const ENTERPRISE_TABS: HeroTab[] = [
   { key: "goods", label: <><InboxOutlined aria-hidden /> 商品供应</> },
   { key: "purchase", label: <><ToolOutlined aria-hidden /> 服务采购</> },
   { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
+  digitalMarketTab("供销服务商城"),
   // 企业端：服务商库紧跟需求信息，市集排最后（2026-11-09 用户裁定，与营销服务端同序）
   { key: "providers", label: <><BankOutlined aria-hidden /> 服务商</> },
   SUPPLY_SERVICE_MARKET_TAB,
@@ -63,6 +68,7 @@ const PROVIDER_TABS: HeroTab[] = [
   { key: "orders", label: <><FileTextOutlined aria-hidden /> 商品订货</> },
   { key: "bookings", label: <><CalendarOutlined aria-hidden /> 服务预约</> },
   { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
+  digitalMarketTab("供销服务商城"),
 ];
 
 /** 企业侧合并栏目后，旧深链按业务含义归位（?tab=orders → 商品供应）。 */
@@ -179,7 +185,7 @@ export default function SupplyPage() {
   const demandTab = (
     <MarketDemandTab
       domain="SUPPLY"
-      label="供销网络"
+      label="供销服务商城"
       icon={<UnorderedListOutlined aria-hidden />}
       titlePlaceholder="例如：华东区连锁门店月度干货集采"
       descPlaceholder="品类与规格、数量、交付地点与验收要求等"
@@ -193,8 +199,8 @@ export default function SupplyPage() {
         title="供销网络"
         desc={
           enterpriseSide
-            ? `${PAGE_META["/supply"]?.description || ""}需求信息：把供销需求发布到平台供需匹配池并查看服务商回复（发布同步落本地台账并记平台内容 ID，列表读该台账）；供销网络服务市集：浏览全平台服务商已发布的服务（企业不能发布服务）`
-            : `${PAGE_META["/supply"]?.description || ""}需求信息${canPublish ? "与供销网络服务市集" : ""}：需求列表读本系统台账，发布同步到平台挂单并记回内容 ID`
+            ? `${PAGE_META["/supply"]?.description || ""}需求信息：把供销需求发布到平台供需匹配池并查看服务商回复（发布同步落本地台账并记平台内容 ID，列表读该台账）；供销网络服务撮合：浏览全平台服务商已发布的服务（企业不能发布服务）`
+            : `${PAGE_META["/supply"]?.description || ""}需求信息${canPublish ? "与供销网络服务撮合" : ""}：需求列表读本系统台账，发布同步到平台挂单并记回内容 ID`
         }
         tabs={visibleTabs}
         activeTab={tab}
@@ -203,7 +209,9 @@ export default function SupplyPage() {
       {workspace.isError ? <Notice variant="warn">{workspace.error.message} <Button onClick={() => {void workspace.refetch();}}>重试</Button></Notice> : null}
 
       {enterpriseSide ? (
-        tab === "goods" ? (
+        tab === "digital-market" ? (
+          <BoardDigitalMarketTab domain="SUPPLY" label="供销服务商城" />
+        ) : tab === "goods" ? (
           goodsSub === "orders" ? (
             <OrderTab
               stations={stations}
@@ -320,6 +328,8 @@ export default function SupplyPage() {
         />
       ) : tab === "requests" ? (
         demandTab
+      ) : tab === "digital-market" ? (
+        <BoardDigitalMarketTab domain="SUPPLY" label="供销服务商城" />
       ) : tab === "publish" ? (
         <ServicePublishTab domain="SUPPLY" pool />
       ) : (

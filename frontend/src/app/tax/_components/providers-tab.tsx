@@ -5,12 +5,66 @@ import { contractsApi } from "@/api/contracts";
 
 import { BankOutlined, FileProtectOutlined } from "@ant-design/icons";
 import { App, Button, Modal, Pagination, Space } from "antd";
-import { useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { serviceMarketApi } from "@/api/service-market";
+import { pointsApi } from "@/api/points";
 import { demandPagination } from "@/components/demand-columns";
 import { StaffApplyAction } from "@/components/staff-apply-action";
 import { EmptyState, Panel } from "@/components/ui/panel";
 
 import { TAX_SERVICES, type ContractRow, type TaxProviderApp } from "./common";
+
+const TAX_MARKET_CATEGORY_ID = "9db713ab-9ff9-69ed-0261-1bc976613451";
+
+/** 财税卡片价格：取该服务商在财税类目的最低在售价，无在售回退 3600 积分（￥360）。 */
+function TaxMarketPrice({ providerUserId }: { providerUserId: string }) {
+  const [rate, setRate] = useState(8);
+  const [minPoints, setMinPoints] = useState<number | null>(null);
+  useEffect(() => {
+    pointsApi
+      .settings()
+      .then((row) => {
+        if (row.rate > 0) setRate(row.rate);
+      })
+      .catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    serviceMarketApi
+      .products({
+        query: {
+          domain: "TAX",
+          categoryId: TAX_MARKET_CATEGORY_ID,
+          page: 1,
+          pageSize: 100,
+        },
+      })
+      .then((page) => {
+        if (!alive) return;
+        const rows = (page?.list ?? []).filter(
+          (row) => row.providerUserId === providerUserId && row.minPoints != null,
+        );
+        if (!rows.length) return;
+        const points = Math.min(...rows.map((row) => row.minPoints || 0));
+        if (points > 0) setMinPoints(points);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [providerUserId]);
+  const points = minPoints ?? Math.round(360 * rate);
+  const cny = Math.round((points / rate) * 100) / 100;
+  return (
+    <Link
+      className="text-12 muted"
+      href={`/service-market?domain=TAX&categoryId=${TAX_MARKET_CATEGORY_ID}`}
+    >
+      {points}积分（￥{cny}）起
+    </Link>
+  );
+}
 
 /** 签约状态：已签约 / 分类已签（财税一类目一机构）/ 待确认 / 可签约；个人主体只可浏览，不可发起签约。 */
 export function signBadge(
@@ -502,9 +556,7 @@ export function TaxProvidersTab({
                           category="TAX_FINANCE"
                           categoryLabel="企业财税"
                         />
-                        <span className="text-12 muted">
-                          参考价格 ¥360/年起
-                        </span>
+                        <TaxMarketPrice providerUserId={provider.userId} />
                       </Space>
                     </div>
                   </div>

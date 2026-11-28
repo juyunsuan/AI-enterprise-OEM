@@ -5,15 +5,16 @@ import 'package:dsh_app/state/account_state.dart';
 import 'package:dsh_app/state/onboarding_state.dart';
 import 'package:dsh_app/ui/account/account_page.dart';
 import 'package:dsh_app/ui/account/account_widgets.dart';
+import 'package:dsh_app/ui/awbot/awbot_scan_page.dart';
 import 'package:dsh_app/ui/common/app_sheet.dart';
 import 'package:dsh_app/ui/onboarding/api_key_page.dart';
 import 'package:dsh_app/ui/onboarding/connect_page.dart';
 import 'package:dsh_app/ui/theme/theme.dart';
-import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/fake_scanner.dart';
 import 'support.dart';
 
 Future<void> _settle(WidgetTester tester) async {
@@ -48,78 +49,39 @@ void main() {
       done = 0;
     });
 
-    testWidgets('account sign-in is the primary choice; cancel returns to it', (tester) async {
+    testWidgets('the AIPDD ways in: scan, API key, other providers, later', (tester) async {
       await pumpConnect(tester);
-      expect(find.widgetWithText(FilledButton, '用 DeepSeek 账号登录'), findsOneWidget);
+      expect(find.text('连接 AIPDD'), findsOneWidget);
+      expect(find.text('登录 AIPDD 账号即可开始，无需 API Key'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, '扫码登录 AIPDD 账号'), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, '使用 API Key'), findsOneWidget);
       expect(find.text('稍后设置'), findsOneWidget);
-
-      await tester.tap(find.text('用 DeepSeek 账号登录'));
-      await _settle(tester);
-      expect(api.calls, contains('startSignIn:web'));
-      expect(find.text('正在准备登录'), findsOneWidget);
-
-      api.emit(signedOutView(attempt: attempt(SignInPhase.waitingBrowser)));
-      await _settle(tester);
-      expect(find.text('在浏览器中完成登录'), findsOneWidget);
-      expect(browser.opened.single.queryParameters['theme'], 'light');
-      expect(find.text('重新打开登录页'), findsOneWidget);
-
-      await tester.tap(find.text('取消登录'));
-      await _settle(tester);
-      expect(api.calls, contains('cancelSignIn:att-1'));
-      expect(find.text('连接 DeepSeek'), findsOneWidget);
-      expect(find.text('登录没有完成'), findsNothing, reason: 'cancelling is not an error');
-      expect(done, 0);
+      expect(api.calls.where((c) => c.startsWith('startSignIn')), isEmpty);
     });
 
-    testWidgets('success shows a short confirmation, then continues and stops asking', (tester) async {
+    testWidgets('扫码登录 opens the scanner; coming back empty-handed keeps the step', (tester) async {
+      useFakeScanner();
       await pumpConnect(tester);
-      await tester.tap(find.text('用 DeepSeek 账号登录'));
+      await tester.tap(find.widgetWithText(FilledButton, '扫码登录 AIPDD 账号'));
       await _settle(tester);
-      api.emit(signedOutView(attempt: attempt(SignInPhase.waitingBrowser)));
-      await _settle(tester);
-      api.emit(signedInView(attempt: attempt(SignInPhase.succeeded)));
-      await _settle(tester);
+      expect(find.byType(AWBotScanPage), findsOneWidget);
 
-      expect(find.text('登录成功'), findsOneWidget);
-      expect(find.text('欢迎，雾蓝'), findsOneWidget);
+      Navigator.of(tester.element(find.byType(AWBotScanPage))).pop();
+      await _settle(tester);
+      expect(find.text('连接 AIPDD'), findsOneWidget);
       expect(done, 0);
-      await tester.pump(const Duration(seconds: 1));
+      expect(_containerOf(tester, ConnectPage).read(onboardingPrefsProvider).keySkipped, isFalse);
+    });
+
+    testWidgets('a paired code finishes the step and stops asking', (tester) async {
+      useFakeScanner();
+      await pumpConnect(tester);
+      await tester.tap(find.widgetWithText(FilledButton, '扫码登录 AIPDD 账号'));
+      await _settle(tester);
+      Navigator.of(tester.element(find.byType(AWBotScanPage))).pop(true);
+      await _settle(tester);
       expect(done, 1);
       expect(_containerOf(tester, ConnectPage).read(onboardingPrefsProvider).keySkipped, isTrue);
-      expect(api.calls, contains('initializeDefaultModel'));
-    });
-
-    testWidgets('a failure is explained inline and can be dismissed', (tester) async {
-      api.onStart = () async => throw const DshRemoteException('gateway/internal', 'account: no-response');
-      await pumpConnect(tester);
-      await tester.tap(find.text('用 DeepSeek 账号登录'));
-      await _settle(tester);
-      expect(find.text('连不上 DeepSeek'), findsOneWidget);
-      expect(find.text('检查手机网络后重试'), findsOneWidget);
-
-      await tester.tap(find.byTooltip('关闭'));
-      await _settle(tester);
-      expect(find.text('连不上 DeepSeek'), findsNothing);
-    });
-
-    testWidgets('returning without a result offers to reopen the page', (tester) async {
-      await pumpConnect(tester);
-      await tester.tap(find.text('用 DeepSeek 账号登录'));
-      await _settle(tester);
-      api.emit(signedOutView(attempt: attempt(SignInPhase.waitingBrowser)));
-      await _settle(tester);
-
-      _containerOf(tester, ConnectPage).read(accountProvider.notifier).noteAppResumed();
-      await tester.pump(const Duration(seconds: 2));
-      await _settle(tester);
-      expect(find.text('还没收到登录结果'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, '重新打开登录页'));
-      await _settle(tester);
-      expect(browser.opened, hasLength(2));
-      await tester.tap(find.text('取消登录'));
-      await _settle(tester);
     });
 
     testWidgets('"使用 API Key" keeps the key path, with a way back', (tester) async {
@@ -132,7 +94,7 @@ void main() {
       await tester.tap(find.byTooltip('返回'));
       await _settle(tester);
       expect(find.byType(ApiKeyPage), findsNothing);
-      expect(find.text('用 DeepSeek 账号登录'), findsOneWidget);
+      expect(find.text('扫码登录 AIPDD 账号'), findsOneWidget);
 
       await tester.tap(find.text('使用 API Key'));
       await _settle(tester);
@@ -151,20 +113,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await _settle(tester);
       expect(find.byType(ApiKeyPage), findsNothing);
-      expect(find.text('连接 DeepSeek'), findsOneWidget);
-      expect(done, 0);
-    });
-
-    testWidgets('system back cancels a pending browser sign-in', (tester) async {
-      await pumpConnect(tester);
-      await tester.tap(find.text('用 DeepSeek 账号登录'));
-      await _settle(tester);
-      api.emit(signedOutView(attempt: attempt(SignInPhase.waitingBrowser)));
-      await _settle(tester);
-      await tester.binding.handlePopRoute();
-      await _settle(tester);
-      expect(api.calls, contains('cancelSignIn:att-1'));
-      expect(find.text('连接 DeepSeek'), findsOneWidget);
+      expect(find.text('连接 AIPDD'), findsOneWidget);
       expect(done, 0);
     });
 

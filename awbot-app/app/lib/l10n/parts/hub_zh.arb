@@ -69,7 +69,7 @@
   "hubSettingsNoApiKey": "未设置 API Key",
   "hubSettingsApiKeyHint": "填写 Key 后即可对话",
   "hubSettingsSignInAccount": "扫码登录平台，或填写 API Key",
-  "hubSettingsOrApiKey": "无需 DeepSeek 账号",
+  "hubSettingsOrApiKey": "扫码连接同步 API Key",
   "hubPluginShare": "分享插件",
   "hubPluginDetails": "插件详情",
   "hubPluginFeatured": "dshfind 推荐",

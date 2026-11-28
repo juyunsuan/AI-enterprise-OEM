@@ -29,6 +29,7 @@ import { LivecodeAdminTab } from "../_components/livecode-admin-tab";
 import { VideoTemplateAdminTab } from "../_components/video-template-admin-tab";
 import { PointsTab } from "../_components/points-tab";
 import { ServicePackagesTab } from "../_components/service-packages-tab";
+import { ServiceMarketAdminTab } from "../_components/service-market-tab";
 import { ModelPlazaAdminTab } from "../_components/model-plaza-admin-tab";
 import { HardwareAdminTab } from "../_components/hardware-admin-tab";
 import { WechatMpTab } from "../_components/wechat-mp-tab";
@@ -97,6 +98,7 @@ export default function AdminSectionPage() {
       {section === "video-templates" ? <VideoTemplateAdminTab /> : null}
       {section === "points" ? <PointsTab /> : null}
       {section === "service-packages" ? <ServicePackagesTab /> : null}
+      {section === "service-market" ? <ServiceMarketAdminTab /> : null}
       {section === "model-plaza" ? <ModelPlazaAdminTab /> : null}
       {section === "hardware" ? <HardwareAdminTab /> : null}
       {section === "features" ? <FeaturesTab /> : null}

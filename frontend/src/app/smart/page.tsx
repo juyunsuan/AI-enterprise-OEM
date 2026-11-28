@@ -17,6 +17,10 @@ import {
   ServicePublishTab,
   serviceMarketTab,
 } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { type HeroTab } from "@/components/ui/panel";
 import { filterBoardTabs } from "@/lib/board-tabs";
 import { isProviderAccount } from "@/lib/can-work-on";
@@ -91,8 +95,9 @@ export default function SmartServicePage() {
   const tabs: HeroTab[] = [
     { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
     // 资源库页签恒排末尾（全站口径）：没有代理人库时，服务商库放最后
+    digitalMarketTab("IT服务商城"),
     { key: "providers", label: <><TagOutlined aria-hidden /> IT服务商</> },
-    serviceMarketTab("IT服务市集"),
+    serviceMarketTab("IT服务撮合"),
   ];
   // 站点级「业务服务板块页签显隐」：被隐藏的页签不渲染，命中当前页签则回退到第一个可见页签。
   const visibleTabs = filterBoardTabs("smart", tabs, hiddenBoardTabs);
@@ -134,6 +139,7 @@ export default function SmartServicePage() {
       board={board}
       toDemand={toDemand}
       serviceTab={<ServicePublishTab domain="SMART" pool />}
+      digitalMarketTab={<BoardDigitalMarketTab domain="SMART" label="IT服务商城" />}
       providersTab={
         <ProviderDirectoryTab
           serviceType="SMART_SERVICE"

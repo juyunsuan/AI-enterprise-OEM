@@ -141,6 +141,52 @@ export class PointsService {
   }
 
   /**
+   * 事务内入账：与业务状态变更同事务提交（服务市集收益入账）。
+   * 调用前需确保账户存在（`summary`/`debit` 已创建）。
+   */
+  async creditTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    type: CreditType,
+    amount: number,
+    input: LedgerInput = {},
+  ) {
+    const value = Number(amount.toFixed(4));
+    if (!(value > 0)) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, '入账积分必须为正数');
+    }
+    const totalField =
+      type === 'RECHARGE' || type === 'RECHARGE_BONUS'
+        ? 'totalRechargeAmount'
+        : 'totalEarnAmount';
+    const account = await tx.pointAccount.update({
+      where: { userId },
+      data: {
+        balanceAmount: { increment: value },
+        [totalField]: { increment: value },
+      },
+    });
+    const txRow = await tx.pointTransaction.create({
+      data: {
+        userId,
+        type,
+        scene: input.scene || '',
+        amount: value,
+        balanceAmount: account.balanceAmount,
+        counterparty: input.counterparty || '',
+        refType: input.refType || '',
+        refId: input.refId || '',
+        operator: input.operator || '',
+        remark: (input.remark || '').slice(0, 500),
+        ...(input.idempotencyKey
+          ? { idempotencyKey: input.idempotencyKey }
+          : {}),
+      },
+    });
+    return { balance: toNum(account.balanceAmount), txId: txRow.id };
+  }
+
+  /**
    * 退款入账：由业务事务传入 tx，余额增加与业务状态变更同事务提交。
    * 退款冲减「累计消费」而非计入「累计赚取」，保证累计消费是净支出。
    * 调用前需确保账户存在（下单扣费时已创建）。
@@ -177,6 +223,160 @@ export class PointsService {
       },
     });
     return { balance: toNum(account.balanceAmount), txId: txRow.id };
+  }
+
+  /**
+   * 充值退款冲回：余额减少、累计充值同步冲减，写负数 REFUND 流水。
+   * 与消费退款（refundTx，正数 REFUND）区分：这里是「钱退出去了，把当初送的积分扣回来」。
+   * 幂等键由退款单号派生；`allowNegative=false` 时余额不足整笔拒绝，
+   * `true` 时允许余额为负并置欠费（钱已退，不能因为积分不足让账悬空）。
+   */
+  async rechargeRefund(
+    userId: string,
+    input: {
+      principal: number;
+      bonus?: number;
+      allowNegative: boolean;
+      refId: string;
+      principalKey: string;
+      bonusKey: string;
+      operator?: string;
+      remark?: string;
+    },
+  ) {
+    const principal = Number(input.principal.toFixed(4));
+    const bonus = Number((input.bonus ?? 0).toFixed(4));
+    if (principal < 0 || bonus < 0) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, '冲回积分不能为负数');
+    }
+    await this.ensureAccount(userId);
+    if (principal + bonus <= 0) {
+      const account = await this.ensureAccount(userId);
+      return {
+        applied: false,
+        principalApplied: false,
+        bonusApplied: false,
+        balance: toNum(account.balanceAmount),
+      };
+    }
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.pointTransaction.findMany({
+          where: {
+            idempotencyKey: { in: [input.principalKey, input.bonusKey] },
+          },
+          select: { idempotencyKey: true },
+        });
+        const appliedKeys = new Set(
+          existing.map((row) => row.idempotencyKey || ''),
+        );
+        const principalToApply = appliedKeys.has(input.principalKey)
+          ? 0
+          : principal;
+        const bonusToApply = appliedKeys.has(input.bonusKey) ? 0 : bonus;
+        const total = principalToApply + bonusToApply;
+        const account = await tx.pointAccount.findUnique({
+          where: { userId },
+        });
+        if (!account) {
+          throw new BusinessException(
+            ErrorCode.INTERNAL_ERROR,
+            '积分账户不存在',
+          );
+        }
+        if (total <= 0) {
+          return {
+            applied: false,
+            principalApplied: false,
+            bonusApplied: false,
+            balance: toNum(account.balanceAmount),
+          };
+        }
+        const before = toNum(account.balanceAmount);
+        if (!input.allowNegative && before < total) {
+          throw new BusinessException(ErrorCode.POINTS_INSUFFICIENT);
+        }
+        const newTotalRecharge = Math.max(
+          0,
+          toNum(account.totalRechargeAmount) - total,
+        );
+        if (input.allowNegative) {
+          await tx.pointAccount.update({
+            where: { userId },
+            data: {
+              balanceAmount: { decrement: total },
+              totalRechargeAmount: newTotalRecharge,
+            },
+          });
+        } else {
+          const res = await tx.pointAccount.updateMany({
+            where: { userId, balanceAmount: { gte: total } },
+            data: {
+              balanceAmount: { decrement: total },
+              totalRechargeAmount: newTotalRecharge,
+            },
+          });
+          if (res.count === 0) {
+            throw new BusinessException(ErrorCode.POINTS_INSUFFICIENT);
+          }
+        }
+        const updated = await tx.pointAccount.findUnique({
+          where: { userId },
+        });
+        const after = toNum(updated!.balanceAmount);
+        if (after < 0) {
+          await tx.pointAccount.update({
+            where: { userId },
+            data: { status: 'ARREARS', arrearsSince: new Date() },
+          });
+        }
+        const base = {
+          userId,
+          type: 'REFUND',
+          scene: 'recharge_refund',
+          refType: 'recharge_refund',
+          refId: input.refId,
+          operator: input.operator || '',
+          remark: (input.remark || '').slice(0, 500),
+        };
+        if (principalToApply > 0) {
+          await tx.pointTransaction.create({
+            data: {
+              ...base,
+              amount: -principalToApply,
+              balanceAmount: after + bonusToApply,
+              idempotencyKey: input.principalKey,
+            },
+          });
+        }
+        if (bonusToApply > 0) {
+          await tx.pointTransaction.create({
+            data: {
+              ...base,
+              amount: -bonusToApply,
+              balanceAmount: after,
+              idempotencyKey: input.bonusKey,
+            },
+          });
+        }
+        return {
+          applied: true,
+          principalApplied: principalToApply > 0,
+          bonusApplied: bonusToApply > 0,
+          balance: after,
+        };
+      });
+    } catch (error) {
+      // 并发重复冲回：唯一键让整笔事务回滚，按「已处理」返回余额。
+      if (!isUniqueViolation(error)) throw error;
+      const account = await this.ensureAccount(userId);
+      return {
+        applied: false,
+        principalApplied: false,
+        bonusApplied: false,
+        balance: toNum(account.balanceAmount),
+      };
+    }
   }
 
   /**

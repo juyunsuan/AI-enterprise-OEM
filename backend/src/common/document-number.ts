@@ -87,6 +87,11 @@ const sources: Record<string, { table: string; column: string }> = {
     table: 'recharge_orders',
     column: 'order_no',
   },
+  // 积分充值退款单：号段 RFYYYYMMDD-0001，按订单可多次部分退，每次独立退款单号。
+  RF: {
+    table: 'recharge_refunds',
+    column: 'refund_no',
+  },
   // 官方服务套餐订单（积分直购）：号段 SPYYYYMMDD-0001，与计费单据体系同一套原子取号。
   SP: {
     table: 'service_package_orders',
@@ -96,6 +101,27 @@ const sources: Record<string, { table: string; column: string }> = {
   CD: {
     table: 'point_card_orders',
     column: 'order_no',
+  },
+  // 服务市集：商品 SV、订单 SM、结算 SD、提现 SW、售后 SF。
+  SV: {
+    table: 'service_market_products',
+    column: 'product_no',
+  },
+  SM: {
+    table: 'service_market_orders',
+    column: 'order_no',
+  },
+  SD: {
+    table: 'service_market_settlements',
+    column: 'settlement_no',
+  },
+  SW: {
+    table: 'service_market_withdrawals',
+    column: 'withdrawal_no',
+  },
+  SF: {
+    table: 'service_market_after_sales',
+    column: 'after_sale_no',
   },
 };
 /** UTC day format is retained from the existing numbering rule. Gaps are permitted; duplicates are not. */

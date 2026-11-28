@@ -1,0 +1,1 @@
+{"type":"object","required":["samples","features","label"],"properties":{"samples":{"type":"array"},"features":{"type":"array"},"label":{"type":"string"}},"additionalProperties":true}

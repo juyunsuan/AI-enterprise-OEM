@@ -1,8 +1,8 @@
 // First run on this phone sets up while the runtime unpacks
 // (docs/design/onboarding-parallel-setup.md): 本机 starts the unpack once and
-// moves on; 外观 and 连接 DeepSeek follow with the unpack in a capsule; done
-// early waits on its own page; a sign-in waits for the runtime; failures,
-// resuming after the app went away, and the remote way.
+// moves on; 外观 and 连接 AIPDD follow with the unpack in a capsule; done
+// early waits on its own page; the account way scans, so it never waits;
+// failures, resuming after the app went away, and the remote way.
 
 import 'package:dsh_app/performance/performance_state.dart';
 import 'package:dsh_app/runtime/runtime_bridge.dart';
@@ -11,6 +11,7 @@ import 'package:dsh_app/state/appearance_state.dart';
 import 'package:dsh_app/state/hosts_state.dart';
 import 'package:dsh_app/state/onboarding_state.dart';
 import 'package:dsh_app/state/settings_state.dart';
+import 'package:dsh_app/ui/awbot/awbot_scan_page.dart';
 import 'package:dsh_app/ui/onboarding/access_step.dart';
 import 'package:dsh_app/ui/onboarding/appearance_step.dart';
 import 'package:dsh_app/ui/onboarding/connect_page.dart';
@@ -24,6 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../performance/support.dart';
+import '../support/fake_scanner.dart';
 import 'local_optional_support.dart';
 import 'parallel_setup_support.dart';
 
@@ -219,7 +221,7 @@ void main() {
       expect(tester.getRect(find.byKey(const ValueKey('setup-capsule-slot'))), slot);
       expect(tester.getRect(find.widgetWithText(FilledButton, '继续')), button);
 
-      // On to 连接 DeepSeek: it starts the account engine; 稍后设置 goes home.
+      // On to 连接 AIPDD: it starts the account engine; 稍后设置 goes home.
       await pastAppearance(tester);
       expect(rig.engineStarts, [1]);
       await tester.tap(find.widgetWithText(TextButton, '稍后设置'));
@@ -241,94 +243,26 @@ void main() {
     });
   });
 
-  group('signing in while it unpacks', () {
-    testWidgets('waits for the runtime, then signs in by itself', (tester) async {
+  group('the account way while it unpacks', () {
+    testWidgets('扫码登录 opens the scanner at once and comes back', (tester) async {
+      useFakeScanner();
       final rig = await pumpGate(tester);
       await chooseThisPhone(tester);
       rig.runtime.unpack(0.5);
       await pastAppearance(tester);
 
-      await tester.tap(find.widgetWithText(FilledButton, '用 DeepSeek 账号登录'));
+      // The account way is a scan, so the unpack is no blocker: no waiting page.
+      expect(find.widgetWithText(FilledButton, '扫码登录 AIPDD 账号'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '扫码登录 AIPDD 账号'));
       await frames(tester);
-      expect(find.text('就绪后自动打开 DeepSeek 登录'), findsOneWidget);
-      // The page is the progress: no capsule under it.
-      expect(find.byKey(_capsule), findsNothing);
-      expect(rig.account.signIns, isEmpty);
-
-      rig.runtime.unpack(0.8);
-      await frames(tester, 2);
-      expect(rig.account.signIns, isEmpty);
-      rig.runtime.finish();
-      await frames(tester, 3);
-      expect(rig.account.signIns, hasLength(1));
-      expect(rig.runtime.calls, contains('start'));
-    });
-
-    testWidgets('ready while the app is away: the sign-in opens once the person is back', (tester) async {
-      addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
-      final rig = await pumpGate(tester);
-      await chooseThisPhone(tester);
-      rig.runtime.unpack(0.5);
-      await pastAppearance(tester);
-      await tester.tap(find.widgetWithText(FilledButton, '用 DeepSeek 账号登录'));
-      await frames(tester);
-
-      for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      rig.runtime.finish();
-      await frames(tester, 3);
-      // No browser behind the person's back; the engine still gets going.
-      expect(rig.account.signIns, isEmpty);
-      expect(rig.runtime.calls, contains('start'));
-
-      for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      await frames(tester, 3);
-      expect(rig.account.signIns, hasLength(1));
+      expect(find.byType(AWBotScanPage), findsOneWidget);
       expect(find.text('就绪后自动打开 DeepSeek 登录'), findsNothing);
-    });
-
-    testWidgets('取消 goes back to the ways in; back does too', (tester) async {
-      final rig = await pumpGate(tester);
-      await chooseThisPhone(tester);
-      rig.runtime.unpack(0.5);
-      await pastAppearance(tester);
-
-      await tester.tap(find.widgetWithText(FilledButton, '用 DeepSeek 账号登录'));
-      await frames(tester);
-      await tester.tap(find.widgetWithText(OutlinedButton, '取消'));
-      await frames(tester);
-      expect(find.text('就绪后自动打开 DeepSeek 登录'), findsNothing);
-      expect(find.widgetWithText(OutlinedButton, '使用 API Key'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(FilledButton, '用 DeepSeek 账号登录'));
-      await frames(tester);
-      await tester.binding.handlePopRoute();
-      await frames(tester);
-      expect(find.text('就绪后自动打开 DeepSeek 登录'), findsNothing);
-
-      // Cancelled: the unpack finishing later starts no sign-in.
-      rig.runtime.finish();
-      await frames(tester, 3);
       expect(rig.account.signIns, isEmpty);
-    });
 
-    testWidgets('a failed unpack drops the wait and shows what to do', (tester) async {
-      final rig = await pumpGate(tester);
-      await chooseThisPhone(tester);
-      rig.runtime.unpack(0.5);
-      await pastAppearance(tester);
-      await tester.tap(find.widgetWithText(FilledButton, '用 DeepSeek 账号登录'));
+      Navigator.of(tester.element(find.byType(AWBotScanPage))).pop();
       await frames(tester);
-
-      rig.runtime.fail();
-      await frames(tester, 8);
-      expect(find.text('就绪后自动打开 DeepSeek 登录'), findsNothing);
-      expect(find.byKey(const ValueKey('setup-status-sheet')), findsOneWidget);
-      expect(find.text('存储空间不足：需要约 862 MB，当前可用 600 MB'), findsOneWidget);
-      expect(rig.account.signIns, isEmpty);
+      expect(find.byType(ConnectPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -480,7 +414,7 @@ void main() {
       expect(rig.prefs.setupStep, isNull);
     });
 
-    testWidgets('installed without a key: just 连接 DeepSeek, step 2 of 2, no capsule', (tester) async {
+    testWidgets('installed without a key: just 连接 AIPDD, step 2 of 2, no capsule', (tester) async {
       await pumpGate(tester, runtime: const LocalRuntimeState(loaded: true, status: stoppedStatus));
       expect(find.byType(ConnectPage), findsOneWidget);
       expect(find.bySemanticsLabel('第 2 步，共 2 步'), findsOneWidget);

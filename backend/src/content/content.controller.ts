@@ -24,6 +24,7 @@ import { ContentJobService } from './content-job.service';
 import { CanvasProjectService, type CanvasRunBody } from './canvas.service';
 import { DigitalAssetService } from './digital-asset.service';
 import { AssetShareService } from './asset-share.service';
+import { AssetFolderService } from './asset-folder.service';
 import type { SystemAssetService } from '../system-asset/system-asset.service';
 
 /** 允许上传的素材类型：图片 / 视频 / 音频 / 文本（模型网关都要 URL，这里只做中转）。 */
@@ -56,6 +57,7 @@ export class ContentController {
     private readonly schedules: ContentAgentScheduleService,
     private readonly assistants: ContentAgentAssistantService,
     private readonly assetShares: AssetShareService,
+    private readonly folders: AssetFolderService,
     private readonly agentConnectors: ContentAgentConnectorService,
     private readonly agentSkills: ContentAgentSkillService,
     private readonly canvases: CanvasProjectService,
@@ -587,6 +589,60 @@ export class ContentController {
 
   async unshareAsset(user: CurrentUser, id: string) {
     return ok(await this.assetShares.unshare(user, id));
+  }
+
+  // ---------- 虚拟文件夹（数字资产分组与分享） ----------
+
+  async assetFolders(user: CurrentUser, query: Record<string, unknown>) {
+    return ok(await this.folders.list(user, query));
+  }
+
+  async sharedAssetFolders(user: CurrentUser) {
+    return ok(await this.folders.shared(user));
+  }
+
+  async assetFolderTargets(user: CurrentUser) {
+    return ok(await this.folders.targets(user));
+  }
+
+  async createAssetFolder(user: CurrentUser, body: Record<string, unknown>) {
+    return ok(await this.folders.create(user, body));
+  }
+
+  async updateAssetFolder(
+    user: CurrentUser,
+    id: string,
+    body: Record<string, unknown>,
+  ) {
+    return ok(await this.folders.update(user, id, body));
+  }
+
+  async deleteAssetFolder(user: CurrentUser, id: string) {
+    return ok(await this.folders.remove(user, id));
+  }
+
+  async assetFolderDetail(user: CurrentUser, id: string) {
+    return ok(await this.folders.detail(user, id));
+  }
+
+  async addAssetFolderItems(
+    user: CurrentUser,
+    id: string,
+    body: Record<string, unknown>,
+  ) {
+    return ok(await this.folders.addItems(user, id, body));
+  }
+
+  async removeAssetFolderItem(user: CurrentUser, id: string, assetId: string) {
+    return ok(await this.folders.removeItem(user, id, assetId));
+  }
+
+  async saveAssetFolderGrants(
+    user: CurrentUser,
+    id: string,
+    body: Record<string, unknown>,
+  ) {
+    return ok(await this.folders.saveGrants(user, id, body));
   }
 
   async streamAgent(

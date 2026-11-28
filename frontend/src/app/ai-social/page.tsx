@@ -136,11 +136,11 @@ export default function AiSocialPage() {
       entry.error.code === ErrorCode.FEATURE_CLOSED.code;
     return (
       <>
-        <PageHero title="AI社交" desc={DESC} />
-        <Panel title="AI社交">
+        <PageHero title="商业社交" desc={DESC} />
+        <Panel title="商业社交">
           <Result
             status={closed ? "info" : "warning"}
-            title={closed ? "该功能暂未开放" : "AI社交暂时不可用"}
+            title={closed ? "该功能暂未开放" : "商业社交暂时不可用"}
             subTitle={
               closed
                 ? "平台管理员已关闭该入口，请联系管理员开启后再试。"
@@ -155,8 +155,8 @@ export default function AiSocialPage() {
   if (entry.isPending || !me) {
     return (
       <>
-        <PageHero title="AI社交" desc={DESC} />
-        <Panel title="AI社交">
+        <PageHero title="商业社交" desc={DESC} />
+        <Panel title="商业社交">
           <div style={{ display: "grid", placeItems: "center", minHeight: 220 }}>
             <Spin />
           </div>
@@ -168,11 +168,11 @@ export default function AiSocialPage() {
   if (!data) {
     return (
       <>
-        <PageHero title="AI社交" desc={DESC} />
-        <Panel title="AI社交">
+        <PageHero title="商业社交" desc={DESC} />
+        <Panel title="商业社交">
           <Result
             status="warning"
-            title="AI社交暂时不可用"
+            title="商业社交暂时不可用"
             subTitle="没有取到入口配置，请稍后重试或联系平台管理员。"
           />
         </Panel>
@@ -184,7 +184,7 @@ export default function AiSocialPage() {
     const inactive = data.state === "KEY_INACTIVE";
     return (
       <>
-        <PageHero title="AI社交" desc={DESC} />
+        <PageHero title="商业社交" desc={DESC} />
         <Panel title="准入校验">
           <Result
             status="warning"
@@ -194,7 +194,7 @@ export default function AiSocialPage() {
             subTitle={
               inactive
                 ? "请到「模型服务 → API Key 管理」重新绑定一把可用的 AIPDD API Key。"
-                : "AI社交使用你的 AIPDD API Key 作为身份与授权凭据，绑定后即可进入。"
+                : "商业社交使用你的 AIPDD API Key 作为身份与授权凭据，绑定后即可进入。"
             }
             extra={
               <Link href="/developer/keys">
@@ -212,7 +212,7 @@ export default function AiSocialPage() {
   if (!data.links.length) {
     return (
       <>
-        <PageHero title="AI社交" desc={DESC} />
+        <PageHero title="商业社交" desc={DESC} />
         <Panel title="入口配置">
           <Result
             status="warning"
@@ -235,7 +235,7 @@ export default function AiSocialPage() {
   return (
     <>
       <PageHero
-        title="AI社交"
+        title="商业社交"
         desc={`${DESC}${
           data.webMode === "aiworkin"
             ? "入口会在新窗口打开 AIworkin，如未登录请先用 AIPDD 账号登录。"

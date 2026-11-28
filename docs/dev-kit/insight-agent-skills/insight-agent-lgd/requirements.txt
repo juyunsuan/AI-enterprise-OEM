@@ -1,0 +1,4 @@
+openlgd>=0.1.0
+scikit-learn>=1.5
+numpy>=1.26
+pandas>=2.2

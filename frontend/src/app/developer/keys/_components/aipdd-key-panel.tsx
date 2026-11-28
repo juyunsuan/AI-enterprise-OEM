@@ -9,7 +9,7 @@ import { fmtTime } from "@/lib/datetime";
 
 /** 面板说明（原独立页的页头描述，并入功能板块内） */
 const PANEL_NOTE =
-  "绑定 AIPDD 平台签发的 API Key（sk-），才能使用「同步发布到 AIworkin」「AI社交」「服务商数据同步」等上游能力；本地注册不绑定也全可用。一个账号可绑多把 Key：模型/计费使用最早绑定的可用 Key，AI社交通知会按每把 Key 所属账号分别拉取并合并。Key 经 AES-256-GCM 加密保存，界面与接口永不回显原文。";
+  "绑定 AIPDD 平台签发的 API Key（sk-），才能使用「同步发布到 AIworkin」「商业社交」「服务商数据同步」等上游能力；本地注册不绑定也全可用。一个账号可绑多把 Key：模型/计费使用最早绑定的可用 Key，商业社交通知会按每把 Key 所属账号分别拉取并合并。Key 经 AES-256-GCM 加密保存，界面与接口永不回显原文。";
 
 /**
  * AIPDD API Key 绑定（原「模型服务 → AIPDD Key 绑定」独立页，已并入「API Key 管理」）：
@@ -76,7 +76,7 @@ export function AipddKeyPanel() {
       okText: "确认解绑",
       cancelText: "取消",
       okButtonProps: { danger: true },
-      content: `解绑 ${masked} 后，使用这把 Key 的上游同步与 AI社交通知将停止（本地功能不受影响）。确定解绑吗？`,
+      content: `解绑 ${masked} 后，使用这把 Key 的上游同步与 商业社交通知将停止（本地功能不受影响）。确定解绑吗？`,
       onOk: async () => {
         try {
           await aipddKeyApi.unbind(keyId);

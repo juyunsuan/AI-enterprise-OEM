@@ -1,0 +1,1 @@
+{"type":"object","required":["samples","features","recovery"],"properties":{"samples":{"type":"array"},"features":{"type":"array"},"recovery":{"type":"string"}},"additionalProperties":true}

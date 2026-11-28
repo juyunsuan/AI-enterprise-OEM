@@ -22,6 +22,10 @@ import {
   serviceMarketTab,
 } from "@/components/service-publish-tab";
 import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
+import {
   type HeroTab,
 } from "@/components/ui/panel";
 import { filterBoardTabs } from "@/lib/board-tabs";
@@ -71,9 +75,10 @@ export default function MarketingPage() {
   const { hiddenBoardTabs } = useSiteBrand();
   const tabs: HeroTab[] = [
     { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
+    digitalMarketTab("营销服务商城"),
     // 资源库页签恒排末尾（全站口径）：达人建联 / GEO-AI引擎优化 / 潜客挖掘已迁至「工作台 → 营销工具」，独立站见「工作台 → 营销工具 → 国际独立站」
     { key: "providers", label: <><TagOutlined aria-hidden /> 营销服务商</> },
-    serviceMarketTab("营销服务市集"),
+    serviceMarketTab("营销服务撮合"),
   ];
   // 站点级「业务服务板块页签显隐」：被隐藏的页签不渲染，命中当前页签则回退到第一个可见页签。
   const visibleTabs = filterBoardTabs("marketing", tabs, hiddenBoardTabs);
@@ -144,6 +149,7 @@ export default function MarketingPage() {
       board={board}
       toDemand={toDemand}
       serviceTab={<ServicePublishTab domain="MARKETING" pool />}
+      digitalMarketTab={<BoardDigitalMarketTab domain="MARKETING" label="营销服务商城" />}
       providersTab={
         <ProviderDirectoryTab
           serviceType="MARKETING"

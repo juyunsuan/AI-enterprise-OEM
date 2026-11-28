@@ -170,6 +170,14 @@ El cliente de escritorio AWBotDSH puede usar tus **chats web con sesión iniciad
 | **Centro de aplicaciones** | Acceso unificado a las aplicaciones integradas y al mercado: la portada busca por palabra clave entre «las que construí / las construidas por mi empresa / las del mercado», y hay cuatro pestañas: creadas por la empresa, creadas por mí, en las que participo y mercado de aplicaciones. Las aplicaciones integradas se materializan en tablas multidimensionales y los miembros leen y escriben según su rol; el mercado es solo una presentación de lectura del catálogo público externo: este sitio no guarda las aplicaciones ni publica ni valora en nombre de nadie. |
 | **Sala de temas** | Publica debates temáticos internos de la empresa o públicos: los internos los participan los empleados de la propia organización y de los socios contratados / encargados, y los públicos están abiertos a todas las cuentas con sesión iniciada; quien inicia puede cerrar el tema (la IA resume todas las intervenciones y respuestas), volver a cerrarlo, cerrarlo a comentarios o eliminarlo; al intervenir se puede firmar como persona o como avatar digital. |
 
+- **Análisis inteligente — análisis de activos:** cinco herramientas nuevas: **Investigación de activos** (`/insight/asset-research`) y **Cartera y estrategia** (`/insight/portfolio`).
+- Además, **Cartera de crédito** (`/insight/credit`), **Modelización crediticia y financiación estructurada** (`/insight/credit-model`) y **Activos RWA en cadena** (`/insight/rwa`).
+- Una mesa de datos de activos compartida admite archivos XLSX / CSV / TSV con mapeo de campos por IA, vista previa tabular y validación por filas antes de importar; JSON queda disponible en modo avanzado.
+- Los registros de análisis se pueden exportar a XLSX / PPTX y registrar como activos digitales.
+- Las capacidades intensivas como qlib, Riskfolio, scorecard/toad, AbsBox, openLGD y OpenBB se ejecutan como habilidades de Agent en el entorno Python del propio usuario; la plataforma no las ejecuta por él, que usa sus canales o créditos de cómputo.
+- RWA solo permite observación de solo lectura y llamadas `eth_call` individuales: sin conexión de cartera, firmas ni transacciones.
+- El contenido es solo para investigación interna de riesgos y no constituye asesoramiento de inversión ni aprobación crediticia automática.
+
 ### 4. Servicios de negocio (11 líneas + mercado de oferta y demanda)
 
 Forma unificada: **biblioteca de recursos de proveedores** (listado → detalle → iniciar contratación) + **información de demandas / mercado de servicios** + **libro de negocio**.

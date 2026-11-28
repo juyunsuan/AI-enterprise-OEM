@@ -34,6 +34,10 @@ import {
   ServicePublishTab,
   serviceMarketTab,
 } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { AccountSetDetail } from "./_components/account-set-detail";
 import { BoardTab } from "./_components/board-tab";
 import {
@@ -69,7 +73,7 @@ export default function TaxPage() {
   const taxpayerType = String(enterprise?.taxpayerType || "");
   /** 个人主体：整页照常浏览（财税工具、服务商名录、需求信息），但「签约 / 申报 / 账套 / 发布需求」四类办理动作锁住。 */
   const personalUser = isEnterprise && !me?.identities.includes("PLATFORM_ADMIN") && isPersonalSubject(enterprise?.subjectType);
-  /** 「财税服务市集」＝服务商资质门控：该板块类目备案通过才出现本栏目（读公开池 + 我发布的服务）。 */
+  /** 「财税服务撮合」＝服务商资质门控：该板块类目备案通过才出现本栏目（读公开池 + 我发布的服务）。 */
   const canPublish = canPublishService(me, "TAX");
   const { hiddenBoardTabs } = useSiteBrand();
 
@@ -101,7 +105,7 @@ export default function TaxPage() {
     const view = new URLSearchParams(window.location.search).get("view");
     if (!view) return;
     if (isEnterprise) {
-      if (["tools", "providers", "board", "sets", "requests"].includes(view)) {
+      if (["tools", "providers", "board", "sets", "requests", "digital-market"].includes(view)) {
         setTab(view);
       }
     } else if (
@@ -111,6 +115,7 @@ export default function TaxPage() {
         "sets",
         "auto",
         "requests",
+        "digital-market",
         ...(canPublish ? ["services"] : []),
       ].includes(view)
     ) {
@@ -123,6 +128,7 @@ export default function TaxPage() {
     { key: "board", label: <><FileTextOutlined aria-hidden /> 报税工作台</> },
     { key: "sets", label: <><FolderOpenOutlined aria-hidden /> 账套管理</> },
     { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
+    digitalMarketTab("财税服务商城"),
     // 资源库页签恒排末尾（全站口径）：没有代理人库时，服务商库放最后
     { key: "providers", label: <><BankOutlined aria-hidden /> 财税服务商</> },
   ];
@@ -133,7 +139,8 @@ export default function TaxPage() {
     { key: "sets", label: <><FolderOpenOutlined aria-hidden /> 账套管理</>, count: setsQuery.data ? setTotal : undefined },
     { key: "auto", label: <><ThunderboltOutlined aria-hidden /> 自动化能力</> },
     { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
-    ...(canPublish ? [serviceMarketTab("财税服务市集")] : []),
+    digitalMarketTab("财税服务商城"),
+    ...(canPublish ? [serviceMarketTab("财税服务撮合")] : []),
   ];
 
   // 站点级「业务服务板块页签显隐」：被隐藏的页签不渲染；当前页签被隐藏时兜回第一个可见页签
@@ -152,7 +159,7 @@ export default function TaxPage() {
       ? "财税工具：服务包参考价格与自助工具；财税服务商：资源库浏览、查看资质并申请加入服务商；报税工作台：查看报税流程；需求信息：查看财税需求与服务商回复（签约、申报、账套、发布需求需以企业或个体工商户主体办理）"
       : "财税工具：服务包参考价格与自助工具；财税服务商：资源库浏览、查看资质并发起签约（一个企业只能与一家财税服务商签约）；报税工作台：提交材料，AI 分类分析后由服务商分税种提报；需求信息：把财税需求发布到平台供需匹配池并查看服务商回复（发布同步落本地台账并记平台内容 ID，列表读该台账）"
     : isProviderSide
-      ? "报税材料 · 申报计划 · 账套管理（AI 分类分析 · 分税种提报）· 需求信息与财税服务市集（需求读本地台账；服务市集读公开池 + 我发布的服务）"
+      ? "报税材料 · 申报计划 · 账套管理（AI 分类分析 · 分税种提报）· 需求信息与财税服务撮合（需求读本地台账；服务撮合读公开池 + 我发布的服务）"
       : "全平台财税监管：报税材料、申报计划与账套";
 
   const activeDecl = declId
@@ -171,7 +178,7 @@ export default function TaxPage() {
   const demandTab = (
     <MarketDemandTab
       domain="TAX"
-      label="财税服务"
+      label="财税服务商城"
       icon={<FileTextOutlined aria-hidden />}
       titlePlaceholder="例如：一般纳税人月度记账与申报"
       descPlaceholder="纳税人类型、账套现状、期望服务范围与交付要求等"
@@ -286,6 +293,8 @@ export default function TaxPage() {
           />
         ) : tab === "requests" ? (
           demandTab
+        ) : tab === "digital-market" ? (
+          <BoardDigitalMarketTab domain="TAX" label="财税服务商城" />
         ) : tab === "providers" ? (
           <TaxProvidersTab
             providers={providers}
@@ -313,6 +322,8 @@ export default function TaxPage() {
         )
       ) : manageView === "requests" ? (
         demandTab
+      ) : manageView === "digital-market" ? (
+        <BoardDigitalMarketTab domain="TAX" label="财税服务商城" />
       ) : manageView === "services" ? (
         <ServicePublishTab domain="TAX" platform />
       ) : (

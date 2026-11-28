@@ -394,6 +394,108 @@ export const contentShareTargetSchema = z.object({
 });
 export type ContentShareTarget = z.infer<typeof contentShareTargetSchema>;
 
+/** 虚拟文件夹：数字资产的分组与分享单位；不复制字节，一个资产可同时属于多个文件夹。 */
+export const contentAssetFolderSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  description: z.string().default(""),
+  itemCount: z.number().default(0),
+  /** 公开分享给互联网所有人（含未登录） */
+  publicEnabled: z.boolean().default(false),
+  publicSlug: z.string().default(""),
+  /** 指定成员可见数量 */
+  userShareCount: z.number().default(0),
+  /** 指定组织全员可见数量 */
+  orgShareCount: z.number().default(0),
+  /** 仅在按资产筛选时返回：该资产是否已在此文件夹里 */
+  contains: z.boolean().default(false),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ContentAssetFolder = z.infer<typeof contentAssetFolderSchema>;
+
+export const contentAssetFolderGrantUserSchema = z.object({
+  userId: z.string(),
+  name: z.string().default(""),
+});
+export const contentAssetFolderGrantOrgSchema = z.object({
+  orgType: z.enum(["ENTERPRISE", "PROVIDER"]),
+  orgUserId: z.string(),
+  name: z.string().default(""),
+});
+export const contentAssetFolderGrantsSchema = z.object({
+  users: z.array(contentAssetFolderGrantUserSchema),
+  orgs: z.array(contentAssetFolderGrantOrgSchema),
+});
+export type ContentAssetFolderGrants = z.infer<
+  typeof contentAssetFolderGrantsSchema
+>;
+
+export const contentAssetFolderDetailSchema = z.object({
+  folder: contentAssetFolderSchema,
+  canEdit: z.boolean(),
+  items: z.array(contentDigitalAssetSchema),
+  grants: contentAssetFolderGrantsSchema,
+});
+export type ContentAssetFolderDetail = z.infer<
+  typeof contentAssetFolderDetailSchema
+>;
+
+/** 共享给我的文件夹：来源为组织内指定成员、所在组织全员，或服务商城购买。 */
+export const contentSharedFolderSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  description: z.string().default(""),
+  ownerUserId: z.string(),
+  ownerName: z.string().default(""),
+  itemCount: z.number().default(0),
+  source: z.enum(["USER", "ORG", "PURCHASE"]),
+  orgType: z.enum(["ENTERPRISE", "PROVIDER"]).nullable().default(null),
+  orgName: z.string().default(""),
+  updatedAt: z.string(),
+});
+export type ContentSharedFolder = z.infer<typeof contentSharedFolderSchema>;
+
+/** 可整组织分享的目标：与本账号有生效服务/签约关系的企业或服务商。 */
+export const contentAssetFolderOrgTargetSchema = z.object({
+  orgType: z.enum(["ENTERPRISE", "PROVIDER"]),
+  orgUserId: z.string(),
+  name: z.string(),
+});
+export type ContentAssetFolderOrgTarget = z.infer<
+  typeof contentAssetFolderOrgTargetSchema
+>;
+
+export const contentAssetFolderTargetsSchema = z.object({
+  orgName: z.string().default(""),
+  users: z.array(contentShareTargetSchema),
+  orgs: z.array(contentAssetFolderOrgTargetSchema),
+});
+export type ContentAssetFolderTargets = z.infer<
+  typeof contentAssetFolderTargetsSchema
+>;
+
+/** 公开文件夹页（免登录）：只暴露展示所需字段，不含台账内部信息。 */
+export const contentPublicAssetFolderItemSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  type: z.string(),
+  url: z.string(),
+  previewUrl: z.string(),
+  fileSize: z.number(),
+  createdAt: z.string(),
+});
+export const contentPublicAssetFolderSchema = z.object({
+  name: z.string(),
+  description: z.string().default(""),
+  ownerName: z.string(),
+  items: z.array(contentPublicAssetFolderItemSchema),
+  updatedAt: z.string(),
+});
+export type ContentPublicAssetFolder = z.infer<
+  typeof contentPublicAssetFolderSchema
+>;
+
 export const contentConversationSchema = z.object({
   id: z.number(),
   title: z.string(),
@@ -2732,6 +2834,118 @@ export const ContentEndpoints = {
     query: emptyQuery,
     body: z.undefined(),
     response: envelope(z.object({ removed: z.boolean() })),
+  },
+  // ---------- 虚拟文件夹（数字资产分组与分享） ----------
+  /** 本账号的文件夹；带 assetId 时同时返回该资产是否已在各文件夹里。 */
+  Content_assetFolders: {
+    method: "get" as const,
+    path: "/enterprise/content/asset-folders",
+    params: z.object({}),
+    query: z
+      .object({ assetId: z.string().optional() })
+      .passthrough(),
+    body: z.undefined(),
+    response: envelope(z.array(contentAssetFolderSchema)),
+  },
+  /** 别人共享给我的文件夹（组织内指定成员或所在组织全员）。 */
+  Content_sharedAssetFolders: {
+    method: "get" as const,
+    path: "/enterprise/content/asset-folders/shared",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(z.array(contentSharedFolderSchema)),
+  },
+  /** 分享目标：本组织内成员（指定成员用）与关联企业/服务商（整组织用）。 */
+  Content_assetFolderTargets: {
+    method: "get" as const,
+    path: "/enterprise/content/asset-folders/targets",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(contentAssetFolderTargetsSchema),
+  },
+  Content_createAssetFolder: {
+    method: "post" as const,
+    path: "/enterprise/content/asset-folders",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.object({
+      name: z.string().trim().min(1).max(80),
+      description: z.string().max(300).default(""),
+    }),
+    response: envelope(contentAssetFolderSchema),
+  },
+  Content_updateAssetFolder: {
+    method: "put" as const,
+    path: "/enterprise/content/asset-folders/:id",
+    params: z.object({ id: z.string().min(1) }),
+    query: emptyQuery,
+    body: z.object({
+      name: z.string().trim().min(1).max(80).optional(),
+      description: z.string().max(300).optional(),
+    }),
+    response: envelope(contentAssetFolderSchema),
+  },
+  Content_deleteAssetFolder: {
+    method: "delete" as const,
+    path: "/enterprise/content/asset-folders/:id",
+    params: z.object({ id: z.string().min(1) }),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(z.object({ removed: z.boolean() })),
+  },
+  /** 文件夹详情：文件夹主人可编辑；被共享者可只读查看资产。 */
+  Content_assetFolderDetail: {
+    method: "get" as const,
+    path: "/enterprise/content/asset-folders/:id",
+    params: z.object({ id: z.string().min(1) }),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(contentAssetFolderDetailSchema),
+  },
+  /** 把本账号台账里的资产加入文件夹（可多选）。 */
+  Content_addAssetFolderItems: {
+    method: "post" as const,
+    path: "/enterprise/content/asset-folders/:id/items",
+    params: z.object({ id: z.string().min(1) }),
+    query: emptyQuery,
+    body: z.object({
+      assetIds: z.array(z.string().min(1)).min(1).max(200),
+    }),
+    response: envelope(z.object({ added: z.number() })),
+  },
+  Content_removeAssetFolderItem: {
+    method: "delete" as const,
+    path: "/enterprise/content/asset-folders/:id/items/:assetId",
+    params: z.object({ id: z.string().min(1), assetId: z.string().min(1) }),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(z.object({ removed: z.boolean() })),
+  },
+  /**
+   * 保存分享设置：公开开关 + 指定成员 + 指定组织，整体替换。
+   * 打开公开时自动生成不可猜测的链接标识；关闭后保留标识。
+   */
+  Content_saveAssetFolderGrants: {
+    method: "put" as const,
+    path: "/enterprise/content/asset-folders/:id/grants",
+    params: z.object({ id: z.string().min(1) }),
+    query: emptyQuery,
+    body: z.object({
+      publicEnabled: z.boolean().default(false),
+      userIds: z.array(z.string().min(1)).max(200).default([]),
+      orgs: z
+        .array(
+          z.object({
+            orgType: z.enum(["ENTERPRISE", "PROVIDER"]),
+            orgUserId: z.string().min(1),
+          }),
+        )
+        .max(50)
+        .default([]),
+    }),
+    response: envelope(contentAssetFolderSchema),
   },
 };
 

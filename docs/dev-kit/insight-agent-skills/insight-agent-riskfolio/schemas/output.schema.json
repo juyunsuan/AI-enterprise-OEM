@@ -1,0 +1,1 @@
+{"type":"object","required":["weights","frontier","riskContributions"],"properties":{"weights":{"type":"array"},"frontier":{"type":"array"},"riskContributions":{"type":"array"}},"additionalProperties":true}

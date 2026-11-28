@@ -60,7 +60,7 @@
   "engineAccountSigningIn": "登录中",
   "engineAccountSignedOut": "未登录",
   "engineAccountUsageFact": "用量从账号余额中扣除",
-  "engineAccountBrowserFact": "在浏览器中登录，密码不经过 DSH",
+  "engineAccountBrowserFact": "扫码登录，不需要密码",
   "engineAccountCredentialsFact": "登录凭据只保存在本机",
   "engineSubagentTitle": "子代理",
   "engineAgentLoopTitle": "Agent 循环",

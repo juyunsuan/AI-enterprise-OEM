@@ -11,6 +11,9 @@ import type { PointsSettingsService } from './points-settings.service';
 import type { PointsService } from './points.service';
 import type { PricingService } from './pricing.service';
 import type { RechargeService } from './recharge.service';
+import type { RechargeRefundService } from './recharge-refund.service';
+import type { PaymentReconciliationService } from './payment-reconciliation.service';
+import type { StripeWebhookService } from './stripe-webhook.service';
 import type { CardService } from './card.service';
 import type { AwcoinClient } from './awcoin.client';
 
@@ -20,6 +23,9 @@ export class PointsModule {
   readonly ledger: PointsService;
   readonly pricing: PricingService;
   readonly recharge: RechargeService;
+  readonly refund: RechargeRefundService;
+  readonly reconciliation: PaymentReconciliationService;
+  readonly stripeWebhook: StripeWebhookService;
   readonly card: CardService;
   readonly awcoin: AwcoinClient;
 
@@ -28,6 +34,9 @@ export class PointsModule {
     this.ledger = services.points.ledger;
     this.pricing = services.points.pricing;
     this.recharge = services.points.recharge;
+    this.refund = services.points.refund;
+    this.reconciliation = services.points.reconciliation;
+    this.stripeWebhook = services.points.stripeWebhook;
     this.card = services.gaps.card;
     this.awcoin = services.points.awcoin;
   }
@@ -55,6 +64,57 @@ function rangeOf(c: Context<ApiEnv>): { from?: Date; to?: Date } {
     return Number.isNaN(date.getTime()) ? undefined : date;
   };
   return { from: parse(c.req.query('from')), to: parse(c.req.query('to')) };
+}
+
+/** 充值页可见的币种目录：两种币种各自的汇率 / 最低金额 / 档位 / 渠道可用性。 */
+function currencyCatalog(cfg: {
+  rate: number;
+  rateUsd: number;
+  rechargeMinCents: number;
+  rechargeMinCentsUsd: number;
+  rechargeTiers: Array<{ cents: number; bonusPercent: number }>;
+  rechargeTiersUsd: Array<{ cents: number; bonusPercent: number }>;
+  wechatEnabled: boolean;
+  wechatConfigured: boolean;
+  stripeEnabled: boolean;
+  stripeConfigured: boolean;
+}) {
+  return [
+    {
+      code: 'CNY' as const,
+      symbol: '¥',
+      channel: 'WECHAT' as const,
+      rate: cfg.rate,
+      minCents: cfg.rechargeMinCents,
+      tiers: cfg.rechargeTiers,
+      available: cfg.wechatEnabled && cfg.wechatConfigured && cfg.rate > 0,
+    },
+    {
+      code: 'USD' as const,
+      symbol: '$',
+      channel: 'STRIPE' as const,
+      rate: cfg.rateUsd,
+      minCents: cfg.rechargeMinCentsUsd,
+      tiers: cfg.rechargeTiersUsd,
+      available: cfg.stripeEnabled && cfg.stripeConfigured && cfg.rateUsd > 0,
+    },
+  ];
+}
+
+function refundPolicy(cfg: {
+  refundEnabled: boolean;
+  refundWindowDays: number;
+  refundMaxPercent: number;
+  refundMinCents: number;
+  refundNeedReview: boolean;
+}) {
+  return {
+    enabled: cfg.refundEnabled,
+    windowDays: cfg.refundWindowDays,
+    maxPercent: cfg.refundMaxPercent,
+    minCents: cfg.refundMinCents,
+    needReview: cfg.refundNeedReview,
+  };
 }
 
 /**
@@ -110,6 +170,9 @@ export function registerPointsRoutes(
       transferEnabled: cfg.transferEnabled,
       transferMin: cfg.transferMin,
       transferFeePercent: cfg.transferFeePercent,
+      defaultCurrency: cfg.currency,
+      currencies: currencyCatalog(cfg),
+      refund: refundPolicy(cfg),
     });
   });
   /** AI 用量（§4.4）：本人各板块花了多少 token / 积分，与后台同一张用量事实。 */
@@ -145,7 +208,7 @@ export function registerPointsRoutes(
       .object({
         amountCents: z.number().int().positive().optional(),
         tierIndex: z.number().int().min(0).max(11).optional(),
-        channel: z.enum(['NATIVE', 'H5']).default('NATIVE'),
+        channel: z.enum(['NATIVE', 'H5', 'STRIPE']).default('NATIVE'),
       })
       .parse(await c.req.json());
     const clientIp =
@@ -167,6 +230,26 @@ export function registerPointsRoutes(
     const { page, size } = pageOf(c, 10);
     return json(c, await module.recharge.listOrders(userId, page, size));
   });
+  app.post('/enterprise/points/recharge/refund', async (c) => {
+    const userId = userOf(c).userId;
+    const body = z
+      .object({
+        orderNo: z.string().min(1).max(32),
+        amountMinor: z.number().int().positive().optional(),
+        reason: z.string().max(200).optional(),
+      })
+      .parse(await c.req.json());
+    return json(c, await module.refund.request(userId, body), '退款已提交');
+  });
+  app.get('/enterprise/points/recharge/refunds', async (c) => {
+    const userId = userOf(c).userId;
+    const { page, size } = pageOf(c, 10);
+    return json(c, await module.refund.listUser(userId, page, size));
+  });
+  app.get('/enterprise/points/recharge/refunds/:refundNo', async (c) => {
+    const userId = userOf(c).userId;
+    return json(c, await module.refund.query(userId, c.req.param('refundNo')));
+  });
 
   // ---------- 管理端「积分与充值」 ----------
   app.get('/enterprise/admin/points/settings', async (c) => {
@@ -174,12 +257,20 @@ export function registerPointsRoutes(
     return json(c, await module.settings.view());
   });
   app.put('/enterprise/admin/points/settings', async (c) => {
-    requireAdmin(userOf(c));
+    const admin = userOf(c);
+    requireAdmin(admin);
     const body = z.record(z.string(), z.unknown()).parse(await c.req.json());
-    return json(c, await module.settings.save(body), '积分设置已保存');
+    const result = await module.settings.save(body);
+    await module.settings.audit(
+      admin.userId,
+      'points.settings.save',
+      Object.keys(body).join(','),
+    );
+    return json(c, result, '积分设置已保存');
   });
   app.put('/enterprise/admin/points/wechat', async (c) => {
-    requireAdmin(userOf(c));
+    const admin = userOf(c);
+    requireAdmin(admin);
     const body = z
       .object({
         appId: z.string().max(64).optional(),
@@ -188,9 +279,15 @@ export function registerPointsRoutes(
         certSerial: z.string().max(128).optional(),
         privateKey: z.string().max(16384).optional(),
         notifyUrl: z.string().max(512).optional(),
+        refundNotifyUrl: z.string().max(512).optional(),
       })
       .parse(await c.req.json());
     await module.settings.saveWechatConfig(body);
+    await module.settings.audit(
+      admin.userId,
+      'points.wechat.save',
+      Object.keys(body).join(','),
+    );
     return json(
       c,
       { wechatConfigured: (await module.settings.view()).wechatConfigured },
@@ -200,6 +297,39 @@ export function registerPointsRoutes(
   app.post('/enterprise/admin/points/wechat/test', async (c) => {
     requireAdmin(userOf(c));
     return json(c, await module.recharge.testConnection(), '连接正常');
+  });
+  app.put('/enterprise/admin/points/stripe', async (c) => {
+    const admin = userOf(c);
+    requireAdmin(admin);
+    const body = z
+      .object({
+        secretKey: z.string().max(256).optional(),
+        webhookSecret: z.string().max(256).optional(),
+        publishableKey: z.string().max(256).optional(),
+        successUrl: z.string().max(512).optional(),
+        cancelUrl: z.string().max(512).optional(),
+        promotionCodes: z.boolean().optional(),
+      })
+      .parse(await c.req.json());
+    await module.settings.saveStripeConfig(body);
+    await module.settings.audit(
+      admin.userId,
+      'points.stripe.save',
+      Object.keys(body).join(','),
+    );
+    const cfg = await module.settings.view();
+    return json(
+      c,
+      {
+        stripeConfigured: cfg.stripeConfigured,
+        stripeMode: cfg.stripeMode,
+      },
+      'Stripe 配置已保存',
+    );
+  });
+  app.post('/enterprise/admin/points/stripe/test', async (c) => {
+    requireAdmin(userOf(c));
+    return json(c, await module.recharge.testStripeConnection(), '连接正常');
   });
   app.get('/enterprise/admin/points/pricing', async (c) => {
     requireAdmin(userOf(c));
@@ -298,8 +428,73 @@ export function registerPointsRoutes(
       await module.recharge.adminListOrders({
         status: c.req.query('status') || undefined,
         keyword: c.req.query('keyword') || undefined,
+        channel: c.req.query('channel') || undefined,
+        currency: c.req.query('currency') || undefined,
         page,
         size,
+      }),
+    );
+  });
+  app.get('/enterprise/admin/points/orders/:orderNo', async (c) => {
+    requireAdmin(userOf(c));
+    return json(
+      c,
+      await module.recharge.adminOrderDetail(c.req.param('orderNo')),
+    );
+  });
+  app.get('/enterprise/admin/points/refunds', async (c) => {
+    requireAdmin(userOf(c));
+    const { page, size } = pageOf(c, 20);
+    return json(
+      c,
+      await module.refund.adminList({
+        status: c.req.query('status') || undefined,
+        channel: c.req.query('channel') || undefined,
+        currency: c.req.query('currency') || undefined,
+        keyword: c.req.query('keyword') || undefined,
+        page,
+        size,
+      }),
+    );
+  });
+  app.post('/enterprise/admin/points/refunds/:refundNo/review', async (c) => {
+    const admin = userOf(c);
+    requireAdmin(admin);
+    const body = z
+      .object({ approve: z.boolean(), reason: z.string().max(200).optional() })
+      .parse(await c.req.json());
+    const result = await module.refund.review(
+      admin.userId,
+      c.req.param('refundNo'),
+      body.approve,
+      body.reason,
+    );
+    return json(c, result, body.approve ? '退款已通过' : '退款已驳回');
+  });
+  app.post('/enterprise/admin/points/refunds/:refundNo/retry', async (c) => {
+    const admin = userOf(c);
+    requireAdmin(admin);
+    return json(
+      c,
+      await module.refund.retry(admin.userId, c.req.param('refundNo')),
+      '已重新发起退款',
+    );
+  });
+  app.get('/enterprise/admin/points/reconciliation', async (c) => {
+    requireAdmin(userOf(c));
+    const range = rangeOf(c);
+    const to = range.to ? new Date(range.to) : new Date();
+    if (!range.to) to.setHours(23, 59, 59, 999);
+    const from = range.from
+      ? new Date(range.from)
+      : new Date(to.getTime() - 30 * 86400_000);
+    return json(
+      c,
+      await module.reconciliation.summary({
+        from,
+        to,
+        channel: c.req.query('channel') || undefined,
+        currency: c.req.query('currency') || undefined,
       }),
     );
   });
@@ -324,6 +519,9 @@ export function registerPointsPublicRoutes(
         wechatConfigured: cfg.wechatConfigured,
         transferEnabled: cfg.transferEnabled,
         transferMin: cfg.transferMin,
+        defaultCurrency: cfg.currency,
+        currencies: currencyCatalog(cfg),
+        refund: refundPolicy(cfg),
         // 邀请奖励规则（公开、可对外宣传）：/invite 页据此告诉用户邀请可得多少积分
         signupBonus: cfg.signupBonus,
         inviteRewardSignup: cfg.inviteRewardSignup,
@@ -335,7 +533,11 @@ export function registerPointsPublicRoutes(
   });
   const wechatHeaders = (c: Context<ApiEnv>) => ({
     'wechatpay-serial': c.req.header('wechatpay-serial') || '',
-    'wechatpay-nonce-str': c.req.header('wechatpay-nonce-str') || '',
+    // 微信官方头名是 Wechatpay-Nonce；兼容历史代理映射的 -str 别名。
+    'wechatpay-nonce-str':
+      c.req.header('wechatpay-nonce-str') ||
+      c.req.header('wechatpay-nonce') ||
+      '',
     'wechatpay-timestamp': c.req.header('wechatpay-timestamp') || '',
     'wechatpay-signature': c.req.header('wechatpay-signature') || '',
   });
@@ -364,5 +566,39 @@ export function registerPointsPublicRoutes(
     return ackNotify(c, () =>
       module.card.handleNotify(rawBody, wechatHeaders(c)),
     );
+  });
+  // 充值退款回调独立地址：不影响支付回调；退款结果由退款单收敛。
+  app.post('/api/pay/wechat/refund-notify', async (c) => {
+    const rawBody = await c.req.text();
+    return ackNotify(c, () =>
+      module.refund.handleWechatNotify(rawBody, wechatHeaders(c)),
+    );
+  });
+  // Stripe Webhook：公开、免登录、不走统一信封；验签失败 400，未配置 403，可重试错误 5xx。
+  app.post('/api/pay/stripe/webhook', async (c) => {
+    const rawBody = await c.req.text();
+    const signature = c.req.header('stripe-signature') || '';
+    const clientIp =
+      c.req.header('x-forwarded-for')?.split(',')[0].trim() ||
+      c.req.header('x-real-ip') ||
+      '';
+    try {
+      await module.stripeWebhook.handle(rawBody, signature, clientIp);
+      return c.json({ received: true }, 200);
+    } catch (error) {
+      const code =
+        error instanceof BusinessException ? error.errorCode.code : 500;
+      const httpStatus =
+        code === ErrorCode.FORBIDDEN.code
+          ? 403
+          : code === ErrorCode.UNAUTHORIZED.code ||
+              code === ErrorCode.BAD_REQUEST.code
+            ? 400
+            : 500;
+      return c.json(
+        { error: error instanceof Error ? error.message : 'webhook failed' },
+        httpStatus,
+      );
+    }
   });
 }

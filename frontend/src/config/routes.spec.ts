@@ -27,9 +27,6 @@ describe("navigationFor 站点级菜单显隐", () => {
         "/tasks",
         "/agent",
         "/kb",
-        "/crm",
-        "/erp",
-        "/question-hall",
       ]),
     );
     // 「工作流」已收进 Agent 的「工作流」页签，不再是工作台独立菜单项
@@ -43,27 +40,40 @@ describe("navigationFor 站点级菜单显隐", () => {
         "/site-builder/mini-dev-guide",
       ]),
     );
-    expect(leaves(menu, "业务服务")).toHaveLength(12);
-    expect(leaves(menu, "商务人脉")).toEqual(["/ai-social"]);
+    expect(leaves(menu, "业务服务")).toHaveLength(13);
+    // 「企业经营工具」收进工作台：8 个经营工具成为工作台下的子分组
+    const workbench = (menu.routes ?? []).find((route) => route.name === "工作台");
+    const ops = (workbench?.routes ?? []).find((route) => route.name === "企业经营工具");
+    expect(ops?.routes?.map((child) => child.path)).toEqual([
+      "/crm",
+      "/bi",
+      "/oa",
+      "/okr",
+      "/service-desk",
+      "/hrm",
+      "/project",
+      "/erp",
+    ]);
+    // 「商业圈」含专题大厅与商业社交
+    expect(leaves(menu, "商业圈")).toEqual(["/question-hall", "/ai-social"]);
     expect(leaves(menu, "管理设置")).toContain("/points");
     expect(leaves(menu, "管理设置")).toContain("/developer/mechanisms");
     expect(leaves(menu, "模型服务")).toContain("/developer/api-mcp-skill");
     // 「AIPDD算力平台」「A2A供需平台」外链已删除，模型服务只剩站内入口
     expect(leaves(menu, "模型服务")).not.toContain("https://app.aipdd.work");
     expect(leaves(menu, "模型服务")).not.toContain("https://www.aiworkin.com");
-    expect(leaves(menu, "智能硬件")).toEqual([
-      "/hardware",
-      "/hardware/devices",
-      "/hardware/mcp",
-      "/hardware/api",
-    ]);
+    // 「智能硬件」收进工作台：一个菜单，页内四个页签（广场 / 添加硬件 / MCP / API）
+    expect(leaves(menu, "工作台")).toContain("/hardware");
+    expect(topPaths(menu)).not.toContain("智能硬件");
     expect(topPaths(menu)).not.toContain("AI增值服务");
   });
 
   it("按路径隐藏：工作台与模型服务的菜单项可逐项隐藏，同组其它项保留", () => {
     const menu = navigationFor(me, ["/crm", "/developer/api-mcp-skill", "/model-plaza"]);
-    expect(leaves(menu, "工作台")).not.toContain("/crm");
-    expect(leaves(menu, "工作台")).toContain("/erp");
+    const workbench = (menu.routes ?? []).find((route) => route.name === "工作台");
+    const ops = (workbench?.routes ?? []).find((route) => route.name === "企业经营工具");
+    expect(ops?.routes?.map((child) => child.path)).not.toContain("/crm");
+    expect(ops?.routes?.map((child) => child.path)).toContain("/erp");
     expect(leaves(menu, "模型服务")).not.toContain("/developer/api-mcp-skill");
     expect(leaves(menu, "模型服务")).not.toContain("/model-plaza");
     expect(leaves(menu, "模型服务")).toContain("/model-settings");
@@ -85,9 +95,9 @@ describe("navigationFor 站点级菜单显隐", () => {
     const businessPaths = (enterpriseRoute.routes ?? [])
       .find((route) => route.name === "业务服务")!
       .routes!.map((child) => child.path!);
-    const menu = navigationFor(me, ["/", ...businessPaths, "/ai-social"]);
+    const menu = navigationFor(me, ["/", ...businessPaths, "/ai-social", "/question-hall"]);
     expect(topPaths(menu)).not.toContain("/dashboard");
     expect((menu.routes ?? []).some((route) => route.name === "业务服务")).toBe(false);
-    expect((menu.routes ?? []).some((route) => route.name === "商务人脉")).toBe(false);
+    expect((menu.routes ?? []).some((route) => route.name === "商业圈")).toBe(false);
   });
 });

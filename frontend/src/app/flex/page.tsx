@@ -8,6 +8,10 @@ import {
   ServicePublishTab,
   serviceMarketTab,
 } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { ColumnSwitch, Notice, PageHero, type HeroTab } from "@/components/ui/panel";
 import { filterBoardTabs } from "@/lib/board-tabs";
 import { useSession } from "@/lib/session";
@@ -18,10 +22,11 @@ import { PayrollTab } from "./_components/payroll-tab";
 import { ResourceTab } from "./_components/resource-tab";
 import { WorkOrderTab } from "./_components/work-order-tab";
 
-/** 资源库页签恒排末尾（全站口径）：机构库（服务商）→ 服务市集 → 代理人库。 */
+/** 资源库页签恒排末尾（全站口径）：机构库（服务商）→ 服务撮合 → 代理人库。 */
 const DIRECTORY_TABS: HeroTab[] = [
+  digitalMarketTab("灵活用工服务商城"),
   { key: "providers", label: <><BankOutlined aria-hidden /> 灵活用工资源库</> },
-  serviceMarketTab("灵活用工服务市集"),
+  serviceMarketTab("灵活用工服务撮合"),
   { key: "agents", label: <><UserOutlined aria-hidden /> 代理人资源库</> },
 ];
 
@@ -95,7 +100,9 @@ export default function FlexPage() {
       />
 
       {workspace.isError ? <Notice variant="warn">{workspace.error.message} <Button onClick={() => {void workspace.refetch();}}>重试</Button></Notice> : null}
-      {activeTab === "services" ? (
+      {activeTab === "digital-market" ? (
+        <BoardDigitalMarketTab domain="FLEX" label="灵活用工服务商城" />
+      ) : activeTab === "services" ? (
         <ServicePublishTab domain="FLEX" pool />
       ) : activeTab === "agents" ? (
         <ResourceTab recordType="AGENT" contracts={contracts} reload={load} />

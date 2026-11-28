@@ -18,6 +18,10 @@ import {
 } from "@/components/location-fields";
 import { ProviderDirectoryTab } from "@/components/provider-directory-tab";
 import { ServicePublishTab, serviceMarketTab } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { type HeroTab } from "@/components/ui/panel";
 import { servicesApi } from "@/api/services";
 import { useBusinessQuery } from "@/query/business";
@@ -96,9 +100,10 @@ export default function AssetPage() {
         </>
       ),
     },
-    // 资产交易市集＝服务发布（用户裁定：市集就是服务发布）；资质门控的唯一例外，
+    // 资产交易撮合＝服务发布（用户裁定：市集就是服务发布）；资质门控的唯一例外，
     // 企业与服务商身份均可在此发布「资产交易」服务（§6.9 双身份）。
-    serviceMarketTab("资产交易市集"),
+    serviceMarketTab("资产交易撮合"),
+    digitalMarketTab("资产服务商城"),
     // 资源库页签恒排末尾（全站口径）：没有代理人库时，服务商库放最后
     {
       key: "providers",
@@ -158,7 +163,7 @@ export default function AssetPage() {
       : identity === "PROVIDER_STAFF"
         ? "只读查看本人承办的资产需求与对接记录；承接资格（发布「资产交易」服务）由服务商账号本人办理。"
         : isProviderSide
-          ? "承接资产需求前应先发布服务 —— 请在「资产交易市集」页签发布一条「资产交易」类目服务，发布后即可在公开池回复接单。"
+          ? "承接资产需求前应先发布服务 —— 请在「资产交易撮合」页签发布一条「资产交易」类目服务，发布后即可在公开池回复接单。"
           : "企业与服务商身份均可发布资产需求（房产销售/租赁、保险、投资理财、不良资产、汽车交易）；可在「资产服务商」名录按细项签约服务商，或发布「资产交易」服务后承接公开池需求（回复即接单），承接后约看勘查、撮合成交。";
 
   return (
@@ -183,6 +188,7 @@ export default function AssetPage() {
         board={board}
         toDemand={toDemand}
         serviceTab={<ServicePublishTab domain="ASSET" pool />}
+        digitalMarketTab={<BoardDigitalMarketTab domain="ASSET" label="资产服务商城" />}
         providersTab={
           <ProviderDirectoryTab
             serviceType="ASSET_TRADE"

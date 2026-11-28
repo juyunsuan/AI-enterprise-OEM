@@ -27,6 +27,8 @@
 | infinite-canvas | https://github.com/tigerowo/infinite-canvas | AGPL-3.0 | **仅参考**（画布视觉、尺寸与交互口径） | 本地 `.tmp/infinite-canvas/`，不入库 | `.gitignore` 忽略 `.tmp/`；画布实现为 `frontend/src/app/content/canvas/_components/` 内原创代码 | 未复制、未移植上游源码；不计入分发。如后续引入源码须保留 AGPL 许可与变更说明 | ✅ |
 | bee 点餐小程序 | https://github.com/woniudiancang/bee | Mulan PSL v2 | **仅参考**（点餐页布局与交互） | 本地附件，不入库 | `takeout-miniprogram/` 为独立重写，未复制上游源码或图片 | 不计入分发；如后续移植须保留许可证与来源 | ✅ |
 | ub-mode（技能文本） | https://github.com/poteto（loosely based on poteto-mode / pstack） | 文档引用（随本仓以 AGPL-3.0 分发） | 文档引用 + 改写文本 | `docs/dev-kit/skills/ub-mode/` | `docs/ub-mode/README.md`、技能内 `references/README.md` | crapper / dryer / mutator / uml-viewer 为外部工具，本仓不随附 | ✅ |
+| 智慧分析重型能力技能包 | qlib / Riskfolio-Lib / scorecardpy / toad / AbsBox / openLGD / OpenBB（用户环境安装） | 各上游许可证由用户在安装时一并获取并遵守 | 原创调用适配器与 JSON 契约；不随平台运行或内置上游源码 | `docs/dev-kit/insight-agent-skills/`、`frontend/public/downloads/` | `packages/contracts/src/insight-analysis.ts` 的 `INSIGHT_AGENT_SKILLS`；各技能 `SKILL.md`、`requirements.txt` | 平台仅提供薄运行器、作业包和结果校验；qlib / AbsBox 必须由用户提供 `config.adapter`。OpenBB 数据授权、AbsBox 引擎许可、Python 依赖及算力费用均由用户承担；本清单不替代上游许可证文本 | ⚠️ |
+| 智慧分析算法参考 | FinGPT / mlfinlab / OpenBB / qlib / Riskfolio-Lib / FinQuant / fabrica-v3-contracts / AbsBox / OpenCPM-Architecture / concentrationMetrics / openLGD / scorecardpy / toad | 按各上游原声明；未随平台分发其源码 | **仅参考**（能力边界、算法口径与数据契约） | 本地附件与工作区副本，不入库 | `backend/src/insight/` 与 `docs/dev-kit/insight-agent-skills/` 为原创实现 | 未复制 mlfinlab、OpenCPM 或其他上游源码；OpenCPM 仅作架构参考，不因参考关系主张其代码许可。后续若引入源码，须逐项补来源、许可证与 NOTICE | ✅ |
 
 ## 必须如实保留的四条现状
 

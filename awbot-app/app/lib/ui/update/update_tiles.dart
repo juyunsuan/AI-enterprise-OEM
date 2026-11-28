@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../l10n/l10n.dart';
 import '../../state/update_state.dart';
-import '../fx/metal/metal_badge.dart';
 import '../settings/settings_widgets.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
@@ -82,13 +81,32 @@ class AppUpdateTiles extends ConsumerWidget {
   }
 }
 
-/// The "new version" mark: a dot and a short label on a tinted pill.
-/// 「新版本」: a small pill of liquid metal (Libraries.dev Metal), the one on the page.
+/// The "new version" mark: a short label on a solid pill, the one on the page
+/// and in 设置 → 关于.
 class UpdateBadge extends StatelessWidget {
   const UpdateBadge(this.text, {super.key});
 
   final String text;
 
   @override
-  Widget build(BuildContext context) => MetalBadge(text: text);
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = DshColors.of(context);
+    return DecoratedBox(
+      decoration: ShapeDecoration(color: colors.infoContainer, shape: StadiumBorder()),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colors.onInfoContainer,
+            fontWeight: FontWeight.w600,
+            height: 1.4,
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -970,6 +970,31 @@ export function registerAutomationRoutes(
       c.contentController.shareAsset(i.user, i.json),
     Content_unshareAsset: async (i) =>
       c.contentController.unshareAsset(i.user, i.param['id']),
+    // ---------- 虚拟文件夹（数字资产分组与分享） ----------
+    Content_assetFolders: async (i) =>
+      c.contentController.assetFolders(i.user, i.query),
+    Content_sharedAssetFolders: async (i) =>
+      c.contentController.sharedAssetFolders(i.user),
+    Content_assetFolderTargets: async (i) =>
+      c.contentController.assetFolderTargets(i.user),
+    Content_createAssetFolder: async (i) =>
+      c.contentController.createAssetFolder(i.user, i.json),
+    Content_updateAssetFolder: async (i) =>
+      c.contentController.updateAssetFolder(i.user, i.param['id'], i.json),
+    Content_deleteAssetFolder: async (i) =>
+      c.contentController.deleteAssetFolder(i.user, i.param['id']),
+    Content_assetFolderDetail: async (i) =>
+      c.contentController.assetFolderDetail(i.user, i.param['id']),
+    Content_addAssetFolderItems: async (i) =>
+      c.contentController.addAssetFolderItems(i.user, i.param['id'], i.json),
+    Content_removeAssetFolderItem: async (i) =>
+      c.contentController.removeAssetFolderItem(
+        i.user,
+        i.param['id'],
+        i.param['assetId'],
+      ),
+    Content_saveAssetFolderGrants: async (i) =>
+      c.contentController.saveAssetFolderGrants(i.user, i.param['id'], i.json),
     Content_jobs: async (i) => c.contentController.listJobs(i.user, i.query),
     Content_createJob: async (i) =>
       c.contentController.createJob(i.user, i.token, i.json),
@@ -1438,6 +1463,12 @@ export function registerAutomationRoutes(
     moduleHandlers('Crm_', c.crmController),
     moduleHandlers('Bi_', c.biController),
     moduleHandlers('Insight_', c.insightController),
+    moduleHandlers('InsightAsset_', c.insightAssetController),
+    moduleHandlers('InsightCredit_', c.insightAssetController),
+    moduleHandlers('InsightAnalysis_', c.insightAnalysisController),
+    moduleHandlers('InsightModel_', c.insightAnalysisController),
+    moduleHandlers('InsightRwa_', c.insightAnalysisController),
+    moduleHandlers('InsightAgent_', c.insightAnalysisController),
     moduleHandlers('AgentDispatch_', c.agentDispatchController),
     moduleHandlers('LowCode_', c.lowcodeController),
     moduleHandlers('Okr_', c.okrController),
@@ -1521,6 +1552,8 @@ export function registerAutomationRoutes(
     moduleHandlers('DevGuideAdmin_', c.devGuideAdminController),
     // 卡密商城小程序工具：顾客端不在这里，走 app.ts 注册的 /api/public/card-shop 公开通道。
     moduleHandlers('CardShop_', c.cardShopController),
+    moduleHandlers('ServiceMarket_', c.serviceMarketController),
+    moduleHandlers('ServiceMarketAdmin_', c.serviceMarketAdminController),
     moduleHandlers('CardShopAdmin_', c.cardShopAdminController),
     // 快递寄件小程序工具：店主侧 Kuaidi_，平台侧 KuaidiAdmin_；C 端走 /api/public/kuaidi。
     moduleHandlers('Kuaidi_', c.kuaidiController),

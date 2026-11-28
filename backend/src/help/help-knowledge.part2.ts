@@ -271,7 +271,7 @@ export const HELP_CHAPTERS_PART_TWO: HelpChapterContent[] = [
     code: 'hardware',
     title: '智能硬件',
     intro:
-      '「智能硬件」板块（侧栏独立分组）：硬件广场与开发包、接入设备与心跳、按型号的专属 MCP 工具（Agent 控制）与 API（程序控制）。',
+      '「工作台 → 智能硬件」一个菜单、四个页签：硬件广场与开发包、接入设备与心跳、按型号的专属 MCP 工具（Agent 控制）与 API（程序控制）。',
     topics: [
       {
         code: 'hw-overview',
@@ -292,7 +292,7 @@ export const HELP_CHAPTERS_PART_TWO: HelpChapterContent[] = [
           'SDK',
           'SHA-256',
         ],
-        content: `「智能硬件 → 硬件广场」是硬件与开发包的目录（位于侧栏「智能硬件」板块）：
+        content: `「智能硬件 → 硬件广场」页签是硬件与开发包的目录（位于工作台下的「智能硬件」菜单）：
 
 1. **型号目录**：卡片按推荐与排序展示，每个型号给出厂商、芯片、分类与规格；点上架开关后用户侧可见。
 2. **开发包**：每个型号下按版本列出开发包，分稳定 / 预览通道；二进制直传本站对象存储，下载量计数，页面给出文件名、大小与 SHA-256，下载后可自行校验。
@@ -318,7 +318,7 @@ export const HELP_CHAPTERS_PART_TWO: HelpChapterContent[] = [
           '在线状态',
           '事件流水',
         ],
-        content: `「智能硬件 → 添加硬件」把手上设备接进平台：
+        content: `「智能硬件 → 添加硬件」页签把手上设备接进平台：
 
 1. **接入**：选择型号、起个名字，点保存后生成 hw_ 开头的设备令牌——**明文只在生成那一刻显示一次**，平台上只存它的 SHA-256，丢了可随时重置（旧令牌立即失效）。
 2. **烧写 / 运行**：把令牌与服务地址填进开发包里的 SDK 或预编译固件（ESP32 烧录、Jetson / 树莓派直接跑示例），设备即开始定时上报心跳。
@@ -347,8 +347,8 @@ export const HELP_CHAPTERS_PART_TWO: HelpChapterContent[] = [
         ],
         content: `每个硬件型号都能带一批**专属**的工具，供 Agent（MCP）或程序（API）调用：
 
-- **硬件MCP**（/hardware/mcp）：独立服务端 aiworkin-hardware-mcp，端点是 /api/v1/hardware/mcp，与平台 MCP 完全分开——工具只来自硬件工具表，命名 hw__型号编码__工具编码，用「开发者 → API Key」里的 ek_ Key 鉴权。
-- **硬件API**（/hardware/api）：同一批工具走 /api/v1/hardware/** 机器通道，用 curl 即可列出并调用；参数与响应以页面给出的 JSON 示例为准。
+- **硬件MCP 页签**（/hardware?tab=mcp）：独立服务端 aiworkin-hardware-mcp，端点是 /api/v1/hardware/mcp，与平台 MCP 完全分开——工具只来自硬件工具表，命名 hw__型号编码__工具编码，用「开发者 → API Key」里的 ek_ Key 鉴权。
+- **硬件API 页签**（/hardware?tab=api）：同一批工具走 /api/v1/hardware/** 机器通道，用 curl 即可列出并调用；参数与响应以页面给出的 JSON 示例为准。
 
 **写工具的三层授权闸**（与平台 MCP 同一套口径）：
 

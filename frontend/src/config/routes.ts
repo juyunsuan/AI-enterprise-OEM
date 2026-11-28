@@ -158,6 +158,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "billing",
   },
   {
+    key: "service-market",
+    name: "服务商城",
+    icon: "shop",
+    desc: "类目费率与保证金、店铺/商品审核、订单、数字商品纠纷判定、提现审核与商城参数。",
+    group: "billing",
+  },
+  {
     key: "service-packages",
     name: "服务套餐",
     icon: "gift",
@@ -297,7 +304,7 @@ export const adminRoute: EnterpriseRoute = {
 
 /**
  * 驾驶舱独立置顶，菜单按当前身份筛选。
- * 顺序：工作台 → 业务服务 → 商务人脉（AI社交） → 模型服务 → 管理设置（含平台机制） → 智能硬件。
+ * 顺序：工作台（含企业经营工具、智能硬件） → 业务服务 → 商业圈 → 模型服务 → 管理设置（含平台机制）。
  */
 export const enterpriseRoute: EnterpriseRoute = {
   path: "/",
@@ -342,16 +349,31 @@ export const enterpriseRoute: EnterpriseRoute = {
          */
         { path: "/insight", name: "智慧分析", icon: "chart" },
         { path: "/assets", name: "数字资产管理", icon: "folder" },
-        { path: "/crm", name: "CRM", icon: "team" },
-        { path: "/bi", name: "BI智能分析", icon: "chart" },
-        { path: "/oa", name: "OA", icon: "file-done" },
-        { path: "/okr", name: "OKR计划", icon: "target" },
-        { path: "/service-desk", name: "AI客服", icon: "peoples" },
-        { path: "/hrm", name: "HR工作台", icon: "peoples" },
-        { path: "/project", name: "项目管理", icon: "file-done" },
-        { path: "/erp", name: "进销存", icon: "shop" },
+        /**
+         * 「企业经营工具」是工作台下的板块：CRM / BI / OA / OKR / AI客服 / HR / 项目管理 / 进销存
+         * 统一收进这里，不再平铺到工作台一级菜单。
+         */
+        {
+          type: "group",
+          name: "企业经营工具",
+          icon: "apps",
+          routes: [
+            { path: "/crm", name: "CRM", icon: "team" },
+            { path: "/bi", name: "BI智能分析", icon: "chart" },
+            { path: "/oa", name: "OA", icon: "file-done" },
+            { path: "/okr", name: "OKR计划", icon: "target" },
+            { path: "/service-desk", name: "AI客服", icon: "peoples" },
+            { path: "/hrm", name: "HR工作台", icon: "peoples" },
+            { path: "/project", name: "项目管理", icon: "file-done" },
+            { path: "/erp", name: "进销存", icon: "shop" },
+          ],
+        },
         { path: "/app-center", name: "应用中心", icon: "appstore" },
-        { path: "/question-hall", name: "专题大厅", icon: "peoples" },
+        /**
+         * 「智能硬件」是工作台下的单个菜单，页内四个页签：硬件广场 / 添加硬件 / 硬件MCP / 硬件API。
+         * 原四个子菜单不再平铺到侧栏；旧地址由 /hardware 子目录页重定向到 ?tab=。
+         */
+        { path: "/hardware", name: "智能硬件", icon: "chip" },
       ],
     },
     {
@@ -371,14 +393,18 @@ export const enterpriseRoute: EnterpriseRoute = {
         { path: "/think-tank", name: "智库服务", icon: "read", domain: "think-tank" },
         { path: "/asset", name: "资产交易", icon: "asset", domain: "asset" },
         { path: "/market", name: "供需市场", icon: "shop" },
+        { path: "/service-market", name: "服务商城", icon: "shop" },
       ],
     },
-    /** 商务人脉成组（紧靠业务服务之后、模型服务之前）：社交与招聘统一收进 AIworkin 的 DSH 插件入口。 */
+    /** 商业圈成组（紧靠业务服务之后、模型服务之前）：专题讨论与社交统一收在这里。 */
     {
       type: "group",
-      name: "商务人脉",
+      name: "商业圈",
       icon: "peoples",
-      routes: [{ path: "/ai-social", name: "AI社交", icon: "peoples" }],
+      routes: [
+        { path: "/question-hall", name: "专题大厅", icon: "peoples" },
+        { path: "/ai-social", name: "商业社交", icon: "peoples" },
+      ],
     },
     {
       type: "group",
@@ -407,37 +433,20 @@ export const enterpriseRoute: EnterpriseRoute = {
         { path: "/developer/mechanisms", name: "平台机制", icon: "api" },
       ],
     },
-    /** 智能硬件独立成板块（放在管理设置之后、菜单最末），页面地址不变。 */
-    {
-      type: "group",
-      name: "智能硬件",
-      icon: "chip",
-      routes: [
-        { path: "/hardware", name: "硬件广场", icon: "appstore" },
-        { path: "/hardware/devices", name: "添加硬件", icon: "chip" },
-        { path: "/hardware/mcp", name: "硬件MCP", icon: "api" },
-        { path: "/hardware/api", name: "硬件API", icon: "book" },
-      ],
-    },
   ],
 };
 
 /**
- * 平台管理员侧栏隐藏的「模型服务」与「智能硬件」入口：API Key 管理（含 AIPDD API Key 绑定）与模型设置都是
+ * 平台管理员侧栏隐藏的「模型服务」入口：API Key 管理（含 AIPDD API Key 绑定）与模型设置都是
  * 「当前账号」的自助配置，挂在平台后台里容易被误读成平台级设置（平台级配置统一在「系统设置」的
  * 企享云 / OSS / AIPDD 平台 Key 与站点设置页签里）。管理员要用这两页请切到企业 / 个人身份，
  * 只隐藏菜单入口，直接访问链接不受影响。
- * 智能硬件板块（广场 / 添加硬件 / 硬件MCP / 硬件API）同属账号视角，管理员侧一并隐藏，
- * 平台级硬件维护在 /admin 的「智能硬件」板块。
+ * 智能硬件已收进「工作台」，而管理员侧栏本就不含工作台，无需再单独隐藏。
  */
 const ADMIN_HIDDEN_INTEGRATION_PATHS = [
   "/developer/keys",
   "/model-plaza",
   "/model-settings",
-  "/hardware",
-  "/hardware/devices",
-  "/hardware/mcp",
-  "/hardware/api",
 ];
 
 /**
@@ -538,7 +547,7 @@ export function deniedModuleKeysFor(me: EnterpriseMe | null): Set<string> {
 /**
  * 只用当前身份组织菜单；具备其他身份不会混入其管理入口。
  * 平台管理员侧栏只拼「平台管理」后台板块与工具菜单，不含「管理设置」分组（身份与资质 / 积分中心 / 我的邀请 / 平台机制属个人账户视角），
- * 也不含「模型服务」「智能硬件」里的账户级自助入口（见 ADMIN_HIDDEN_INTEGRATION_PATHS）。
+ * 也不含「模型服务」里的账户级自助入口（见 ADMIN_HIDDEN_INTEGRATION_PATHS）；「智能硬件」已收进工作台，随工作台一并排除。
  * `hiddenMenuPaths` 来自后台「站点设置 → 用户侧菜单显隐」，覆盖前台侧栏每一条菜单（含驾驶舱入口），
  * 对管理员与普通用户一致生效：只控制菜单显示，直接访问链接不受影响，某分组内全部隐藏后该分组自动消失。
  */
@@ -562,15 +571,15 @@ export function navigationFor(
   }
   const management = routes.find((route) => route.name === "管理设置")!;
   const tools = routes
-    .filter((route) => route.name === "模型服务" || route.name === "智能硬件")
+    .filter((route) => route.name === "模型服务")
     .filter((route) => route.type !== "group" || Boolean(route.routes?.length));
   if (identity === "PLATFORM_ADMIN" && me.identities.includes("PLATFORM_ADMIN")) {
     // 平台管理员侧栏不带「管理设置」组：该组是个人账户视角的入口，管理员的账户级操作都在 /admin 内完成。
-    // 「模型服务」「智能硬件」里的 Key 绑定、模型配置与硬件接入同属账号级自助，管理员侧一并摘掉，避免与平台级配置混淆。
+    // 「模型服务」里的 Key 绑定与模型配置同属账号级自助，管理员侧一并摘掉，避免与平台级配置混淆。
     const adminHiddenIntegration = new Set(ADMIN_HIDDEN_INTEGRATION_PATHS);
     const adminTools = tools
       .map((route) =>
-        route.name === "模型服务" || route.name === "智能硬件"
+        route.name === "模型服务"
           ? {
               ...route,
               routes: applyHiddenMenuPaths(route.routes!, adminHiddenIntegration),
@@ -655,6 +664,31 @@ export const PAGE_META: Record<
     title: "企业咨询",
     description:
       "提交企业数据并勾选分析模型：波士顿矩阵、SWOT、PEST、大战略矩阵、价值链、SPACE、易经、特劳特定位、营销 4Ps/4Cs/4Rs、麦肯锡方法、波特五力、第一性原理、人力资源与企业资源分析等；逐维度产出结论，再汇总成跨模型的综合建议，报告按账号留存可回看。",
+  },
+  "/insight/asset-research": {
+    title: "资产研究分析",
+    description:
+      "导入资产主数据、日行情、多源估值与新闻公告，做行情与估值、技术指标、多源估值质量、情绪与事件时间线；AI 只解释已算出的指标，不输出目标价与买卖评级。",
+  },
+  "/insight/portfolio": {
+    title: "组合与策略分析",
+    description:
+      "导入持仓快照与基准，做收益 / 回撤 / 相关性 / 风险贡献 / 集中度诊断、六类优化器与有效前沿、规则策略回测与过拟合验证；全量 Riskfolio 由 Agent 技能在用户环境跑。",
+  },
+  "/insight/credit": {
+    title: "信贷组合分析",
+    description:
+      "导入贷款台账与快照，做组合画像、DPD / Stage / LTV 分层、HHI / Gini / Theil 等集中度、LGD / ECL 专家法试算与迁徙回收；缺数据时明确提示，不编造。",
+  },
+  "/insight/credit-model": {
+    title: "信用建模与结构化融资",
+    description:
+      "评分卡（WOE / IV / 逻辑回归 / KS / AUC / PSI）、单机构 LGD 回归、ABS 简化现金流与瀑布；全量 scorecardpy / toad / AbsBox 由 Agent 技能在用户环境跑。",
+  },
+  "/insight/rwa": {
+    title: "链上资产分析",
+    description:
+      "只读分析链上资产登记、多源估值事实、签名报价时效 / 偏离、成交与抵押结算；支持导入或用户自备 RPC 单点查询，不连钱包、不发交易、不做全量事件索引。",
   },
   "/help": {
     title: "帮助中心",
@@ -804,7 +838,7 @@ export const PAGE_META: Record<
       "公共知识库与知识图谱底座：资料投进知识空间后编译为可溯源的 wiki 页面，[[链接]] 自动长出图谱，混合检索与带引用问答随写随可用；支持消费者绑定、Agent 操作记忆提炼与上下文回流，未配置大模型时全链路走规则式回落。",
   },
   "/ai-social": {
-    title: "AI社交",
+    title: "商业社交",
     description:
       "AIworkin 的 DSH 社交插件入口：打开聊天、我的分身、发现人脉、小组、招聘、站内私信与我的主页都在新窗口打开；社交数据与操作全部落在 AIworkin，不在本站保存。首次进入需先绑定 AIPDD API Key；平台管理员可在功能开关里关闭整个入口。",
   },
@@ -911,6 +945,19 @@ export const PAGE_META: Record<
     title: "供需市场",
     description:
       "跨板块的公开供需市场：需求与服务各一个页签，默认读 AIworkin 平台公开池（发布同步平台挂单并落本地台账、记回内容 ID）；服务商身份可切「我发布的」读本系统台账。",
+  },
+  "/service-market": {
+    title: "服务商城",
+    description:
+      "服务商自营的服务商品、特殊规格商品与数字商品：积分下单，服务类由服务商履约，数字商品支付后开放查看/下载权限，7 天内可申请退款、服务商拒绝后平台可介入判定。",
+  },
+  "/service-market/orders": {
+    title: "我的服务订单",
+    description: "服务商城订单、数字权限、确认完成与 7 天退款/部分退款申请。",
+  },
+  "/service-market/console": {
+    title: "服务商工作台",
+    description: "店铺资料、商品、订单履约、收益与提现、类目保证金与 AI 客服绑定。",
   },
   "/identity": {
     title: "身份与资质",

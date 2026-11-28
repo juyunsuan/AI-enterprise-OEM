@@ -2,6 +2,7 @@ import {
   apiEnvelope,
   contentAgentSkillSchema,
   contentDigitalAssetSchema,
+  contentPublicAssetFolderSchema,
   endpoints,
   requestPath,
   z,
@@ -95,6 +96,17 @@ export const contentApi = {
   shareTargets: endpoint(endpoints.Content_shareTargets),
   shareAsset: endpoint(endpoints.Content_shareAsset),
   unshareAsset: endpoint(endpoints.Content_unshareAsset),
+  // 虚拟文件夹（数字资产分组与分享）
+  assetFolders: endpoint(endpoints.Content_assetFolders),
+  sharedAssetFolders: endpoint(endpoints.Content_sharedAssetFolders),
+  assetFolderTargets: endpoint(endpoints.Content_assetFolderTargets),
+  createAssetFolder: endpoint(endpoints.Content_createAssetFolder),
+  updateAssetFolder: endpoint(endpoints.Content_updateAssetFolder),
+  deleteAssetFolder: endpoint(endpoints.Content_deleteAssetFolder),
+  assetFolderDetail: endpoint(endpoints.Content_assetFolderDetail),
+  addAssetFolderItems: endpoint(endpoints.Content_addAssetFolderItems),
+  removeAssetFolderItem: endpoint(endpoints.Content_removeAssetFolderItem),
+  saveAssetFolderGrants: endpoint(endpoints.Content_saveAssetFolderGrants),
   // 视频模版社区
   videoTemplates: endpoint(endpoints.VideoTemplate_list),
   videoTemplate: endpoint(endpoints.VideoTemplate_detail),
@@ -337,3 +349,15 @@ export async function uploadDigitalAssetDirect(
 export function contentJobDownloadUrl(id: number) {
   return requestPath(`/api/backend/enterprise/content/jobs/${id}/download`);
 }
+
+/** 文件夹公开分享页专用：免登录直读 /api/public/*，不挂业务登录态。 */
+export const assetFolderPublicApi = {
+  async view(slug: string) {
+    const result = await http(
+      `/api/public/asset-folders/${encodeURIComponent(slug)}`,
+      apiEnvelope(contentPublicAssetFolderSchema),
+    );
+    if (!result.data.data) throw new Error("分享不存在或已关闭");
+    return result.data.data;
+  },
+};

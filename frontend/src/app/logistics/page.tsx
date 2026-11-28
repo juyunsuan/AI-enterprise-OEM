@@ -17,6 +17,10 @@ import {
   ServicePublishTab,
   serviceMarketTab,
 } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { type HeroTab } from "@/components/ui/panel";
 import { filterBoardTabs } from "@/lib/board-tabs";
 import { isProviderAccount } from "@/lib/can-work-on";
@@ -93,10 +97,11 @@ export default function LogisticsPage() {
   const { hiddenBoardTabs } = useSiteBrand();
   const tabs: HeroTab[] = [
     { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
+    digitalMarketTab("物流服务商城"),
     { key: "providers", label: <><TagOutlined aria-hidden /> 物流服务商</> },
-    // 「物流服务市集」＝原「服务发布」栏目（2026-10-28 口径：市集就是服务发布）；
+    // 「物流服务撮合」＝原「服务发布」栏目（2026-10-28 口径：市集就是服务发布）；
     // 资源库/名录页签之后，全站同位置。「发布服务」按钮仍按备案类目门控（组件内判定）。
-    serviceMarketTab("物流服务市集"),
+    serviceMarketTab("物流服务撮合"),
   ];
   // 站点级「业务服务板块页签显隐」：被隐藏的页签不渲染，命中当前页签则回退到第一个可见页签。
   const visibleTabs = filterBoardTabs("logistics", tabs, hiddenBoardTabs);
@@ -139,6 +144,7 @@ export default function LogisticsPage() {
       board={board}
       toDemand={toDemand}
       serviceTab={<ServicePublishTab domain="LOGISTICS" pool />}
+      digitalMarketTab={<BoardDigitalMarketTab domain="LOGISTICS" label="物流服务商城" />}
       providersTab={
         <ProviderDirectoryTab
           serviceType="LOGISTICS"

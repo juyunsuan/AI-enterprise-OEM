@@ -6681,7 +6681,7 @@ class L10nEn extends L10n {
   String get engineAccountUsageFact => 'Usage is charged to your account balance';
 
   @override
-  String get engineAccountBrowserFact => 'Sign in with your browser. DSH never sees your password';
+  String get engineAccountBrowserFact => 'Sign in with a QR code, no password';
 
   @override
   String get engineAccountCredentialsFact => 'Sign-in credentials stay on this phone';
@@ -9431,7 +9431,7 @@ class L10nEn extends L10n {
   String get hubSettingsSignInAccount => 'Scan to sign in, or add an API key';
 
   @override
-  String get hubSettingsOrApiKey => 'No DeepSeek account needed';
+  String get hubSettingsOrApiKey => 'Connect by QR to sync the API key';
 
   @override
   String get hubPluginShare => 'Share plugin';
@@ -18392,16 +18392,16 @@ class L10nEn extends L10n {
   String get shellAipddKeyHint => 'Sign in at www.aipdd.work to get an API key.';
 
   @override
-  String get shellConnectDeepSeek => 'Connect DeepSeek';
+  String get shellConnectDeepSeek => 'Connect AIPDD';
 
   @override
-  String get shellConnectDeepSeekMessage => 'Sign in to DeepSeek to start. No API key needed.';
+  String get shellConnectDeepSeekMessage => 'Sign in to AIPDD to start. No API key needed.';
 
   @override
-  String get shellAccountSignInUnsupported => 'This engine doesn’t support account sign-in';
+  String get shellSignInDeepSeek => 'Sign in with AIPDD';
 
   @override
-  String get shellSignInDeepSeek => 'Sign in with DeepSeek';
+  String get shellScanSignInAipdd => 'Sign in to AIPDD with a QR code';
 
   @override
   String get shellUseApiKey => 'Use API key';

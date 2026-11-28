@@ -6,6 +6,7 @@ import { ErrorCode } from '../common/error-code';
 import { PointsSettingsService } from './points-settings.service';
 import { PointsService } from './points.service';
 import { RechargeService } from './recharge.service';
+import type { RechargeRefundService } from './recharge-refund.service';
 import type { CardService } from './card.service';
 
 const GB = 1024 * 1024 * 1024;
@@ -41,6 +42,7 @@ export class PointsBillingService {
     private readonly points: PointsService,
     private readonly recharge: RechargeService,
     private readonly cards: CardService,
+    private readonly refunds: RechargeRefundService,
   ) {}
 
   async runDailyBatch() {
@@ -54,6 +56,8 @@ export class PointsBillingService {
       storageArrears: 0,
       seatCharged: 0,
       rechargesClosed: 0,
+      refundsRefreshed: 0,
+      refundPointsSettled: 0,
       cardOrdersClosed: 0,
       cardsExpired: 0,
     };
@@ -68,6 +72,12 @@ export class PointsBillingService {
       summary.rechargesClosed = await this.recharge.closeExpired(
         new Date(Date.now() - 2 * 3600_000),
       );
+      // 退款兜底：处理中退款查上游；渠道已成功但积分未冲回的补冲回（幂等）。
+      const refundResult = await this.refunds.reconcileProcessing(
+        new Date(Date.now() - 30 * 60_000),
+      );
+      summary.refundsRefreshed = refundResult.refreshed;
+      summary.refundPointsSettled = refundResult.settled;
       // 购卡单同样先查上游再关单：已支付但回调丢失的订单在这里补发卡，不会关掉已付的单子
       summary.cardOrdersClosed = await this.cards.closeCashOrders(
         new Date(Date.now() - 2 * 3600_000),

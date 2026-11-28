@@ -31,8 +31,8 @@ import { usePersonalization } from "@/lib/personalization";
  * 菜单与板块显隐是账号级（跨设备），风格设置仍只存本机浏览器。
  */
 
-/** 可配置的板块：其余分组（模型服务 / 管理设置 / 商务人脉等）与驾驶舱不开放个人显隐。 */
-const CONFIGURABLE_GROUPS = ["工作台", "业务服务", "智能硬件"] as const;
+/** 可配置的板块：其余分组（模型服务 / 管理设置 / 商业圈等）与驾驶舱不开放个人显隐；智能硬件已并进工作台菜单。 */
+const CONFIGURABLE_GROUPS = ["工作台", "业务服务"] as const;
 
 /** 主题色预设：取常用品牌蓝与一组对比度良好的色相。 */
 const COLOR_PRESETS = [

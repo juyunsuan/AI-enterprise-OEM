@@ -166,6 +166,14 @@ The AWBotDSH desktop client can treat your **signed-in web chats** as a model so
 | **App Center** | A merged entry for built-in apps and the app marketplace: the home page searches "apps I built / apps this enterprise built / marketplace apps" by keyword, plus four tabs — enterprise-created, created by me, joined by me, and the marketplace. Built-in app entities are backed by multi-dimensional tables with role-based member read/write; the marketplace is a read-only view of an external public catalog — this site stores no apps and neither lists nor reviews on anyone's behalf. |
 | **Topic Hall** | Publish internal-enterprise or public topic discussions: internal ones are joined by this organization's and contracted / handling partners' staff; public ones are open to all signed-in accounts; the initiator may close the case (AI summarizes all posts and replies), reopen it, or lock or delete it; speakers may sign as themselves or via their digital avatar. |
 
+- **Smart Insights — asset analysis:** five new tools: **Asset Research** (`/insight/asset-research`) and **Portfolio & Strategy** (`/insight/portfolio`).
+- Plus **Credit Portfolio** (`/insight/credit`), **Credit Modeling & Structured Finance** (`/insight/credit-model`) and **RWA On-chain Assets** (`/insight/rwa`).
+- A shared asset data workbench supports XLSX / CSV / TSV uploads with AI header mapping, rule-based fallback, table preview and row-level validation before import; JSON remains available in advanced mode.
+- Analysis records can be exported as XLSX / PPTX and registered as digital assets.
+- Heavy capabilities such as qlib, Riskfolio, scorecard/toad, AbsBox, openLGD and OpenBB run as Agent skills in the user's own Python environment; the platform does not run them for users, who use their own channels or compute credits.
+- RWA provides read-only observation and individual `eth_call` requests only: no wallet connection, signing or transactions.
+- Content is for internal risk research only and is neither investment advice nor automatic credit approval.
+
 ### 4. Business Services (11 Service Lines + Supply-and-Demand Market)
 
 Uniform shape: **provider resource directory** (browse the list → details → initiate signing) + **demand feed / service marketplace** + **business ledger**.

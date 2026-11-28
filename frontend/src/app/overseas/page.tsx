@@ -10,6 +10,10 @@ import {
 } from "@/components/ui/panel";
 import { MarketDemandTab } from "@/components/market-demand-tab";
 import { ServicePublishTab, serviceMarketTab } from "@/components/service-publish-tab";
+import {
+  BoardDigitalMarketTab,
+  digitalMarketTab,
+} from "@/components/board-digital-market";
 import { filterBoardTabs } from "@/lib/board-tabs";
 import { useSession } from "@/lib/session";
 import { useSiteBrand } from "@/lib/site-brand";
@@ -22,8 +26,9 @@ const TABS: HeroTab[] = [
   { key: "tools", label: <><ToolOutlined aria-hidden /> 出海服务工具</> },
   { key: "requests", label: <><UnorderedListOutlined aria-hidden /> 需求信息</> },
   // 资源库页签恒排末尾（全站口径）：没有代理人库时，服务商库放最后
+  digitalMarketTab("跨境出海服务商城"),
   { key: "catalog", label: <><GlobalOutlined aria-hidden /> 跨境出海服务商</> },
-  serviceMarketTab("跨境出海服务市集"),
+  serviceMarketTab("跨境出海服务撮合"),
 ];
 
 export default function OverseasPage() {
@@ -62,7 +67,7 @@ export default function OverseasPage() {
   const demandTab = (
     <MarketDemandTab
       domain="OVERSEAS"
-      label="跨境出海"
+      label="跨境出海服务商城"
       icon={<GlobalOutlined aria-hidden />}
       titlePlaceholder="例如：报关代理（一般贸易出口）"
       descPlaceholder="贸易方式、出口口岸、报关单据、期望时效与费用口径等"
@@ -93,7 +98,9 @@ export default function OverseasPage() {
       ) : null}
 
       {workspace.isError ? <Notice variant="warn">{workspace.error.message} <Button onClick={() => {void workspace.refetch();}}>重试</Button></Notice> : null}
-      {activeTab === "tools" ? (
+      {activeTab === "digital-market" ? (
+        <BoardDigitalMarketTab domain="OVERSEAS" label="跨境出海服务商城" />
+      ) : activeTab === "tools" ? (
         <OverseasTools
           contracts={contracts}
           isEnterprise={isEnterprise}

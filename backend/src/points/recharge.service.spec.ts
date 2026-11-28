@@ -1,27 +1,24 @@
 import type { PrismaService } from '../prisma/prisma.service';
 import type { PointsService } from './points.service';
-import type { PointsSettingsService } from './points-settings.service';
 import { PointsService as RealPointsService } from './points.service';
-import { RechargeService } from './recharge.service';
-import type { WechatPayClient, WechatTransaction } from './wechat-pay.client';
+import type { PointsSettingsService } from './points-settings.service';
+import { RechargeService, type PaymentSettlement } from './recharge.service';
+import type { WechatPayClient } from './wechat-pay.client';
+import type { StripePayClient } from './stripe-pay.client';
+import type { PaymentEventLogService } from './payment-event-log.service';
 import { stub } from '../../test/doubles';
 
 /**
- * P1-9 充值可恢复结算：支付确认 / 本金 / 赠送 / 资格 四步各自幂等，
- * 回调中断后重入只补齐缺失步骤，绝不重复入账，也不「见到 PAID 就认定全部完成」（§12.6）。
+ * 充值可恢复结算：支付确认 / 本金 / 赠送 / 资格四步各自幂等，
+ * 回调中断后重入只补齐缺失步骤，绝不重复入账。
  */
-
-const SUCCESS: WechatTransaction = {
-  out_trade_no: 'RP1',
-  transaction_id: 'WX1',
-  trade_state: 'SUCCESS',
-};
 
 function seedOrder(over: Record<string, unknown> = {}) {
   return {
     id: 9,
     orderNo: 'RP1',
     userId: 'u9',
+    currency: 'CNY',
     amountCents: 10000,
     rateAmount: 10,
     pointsAmount: 1000,
@@ -29,12 +26,20 @@ function seedOrder(over: Record<string, unknown> = {}) {
     channel: 'WECHAT',
     status: 'CREATED',
     transactionId: null as string | null,
+    providerRef: '',
+    codeUrl: '',
+    refundedAmountMinor: 0,
+    refundedPointsAmount: 0,
+    refundedBonusPointsAmount: 0,
+    refundStatus: 'NONE',
     notifyPayload: null,
+    paidAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
     ...over,
   };
 }
 
-/** 用「已入账键集合」模拟 point_transactions 唯一约束下的幂等入账。 */
 function creditDouble(applied: Set<string>) {
   return jest.fn(
     (
@@ -56,10 +61,16 @@ function creditDouble(applied: Set<string>) {
 function build(
   order: ReturnType<typeof seedOrder>,
   credit: ReturnType<typeof creditDouble>,
+  overrides: {
+    pay?: Partial<WechatPayClient>;
+    settings?: Partial<PointsSettingsService>;
+    events?: Partial<PaymentEventLogService>;
+  } = {},
 ) {
   const prisma = {
     rechargeOrder: {
       findUnique: jest.fn(() => Promise.resolve({ ...order })),
+      findFirst: jest.fn(() => Promise.resolve({ ...order })),
       updateMany: jest.fn(
         ({
           where,
@@ -79,26 +90,59 @@ function build(
         Object.assign(order, data);
         return Promise.resolve({ ...order });
       }),
-      // 首充返奖的「此前已有 PAID 单」判定：返回 >0 直接跳过，聚焦结算四步本身。
+      // 首充返奖的「此前已有 PAID 单」判定：返回 >0 直接跳过。
       count: jest.fn(() => Promise.resolve(1)),
     },
   };
+  const events = {
+    record: jest.fn(() => Promise.resolve(1)),
+    mark: jest.fn(() => Promise.resolve()),
+    ...overrides.events,
+  };
   const service = new RechargeService(
     stub<PrismaService>(prisma),
-    stub<PointsSettingsService>({}),
-    stub<PointsService>({ credit }),
-    stub<WechatPayClient>({}),
+    stub<PointsSettingsService>({
+      wechatCredentials: jest.fn(() =>
+        Promise.resolve({ configured: true, notifyUrl: 'https://n' }),
+      ),
+      ...overrides.settings,
+    }),
+    stub<PointsService>({
+      credit,
+      grantOnFirstRecharge: jest.fn(() => Promise.resolve()),
+    }),
+    stub<WechatPayClient>({
+      parseNotify: jest.fn(),
+      ...overrides.pay,
+    }),
+    stub<StripePayClient>({}),
+    stub<PaymentEventLogService>(events),
   );
-  return { service, prisma, order };
+  return { service, prisma, events, order };
 }
 
-describe('RechargeService 可恢复结算（P1-9）', () => {
+function wechatPayment(
+  over: Partial<PaymentSettlement> = {},
+): PaymentSettlement {
+  return {
+    channel: 'WECHAT',
+    orderNo: 'RP1',
+    transactionId: 'WX1',
+    amountMinor: 10000,
+    currency: 'CNY',
+    eventType: 'wechat.notify',
+    rawPayload: '{}',
+    ...over,
+  };
+}
+
+describe('RechargeService 可恢复结算', () => {
   it('首次成功：支付确认 + 本金 + 赠送 一次落齐', async () => {
     const order = seedOrder();
     const credit = creditDouble(new Set());
     const ctx = build(order, credit);
 
-    const result = await ctx.service.settle(SUCCESS, '');
+    const result = await ctx.service.settle(wechatPayment());
 
     expect(result).toMatchObject({
       status: 'PAID',
@@ -120,9 +164,8 @@ describe('RechargeService 可恢复结算（P1-9）', () => {
     const credit = creditDouble(applied);
     const ctx = build(order, credit);
 
-    const result = await ctx.service.settle(SUCCESS, '');
+    const result = await ctx.service.settle(wechatPayment());
 
-    // 支付确认不再命中（已 PAID），但缺的赠送被补齐，因此不算「完全重复」。
     expect(ctx.prisma.rechargeOrder.updateMany).toHaveBeenCalledTimes(1);
     expect(result).not.toHaveProperty('duplicated');
     await expect(credit.mock.results[0].value).resolves.toMatchObject({
@@ -140,20 +183,67 @@ describe('RechargeService 可恢复结算（P1-9）', () => {
     const credit = creditDouble(applied);
     const ctx = build(order, credit);
 
-    const result = await ctx.service.settle(SUCCESS, '');
+    const result = await ctx.service.settle(wechatPayment());
 
     expect(result).toMatchObject({ status: 'PAID', duplicated: true });
+  });
+
+  it('Stripe 结算：按 USD 订单入账并记录 payment_intent', async () => {
+    const order = seedOrder({
+      currency: 'USD',
+      channel: 'STRIPE',
+      amountCents: 1000,
+      pointsAmount: 720,
+      bonusPointsAmount: 0,
+    });
+    const credit = creditDouble(new Set());
+    const ctx = build(order, credit);
+
+    const result = await ctx.service.settle(
+      wechatPayment({
+        channel: 'STRIPE',
+        currency: 'USD',
+        transactionId: 'pi_123',
+        amountMinor: 1000,
+        eventType: 'checkout.session.completed',
+      }),
+    );
+
+    expect(result).toMatchObject({ status: 'PAID', currency: 'USD' });
+    expect(ctx.order.transactionId).toBe('pi_123');
+    expect(credit).toHaveBeenCalledTimes(1);
+  });
+
+  it('金额与订单不一致：拒绝入账并留下失败事件', async () => {
+    const order = seedOrder();
+    const credit = creditDouble(new Set());
+    const ctx = build(order, credit);
+
+    await expect(
+      ctx.service.settle(wechatPayment({ amountMinor: 1 })),
+    ).rejects.toMatchObject({ errorCode: { code: 400 } });
+    expect(ctx.order.status).toBe('CREATED');
+    expect(credit).not.toHaveBeenCalled();
+    expect(ctx.events.record).toHaveBeenCalledWith(
+      expect.objectContaining({ result: 'FAILED' }),
+    );
   });
 
   it('已 PAID 的订单不被后到的非成功回调降级', async () => {
     const order = seedOrder({ status: 'PAID', transactionId: 'WX1' });
     const credit = creditDouble(new Set());
-    const ctx = build(order, credit);
+    const ctx = build(order, credit, {
+      pay: {
+        parseNotify: jest.fn(() =>
+          Promise.resolve({
+            out_trade_no: 'RP1',
+            trade_state: 'CLOSED',
+          }),
+        ),
+      },
+    });
 
-    const result = await ctx.service.settle(
-      { out_trade_no: 'RP1', trade_state: 'CLOSED' },
-      '',
-    );
+    const result = await ctx.service.handleNotify('{}', {});
 
     expect(result).toMatchObject({
       status: 'NOT_SUCCESS',
@@ -165,7 +255,7 @@ describe('RechargeService 可恢复结算（P1-9）', () => {
   });
 });
 
-describe('PointsService 幂等入账（P1-9）', () => {
+describe('PointsService 幂等入账', () => {
   function buildPoints(tx: object | Error) {
     const prisma = {
       pointAccount: {
@@ -213,5 +303,91 @@ describe('PointsService 幂等入账（P1-9）', () => {
     });
 
     expect(res).toMatchObject({ applied: false, txId: 3 });
+  });
+});
+
+describe('PointsService 充值退款冲回', () => {
+  function buildRefund(existingKeys: string[] = []) {
+    const account = {
+      userId: 'u1',
+      balanceAmount: 1000,
+      totalRechargeAmount: 2000,
+      status: 'ACTIVE',
+    };
+    const tx = {
+      pointAccount: {
+        findUnique: jest.fn(() => Promise.resolve({ ...account })),
+        updateMany: jest.fn(
+          ({ data }: { data: { balanceAmount?: { decrement?: number } } }) => {
+            const value = data.balanceAmount?.decrement ?? 0;
+            account.balanceAmount -= value;
+            account.totalRechargeAmount -= value;
+            return Promise.resolve({ count: 1 });
+          },
+        ),
+        update: jest.fn(() => Promise.resolve({ ...account })),
+      },
+      pointTransaction: {
+        findMany: jest.fn(() =>
+          Promise.resolve(
+            existingKeys.map((idempotencyKey) => ({ idempotencyKey })),
+          ),
+        ),
+        create: jest.fn(() => Promise.resolve({ id: 10 })),
+      },
+    };
+    const prisma = {
+      pointAccount: {
+        findUnique: jest.fn(() => Promise.resolve({ ...account })),
+      },
+      pointTransaction: { findFirst: jest.fn(() => Promise.resolve(null)) },
+      $transaction: jest.fn((fn: (client: unknown) => Promise<unknown>) =>
+        fn(tx),
+      ),
+    };
+    const service = new RealPointsService(
+      stub<PrismaService>(prisma),
+      stub<PointsSettingsService>({}),
+    );
+    return { service, tx, account };
+  }
+
+  it('部分退按冲回金额扣余额与累计充值，写负数 REFUND 流水', async () => {
+    const { service, tx, account } = buildRefund();
+    const res = await service.rechargeRefund('u1', {
+      principal: 600,
+      bonus: 0,
+      allowNegative: false,
+      refId: 'RF1',
+      principalKey: 'refund:RF1:principal',
+      bonusKey: 'refund:RF1:bonus',
+    });
+
+    expect(res).toMatchObject({ applied: true, balance: 400 });
+    expect(account.balanceAmount).toBe(400);
+    expect(tx.pointTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          type: 'REFUND',
+          amount: -600,
+          idempotencyKey: 'refund:RF1:principal',
+        }),
+      }),
+    );
+  });
+
+  it('冲回幂等：本金键已存在时不再重复扣减', async () => {
+    const { service, tx } = buildRefund(['refund:RF1:principal']);
+    const res = await service.rechargeRefund('u1', {
+      principal: 600,
+      bonus: 0,
+      allowNegative: false,
+      refId: 'RF1',
+      principalKey: 'refund:RF1:principal',
+      bonusKey: 'refund:RF1:bonus',
+    });
+
+    expect(res).toMatchObject({ applied: false, balance: 1000 });
+    expect(tx.pointTransaction.create).not.toHaveBeenCalled();
   });
 });

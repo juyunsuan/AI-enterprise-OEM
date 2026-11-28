@@ -3957,6 +3957,60 @@ model ContentSharedAsset {
   @@map("content_shared_assets")
 }
 
+/// 虚拟文件夹：数字资产的分组与分享单位。不复制字节，一个资产可以同时属于多个文件夹。
+model ContentAssetFolder {
+  id            Int      @id @default(autoincrement())
+  ownerUserId   String   @map("owner_user_id") @db.VarChar(64)
+  name          String   @db.VarChar(80)
+  description   String   @default("") @db.VarChar(300)
+  /// 公开分享标识：空＝从未公开；关闭公开后保留标识，重新打开旧链接即恢复
+  publicSlug    String?  @unique @map("public_slug") @db.VarChar(32)
+  /// 公开分享给互联网所有人（含未登录访问）
+  publicEnabled Boolean  @default(false) @map("public_enabled")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  items  ContentAssetFolderItem[]
+  grants ContentAssetFolderGrant[]
+
+  @@unique([ownerUserId, name])
+  @@index([ownerUserId, updatedAt])
+  @@map("content_asset_folders")
+}
+
+/// 文件夹成员：资产以台账里的 aipdd_asset_id 字符串登记，同一资产可进多个文件夹。
+model ContentAssetFolderItem {
+  id        Int      @id @default(autoincrement())
+  folderId  Int      @map("folder_id")
+  assetId   String   @map("asset_id") @db.VarChar(128)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  folder ContentAssetFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@unique([folderId, assetId])
+  @@index([assetId])
+  @@map("content_asset_folder_items")
+}
+
+/// 文件夹授权：USER＝组织内指定成员；ENTERPRISE / PROVIDER＝某组织全体在职人员可见。
+model ContentAssetFolderGrant {
+  id         Int      @id @default(autoincrement())
+  folderId   Int      @map("folder_id")
+  /// USER | ENTERPRISE | PROVIDER
+  grantType  String   @map("grant_type") @db.VarChar(16)
+  /// USER：目标账号；ENTERPRISE / PROVIDER：组织负责人账号
+  targetId   String   @map("target_id") @db.VarChar(64)
+  /// 目标名称快照（成员显示名 / 组织名），避免每次列表都回查
+  targetName String   @default("") @map("target_name") @db.VarChar(200)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  folder ContentAssetFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@unique([folderId, grantType, targetId])
+  @@index([grantType, targetId])
+  @@map("content_asset_folder_grants")
+}
+
 /// Agent 技能：一句说明进系统提示，模型用 load_skill 取全文；按账号归属
 model ContentAgentSkill {
   id            Int       @id @default(autoincrement())
@@ -7616,7 +7670,7 @@ model PointAccount {
 model PointTransaction {
   id             Int      @id @default(autoincrement())
   userId         String   @map("user_id") @db.VarChar(64)
-  /// RECHARGE | RECHARGE_BONUS | EARN | SPEND | TRANSFER_IN | TRANSFER_OUT | ADMIN_ADJUST
+  /// RECHARGE | RECHARGE_BONUS | EARN | SPEND | TRANSFER_IN | TRANSFER_OUT | ADMIN_ADJUST | REFUND（正=消费退款，负=充值退款冲回）
   type           String   @db.VarChar(24)
   /// register/invite/asset_storage/crm/bi/oa/ai_service/gift/admin…（奖励与消耗场景）
   scene          String   @default("") @db.VarChar(32)
@@ -7641,30 +7695,110 @@ model PointTransaction {
   @@map("point_transactions")
 }
 
-/// 充值订单：建单锁定汇率与档位赠送；微信 transactionId 唯一索引＝回调幂等键
+/// 充值订单：建单锁定币种 / 汇率 / 档位赠送；渠道 transactionId 唯一索引＝回调幂等键
 model RechargeOrder {
   id                Int       @id @default(autoincrement())
   orderNo           String    @unique @map("order_no") @db.VarChar(32)
   userId            String    @map("user_id") @db.VarChar(64)
-  /// 微信金额（整数分）
+  /// 订单币种：CNY | USD；金额字段为该币种最小单位（分 / 美分）
+  currency          String    @default("CNY") @db.VarChar(8)
+  /// 订单金额（订单币种整数最小单位）
   amountCents       Int       @map("amount_cents")
-  /// 成交时汇率（1 元 = N 积分）
+  /// 成交时汇率（1 个币种单位 = N 积分）
   rateAmount        Decimal   @map("rate_amount") @db.Decimal(18, 4)
   pointsAmount      Decimal   @map("points_amount") @db.Decimal(18, 4)
   bonusPointsAmount Decimal   @default(0) @map("bonus_points_amount") @db.Decimal(18, 4)
+  /// WECHAT | STRIPE
   channel           String    @default("WECHAT") @db.VarChar(16)
   /// CREATED | PAID | CLOSED | FAILED
   status            String    @default("CREATED") @db.VarChar(16)
-  transactionId     String?   @unique @map("transaction_id") @db.VarChar(64)
+  /// 渠道交易号：微信 transaction_id / Stripe payment_intent
+  transactionId     String?   @unique @map("transaction_id") @db.VarChar(128)
+  /// 渠道侧引用：微信 prepay_id / Stripe checkout session id
+  providerRef       String    @default("") @map("provider_ref") @db.VarChar(128)
   prepayId          String    @default("") @map("prepay_id") @db.VarChar(128)
   codeUrl           String    @default("") @map("code_url") @db.VarChar(512)
+  /// 已退款金额（订单币种最小单位）
+  refundedAmountMinor       Int     @default(0) @map("refunded_amount_minor")
+  /// 已冲回本金 / 赠送积分
+  refundedPointsAmount      Decimal @default(0) @map("refunded_points_amount") @db.Decimal(18, 4)
+  refundedBonusPointsAmount Decimal @default(0) @map("refunded_bonus_points_amount") @db.Decimal(18, 4)
+  /// NONE | PARTIAL | FULL
+  refundStatus              String  @default("NONE") @map("refund_status") @db.VarChar(8)
   paidAt            DateTime? @map("paid_at")
   notifyPayload     Json?     @map("notify_payload")
   createdAt         DateTime  @default(now()) @map("created_at")
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   @@index([userId, createdAt])
+  @@index([channel, currency, createdAt])
+  @@index([status, createdAt])
   @@map("recharge_orders")
+}
+
+/// 支付与退款事件日志：验签、忽略、入账、退款、失败、查单兜底全留痕；审计用，不作结算门闩
+model PaymentEventLog {
+  id          Int      @id @default(autoincrement())
+  /// WECHAT | STRIPE
+  channel     String   @db.VarChar(16)
+  /// Stripe event.id；微信为「交易号 + 状态」派生键，用于展示去重
+  eventId     String?  @unique @map("event_id") @db.VarChar(191)
+  eventType   String   @map("event_type") @db.VarChar(64)
+  orderNo     String   @default("") @map("order_no") @db.VarChar(32)
+  userId      String   @default("") @map("user_id") @db.VarChar(64)
+  /// RECEIVED | VERIFIED | REJECTED | IGNORED | PROCESSED | FAILED
+  result      String   @db.VarChar(16)
+  amountMinor Int      @default(0) @map("amount_minor")
+  currency    String   @default("") @db.VarChar(8)
+  message     String   @default("") @db.VarChar(500)
+  /// 原始报文（仅后台可查；控制台不打印原文）
+  payload     Json?
+  clientIp    String   @default("") @map("client_ip") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([orderNo, createdAt])
+  @@index([channel, result, createdAt])
+  @@map("payment_event_logs")
+}
+
+/// 充值退款单：全额 / 部分退；按订单币种退款，按建单时锁定汇率冲回积分
+model RechargeRefund {
+  id                   Int       @id @default(autoincrement())
+  refundNo             String    @unique @map("refund_no") @db.VarChar(32)
+  orderId              Int       @map("order_id")
+  orderNo              String    @map("order_no") @db.VarChar(32)
+  userId               String    @map("user_id") @db.VarChar(64)
+  /// WECHAT | STRIPE
+  channel              String    @db.VarChar(16)
+  /// CNY | USD
+  currency             String    @db.VarChar(8)
+  /// 退款金额（订单币种最小单位）
+  amountMinor          Int       @map("amount_minor")
+  /// 本次应冲回的本金 / 赠送积分（建单时锁定）
+  pointsAmount         Decimal   @map("points_amount") @db.Decimal(18, 4)
+  bonusPointsAmount    Decimal   @default(0) @map("bonus_points_amount") @db.Decimal(18, 4)
+  /// PENDING_REVIEW | CREATED | PROCESSING | SUCCESS | FAILED | REJECTED | CLOSED
+  status               String    @default("CREATED") @db.VarChar(16)
+  reason               String    @default("") @db.VarChar(200)
+  /// 渠道退款单号：微信 refund_id / Stripe re_...
+  providerRefundId     String?   @unique @map("provider_refund_id") @db.VarChar(128)
+  /// 渠道侧状态原样
+  providerStatus       String    @default("") @map("provider_status") @db.VarChar(32)
+  /// 积分冲回完成时间
+  pointsSettledAt      DateTime? @map("points_settled_at")
+  requestedBy          String    @default("") @map("requested_by") @db.VarChar(64)
+  reviewedBy           String    @default("") @map("reviewed_by") @db.VarChar(64)
+  reviewedAt           DateTime? @map("reviewed_at")
+  failReason           String    @default("") @map("fail_reason") @db.VarChar(500)
+  rawPayload           Json?     @map("raw_payload")
+  refundedAt           DateTime? @map("refunded_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  @@index([orderNo, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("recharge_refunds")
 }
 
 /// 积分与计费设置键值：汇率/充值档位/奖励数量/赠送限额/欠费策略等；敏感键（微信商户私钥等）密文入库
@@ -22742,6 +22876,397 @@ model ParkAsset {
   @@map("park_assets")
 }
 
+/// 服务市集 · 类目配置（只存平台侧开关/费率/保证金，名称与资质仍读 AIworkin 类目镜像）
+model ServiceMarketCategorySetting {
+  id                Int      @id @default(autoincrement())
+  categoryId        String   @unique @map("category_id") @db.VarChar(64)
+  domain            String   @default("") @db.VarChar(16)
+  enabled           Boolean  @default(true)
+  commissionRateBps Int      @default(0) @map("commission_rate_bps")
+  depositPoints     Decimal  @default(0) @map("deposit_points") @db.Decimal(18, 4)
+  sortOrder         Int      @default(0) @map("sort_order")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@index([domain, enabled, sortOrder])
+  @@map("service_market_category_settings")
+}
+
+/// 服务市集 · 服务商店铺
+model ServiceMarketStore {
+  id                 Int      @id @default(autoincrement())
+  providerUserId     String   @unique @map("provider_user_id") @db.VarChar(64)
+  name               String   @db.VarChar(120)
+  logo               String   @default("") @db.VarChar(500)
+  intro              String   @default("") @db.Text
+  /// PENDING | ACTIVE | SUSPENDED | CLOSED
+  status             String   @default("PENDING") @db.VarChar(16)
+  serviceDeskSiteId  String   @default("") @map("service_desk_site_id") @db.VarChar(64)
+  serviceDeskAiAgentId String @default("") @map("service_desk_ai_agent_id") @db.VarChar(64)
+  rating             Decimal  @default(0) @db.Decimal(3, 2)
+  salesCount         Int      @default(0) @map("sales_count")
+  auditNote          String   @default("") @map("audit_note") @db.VarChar(500)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@index([status, updatedAt])
+  @@map("service_market_stores")
+}
+
+/// 服务市集 · 结算收款账户
+model ServiceMarketSettlementAccount {
+  id             Int      @id @default(autoincrement())
+  providerUserId String   @unique @map("provider_user_id") @db.VarChar(64)
+  method         String   @default("BANK") @db.VarChar(16)
+  holder         String   @default("") @db.VarChar(120)
+  accountNo      String   @default("") @map("account_no") @db.VarChar(120)
+  bankName       String   @default("") @map("bank_name") @db.VarChar(120)
+  verified       Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@map("service_market_settlement_accounts")
+}
+
+/// 服务市集 · 商品（服务/数字）
+model ServiceMarketProduct {
+  id             Int      @id @default(autoincrement())
+  productNo      String   @unique @map("product_no") @db.VarChar(32)
+  storeId        Int      @map("store_id")
+  providerUserId String   @map("provider_user_id") @db.VarChar(64)
+  domain         String   @db.VarChar(16)
+  categoryId     String   @map("category_id") @db.VarChar(64)
+  title          String   @db.VarChar(200)
+  subtitle       String   @default("") @db.VarChar(200)
+  description    String   @default("") @db.Text
+  tags           String   @default("") @db.VarChar(300)
+  /// SERVICE | DIGITAL
+  type           String   @default("SERVICE") @db.VarChar(16)
+  /// FILE | FOLDER（仅 DIGITAL）
+  digitalScope   String   @default("") @map("digital_scope") @db.VarChar(16)
+  /// GENERIC | SPECIAL
+  specMode       String   @default("GENERIC") @map("spec_mode") @db.VarChar(16)
+  /// NONE | REFERENCE | FIXED
+  priceGuideMode String   @default("NONE") @map("price_guide_mode") @db.VarChar(16)
+  /// DRAFT | PENDING | ONLINE | OFFLINE | REJECTED
+  status         String   @default("DRAFT") @db.VarChar(16)
+  deliveryMode   String   @default("REMOTE") @map("delivery_mode") @db.VarChar(16)
+  province       String   @default("") @db.VarChar(48)
+  city           String   @default("") @db.VarChar(48)
+  responseTime   String   @default("") @map("response_time") @db.VarChar(64)
+  salesCount     Int      @default(0) @map("sales_count")
+  listingId      Int?     @map("listing_id")
+  auditNote      String   @default("") @map("audit_note") @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  @@index([domain, status, categoryId])
+  @@index([providerUserId, status])
+  @@index([storeId, status])
+  @@map("service_market_products")
+}
+
+/// 服务市集 · 商品规格（积分价；特殊规格可带平台标准价/参考价）
+model ServiceMarketProductSpec {
+  id              Int      @id @default(autoincrement())
+  productId       Int      @map("product_id")
+  name            String   @db.VarChar(120)
+  pricePoints     Decimal  @default(0) @map("price_points") @db.Decimal(18, 4)
+  guideMode       String   @default("NONE") @map("guide_mode") @db.VarChar(16)
+  standardPoints  Decimal? @map("standard_points") @db.Decimal(18, 4)
+  referencePoints Decimal? @map("reference_points") @db.Decimal(18, 4)
+  deliveryDays    Int      @default(0) @map("delivery_days")
+  licenseCount    Int      @default(0) @map("license_count")
+  /// 单文件：DigitalAssetEntry.aipdd_asset_id
+  assetId         String   @default("") @map("asset_id") @db.VarChar(128)
+  /// 文件夹：ContentAssetFolder.id
+  folderId        Int?     @map("folder_id")
+  licenseMeta     Json     @default("{}") @map("license_meta")
+  enabled         Boolean  @default(true)
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([productId, name])
+  @@index([productId, enabled, sortOrder])
+  @@map("service_market_product_specs")
+}
+
+/// 服务市集 · 订单
+model ServiceMarketOrder {
+  id              Int      @id @default(autoincrement())
+  orderNo         String   @unique @map("order_no") @db.VarChar(32)
+  buyerUserId     String   @map("buyer_user_id") @db.VarChar(64)
+  /// 买家主体快照：PERSONAL | COMPANY | INDIVIDUAL
+  buyerSubject    String   @default("PERSONAL") @map("buyer_subject") @db.VarChar(16)
+  enterpriseId    Int?     @map("enterprise_id")
+  storeId         Int      @map("store_id")
+  providerUserId  String   @map("provider_user_id") @db.VarChar(64)
+  totalPoints     Decimal  @default(0) @map("total_points") @db.Decimal(18, 4)
+  commissionPoints Decimal @default(0) @map("commission_points") @db.Decimal(18, 4)
+  incomePoints    Decimal  @default(0) @map("income_points") @db.Decimal(18, 4)
+  refundedPoints  Decimal  @default(0) @map("refunded_points") @db.Decimal(18, 4)
+  /// PAID | ACCEPTED | DELIVERING | DELIVERED | COMPLETED | REFUNDING | REFUNDED | CLOSED | CANCELLED
+  status          String   @default("PAID") @db.VarChar(16)
+  payTxId         Int      @default(0) @map("pay_tx_id")
+  remark          String   @default("") @db.VarChar(500)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([buyerUserId, createdAt])
+  @@index([providerUserId, status, createdAt])
+  @@index([storeId, status])
+  @@map("service_market_orders")
+}
+
+/// 服务市集 · 订单项
+model ServiceMarketOrderItem {
+  id                Int      @id @default(autoincrement())
+  orderId           Int      @map("order_id")
+  productId         Int      @map("product_id")
+  specId            Int      @map("spec_id")
+  title             String   @db.VarChar(200)
+  specName          String   @default("") @map("spec_name") @db.VarChar(120)
+  type              String   @default("SERVICE") @db.VarChar(16)
+  unitPoints        Decimal  @default(0) @map("unit_points") @db.Decimal(18, 4)
+  quantity          Int      @default(1)
+  categoryId        String   @map("category_id") @db.VarChar(64)
+  commissionRateBps Int      @default(0) @map("commission_rate_bps")
+  commissionPoints  Decimal  @default(0) @map("commission_points") @db.Decimal(18, 4)
+  incomePoints      Decimal  @default(0) @map("income_points") @db.Decimal(18, 4)
+  refundedPoints    Decimal  @default(0) @map("refunded_points") @db.Decimal(18, 4)
+  /// PENDING | DELIVERED | COMPLETED | REFUNDING | REFUNDED | CLOSED
+  fulfillmentStatus String   @default("PENDING") @map("fulfillment_status") @db.VarChar(16)
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  @@index([orderId])
+  @@index([productId])
+  @@map("service_market_order_items")
+}
+
+/// 服务市集 · 交付（服务人工交付 / 数字权限 / 卡密证书 / 报税服务单）
+model ServiceMarketDelivery {
+  id          Int      @id @default(autoincrement())
+  orderItemId Int      @unique @map("order_item_id")
+  /// MANUAL | FILE | FOLDER | CARD | LICENSE | TAX
+  type        String   @default("MANUAL") @db.VarChar(16)
+  accessId    Int?     @map("access_id")
+  assetKey    String   @default("") @map("asset_key") @db.VarChar(500)
+  cardBatch   String   @default("") @map("card_batch") @db.VarChar(64)
+  licenseFile String   @default("") @map("license_file") @db.VarChar(500)
+  licenseMeta Json     @default("{}") @map("license_meta")
+  note        String   @default("") @db.Text
+  deliveredAt DateTime? @map("delivered_at")
+  confirmedAt DateTime? @map("confirmed_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("service_market_deliveries")
+}
+
+/// 服务市集 · 数字商品市场授权（与主人内部授权分开，读取时合并）
+model ServiceMarketDigitalAccess {
+  id             Int      @id @default(autoincrement())
+  orderItemId    Int      @unique @map("order_item_id")
+  buyerUserId    String   @map("buyer_user_id") @db.VarChar(64)
+  ownerUserId    String   @map("owner_user_id") @db.VarChar(64)
+  /// FILE | FOLDER
+  scopeType      String   @map("scope_type") @db.VarChar(16)
+  assetId        String   @default("") @map("asset_id") @db.VarChar(128)
+  folderId       Int?     @map("folder_id")
+  folderSnapshot Json     @default("[]") @map("folder_snapshot")
+  /// ACTIVE | REVOKED
+  status         String   @default("ACTIVE") @db.VarChar(16)
+  grantedAt      DateTime @default(now()) @map("granted_at")
+  revokedAt      DateTime? @map("revoked_at")
+  downloadCount  Int      @default(0) @map("download_count")
+  lastDownloadAt DateTime? @map("last_download_at")
+
+  @@index([buyerUserId, status])
+  @@index([folderId, status])
+  @@index([ownerUserId, assetId, status], map: "sm_digital_access_owner_asset_status_idx")
+  @@map("service_market_digital_accesses")
+}
+
+/// 服务市集 · 服务商收益积分台账（积分，不是第二种货币）
+model ServiceMarketIncomeAccount {
+  id                  Int      @id @default(autoincrement())
+  providerUserId      String   @unique @map("provider_user_id") @db.VarChar(64)
+  availablePoints     Decimal  @default(0) @map("available_points") @db.Decimal(18, 4)
+  frozenPoints        Decimal  @default(0) @map("frozen_points") @db.Decimal(18, 4)
+  negativePoints      Decimal  @default(0) @map("negative_points") @db.Decimal(18, 4)
+  totalIncomePoints   Decimal  @default(0) @map("total_income_points") @db.Decimal(18, 4)
+  totalCommissionPoints Decimal @default(0) @map("total_commission_points") @db.Decimal(18, 4)
+  totalWithdrawnPoints Decimal @default(0) @map("total_withdrawn_points") @db.Decimal(18, 4)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@map("service_market_income_accounts")
+}
+
+/// 服务市集 · 收益积分流水
+model ServiceMarketIncomeTx {
+  id             Int      @id @default(autoincrement())
+  accountId      Int      @map("account_id")
+  providerUserId String   @map("provider_user_id") @db.VarChar(64)
+  /// ORDER_INCOME | COMMISSION | REFUND_CLAWBACK | WITHDRAW_FREEZE | WITHDRAW_FEE | WITHDRAW_PAID | WITHDRAW_UNFREEZE | DEPOSIT_PAY | DEPOSIT_REFUND | ADJUST
+  type           String   @db.VarChar(24)
+  amount         Decimal  @db.Decimal(18, 4)
+  balancePoints  Decimal  @map("balance_points") @db.Decimal(18, 4)
+  refType        String   @default("") @map("ref_type") @db.VarChar(32)
+  refId          String   @default("") @map("ref_id") @db.VarChar(64)
+  remark         String   @default("") @db.VarChar(500)
+  idempotencyKey String?  @unique @map("idempotency_key") @db.VarChar(96)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([accountId, createdAt])
+  @@index([providerUserId, type])
+  @@map("service_market_income_txs")
+}
+
+/// 服务市集 · 按订单即时结算记录
+model ServiceMarketSettlement {
+  id               Int      @id @default(autoincrement())
+  settlementNo     String   @unique @map("settlement_no") @db.VarChar(32)
+  providerUserId   String   @map("provider_user_id") @db.VarChar(64)
+  orderId          Int      @unique @map("order_id")
+  grossPoints      Decimal  @default(0) @map("gross_points") @db.Decimal(18, 4)
+  commissionPoints Decimal  @default(0) @map("commission_points") @db.Decimal(18, 4)
+  netPoints        Decimal  @default(0) @map("net_points") @db.Decimal(18, 4)
+  /// SETTLED | REFUNDED | PARTIAL_REFUNDED
+  status           String   @default("SETTLED") @db.VarChar(16)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@index([providerUserId, createdAt])
+  @@map("service_market_settlements")
+}
+
+/// 服务市集 · 提现（本期线下转账，人民币/美元）
+model ServiceMarketWithdrawal {
+  id             Int       @id @default(autoincrement())
+  withdrawalNo   String    @unique @map("withdrawal_no") @db.VarChar(32)
+  providerUserId String    @map("provider_user_id") @db.VarChar(64)
+  applyPoints    Decimal   @map("apply_points") @db.Decimal(18, 4)
+  feePoints      Decimal   @default(0) @map("fee_points") @db.Decimal(18, 4)
+  netPoints      Decimal   @default(0) @map("net_points") @db.Decimal(18, 4)
+  /// CNY | USD
+  currency       String    @default("CNY") @db.VarChar(8)
+  rate           Decimal   @default(0) @db.Decimal(18, 4)
+  netAmountCents Int       @default(0) @map("net_amount_cents")
+  method         String    @default("OFFLINE") @db.VarChar(16)
+  accountSnapshot Json     @default("{}") @map("account_snapshot")
+  /// PENDING | APPROVED | PAID | REJECTED | FAILED | CANCELLED
+  status         String    @default("PENDING") @db.VarChar(16)
+  auditNote      String    @default("") @map("audit_note") @db.VarChar(500)
+  voucher        String    @default("") @db.VarChar(500)
+  voucherNo      String    @default("") @map("voucher_no") @db.VarChar(120)
+  paidAt         DateTime? @map("paid_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([providerUserId, createdAt])
+  @@index([status, createdAt])
+  @@map("service_market_withdrawals")
+}
+
+/// 服务市集 · 类目保证金（积分）
+model ServiceMarketDeposit {
+  id             Int       @id @default(autoincrement())
+  providerUserId String    @map("provider_user_id") @db.VarChar(64)
+  categoryId     String    @map("category_id") @db.VarChar(64)
+  requiredPoints Decimal   @default(0) @map("required_points") @db.Decimal(18, 4)
+  paidPoints     Decimal   @default(0) @map("paid_points") @db.Decimal(18, 4)
+  deductedPoints Decimal   @default(0) @map("deducted_points") @db.Decimal(18, 4)
+  /// ACTIVE | REFUNDING | REFUNDED | DEDUCTED
+  status         String    @default("ACTIVE") @db.VarChar(16)
+  paidTxId       Int       @default(0) @map("paid_tx_id")
+  refundedPoints Decimal   @default(0) @map("refunded_points") @db.Decimal(18, 4)
+  refundedAt     DateTime? @map("refunded_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@unique([providerUserId, categoryId])
+  @@index([providerUserId, status])
+  @@map("service_market_deposits")
+}
+
+/// 服务市集 · 保证金流水
+model ServiceMarketDepositTx {
+  id             Int      @id @default(autoincrement())
+  depositId      Int      @map("deposit_id")
+  providerUserId String   @map("provider_user_id") @db.VarChar(64)
+  /// PAY | DEDUCT | REFUND | ADJUST
+  type           String   @db.VarChar(16)
+  amount         Decimal  @db.Decimal(18, 4)
+  balancePoints  Decimal  @map("balance_points") @db.Decimal(18, 4)
+  refType        String   @default("") @map("ref_type") @db.VarChar(32)
+  refId          String   @default("") @map("ref_id") @db.VarChar(64)
+  remark         String   @default("") @db.VarChar(500)
+  idempotencyKey String?  @unique @map("idempotency_key") @db.VarChar(96)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([depositId, createdAt])
+  @@index([providerUserId, type])
+  @@map("service_market_deposit_txs")
+}
+
+/// 服务市集 · 售后 / 退款 / 平台纠纷（数字商品 7 天）
+model ServiceMarketAfterSale {
+  id             Int       @id @default(autoincrement())
+  afterSaleNo    String    @unique @map("after_sale_no") @db.VarChar(32)
+  orderId        Int       @map("order_id")
+  orderItemId    Int       @map("order_item_id")
+  buyerUserId    String    @map("buyer_user_id") @db.VarChar(64)
+  providerUserId String    @map("provider_user_id") @db.VarChar(64)
+  /// REFUND | PARTIAL_REFUND | DISPUTE
+  type           String    @default("REFUND") @db.VarChar(24)
+  applyPoints    Decimal   @default(0) @map("apply_points") @db.Decimal(18, 4)
+  reason         String    @default("") @db.VarChar(500)
+  evidence       Json      @default("[]")
+  /// PENDING | PROVIDER_AGREED | PROVIDER_REJECTED | PLATFORM_PENDING | RESOLVED | REJECTED | CANCELLED
+  status         String    @default("PENDING") @db.VarChar(24)
+  providerDecision String  @default("") @map("provider_decision") @db.VarChar(16)
+  providerNote   String    @default("") @map("provider_note") @db.VarChar(500)
+  platformDecision String  @default("") @map("platform_decision") @db.VarChar(16)
+  platformNote   String    @default("") @map("platform_note") @db.VarChar(500)
+  refundPoints   Decimal   @default(0) @map("refund_points") @db.Decimal(18, 4)
+  deadlineAt     DateTime? @map("deadline_at")
+  resolvedAt     DateTime? @map("resolved_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([orderId, status])
+  @@index([buyerUserId, createdAt])
+  @@index([providerUserId, status])
+  @@map("service_market_after_sales")
+}
+
+/// 服务市集 · 平台参数（默认佣金率、提现费率、限额、风控）
+model ServiceMarketSetting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique @db.VarChar(64)
+  value     Json     @default("{}")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("service_market_settings")
+}
+
+/// 服务市集 · 审计日志（改价、审核、提现、调账）
+model ServiceMarketAuditLog {
+  id         Int      @id @default(autoincrement())
+  targetType String   @map("target_type") @db.VarChar(32)
+  targetId   String   @map("target_id") @db.VarChar(64)
+  action     String   @db.VarChar(64)
+  operator   String   @default("") @db.VarChar(64)
+  before     Json     @default("{}")
+  after      Json     @default("{}")
+  note       String   @default("") @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([targetType, targetId, createdAt])
+  @@map("service_market_audit_logs")
+}
+
 /// 能耗抄表
 model ParkMeterReading {
   id        Int      @id @default(autoincrement())
@@ -22759,4 +23284,328 @@ model ParkMeterReading {
 
   @@index([siteId, meterType, period])
   @@map("park_meter_readings")
+}
+
+// ============================================================================
+// 智慧分析 · 资产数据台（S0）
+// 资产侧“数据先行”：主数据 / 行情 / 多源估值 / 新闻 / 持仓 / 贷款台账，
+// 全部按 user_id 归属；分析层只读，导入可重跑、可回溯。
+// ============================================================================
+
+model InsightMarketInstrument {
+  id         Int      @id @default(autoincrement())
+  userId     String   @map("user_id") @db.VarChar(64)
+  symbol     String   @db.VarChar(64)
+  name       String   @db.VarChar(120)
+  market     String   @default("CN") @db.VarChar(16)
+  assetClass String   @default("equity") @map("asset_class") @db.VarChar(16)
+  currency   String   @default("CNY") @db.VarChar(8)
+  industry   String   @default("") @db.VarChar(120)
+  tags       Json     @default("[]")
+  status     String   @default("active") @db.VarChar(16)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, symbol], map: "insight_market_instruments_user_symbol_key")
+  @@index([userId, market, assetClass])
+  @@map("insight_market_instruments")
+}
+
+model InsightMarketQuote {
+  id         Int      @id @default(autoincrement())
+  userId     String   @map("user_id") @db.VarChar(64)
+  symbol     String   @db.VarChar(64)
+  tradeDate  DateTime @map("trade_date") @db.Date
+  open       Decimal? @db.Decimal(20, 6)
+  high       Decimal? @db.Decimal(20, 6)
+  low        Decimal? @db.Decimal(20, 6)
+  close      Decimal  @db.Decimal(20, 6)
+  adjClose   Decimal? @map("adj_close") @db.Decimal(20, 6)
+  volume     Decimal? @db.Decimal(24, 4)
+  amount     Decimal? @db.Decimal(24, 4)
+  importId   Int      @default(0) @map("import_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, symbol, tradeDate], map: "insight_market_quotes_user_symbol_date_key")
+  @@index([userId, symbol, tradeDate])
+  @@map("insight_market_quotes")
+}
+
+model InsightAssetValuation {
+  id         Int      @id @default(autoincrement())
+  userId     String   @map("user_id") @db.VarChar(64)
+  symbol     String   @db.VarChar(64)
+  source     String   @db.VarChar(80)
+  kind       String   @default("estimate") @db.VarChar(40)
+  value      Decimal  @db.Decimal(24, 6)
+  currency   String   @default("CNY") @db.VarChar(8)
+  confidence Decimal? @db.Decimal(8, 4)
+  valuedAt   DateTime? @map("valued_at")
+  writtenAt  DateTime? @map("written_at")
+  cycle      Int?
+  raw        Json     @default("{}")
+  importId   Int      @default(0) @map("import_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([userId, symbol, valuedAt])
+  @@index([userId, source, kind])
+  @@map("insight_asset_valuations")
+}
+
+model InsightMarketNews {
+  id             Int      @id @default(autoincrement())
+  userId         String   @map("user_id") @db.VarChar(64)
+  symbol         String   @default("") @db.VarChar(64)
+  title          String   @db.VarChar(300)
+  sourceUrl      String   @default("") @map("source_url") @db.VarChar(1000)
+  publishedAt    DateTime @map("published_at")
+  content        String   @default("") @db.Text
+  contentHash    String   @default("") @map("content_hash") @db.VarChar(64)
+  sentiment      String   @default("unknown") @db.VarChar(16)
+  sentimentScore Decimal? @map("sentiment_score") @db.Decimal(8, 4)
+  model          String   @default("") @db.VarChar(128)
+  importId       Int      @default(0) @map("import_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, contentHash], map: "insight_market_news_user_hash_key")
+  @@index([userId, symbol, publishedAt])
+  @@map("insight_market_news")
+}
+
+model InsightMarketPortfolio {
+  id              Int      @id @default(autoincrement())
+  userId          String   @map("user_id") @db.VarChar(64)
+  name            String   @db.VarChar(120)
+  baseCurrency    String   @default("CNY") @map("base_currency") @db.VarChar(8)
+  benchmarkSymbol String   @default("") @map("benchmark_symbol") @db.VarChar(64)
+  asOfDate        DateTime @map("as_of_date") @db.Date
+  holdings        Json     @default("[]")
+  note            String   @default("") @db.VarChar(1000)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([userId, updatedAt])
+  @@map("insight_market_portfolios")
+}
+
+model InsightCreditSnapshot {
+  id             Int      @id @default(autoincrement())
+  userId         String   @map("user_id") @db.VarChar(64)
+  name           String   @db.VarChar(120)
+  asOfDate       DateTime @map("as_of_date") @db.Date
+  sourceFileName String   @default("") @map("source_file_name") @db.VarChar(300)
+  rowCount       Int      @default(0) @map("row_count")
+  status         String   @default("success") @db.VarChar(16)
+  error          String   @default("") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([userId, asOfDate])
+  @@map("insight_credit_snapshots")
+}
+
+model InsightCreditLoan {
+  id              Int      @id @default(autoincrement())
+  userId          String   @map("user_id") @db.VarChar(64)
+  snapshotId      Int      @map("snapshot_id")
+  loanId          String   @map("loan_id") @db.VarChar(120)
+  counterparty    String   @default("") @db.VarChar(200)
+  industry        String   @default("") @db.VarChar(120)
+  region          String   @default("") @db.VarChar(120)
+  product         String   @default("") @db.VarChar(120)
+  currency        String   @default("CNY") @db.VarChar(8)
+  balance         Decimal  @db.Decimal(20, 2)
+  originalAmount  Decimal? @map("original_amount") @db.Decimal(20, 2)
+  interestRate    Decimal? @map("interest_rate") @db.Decimal(12, 6)
+  startDate       DateTime? @map("start_date") @db.Date
+  maturityDate    DateTime? @map("maturity_date") @db.Date
+  dpd             Int      @default(0)
+  stage           String   @default("") @db.VarChar(20)
+  classification  String   @default("") @db.VarChar(40)
+  collateralValue Decimal? @map("collateral_value") @db.Decimal(20, 2)
+  collateralType  String   @default("") @map("collateral_type") @db.VarChar(80)
+  ltv             Decimal? @db.Decimal(10, 4)
+  forbearance     Boolean  @default(false)
+  restructured    Boolean  @default(false)
+  status          String   @default("") @db.VarChar(40)
+  raw             Json     @default("{}")
+  importId        Int      @default(0) @map("import_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([snapshotId, loanId], map: "insight_credit_loans_snapshot_loan_key")
+  @@index([userId, industry])
+  @@index([userId, dpd])
+  @@map("insight_credit_loans")
+}
+
+model InsightAssetImport {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.VarChar(64)
+  kind      String   @db.VarChar(40)
+  fileName  String   @default("") @map("file_name") @db.VarChar(300)
+  rows      Int      @default(0)
+  inserted  Int      @default(0)
+  updated   Int      @default(0)
+  skipped   Int      @default(0)
+  status    String   @default("success") @db.VarChar(16)
+  errors    Json     @default("[]")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, kind, createdAt])
+  @@map("insight_asset_imports")
+}
+
+model InsightAssetAnalysis {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.VarChar(64)
+  kind      String   @db.VarChar(40)
+  title     String   @default("") @db.VarChar(200)
+  status    String   @default("success") @db.VarChar(16)
+  input     Json     @default("{}")
+  result    Json     @default("{}")
+  model     String   @default("") @db.VarChar(128)
+  error     String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, kind, createdAt])
+  @@map("insight_asset_analyses")
+}
+
+model InsightCreditModelDataset {
+  id          Int      @id @default(autoincrement())
+  userId      String   @map("user_id") @db.VarChar(64)
+  name        String   @db.VarChar(120)
+  labelColumn String   @default("label") @map("label_column") @db.VarChar(80)
+  rows        Json     @default("[]")
+  rowCount    Int      @default(0) @map("row_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("insight_credit_model_datasets")
+}
+
+model InsightAbsDeal {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.VarChar(64)
+  name      String   @db.VarChar(120)
+  status    String   @default("success") @db.VarChar(16)
+  version   Int      @default(1)
+  input     Json     @default("{}")
+  result    Json     @default("{}")
+  error     String   @default("") @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("insight_abs_deals")
+}
+
+model InsightRwaAsset {
+  id                Int      @id @default(autoincrement())
+  userId            String   @map("user_id") @db.VarChar(64)
+  chainId           Int      @map("chain_id")
+  contract          String   @db.VarChar(120)
+  tokenId           String   @map("token_id") @db.VarChar(120)
+  definitionUrl     String   @default("") @map("definition_url") @db.VarChar(1000)
+  operatingAgreement String  @default("") @map("operating_agreement") @db.VarChar(1000)
+  status            String   @default("active") @db.VarChar(40)
+  recoveryStatus    String   @default("normal") @map("recovery_status") @db.VarChar(40)
+  referencePrice    Decimal? @map("reference_price") @db.Decimal(24, 8)
+  maxPriceDeviation Decimal? @map("max_price_deviation") @db.Decimal(10, 6)
+  maxQuoteAge       Int?     @map("max_quote_age")
+  maxLtv            Decimal? @map("max_ltv") @db.Decimal(10, 6)
+  raw               Json     @default("{}")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, chainId, contract, tokenId], map: "insight_rwa_assets_user_chain_contract_token_key")
+  @@index([userId, chainId, status])
+  @@map("insight_rwa_assets")
+}
+
+model InsightRwaValuation {
+  id         Int      @id @default(autoincrement())
+  userId     String   @map("user_id") @db.VarChar(64)
+  chainId    Int      @map("chain_id")
+  contract   String   @db.VarChar(120)
+  tokenId    String   @map("token_id") @db.VarChar(120)
+  source     String   @db.VarChar(80)
+  value      Decimal  @db.Decimal(24, 8)
+  currency   String   @default("USD") @db.VarChar(8)
+  confidence Decimal? @db.Decimal(8, 4)
+  valuedAt   DateTime @map("valued_at")
+  writtenAt  DateTime? @map("written_at")
+  cycle      Int?
+  raw        Json     @default("{}")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, chainId, contract, tokenId, source, valuedAt], map: "insight_rwa_valuations_user_source_time_key")
+  @@index([userId, chainId, contract, tokenId, valuedAt])
+  @@map("insight_rwa_valuations")
+}
+
+model InsightRwaQuote {
+  id        Int      @id @default(autoincrement())
+  userId    String   @map("user_id") @db.VarChar(64)
+  chainId   Int      @map("chain_id")
+  contract  String   @db.VarChar(120)
+  tokenId   String   @map("token_id") @db.VarChar(120)
+  source    String   @db.VarChar(80)
+  price     Decimal  @db.Decimal(24, 8)
+  currency  String   @default("USD") @db.VarChar(8)
+  timestamp DateTime
+  duration  Int?
+  raw       Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, chainId, contract, tokenId, source, timestamp], map: "insight_rwa_quotes_user_source_time_key")
+  @@index([userId, chainId, contract, tokenId, timestamp])
+  @@map("insight_rwa_quotes")
+}
+
+model InsightRwaSettlement {
+  id              Int      @id @default(autoincrement())
+  userId          String   @map("user_id") @db.VarChar(64)
+  chainId         Int      @map("chain_id")
+  contract        String   @db.VarChar(120)
+  tokenId         String   @map("token_id") @db.VarChar(120)
+  txHash          String   @map("tx_hash") @db.VarChar(120)
+  type            String   @default("trade") @db.VarChar(24)
+  buyer           String   @default("") @db.VarChar(200)
+  seller          String   @default("") @db.VarChar(200)
+  borrower        String   @default("") @db.VarChar(200)
+  price           Decimal? @db.Decimal(24, 8)
+  payoff          Decimal? @db.Decimal(24, 8)
+  maxRepayment    Decimal? @map("max_repayment") @db.Decimal(24, 8)
+  fee             Decimal? @db.Decimal(24, 8)
+  collateralValue Decimal? @map("collateral_value") @db.Decimal(24, 8)
+  settledAt       DateTime @map("settled_at")
+  status          String   @default("settled") @db.VarChar(40)
+  raw             Json     @default("{}")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, txHash], map: "insight_rwa_settlements_user_tx_key")
+  @@index([userId, chainId, contract, tokenId, settledAt])
+  @@map("insight_rwa_settlements")
+}
+
+model InsightAgentRun {
+  id           Int      @id @default(autoincrement())
+  userId       String   @map("user_id") @db.VarChar(64)
+  tool         String   @db.VarChar(40)
+  skillSlug    String   @map("skill_slug") @db.VarChar(120)
+  skillVersion String   @default("1.0.0") @map("skill_version") @db.VarChar(32)
+  targetKind   String   @default("DESKTOP") @map("target_kind") @db.VarChar(24)
+  hostId       String   @default("") @map("host_id") @db.VarChar(120)
+  commandCode  String   @default("") @map("command_code") @db.VarChar(120)
+  status       String   @default("queued") @db.VarChar(24)
+  input        Json     @default("{}")
+  result       Json     @default("{}")
+  artifactPath String   @default("") @map("artifact_path") @db.VarChar(1000)
+  usage        Json     @default("{}")
+  error        String   @default("") @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([userId, commandCode], map: "insight_agent_runs_user_command_key")
+  @@index([userId, tool, createdAt])
+  @@map("insight_agent_runs")
 }

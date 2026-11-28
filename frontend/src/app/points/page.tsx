@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   App,
   Button,
@@ -24,6 +24,7 @@ import {
   PanelTabs,
   StatCard,
   StatGrid,
+  TabStrip,
 } from "@/components/ui/panel";
 import { RawImg } from "@/components/ui/raw-img";
 import {
@@ -31,6 +32,7 @@ import {
   type AiUsageModuleRow,
   type PointTxRow,
   type RechargeOrderRow,
+  type RefundPolicy,
   type UserPointsSettings,
 } from "@/api/points";
 import {
@@ -42,6 +44,7 @@ import { useBusinessQuery } from "@/query/business";
 import { useI18n } from "@/lib/i18n/i18n";
 import { CardOrdersPanel } from "./_components/card-orders";
 import { GapsPromoPanel } from "./_components/gaps-promo";
+import { ServiceMarketEarningsPanel } from "./_components/service-market-earnings";
 
 /* ============================================================
    用户「积分中心」（/points）：双币余额（本站积分 + AWcoin 只读）/
@@ -74,6 +77,14 @@ const TX_SCENE_LABEL: Record<string, string> = {
   service_package: "购买套餐",
   service_package_refund: "套餐退款",
   service_package_rollback: "套餐建单回滚",
+  service_market_income: "服务商城收益",
+  service_market_order: "服务商城下单",
+  service_market_refund: "服务商城退款",
+  service_market_refund_clawback: "服务商城退款冲回",
+  service_market_deposit: "服务商城保证金",
+  service_market_deposit_refund: "服务商城保证金退回",
+  service_market_withdraw: "服务商城提现",
+  service_market_withdraw_reject: "服务商城提现退回",
 };
 
 const ORDER_STATUS: Record<string, { label: string; cls: string }> = {
@@ -88,9 +99,27 @@ function fmtPoints(value: number | null | undefined) {
   return Number(value).toLocaleString("zh-CN", { maximumFractionDigits: 4 });
 }
 
-function fmtYuan(cents: number | null | undefined) {
-  return `¥${((Number(cents) || 0) / 100).toFixed(2)}`;
+function fmtMoney(cents: number | null | undefined, currency: string) {
+  return `${currency === "USD" ? "$" : "¥"}${((Number(cents) || 0) / 100).toFixed(2)}`;
 }
+
+const CURRENCY_LABEL: Record<string, string> = {
+  CNY: "人民币",
+  USD: "美元",
+};
+
+const CHANNEL_LABEL: Record<string, string> = {
+  WECHAT: "微信支付",
+  STRIPE: "Stripe",
+  NATIVE: "微信扫码支付",
+  H5: "微信 H5 支付",
+};
+
+const REFUND_STATUS_LABEL: Record<string, string> = {
+  NONE: "未退款",
+  PARTIAL: "部分退款",
+  FULL: "已全额退款",
+};
 
 function orderBadge(status: string) {
   const meta = ORDER_STATUS[status] || { label: status || "—", cls: "badge-gray" };
@@ -100,12 +129,14 @@ function orderBadge(status: string) {
 type PayOrder = {
   orderNo: string;
   amountCents: number;
+  currency: string;
   pointsAmount: number;
   bonusPointsAmount: number;
   channel: string;
   codeUrl: string;
   h5Url: string;
   qr: string;
+  payUrl?: string;
   status: string;
 };
 
@@ -169,6 +200,60 @@ export default function PointsPage() {
     };
   }, [payOrderNo, payOrderStatus, message, reloadSummary]);
 
+  // Stripe 回跳：按 orderNo 主动查一次（Webhook 可能稍晚），并清掉地址栏参数。
+  const returnHandled = useRef(false);
+  useEffect(() => {
+    if (returnHandled.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const orderNo = params.get("orderNo");
+    if (!orderNo) return;
+    returnHandled.current = true;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const result = await pointsApi.rechargeQuery(orderNo);
+        if (cancelled) return;
+        setPayOrder({
+          orderNo,
+          amountCents: result.amountCents,
+          currency: result.currency,
+          pointsAmount: result.pointsAmount,
+          bonusPointsAmount: result.bonusPointsAmount,
+          channel: result.channel,
+          codeUrl: "",
+          h5Url: "",
+          qr: "",
+          status: result.status,
+        });
+        if (result.status === "PAID") {
+          message.success(
+            `充值成功，到账 ${fmtPoints(result.pointsAmount)} 积分${
+              result.bonusPointsAmount > 0
+                ? `（含赠送 ${fmtPoints(result.bonusPointsAmount)}）`
+                : ""
+            }`,
+          );
+          await reloadSummary();
+          setOrdersNonce((value) => value + 1);
+          setTxNonce((value) => value + 1);
+        } else if (params.get("canceled") === "1") {
+          message.info("已取消支付，可重新发起");
+        }
+      } catch {
+        // 查询失败不阻断页面；轮询会在订单仍 CREATED 时继续
+      } finally {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("orderNo");
+        url.searchParams.delete("paid");
+        url.searchParams.delete("canceled");
+        window.history.replaceState({}, "", url.toString());
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [message, reloadSummary]);
+
   const arrears = summary?.points.status === "ARREARS";
   const awcoinValue = summary?.awcoin.value;
   /** 上游拿不到余额（未绑定 / 接口无返回）时整块不渲染，不显示「—」占位。 */
@@ -192,7 +277,22 @@ export default function PointsPage() {
           <StatCard
             label={t("累计充值")}
             value={fmtPoints(summary?.points.totalRecharge)}
-            hint={`1 元 = ${settings ? settings.rate : "—"} 积分`}
+            hint={
+              settings
+                ? [
+                    settings.rate > 0 ? `1 元 = ${settings.rate} 积分` : "",
+                    (settings.currencies.find((item) => item.code === "USD")
+                      ?.rate ?? 0) > 0
+                      ? `1 美元 = ${
+                          settings.currencies.find((item) => item.code === "USD")
+                            ?.rate ?? 0
+                        } 积分`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" / ") || "—"
+                : "—"
+            }
           />
           <StatCard
             label={t("累计赚取")}
@@ -257,6 +357,11 @@ export default function PointsPage() {
               children: <TransactionsPanel nonce={txNonce} />,
             },
             {
+              key: "earnings",
+              label: t("收益提现"),
+              children: <ServiceMarketEarningsPanel />,
+            },
+            {
               key: "ai-usage",
               label: t("AI 用量"),
               children: <AiUsagePanel />,
@@ -264,7 +369,13 @@ export default function PointsPage() {
             {
               key: "orders",
               label: t("充值订单"),
-              children: <OrdersPanel nonce={ordersNonce} />,
+              children: (
+                <OrdersPanel
+                  nonce={ordersNonce}
+                  refund={settings?.refund ?? null}
+                  reloadSummary={reloadSummary}
+                />
+              ),
             },
             {
               key: "promo",
@@ -299,7 +410,7 @@ export default function PointsPage() {
           <div style={{ textAlign: "center" }}>
             <div className="text-12 muted">{t("订单号")}：{payOrder.orderNo}</div>
             <div style={{ margin: "6px 0 14px", fontSize: 20, fontWeight: 700 }}>
-              {fmtYuan(payOrder.amountCents)}
+              {fmtMoney(payOrder.amountCents, payOrder.currency)}
               <span className="text-12 muted" style={{ marginLeft: 8 }}>
                 {t("到账积分")} {fmtPoints(payOrder.pointsAmount)}
                 {payOrder.bonusPointsAmount > 0
@@ -312,6 +423,17 @@ export default function PointsPage() {
               <Notice variant="success">支付成功，积分已到账。</Notice>
             ) : payOrder.status === "CLOSED" || payOrder.status === "FAILED" ? (
               <Notice variant="error">订单已关闭（超时未支付或支付失败），请重新下单。</Notice>
+            ) : payOrder.channel === "STRIPE" ? (
+              <Space orientation="vertical" size={12}>
+                <div className="text-12 muted">
+                  Stripe 支付尚未完成。可继续前往收银台，或关闭后重新发起。
+                </div>
+                {payOrder.payUrl ? (
+                  <Button type="primary" href={payOrder.payUrl} target="_blank">
+                    继续前往 Stripe 支付
+                  </Button>
+                ) : null}
+              </Space>
             ) : payOrder.channel === "H5" && payOrder.h5Url ? (
               <Space orientation="vertical" size={12}>
                 <div className="text-12 muted">{t("请使用微信扫码完成支付")}</div>
@@ -359,10 +481,22 @@ function RechargePanel({
   const [tierIndex, setTierIndex] = useState<number | null>(null);
   const [customYuan, setCustomYuan] = useState<number | null>(null);
   const [channel, setChannel] = useState<"NATIVE" | "H5">("NATIVE");
+  const [currencyChoice, setCurrencyChoice] = useState<"CNY" | "USD" | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const tiers = settings?.rechargeTiers ?? [];
-  const minCents = settings?.rechargeMinCents ?? 100;
+  const currencies = settings?.currencies ?? [];
+  const available = currencies.filter((item) => item.available);
+  const currency: "CNY" | "USD" | null =
+    currencyChoice && available.some((item) => item.code === currencyChoice)
+      ? currencyChoice
+      : available.some((item) => item.code === settings?.defaultCurrency)
+        ? (settings?.defaultCurrency ?? null)
+        : (available[0]?.code ?? null);
+  const option = currencies.find((item) => item.code === currency) ?? null;
+  const tiers = option?.tiers ?? [];
+  const minCents = option?.minCents ?? 100;
+  const rate = option?.rate ?? 0;
+  const isUsd = option?.code === "USD";
   /** 当前待支付金额：自定义金额优先，否则取所选档位；后端按金额匹配赠送档位，这里同口径预告到账。 */
   const selectedCents =
     customYuan !== null && customYuan > 0
@@ -373,15 +507,22 @@ function RechargePanel({
   const matchedTier =
     selectedCents !== null ? tiers.find((tier) => tier.cents === selectedCents) : undefined;
   const basePoints = selectedCents
-    ? Number(((selectedCents / 100) * (settings?.rate ?? 0)).toFixed(4))
+    ? Number(((selectedCents / 100) * rate).toFixed(4))
     : 0;
   const bonusPoints = matchedTier
     ? Number(((basePoints * matchedTier.bonusPercent) / 100).toFixed(4))
     : 0;
 
+  const switchCurrency = (next: "CNY" | "USD") => {
+    setCurrencyChoice(next);
+    setTierIndex(null);
+    setCustomYuan(null);
+    setChannel("NATIVE");
+  };
+
   const submit = async () => {
-    if (!settings?.wechatConfigured) {
-      message.error("管理员尚未完成微信支付配置，暂时无法充值");
+    if (!option || !available.length) {
+      message.error("当前没有可用的充值渠道，请联系管理员");
       return;
     }
     const amountCents =
@@ -395,20 +536,43 @@ function RechargePanel({
       return;
     }
     if (amountCents < minCents) {
-      message.error(`最低充值金额为 ${fmtYuan(minCents)}`);
+      message.error(`最低充值金额为 ${fmtMoney(minCents, option.code)}`);
       return;
     }
     try {
       setBusy(true);
+      const payChannel = isUsd ? "STRIPE" : channel;
       const order = await pointsApi.rechargeCreate({
         amountCents: tierIndex === null ? amountCents : undefined,
         tierIndex: tierIndex === null ? undefined : tierIndex,
-        channel,
+        channel: payChannel,
       });
+      if (isUsd) {
+        onOrder({
+          orderNo: order.orderNo,
+          amountCents: order.amountCents,
+          currency: order.currency,
+          pointsAmount: order.pointsAmount,
+          bonusPointsAmount: order.bonusPointsAmount,
+          channel: order.channel,
+          codeUrl: "",
+          h5Url: "",
+          qr: "",
+          payUrl: order.payUrl,
+          status: "CREATED",
+        });
+        if (!order.payUrl) {
+          message.error("Stripe 未返回收银台地址，请稍后重试");
+          return;
+        }
+        window.location.assign(order.payUrl);
+        return;
+      }
       const qr = order.codeUrl ? await QRCode.toDataURL(order.codeUrl, { width: 320, margin: 1 }) : "";
       onOrder({
         orderNo: order.orderNo,
         amountCents: order.amountCents,
+        currency: order.currency,
         pointsAmount: order.pointsAmount,
         bonusPointsAmount: order.bonusPointsAmount,
         channel: order.channel,
@@ -417,7 +581,7 @@ function RechargePanel({
         qr,
         status: "CREATED",
       });
-      await reloadSummary();
+      await reloadSummary().catch(() => undefined);
     } catch (error) {
       message.error(error instanceof Error ? error.message : "下单失败，请稍后重试");
     } finally {
@@ -425,90 +589,121 @@ function RechargePanel({
     }
   };
 
-  if (!settingsLoading && !settings) {
+  if (settingsLoading) {
+    return <div className="muted">充值参数加载中…</div>;
+  }
+  if (!settings) {
     return <Notice variant="error">充值参数加载失败，请刷新页面重试。</Notice>;
   }
 
   return (
     <div>
-      {!settings?.wechatConfigured ? (
+      {!available.length ? (
         <Notice variant="warn">
-          管理员尚未配齐微信支付商户参数（AppID / 商户号 / APIv3 密钥 / 证书 / 私钥），暂时无法充值；
-          可先通过「积分赠送」从其他账号获得积分。
+          当前没有可用的充值渠道，请联系管理员。可先通过「积分赠送」从其他账号获得积分。
         </Notice>
       ) : null}
 
-      <div className="points-block">
-        <div className="points-block-title">{t("选择充值档位")}</div>
-        <div className="points-tier-grid">
-          {tiers.map((tier, index) => {
-            const active = tierIndex === index && customYuan === null;
-            return (
-              <button
-                key={index}
-                type="button"
-                aria-pressed={active}
-                className={active ? "points-tier active" : "points-tier"}
-                onClick={() => {
-                  setTierIndex(index);
-                  setCustomYuan(null);
+      {available.length > 1 ? (
+        <div style={{ marginBottom: 12 }}>
+          <TabStrip
+            value={currency ?? available[0].code}
+            onChange={(key) => switchCurrency(key as "CNY" | "USD")}
+            items={available.map((item) => ({
+              key: item.code,
+              label: `${CURRENCY_LABEL[item.code] || item.code}（${item.symbol}）`,
+            }))}
+          />
+        </div>
+      ) : null}
+
+      {option ? (
+        <>
+          <div className="points-block">
+            <div className="points-block-title">{t("选择充值档位")}</div>
+            {tiers.length ? (
+              <div className="points-tier-grid">
+                {tiers.map((tier, index) => {
+                  const active = tierIndex === index && customYuan === null;
+                  return (
+                    <button
+                      key={index}
+                      type="button"
+                      aria-pressed={active}
+                      className={active ? "points-tier active" : "points-tier"}
+                      onClick={() => {
+                        setTierIndex(index);
+                        setCustomYuan(null);
+                      }}
+                    >
+                      <span className="points-tier-amount">{fmtMoney(tier.cents, option.code)}</span>
+                      <span className="points-tier-points">
+                        {fmtPoints((tier.cents / 100) * rate)} 积分
+                      </span>
+                      {tier.bonusPercent > 0 ? (
+                        <span className="points-tier-bonus">赠送 {tier.bonusPercent}%</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="text-12 muted">
+                暂无充值档位，请直接输入自定义金额（自定义金额不享受档位赠送）。
+              </div>
+            )}
+          </div>
+
+          <div className="points-pay-grid">
+            <div className="points-field">
+              <div className="points-field-label">{t("自定义金额")}</div>
+              <InputNumber
+                min={minCents / 100}
+                step={1}
+                prefix={option.symbol}
+                style={{ width: "100%" }}
+                placeholder={`最低 ${fmtMoney(minCents, option.code)}`}
+                value={customYuan ?? undefined}
+                onChange={(value) => {
+                  setCustomYuan(typeof value === "number" ? value : null);
+                  if (typeof value === "number" && value > 0) setTierIndex(null);
                 }}
-              >
-                <span className="points-tier-amount">{fmtYuan(tier.cents)}</span>
-                <span className="points-tier-points">
-                  {fmtPoints((tier.cents / 100) * (settings?.rate ?? 0))} 积分
-                </span>
-                {tier.bonusPercent > 0 ? (
-                  <span className="points-tier-bonus">赠送 {tier.bonusPercent}%</span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+              />
+            </div>
+            <div className="points-field">
+              <div className="points-field-label">{t("支付方式")}</div>
+              {isUsd ? (
+                <div className="text-12 muted">
+                  将跳转 Stripe 托管收银台，使用美元支付；支付成功后自动回本站。
+                </div>
+              ) : (
+                <Radio.Group
+                  value={channel}
+                  onChange={(event) => setChannel(event.target.value)}
+                  options={[
+                    { value: "NATIVE", label: t("微信扫码支付") },
+                    { value: "H5", label: t("微信 H5 支付") },
+                  ]}
+                />
+              )}
+            </div>
+          </div>
 
-      <div className="points-pay-grid">
-        <div className="points-field">
-          <div className="points-field-label">{t("自定义金额")}</div>
-          <InputNumber
-            min={minCents / 100}
-            step={1}
-            prefix="¥"
-            style={{ width: "100%" }}
-            placeholder={`最低 ${fmtYuan(minCents)}`}
-            value={customYuan ?? undefined}
-            onChange={(value) => {
-              setCustomYuan(typeof value === "number" ? value : null);
-              if (typeof value === "number" && value > 0) setTierIndex(null);
-            }}
-          />
-        </div>
-        <div className="points-field">
-          <div className="points-field-label">{t("支付方式")}</div>
-          <Radio.Group
-            value={channel}
-            onChange={(event) => setChannel(event.target.value)}
-            options={[
-              { value: "NATIVE", label: t("微信扫码支付") },
-              { value: "H5", label: t("微信 H5 支付") },
-            ]}
-          />
-        </div>
-      </div>
-
-      <div className="points-pay-actions">
-        <div className="points-rate-note">
-          汇率 1 元 = {settings?.rate ?? "—"} 积分，以订单创建时为准（永不追溯已充积分）。
-          {selectedCents
-            ? ` 本次应付 ${fmtYuan(selectedCents)}，到账 ${fmtPoints(basePoints + bonusPoints)} 积分${
-                bonusPoints > 0 ? `（含赠送 ${fmtPoints(bonusPoints)}）` : ""
-              }。`
-            : null}
-        </div>
-        <Button type="primary" loading={busy} onClick={() => void submit()}>
-          {t("生成支付订单")}
-        </Button>
-      </div>
+          <div className="points-pay-actions">
+            <div className="points-rate-note">
+              汇率 1 {isUsd ? "美元" : "元"} = {rate || "—"} 积分，以订单创建时为准（永不追溯已充积分）。
+              {selectedCents
+                ? ` 本次应付 ${fmtMoney(selectedCents, option.code)}，到账 ${fmtPoints(basePoints + bonusPoints)} 积分${
+                    bonusPoints > 0 ? `（含赠送 ${fmtPoints(bonusPoints)}）` : ""
+                  }。`
+                : null}
+            </div>
+            <Button type="primary" loading={busy} onClick={() => void submit()}>
+              {isUsd ? "前往 Stripe 支付" : t("生成支付订单")}
+            </Button>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -772,13 +967,26 @@ function AiUsagePanel() {
 
 /* ---------------------------------------------------------------- 充值订单 */
 
-function OrdersPanel({ nonce }: { nonce: number }) {
+function OrdersPanel({
+  nonce,
+  refund,
+  reloadSummary,
+}: {
+  nonce: number;
+  refund: RefundPolicy | null;
+  reloadSummary: () => Promise<void>;
+}) {
   const { t } = useI18n();
+  const { message } = App.useApp();
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<RechargeOrderRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [refundTarget, setRefundTarget] = useState<RechargeOrderRow | null>(null);
+  const [refundAmount, setRefundAmount] = useState<number | null>(null);
+  const [refundReason, setRefundReason] = useState("");
+  const [refundBusy, setRefundBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -805,6 +1013,65 @@ function OrdersPanel({ nonce }: { nonce: number }) {
     void load();
   }, [load, nonce]);
 
+  const refundCap = (row: RechargeOrderRow) =>
+    Math.max(
+      0,
+      Math.floor((row.amountCents * (refund?.maxPercent ?? 100)) / 100) -
+        row.refundedAmountMinor,
+    );
+
+  const openRefund = (row: RechargeOrderRow) => {
+    const cap = refundCap(row);
+    setRefundTarget(row);
+    setRefundAmount(cap > 0 ? cap / 100 : null);
+    setRefundReason("");
+  };
+
+  const submitRefund = async () => {
+    if (!refundTarget) return;
+    const amountMinor = Math.round(Number(refundAmount || 0) * 100);
+    const cap = refundCap(refundTarget);
+    if (!Number.isInteger(amountMinor) || amountMinor <= 0) {
+      message.error("请输入退款金额");
+      return;
+    }
+    if (amountMinor > cap) {
+      message.error(`本次最多可退 ${fmtMoney(cap, refundTarget.currency)}`);
+      return;
+    }
+    try {
+      setRefundBusy(true);
+      const result = await pointsApi.requestRefund({
+        orderNo: refundTarget.orderNo,
+        amountMinor,
+        reason: refundReason.trim() || undefined,
+      });
+      message.success(
+        refund?.needReview || result.status === "PENDING_REVIEW"
+          ? "退款申请已提交，等待管理员审核"
+          : "退款已提交，正在原路退回",
+      );
+      setRefundTarget(null);
+      await load();
+      await reloadSummary().catch(() => undefined);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : "退款申请失败");
+    } finally {
+      setRefundBusy(false);
+    }
+  };
+
+  const refundEstimate =
+    refundTarget && refundAmount && refundTarget.amountCents > 0
+      ? Number(
+          (
+            ((refundTarget.pointsAmount + refundTarget.bonusPointsAmount) *
+              Math.round(refundAmount * 100)) /
+            refundTarget.amountCents
+          ).toFixed(4),
+        )
+      : 0;
+
   return (
     <>
       {error ? <Notice variant="error">{error}</Notice> : null}
@@ -825,10 +1092,20 @@ function OrdersPanel({ nonce }: { nonce: number }) {
           columns={[
             {
               title: t("订单号"),
-              width: 200,
+              width: 190,
               render: (_, row) => <span className="mono text-12">{row.orderNo}</span>,
             },
-            { title: "金额", width: 100, render: (_, row) => fmtYuan(row.amountCents) },
+            {
+              title: "币种 / 渠道",
+              width: 130,
+              render: (_, row) => (
+                <span className="text-12">
+                  {CURRENCY_LABEL[row.currency] || row.currency} ·{" "}
+                  {CHANNEL_LABEL[row.channel] || row.channel}
+                </span>
+              ),
+            },
+            { title: "金额", width: 100, render: (_, row) => fmtMoney(row.amountCents, row.currency) },
             {
               title: t("到账积分"),
               width: 140,
@@ -844,10 +1121,22 @@ function OrdersPanel({ nonce }: { nonce: number }) {
                 </span>
               ),
             },
-            { title: t("状态"), width: 100, render: (_, row) => orderBadge(row.status) },
+            { title: t("状态"), width: 90, render: (_, row) => orderBadge(row.status) },
+            {
+              title: "退款",
+              width: 140,
+              render: (_, row) => (
+                <span className="text-12">
+                  {REFUND_STATUS_LABEL[row.refundStatus] || row.refundStatus || "未退款"}
+                  {row.refundedAmountMinor > 0 ? (
+                    <span className="muted"> {fmtMoney(row.refundedAmountMinor, row.currency)}</span>
+                  ) : null}
+                </span>
+              ),
+            },
             {
               title: "创建时间",
-              width: 160,
+              width: 150,
               render: (_, row) => (
                 <span className="text-12 muted">
                   {row.createdAt ? row.createdAt.replace("T", " ").slice(0, 16) : "—"}
@@ -855,17 +1144,76 @@ function OrdersPanel({ nonce }: { nonce: number }) {
               ),
             },
             {
-              title: "支付时间",
-              width: 160,
-              render: (_, row) => (
-                <span className="text-12 muted">
-                  {row.paidAt ? row.paidAt.replace("T", " ").slice(0, 16) : "—"}
-                </span>
-              ),
+              title: "操作",
+              width: 110,
+              render: (_, row) =>
+                refund?.enabled &&
+                row.status === "PAID" &&
+                row.refundStatus !== "FULL" &&
+                refundCap(row) >= (refund?.minCents ?? 1) ? (
+                  <Button size="small" onClick={() => openRefund(row)}>
+                    申请退款
+                  </Button>
+                ) : (
+                  <span className="muted text-12">—</span>
+                ),
             },
           ]}
         />
       </div>
+
+      <Modal
+        open={Boolean(refundTarget)}
+        title="申请退款"
+        okText="提交退款"
+        cancelText="取消"
+        confirmLoading={refundBusy}
+        onOk={() => void submitRefund()}
+        onCancel={() => setRefundTarget(null)}
+      >
+        {refundTarget ? (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div className="text-12 muted">
+              订单 {refundTarget.orderNo} · 实付{" "}
+              {fmtMoney(refundTarget.amountCents, refundTarget.currency)} · 已退{" "}
+              {fmtMoney(refundTarget.refundedAmountMinor, refundTarget.currency)}
+            </div>
+            <div>
+              <div className="points-field-label">退款金额（{CURRENCY_LABEL[refundTarget.currency] || refundTarget.currency}）</div>
+              <InputNumber
+                min={(refund?.minCents ?? 1) / 100}
+                max={refundCap(refundTarget) / 100}
+                step={1}
+                prefix={refundTarget.currency === "USD" ? "$" : "¥"}
+                style={{ width: "100%" }}
+                value={refundAmount ?? undefined}
+                onChange={(value) => setRefundAmount(typeof value === "number" ? value : null)}
+              />
+              <div className="text-12 muted" style={{ marginTop: 4 }}>
+                最多可退 {fmtMoney(refundCap(refundTarget), refundTarget.currency)}；退款后约冲回{" "}
+                {fmtPoints(refundEstimate)} 积分（以服务端结算为准）。
+              </div>
+            </div>
+            <div>
+              <div className="points-field-label">退款原因（可选）</div>
+              <Input.TextArea
+                rows={3}
+                maxLength={200}
+                value={refundReason}
+                onChange={(event) => setRefundReason(event.target.value)}
+                placeholder="说明退款原因，便于管理员核对"
+              />
+            </div>
+            {refund?.needReview ? (
+              <Notice variant="info">该平台开启了退款审核，提交后需管理员通过才会原路退款。</Notice>
+            ) : (
+              <Notice variant="warn">
+                提交后将立即向原支付渠道发起退款；积分会按比例冲回，余额不足时可能进入欠费。
+              </Notice>
+            )}
+          </div>
+        ) : null}
+      </Modal>
     </>
   );
 }

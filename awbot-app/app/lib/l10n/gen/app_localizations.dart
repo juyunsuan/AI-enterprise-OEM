@@ -11777,7 +11777,7 @@ abstract class L10n {
   /// No description provided for @engineAccountBrowserFact.
   ///
   /// In zh, this message translates to:
-  /// **'在浏览器中登录，密码不经过 DSH'**
+  /// **'扫码登录，不需要密码'**
   String get engineAccountBrowserFact;
 
   /// No description provided for @engineAccountCredentialsFact.
@@ -16601,7 +16601,7 @@ abstract class L10n {
   /// No description provided for @hubSettingsOrApiKey.
   ///
   /// In zh, this message translates to:
-  /// **'无需 DeepSeek 账号'**
+  /// **'扫码连接同步 API Key'**
   String get hubSettingsOrApiKey;
 
   /// No description provided for @hubPluginShare.
@@ -32087,26 +32087,26 @@ abstract class L10n {
   /// No description provided for @shellConnectDeepSeek.
   ///
   /// In zh, this message translates to:
-  /// **'连接 DeepSeek'**
+  /// **'连接 AIPDD'**
   String get shellConnectDeepSeek;
 
   /// No description provided for @shellConnectDeepSeekMessage.
   ///
   /// In zh, this message translates to:
-  /// **'登录 DeepSeek 账号即可开始，无需 API Key'**
+  /// **'登录 AIPDD 账号即可开始，无需 API Key'**
   String get shellConnectDeepSeekMessage;
-
-  /// No description provided for @shellAccountSignInUnsupported.
-  ///
-  /// In zh, this message translates to:
-  /// **'当前引擎不支持账号登录'**
-  String get shellAccountSignInUnsupported;
 
   /// No description provided for @shellSignInDeepSeek.
   ///
   /// In zh, this message translates to:
-  /// **'用 DeepSeek 账号登录'**
+  /// **'用 AIPDD 账号登录'**
   String get shellSignInDeepSeek;
+
+  /// No description provided for @shellScanSignInAipdd.
+  ///
+  /// In zh, this message translates to:
+  /// **'扫码登录 AIPDD 账号'**
+  String get shellScanSignInAipdd;
 
   /// No description provided for @shellUseApiKey.
   ///
