@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url'
 import { expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({ root: '', directory: '' }))
+vi.mock('../scripts/desktop-fingerprint-kernel.mjs', () => ({
+  readDesktopFingerprintKernelInput: async () => ({ version: 'fixture-kernel' }),
+  prepareDesktopFingerprintKernel: async () => ({ version: 'fixture-kernel', executableSha256: '1'.repeat(64),
+    licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) }),
+}))
 vi.mock('../scripts/desktop-package-environment.mjs', () => ({
   loadDesktopPackageEnvironment: () => ({ DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'credential-sentinel' }),
   validateDesktopPackageEnvironment: () => {},

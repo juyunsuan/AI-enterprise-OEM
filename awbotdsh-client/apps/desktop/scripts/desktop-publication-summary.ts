@@ -55,6 +55,7 @@ export async function desktopPublicationSummary(
       return row('更新灰度比例', metadata.stagingPercentage === undefined ? '全量（未设置）' : `${metadata.stagingPercentage}%`)
     }),
     row('平台', code(plan.target)),
+    row('内置指纹内核（最终安装包与签名后校验）', `${code(plan.fingerprintKernel.version)}<br>可执行文件 SHA-256：${code(plan.fingerprintKernel.executableSha256)}<br>上游许可证 SHA-256：${code(plan.fingerprintKernel.licenseSha256)}<br>完整目录 SHA-256：${code(plan.fingerprintKernel.treeSha256)}`),
     ...(plan.environment === 'test' ? [row('测试 release ID', `${code(source.testReleaseId!)}<br>测试下载路径的随机前缀，用于降低地址被猜到的可能性；连续升级测试需使用相同值。`)] : []),
     row('下载地址预览', `${installers.map(file => link(url(file.key))).join('<br>')}<br>发布后的目标地址，审批前不保证可下载。`),
     row('升级 YAML', `${feeds.map(file => link(url(file.key))).join('<br>')}<br>本次发布将更新此文件；审批前可能不存在或仍指向旧版本。`),

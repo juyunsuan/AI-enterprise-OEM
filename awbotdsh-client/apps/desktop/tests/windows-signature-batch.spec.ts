@@ -47,4 +47,4 @@ test.skipIf(process.platform !== 'win32')('Unicode paths retain the same Windows
     record: () => {},
   })
   await verifyWindowsCode(root)
-})
+}, 70_000) // Launches several PowerShell verifiers; parallel CI contention exceeds the default test lane.

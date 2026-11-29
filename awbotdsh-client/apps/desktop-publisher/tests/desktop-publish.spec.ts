@@ -6,6 +6,10 @@ import type { DesktopUploadPlan } from '../src/desktop-upload-types.ts'
 function observed(contents: string): DesktopRemoteObject {
   return { contents, size: Buffer.byteLength(contents), sha512: createHash('sha512').update(contents).digest('base64') }
 }
+function approved(contents: string) {
+  return { expectedSize: Buffer.byteLength(contents), expectedSha512: createHash('sha512').update(contents).digest('base64'),
+    expectedSha256: createHash('sha256').update(contents).digest('hex') }
+}
 function fixture(environment: 'test' | 'production' = 'test') {
   const objects = new Map<string, DesktopRemoteObject>()
   const writes: string[] = []
@@ -13,11 +17,12 @@ function fixture(environment: 'test' | 'production' = 'test') {
   let tags = 0
   const plan: DesktopUploadPlan = {
     environment, target: 'win-x64', version: '1.0.0', bucket: 'fixture', publicUrl: 'https://example.com/feed/',
+    fingerprintKernel: { version: '150.0.7871.186', executableSha256: '1'.repeat(64), licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) },
     secretIdEnvName: 'ID', secretKeyEnvName: 'KEY', commit: 'a'.repeat(40), dirty: false,
     artifacts: [
-      { path: '', filename: 'installer.exe', key: 'bin/installer.exe', contentType: 'application/octet-stream', channelMetadata: false, contents: 'installer' },
-      { path: '', filename: 'installer.blockmap', key: 'bin/installer.blockmap', contentType: 'application/octet-stream', channelMetadata: false, contents: 'blockmap' },
-      { path: '', filename: 'nightly.yml', key: 'feed/nightly.yml', contentType: 'application/yaml', channelMetadata: true, contents: 'version: 1.0.0\n' },
+      { path: '', filename: 'installer.exe', key: 'bin/installer.exe', contentType: 'application/octet-stream', channelMetadata: false, contents: 'installer', ...approved('installer') },
+      { path: '', filename: 'installer.blockmap', key: 'bin/installer.blockmap', contentType: 'application/octet-stream', channelMetadata: false, contents: 'blockmap', ...approved('blockmap') },
+      { path: '', filename: 'nightly.yml', key: 'feed/nightly.yml', contentType: 'application/yaml', channelMetadata: true, contents: 'version: 1.0.0\n', ...approved('version: 1.0.0\n') },
     ],
   }
   const operations: DesktopPublishOperations = {
@@ -86,9 +91,11 @@ it.each(['1.0.0-rc.1', '1.0.0-test.20261104.1.1'])('rejects %s before writing wh
   const plan: DesktopUploadPlan = {
     ...f.plan,
     version,
-    artifacts: f.plan.artifacts.map(artifact => artifact.channelMetadata
-      ? { ...artifact, filename: 'stable.yml', key: 'feed/stable.yml', contents: `version: ${version}\n` }
-      : artifact),
+    artifacts: f.plan.artifacts.map((artifact) => {
+      if (!artifact.channelMetadata) return artifact
+      const contents = `version: ${version}\n`
+      return { ...artifact, filename: 'stable.yml', key: 'feed/stable.yml', contents, ...approved(contents) }
+    }),
   }
   f.objects.set('feed/stable.yml', observed('version: 1.0.0\n'))
   await expect(publishDesktopRelease(plan, f.operations)).rejects.toMatchObject({ code: 'superseded' })
@@ -134,7 +141,7 @@ it.each(['version: [private-feed', 'version: 42\n', 'version: invalid-private-ve
       const f = fixture()
       const plan: DesktopUploadPlan = remote ? f.plan : {
         ...f.plan,
-        artifacts: f.plan.artifacts.map(artifact => artifact.channelMetadata ? { ...artifact, contents } : artifact),
+        artifacts: f.plan.artifacts.map(artifact => artifact.channelMetadata ? { ...artifact, contents, ...approved(contents) } : artifact),
       }
       if (remote) f.objects.set('feed/nightly.yml', observed(contents))
       await expect(publishDesktopRelease(plan, f.operations)).rejects.toMatchObject({

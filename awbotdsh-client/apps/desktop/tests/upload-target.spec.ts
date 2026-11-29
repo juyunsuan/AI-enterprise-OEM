@@ -39,6 +39,7 @@ describe('desktop upload command', () => {
       publicUrl: 'https://desktop-updates.example.com/desktop/dsh-latest-windows-x64.exe',
       bucket: 'fixture-bucket', secretIdEnvName: 'DOWNLOAD_TEST_COS_SECRET_ID',
       secretKeyEnvName: 'DOWNLOAD_TEST_COS_SECRET_KEY', artifacts: [], commit: '0'.repeat(40), dirty: false,
+      fingerprintKernel: { version: '150.0.7871.186', executableSha256: '1'.repeat(64), licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) },
     }
     vi.mocked(loadDesktopPackageEnvironment).mockReturnValue(credentials)
     vi.mocked(createDesktopUploadPlan).mockResolvedValue(plan)
@@ -101,6 +102,7 @@ describe('cache-only submission command', () => {
     vi.mocked(createDesktopUploadPlan).mockResolvedValue({
       environment: 'production', target: 'mac-arm64', version: '1.2.3', publicUrl: 'https://example.com/new-prefix/installer.dmg',
       bucket: 'fixture-bucket', secretIdEnvName: 'DOWNLOAD_PROD_COS_SECRET_ID', secretKeyEnvName: 'DOWNLOAD_PROD_COS_SECRET_KEY', artifacts: [],
+      fingerprintKernel: { version: '150.0.7871.186', executableSha256: '1'.repeat(64), licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) },
     })
     vi.mocked(purgeDesktopInstaller).mockRejectedValue(new DesktopPurgeError('desktop purge: submission not confirmed'))
     await expect(uploadDesktopTarget(['mac-arm64', '--latest'])).rejects.toThrow('desktop purge: submission not confirmed')

@@ -22,10 +22,14 @@ vi.mock('../scripts/windows-sign.mjs', async importOriginal => ({
 }))
 vi.mock('../scripts/windows-runtime-signature.mjs', async importOriginal => ({
   ...await importOriginal<typeof import('../scripts/windows-runtime-signature.mjs')>(),
-  signWindowsCode: async () => {},
+  signWindowsCode: async () => [],
 }))
 // Vite's root-relative IDs also resolve mocked build outputs on a clean checkout.
 vi.mock('/apps/desktop/lib/types/runtime-tree.js', () => ({ verifyDesktopRuntime: async () => {} }))
+vi.mock('../scripts/desktop-fingerprint-kernel.mjs', () => ({
+  verifyPackagedDesktopFingerprintKernel: async () => {},
+  verifySignedPackagedDesktopFingerprintKernel: async () => ({}),
+}))
 vi.mock('/apps/desktop/lib/types/mandatory-update-policy.js', async () => import('../src/mandatory-update-policy.ts'))
 vi.mock('node:crypto', async importOriginal => ({
   ...await importOriginal<typeof import('node:crypto')>(),
@@ -226,6 +230,7 @@ it.each([true, false])('validates the real builder hook for unsigned=%s', async 
     DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
     DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_DESKTOP_UNSIGNED: unsigned ? '1' : '0',
     DSH_DESKTOP_WINDOWS_CER_FILE: certificate, DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com', DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
+    DSH_DESKTOP_FINGERPRINT_KERNEL_EVIDENCE: join(input.root, 'kernel-evidence.json'),
   }, 'win32', 'x64', input.source)
   // Qualification replaces files after creating the base configuration; builder owns a separate config object.
   input.config.asarUnpack = [...config.asarUnpack]

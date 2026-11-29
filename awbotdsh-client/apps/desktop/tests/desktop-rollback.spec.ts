@@ -4,14 +4,19 @@ import { rollbackDesktopChannel } from '../scripts/desktop-rollback.ts'
 import type { DesktopPublishOperations } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
 import type { DesktopUploadPlan } from '../scripts/desktop-upload-plan.ts'
 
+function approved(contents: string) {
+  return { expectedSize: Buffer.byteLength(contents), expectedSha512: createHash('sha512').update(contents).digest('base64'),
+    expectedSha256: createHash('sha256').update(contents).digest('hex') }
+}
 function fixture() {
   const objects = new Map([['bin/old.exe', 'old installer'], ['feed/nightly.yml', 'version: 2.0.0\n']])
   const writes: string[] = []
   const plan: DesktopUploadPlan = {
     environment: 'test', target: 'win-x64', version: '1.0.0', bucket: 'fixture', publicUrl: 'https://example.com', secretIdEnvName: 'ID', secretKeyEnvName: 'KEY',
+    fingerprintKernel: { version: '150.0.7871.186', executableSha256: '1'.repeat(64), licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) },
     artifacts: [
-      { key: 'bin/old.exe', path: '', filename: 'old.exe', contentType: 'application/octet-stream', channelMetadata: false, contents: 'old installer' },
-      { key: 'feed/nightly.yml', path: '', filename: 'nightly.yml', contentType: 'application/yaml', channelMetadata: true, contents: 'version: 1.0.0\n' },
+      { key: 'bin/old.exe', path: '', filename: 'old.exe', contentType: 'application/octet-stream', channelMetadata: false, contents: 'old installer', ...approved('old installer') },
+      { key: 'feed/nightly.yml', path: '', filename: 'nightly.yml', contentType: 'application/yaml', channelMetadata: true, contents: 'version: 1.0.0\n', ...approved('version: 1.0.0\n') },
     ],
   }
   const operations: DesktopPublishOperations = {

@@ -85,6 +85,13 @@ export async function verifyInstalledUpdatePackage(
     stage('application-signature')
     result.applicationSignature = await verifyInstalledUpdateSignature(join(payload, `${run.productName}.exe`),
       publisher, join(record, 'application-signature'))
+    await mkdir(join(record, 'kernel-signature'))
+    stage('kernel-signature')
+    result.kernelSignature = await verifyInstalledUpdateSignature(contents.kernelExecutable,
+      publisher, join(record, 'kernel-signature'))
+    if ((result.kernelSignature as { sha256?: string }).sha256 !== contents.fingerprintKernel.executableSha256) {
+      throw new Error('installed update: signed kernel bytes differ from final evidence')
+    }
     const runtimeSignatures: object[] = []
     result.runtimeSignatures = runtimeSignatures
     for (const [index, path] of contents.resignedExecutables.entries()) {

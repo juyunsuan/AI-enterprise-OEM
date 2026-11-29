@@ -30,6 +30,8 @@ export interface WindowsCodeSigningOptions {
   thumbprint: string
   sign: ReturnType<typeof import('./windows-sign.mjs').createWindowsTokenSigner>
   inspect?: typeof inspectWindowsRuntimeSignature
+  /** Require the release timestamp and certificate for selected pre-signed files; other vendor signatures remain valid. */
+  requirePublisher?: (path: string) => boolean
   record: (event: object) => void
   /** Hardware-free restores on distinct targets; concurrency is a resolved positive integer. All restores and their verification drain before serial signing starts. */
   cache?: {
@@ -45,13 +47,18 @@ export interface WindowsCodeSigningOptions {
  */
 export function windowsRuntimeCode(root: string): Promise<string[]>
 
+export interface WindowsSignedCodeIdentity extends WindowsRuntimeSignature {
+  readonly path: string
+  readonly sha256: string
+}
+
 /**
  * Preserve valid signatures and sign unsigned PE files with a supervised signer.
  * @param root Materialized directory to sign.
  * @param options Signer, certificate identity and audit sink.
- * @returns Resolves after parallel cache restores, batched target verification and sequential signing; failures drain active restores or inspections without retries.
+ * @returns Every PE path bound to the exact bytes whose signature was confirmed.
  */
-export function signWindowsCode(root: string, options: WindowsCodeSigningOptions): Promise<void>
+export function signWindowsCode(root: string, options: WindowsCodeSigningOptions): Promise<WindowsSignedCodeIdentity[]>
 
 /**
  * Reject unsigned or invalid PE files in a completed directory.

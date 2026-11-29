@@ -8,6 +8,7 @@ import { load } from 'js-yaml'
 import { createDesktopUploadPlan } from '../scripts/desktop-upload-plan.ts'
 import { desktopUpdateMetadataFilename } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import type { DesktopPackageTargetName } from '../scripts/package-target.ts'
+import type { DesktopPackageKernelVerifier } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 import { createDesktopCos } from '@deepseek-ai/dsh-desktop-publisher/desktop-cos.ts'
 import { uploadDesktopRelease } from '../scripts/desktop-upload-run.ts'
 import { startCosLoopback } from '../../desktop-publisher/tests/cos-loopback.ts'
@@ -17,6 +18,8 @@ const TEST_ORIGIN = 'https://desktop-updates.example.com'
 const TEST_BUCKET = 'test-download-bucket-1250000000'
 const RELEASE_ID = '0123456789abcdef0123456789abcdef'
 const PRODUCTION_BUCKET = 'production-download-bucket-1250000000'
+const FINGERPRINT_KERNEL = { version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+  licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) }
 const require = createRequire(import.meta.url)
 const { createBlockmap } = require('app-builder-lib/out/targets/differentialUpdateInfoBuilder.js') as {
   createBlockmap: (file: string, target: object, packager: { info: { emitArtifactBuildCompleted(event: object): Promise<void> } },
@@ -28,6 +31,7 @@ interface Fixture {
   readonly appRoot: string
   readonly artifactsRoot: string
   readonly environment: NodeJS.ProcessEnv
+  readonly verifyKernel: DesktopPackageKernelVerifier
 }
 
 function digest(contents: string): string {
@@ -54,6 +58,7 @@ async function fixture(
   const origin = environment === 'test'
     ? TEST_ORIGIN
     : 'https://download.deepseek.com'
+  const dmg = os === 'mac' ? 'notarized DMG fixture' : undefined
   await writeFile(join(artifactsRoot, `${target}-release.json`), `${JSON.stringify({
     schemaVersion: 1,
     channel,
@@ -61,13 +66,15 @@ async function fixture(
     version,
     environment,
     publicUrl: `${origin}/dsh-desk/${environment === 'test' ? `${RELEASE_ID}/` : ''}feeds/${target}/`,
+    fingerprintKernel: FINGERPRINT_KERNEL,
+    ...dmg === undefined ? {} : { installer: { filename: `${base}.dmg`, size: Buffer.byteLength(dmg), sha512: digest(dmg) } },
   })}\n`)
 
   if (os === 'mac') {
     const zip = 'signed macOS ZIP fixture'
     await writeFile(join(artifactsRoot, `${base}.zip`), zip)
     await writeFile(join(artifactsRoot, `${base}.zip.blockmap`), 'blockmap')
-    await writeFile(join(artifactsRoot, `${base}.dmg`), 'notarized DMG fixture')
+    await writeFile(join(artifactsRoot, `${base}.dmg`), dmg!)
     await writeFile(join(artifactsRoot, desktopUpdateMetadataFilename(version, 'darwin', channel)), `${JSON.stringify({
       version,
       path: `${base}.zip`,
@@ -106,6 +113,7 @@ async function fixture(
         DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
         DOWNLOAD_PROD_COS_BUCKET: PRODUCTION_BUCKET,
       },
+    verifyKernel: async input => input.evidence,
   }
 }
 
@@ -127,7 +135,12 @@ describe('desktop upload plan', () => {
         try {
           const cos = createDesktopCos({ secretId: 'fixture-id', secretKey: 'fixture-secret' })
           loopback.redirect(cos)
-          const directory = await uploadDesktopRelease(plan, cos, join(paths.appRoot, 'records'))
+          const readRemote = async (key: string) => {
+            const artifact = plan.artifacts.find(item => item.key === key)!
+            return { size: artifact.expectedSize, sha512: artifact.expectedSha512,
+              ...(artifact.contentDisposition === undefined ? {} : { contentDisposition: artifact.contentDisposition }) }
+          }
+          const directory = await uploadDesktopRelease(plan, cos, join(paths.appRoot, 'records'), readRemote)
           expect(plan.artifacts).toHaveLength(1)
           const artifact = plan.artifacts[0]!
           expect(loopback.requests).toHaveLength(1)
@@ -135,9 +148,9 @@ describe('desktop upload plan', () => {
           expect(request.method).toBe('PUT')
           expect(request.path).toBe(`/${artifact.key}`)
           expect(request.body).toEqual(await readFile(artifact.path))
-          expect(request.headers['content-disposition']).toBe(`attachment; filename="deepseek-harness-1.2.3-${target}.${target === 'win-x64' ? 'exe' : 'dmg'}"`)
+          expect(request.headers['content-disposition']).toBe(`attachment; filename="awbotdsh-1.2.3-${target}.${target === 'win-x64' ? 'exe' : 'dmg'}"`)
           expect(JSON.parse(await readFile(join(directory, 'result.json'), 'utf8'))).toMatchObject({
-            success: true, confirmedPuts: 1, publicReadback: 'not-performed',
+            success: true, confirmedPuts: 1, publicReadback: 'performed',
           })
           published.push({ environment, target, bucket: plan.bucket, publicUrl: plan.publicUrl,
             filename: artifact.filename, key: artifact.key, contentType: artifact.contentType,
@@ -156,9 +169,9 @@ describe('desktop upload plan', () => {
     expect(plan.version).toBe('1.2.3-alpha.4')
     expect(plan.artifacts).toHaveLength(1)
     expect(plan.artifacts[0]).toMatchObject({
-      path: join(paths.artifactsRoot, 'deepseek-harness-1.2.3-alpha.4-win-x64.exe'),
+      path: join(paths.artifactsRoot, 'awbotdsh-1.2.3-alpha.4-win-x64.exe'),
       key: 'desktop/dsh-latest-windows-x64.exe', channelMetadata: false,
-      contentDisposition: 'attachment; filename="deepseek-harness-1.2.3-alpha.4-win-x64.exe"',
+      contentDisposition: 'attachment; filename="awbotdsh-1.2.3-alpha.4-win-x64.exe"',
     })
   })
 
@@ -170,11 +183,59 @@ describe('desktop upload plan', () => {
       DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID, DOWNLOAD_TEST_COS_BUCKET: TEST_BUCKET,
     })
     if (failure === 'checksum') {
-      const path = join(paths.artifactsRoot, 'deepseek-harness-1.2.3-win-x64.exe')
+      const path = join(paths.artifactsRoot, 'awbotdsh-1.2.3-win-x64.exe')
       await writeFile(path, Buffer.alloc((await readFile(path)).length))
     }
     await expect(createDesktopUploadPlan('win-x64', { ...paths, latest: true }))
       .rejects.toThrow(failure === 'checksum' ? /SHA-512/u : /completion record/u)
+  })
+
+  it.each(['win-x64', 'mac-arm64'] as const)('blocks %s upload planning when the final installer kernel is rejected', async (target) => {
+    const paths = await fixture(target, '1.2.3', 'production')
+    const verified: string[] = []
+    await expect(createDesktopUploadPlan(target, { ...paths, latest: true, verifyKernel: async (input) => {
+      verified.push(input.packagePath)
+      throw new Error('final installer kernel invalid')
+    } })).rejects.toThrow('final installer kernel invalid')
+    expect(verified.map(path => path.split(/[\\/]/u).pop())).toEqual(target === 'win-x64'
+      ? ['awbotdsh-1.2.3-win-x64.exe']
+      : ['awbotdsh-1.2.3-mac-arm64.zip'])
+  })
+
+  it('verifies the macOS DMG after its updater ZIP before planning the fixed installer upload', async () => {
+    const paths = await fixture('mac-arm64', '1.2.3', 'production')
+    const verified: string[] = []
+    await expect(createDesktopUploadPlan('mac-arm64', { ...paths, latest: true, verifyKernel: async (input) => {
+      verified.push(input.packagePath)
+      if (input.packagePath.endsWith('.dmg')) throw new Error('DMG kernel invalid')
+      return input.evidence
+    } })).rejects.toThrow('DMG kernel invalid')
+    expect(verified.map(path => path.split(/[\\/]/u).pop())).toEqual([
+      'awbotdsh-1.2.3-mac-arm64.zip', 'awbotdsh-1.2.3-mac-arm64.dmg',
+    ])
+  })
+
+  it.each(['missing', 'version', 'digest'] as const)('rejects %s fingerprint kernel evidence before planning an upload', async (failure) => {
+    const paths = await fixture('win-x64')
+    const recordPath = join(paths.artifactsRoot, 'win-x64-release.json')
+    const record = JSON.parse(await readFile(recordPath, 'utf8')) as Record<string, unknown>
+    if (failure === 'missing') delete record.fingerprintKernel
+    if (failure === 'version') record.fingerprintKernel = { ...FINGERPRINT_KERNEL, version: '150.0' }
+    if (failure === 'digest') record.fingerprintKernel = { ...FINGERPRINT_KERNEL, treeSha256: 'not-a-digest' }
+    await writeFile(recordPath, `${JSON.stringify(record)}\n`)
+    await expect(createDesktopUploadPlan('win-x64', paths)).rejects.toThrow(/fingerprint kernel evidence/u)
+  })
+
+  it.each(['missing', 'filename', 'tampered'] as const)('rejects %s macOS DMG identity evidence before an upload', async (failure) => {
+    const paths = await fixture('mac-arm64', '1.2.3', 'production')
+    const recordPath = join(paths.artifactsRoot, 'mac-arm64-release.json')
+    const record = JSON.parse(await readFile(recordPath, 'utf8')) as Record<string, unknown>
+    if (failure === 'missing') delete record.installer
+    if (failure === 'filename') record.installer = { filename: 'other.dmg', size: 1, sha512: digest('x') }
+    if (failure === 'tampered') await writeFile(join(paths.artifactsRoot, 'awbotdsh-1.2.3-mac-arm64.dmg'), 'changed DMG bytes')
+    await writeFile(recordPath, `${JSON.stringify(record)}\n`)
+    await expect(createDesktopUploadPlan('mac-arm64', { ...paths, latest: true }))
+      .rejects.toThrow(failure === 'tampered' ? /SHA-512|size/u : /completion record installer/u)
   })
 
   it.each(['test', 'production'] as const)('isolates stable-channel packages from nightly in %s', async (environment) => {
@@ -211,14 +272,14 @@ describe('desktop upload plan', () => {
     const paths = await fixture('win-x64', '1.2.3', 'production')
     const plan = await createDesktopUploadPlan('win-x64', paths)
     expect(plan.artifacts.map(artifact => artifact.key)).toEqual([
-      'dsh-desk/bin/win-x64/deepseek-harness-1.2.3-win-x64.exe',
-      'dsh-desk/bin/win-x64/deepseek-harness-1.2.3-win-x64.exe.blockmap',
+      'dsh-desk/bin/win-x64/awbotdsh-1.2.3-win-x64.exe',
+      'dsh-desk/bin/win-x64/awbotdsh-1.2.3-win-x64.exe.blockmap',
       'dsh-desk/feeds/win-x64/nightly.yml',
     ])
     expect(load(plan.artifacts[2]!.contents!)).toMatchObject({
       version: '1.2.3',
       files: [{
-        url: 'https://download.deepseek.com/dsh-desk/bin/win-x64/deepseek-harness-1.2.3-win-x64.exe',
+        url: 'https://download.deepseek.com/dsh-desk/bin/win-x64/awbotdsh-1.2.3-win-x64.exe',
         sha512: digest('signed NSIS executable fixture'),
       }],
     })
@@ -235,9 +296,9 @@ describe('desktop upload plan', () => {
       bucket: TEST_BUCKET,
     })
     expect(plan.artifacts.map(artifact => artifact.filename)).toEqual([
-      'deepseek-harness-1.2.3-mac-arm64.dmg',
-      'deepseek-harness-1.2.3-mac-arm64.zip',
-      'deepseek-harness-1.2.3-mac-arm64.zip.blockmap',
+      'awbotdsh-1.2.3-mac-arm64.dmg',
+      'awbotdsh-1.2.3-mac-arm64.zip',
+      'awbotdsh-1.2.3-mac-arm64.zip.blockmap',
       'nightly-mac.yml',
     ])
     expect(plan.artifacts.at(-1)).toMatchObject({
@@ -277,9 +338,9 @@ describe('desktop upload plan', () => {
     const paths = await fixture('mac-arm64', '1.2.3-alpha.4')
     const plan = await createDesktopUploadPlan('mac-arm64', paths)
     expect(plan.artifacts.map(artifact => artifact.filename)).toEqual([
-      'deepseek-harness-1.2.3-alpha.4-mac-arm64.dmg',
-      'deepseek-harness-1.2.3-alpha.4-mac-arm64.zip',
-      'deepseek-harness-1.2.3-alpha.4-mac-arm64.zip.blockmap',
+      'awbotdsh-1.2.3-alpha.4-mac-arm64.dmg',
+      'awbotdsh-1.2.3-alpha.4-mac-arm64.zip',
+      'awbotdsh-1.2.3-alpha.4-mac-arm64.zip.blockmap',
       'nightly-mac.yml',
     ])
   })
@@ -288,8 +349,8 @@ describe('desktop upload plan', () => {
     const paths = await fixture('win-x64', '2.0.0', 'production')
     const plan = await createDesktopUploadPlan('win-x64', paths)
     expect(plan.artifacts.map(artifact => artifact.filename)).toEqual([
-      'deepseek-harness-2.0.0-win-x64.exe',
-      'deepseek-harness-2.0.0-win-x64.exe.blockmap',
+      'awbotdsh-2.0.0-win-x64.exe',
+      'awbotdsh-2.0.0-win-x64.exe.blockmap',
       'nightly.yml',
     ])
     expect(plan).toMatchObject({
@@ -300,7 +361,7 @@ describe('desktop upload plan', () => {
 
   it.each(['missing', 'empty'])('rejects a %s Windows blockmap before publishing its feed', async (condition) => {
     const paths = await fixture('win-x64')
-    const path = join(paths.artifactsRoot, 'deepseek-harness-1.2.3-win-x64.exe.blockmap')
+    const path = join(paths.artifactsRoot, 'awbotdsh-1.2.3-win-x64.exe.blockmap')
     if (condition === 'missing') await rm(path)
     else await writeFile(path, '')
     await expect(createDesktopUploadPlan('win-x64', paths)).rejects.toThrow(/missing or empty artifact.*\.exe\.blockmap/u)
@@ -333,7 +394,7 @@ describe('desktop upload plan', () => {
     expect(plan.version).toBe('1.2.3')
     await expect(createDesktopUploadPlan('mac-arm64', { ...paths, packagedProductVersion: '1.2.4' }))
       .rejects.toThrow(/completion record/u)
-    await writeFile(join(paths.artifactsRoot, 'deepseek-harness-1.2.3-mac-arm64.zip'), 'tampered')
+    await writeFile(join(paths.artifactsRoot, 'awbotdsh-1.2.3-mac-arm64.zip'), 'tampered')
     await expect(createDesktopUploadPlan('mac-arm64', { ...paths, packagedProductVersion: '1.2.3' }))
       .rejects.toThrow(/size.*metadata/u)
   })
@@ -341,7 +402,7 @@ describe('desktop upload plan', () => {
   it('rejects stale architecture metadata and modified updater bytes', async () => {
     const paths = await fixture('mac-arm64')
     const metadataPath = join(paths.artifactsRoot, 'nightly-mac.yml')
-    const zipPath = join(paths.artifactsRoot, 'deepseek-harness-1.2.3-mac-arm64.zip')
+    const zipPath = join(paths.artifactsRoot, 'awbotdsh-1.2.3-mac-arm64.zip')
     await writeFile(zipPath, 'modified')
     await expect(createDesktopUploadPlan('mac-arm64', paths)).rejects.toThrow(/size.*metadata/u)
 
@@ -349,7 +410,7 @@ describe('desktop upload plan', () => {
     await writeFile(metadataPath, `${JSON.stringify({
       version: '1.2.3',
       files: [{
-        url: 'deepseek-harness-1.2.3-mac-x64.zip',
+        url: 'awbotdsh-1.2.3-mac-x64.zip',
         size: Buffer.byteLength(x64),
         sha512: digest(x64),
       }],

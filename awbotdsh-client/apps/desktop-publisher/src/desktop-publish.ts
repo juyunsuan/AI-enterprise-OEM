@@ -1,6 +1,11 @@
 /** Resume Desktop publication by reconciling object bytes before changing update feeds. */
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { constants, createReadStream, createWriteStream } from 'node:fs'
+import { lstat, mkdtemp, open, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { load } from 'js-yaml'
 import { gt, valid } from 'semver'
 import { z } from 'zod'
@@ -8,6 +13,16 @@ import type { DesktopUploadArtifact, DesktopUploadPlan } from './desktop-upload-
 
 /** File identity computed from bytes, never inferred from COS ETags. */
 export interface DesktopObjectDigest { readonly size: number; readonly sha512: string }
+export interface DesktopArtifactFingerprint extends DesktopObjectDigest {
+  readonly sha256: string
+  readonly md5: string
+}
+export interface FrozenDesktopArtifact {
+  readonly fingerprint: DesktopArtifactFingerprint
+  readonly path?: string
+  body(): Readable
+  close(): Promise<void>
+}
 /** Remote bytes, optional download filename header, and exact YAML for channel objects. */
 export interface DesktopRemoteObject extends DesktopObjectDigest { readonly contents?: string; readonly contentDisposition?: string }
 /** Transport owned by the caller holding the destination channel lock. */
@@ -43,18 +58,81 @@ export class DesktopPublishError extends Error {
   }
 }
 
+async function fingerprint(source: AsyncIterable<Buffer>): Promise<DesktopArtifactFingerprint> {
+  const sha512 = createHash('sha512')
+  const sha256 = createHash('sha256')
+  const md5 = createHash('md5')
+  let size = 0
+  for await (const bytes of source) {
+    size += bytes.length
+    sha512.update(bytes)
+    sha256.update(bytes)
+    md5.update(bytes)
+  }
+  return { size, sha512: sha512.digest('base64'), sha256: sha256.digest('hex'), md5: md5.digest('base64') }
+}
+
+function requireApprovedBytes(artifact: DesktopUploadArtifact, actual: DesktopArtifactFingerprint): void {
+  if (actual.size !== artifact.expectedSize || actual.sha512 !== artifact.expectedSha512
+    || actual.sha256 !== artifact.expectedSha256) {
+    throw new DesktopPublishError('invalid-plan', `desktop publish: ${artifact.filename} differs from approved bytes`)
+  }
+}
+
 /**
  * Hash exactly the file or generated metadata selected by a validated upload plan.
  * @param artifact File-backed installer or in-memory channel metadata.
  * @returns Byte length and SHA-512 for input reconciliation.
  */
 export async function desktopArtifactDigest(artifact: DesktopUploadArtifact): Promise<DesktopObjectDigest> {
-  const hash = createHash('sha512')
-  let size = 0
-  const stream = artifact.contents === undefined
-    ? createReadStream(artifact.path) as AsyncIterable<Buffer> : [Buffer.from(artifact.contents)]
-  for await (const bytes of stream) { hash.update(bytes); size += bytes.length }
-  return { size, sha512: hash.digest('base64') }
+  const actual = await fingerprint(artifact.contents === undefined
+    ? createReadStream(artifact.path) as AsyncIterable<Buffer> : Readable.from([Buffer.from(artifact.contents)]))
+  requireApprovedBytes(artifact, actual)
+  return { size: actual.size, sha512: actual.sha512 }
+}
+
+/**
+ * Freeze approved bytes in a private temporary file before hashing or streaming them.
+ * @param artifact File-backed installer or in-memory channel metadata.
+ * @returns One immutable upload source; callers must close it after the body is destroyed.
+ */
+export async function freezeDesktopUploadArtifact(artifact: DesktopUploadArtifact): Promise<FrozenDesktopArtifact> {
+  if (artifact.contents !== undefined) {
+    const bytes = Buffer.from(artifact.contents)
+    const actual = await fingerprint(Readable.from([bytes]))
+    requireApprovedBytes(artifact, actual)
+    return { fingerprint: actual, body: () => Readable.from([bytes]), close: () => Promise.resolve() }
+  }
+  const before = await lstat(artifact.path)
+  if (!before.isFile() || before.isSymbolicLink()) {
+    throw new DesktopPublishError('invalid-plan', `desktop publish: ${artifact.filename} must be a regular file`)
+  }
+  const directory = await mkdtemp(join(tmpdir(), 'desktop-upload-bytes-'))
+  const suffix = /\.[A-Za-z0-9]{1,16}$/u.exec(artifact.filename)?.[0] ?? ''
+  const frozenPath = join(directory, `artifact${suffix}`)
+  try {
+    const flags = constants.O_RDONLY | (process.platform === 'win32' ? 0 : constants.O_NOFOLLOW)
+    const source = await open(artifact.path, flags)
+    try {
+      const opened = await source.stat()
+      const current = await lstat(artifact.path)
+      if (!opened.isFile() || !current.isFile() || current.isSymbolicLink()
+        || opened.dev !== current.dev || opened.ino !== current.ino) {
+        throw new DesktopPublishError('invalid-plan', `desktop publish: ${artifact.filename} changed while opening`)
+      }
+      await pipeline(source.createReadStream({ autoClose: false, start: 0 }),
+        createWriteStream(frozenPath, { flags: 'wx', mode: 0o600 }))
+    } finally { await source.close() }
+    const actual = await fingerprint(createReadStream(frozenPath) as AsyncIterable<Buffer>)
+    requireApprovedBytes(artifact, actual)
+    return {
+      fingerprint: actual, path: frozenPath, body: () => createReadStream(frozenPath),
+      close: () => rm(directory, { recursive: true, force: true }),
+    }
+  } catch (error) {
+    await rm(directory, { recursive: true, force: true })
+    throw error
+  }
 }
 
 function same(left: DesktopObjectDigest | null, right: DesktopObjectDigest | null): boolean {

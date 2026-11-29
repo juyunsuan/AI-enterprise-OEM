@@ -7,6 +7,15 @@ import { withMacOSNotarizationProxy } from '../scripts/macos-notarization-proxy.
 import { packageMacOSArtifacts } from '../scripts/package-macos.ts'
 import { withWindowsSigningStage } from '../scripts/windows-signing-stage.mjs'
 import { prepareWindowsSignatureCacheDirectory } from '../scripts/windows-signature-cache-directory.mjs'
+import { prepareDesktopFingerprintKernel } from '../scripts/desktop-fingerprint-kernel.mjs'
+
+vi.mock('../scripts/desktop-fingerprint-kernel.mjs', () => ({
+  prepareDesktopFingerprintKernel: vi.fn(async () => ({
+    version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+    licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64),
+  })),
+  readDesktopFingerprintKernelInput: vi.fn(async () => ({ version: '150.0.7871.186' })),
+}))
 
 vi.mock('../scripts/macos-notarization-proxy.ts', () => ({
   withMacOSNotarizationProxy: vi.fn(async (_proxy: string | undefined, action: () => Promise<void>) => action()),
@@ -23,10 +32,22 @@ vi.mock('../scripts/windows-signature-cache-directory.mjs', () => ({
 }))
 
 // Keep the real orchestration and manifest reads; this suite owns no release directories or subprocesses.
-vi.mock('node:fs', async importOriginal => ({
-  ...await importOriginal<typeof import('node:fs')>(),
-  rmSync: vi.fn(), mkdirSync: vi.fn(), writeFileSync: vi.fn(), renameSync: vi.fn(),
-}))
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>()
+  return {
+    ...actual,
+    // Builder runs out of process in production; model the evidence its afterSign hook emits here.
+    readFileSync: vi.fn((...args: unknown[]) => {
+      if (typeof args[0] === 'string' && args[0].replaceAll('\\', '/').endsWith('/fingerprint-kernel-evidence.json')) {
+        return JSON.stringify({ version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+          licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) })
+      }
+      return Reflect.apply(actual.readFileSync, actual, args) as unknown
+    }),
+    createReadStream: vi.fn(() => ({ async *[Symbol.asyncIterator]() { yield Buffer.from('fixture DMG') } })),
+    rmSync: vi.fn(), mkdirSync: vi.fn(), writeFileSync: vi.fn(), renameSync: vi.fn(),
+  }
+})
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 
@@ -44,6 +65,15 @@ function supervisor(failure?: string) {
     }) }
   return { run, stages }
 }
+
+it('stops before signing or building when the required fingerprint kernel is unavailable', async () => {
+  const { run, stages } = supervisor()
+  vi.mocked(prepareDesktopFingerprintKernel).mockRejectedValueOnce(new Error('fingerprint kernel missing'))
+  await expect(packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run))
+    .rejects.toThrow('fingerprint kernel missing')
+  expect(stages).toEqual([])
+  expect(writeFileSync).not.toHaveBeenCalled()
+})
 
 it.each(['pack', 'runtime'] as const)('overlaps Windows preparation and waits for both before signing when %s finishes first', async (first) => {
   const { run, stages } = supervisor()
@@ -169,8 +199,10 @@ it('requires one signing preflight before building, then records only the comple
     }
   }
   expect(writeFileSync).toHaveBeenCalledOnce()
-  const record = JSON.parse(vi.mocked(writeFileSync).mock.calls[0]![1] as string) as { publicUrl: string }
+  const record = JSON.parse(vi.mocked(writeFileSync).mock.calls[0]![1] as string) as { publicUrl: string; fingerprintKernel: object }
   expect(record.publicUrl).toBe('https://updates.example.com/dsh-desk/0123456789abcdef0123456789abcdef/feeds/win-x64/')
+  expect(record.fingerprintKernel).toEqual({ version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+    licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) })
 })
 
 it('initializes shared storage only after acquiring the preflight stage lock', async () => {
@@ -204,6 +236,7 @@ it.each(['--unsigned', '--prepare-only'])('keeps %s hardware-free and creates no
   expect(withWindowsSigningStage).not.toHaveBeenCalled()
   for (const call of run.run.mock.calls) expect(call[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
   expect(writeFileSync).not.toHaveBeenCalled()
+  expect(prepareDesktopFingerprintKernel).toHaveBeenCalledTimes(mode === '--prepare-only' ? 0 : 1)
   expect(stages.includes('exec tsx scripts/smoke-packaged-runtime.ts --unsigned')).toBe(mode === '--unsigned')
 })
 

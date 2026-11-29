@@ -16,6 +16,7 @@ import { desktopPublicationSummary } from './desktop-publication-summary.ts'
 import { publishDesktopTag } from './desktop-publish-tag.ts'
 import { websiteApproval } from '@deepseek-ai/dsh-desktop-publisher/publish-website-ci.ts'
 import { desktopPublishQualificationError } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-qualification.mjs'
+import type { DesktopPackageKernelVerifier } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 
 const routeSchema = z.object({ runId: z.string(), attempt: z.string(), commit: z.string(), runnerName: z.string(),
   sourceRef: z.string(), channel: z.enum(['nightly', 'stable']),
@@ -25,9 +26,14 @@ const routeSchema = z.object({ runId: z.string(), attempt: z.string(), commit: z
  * Check retained bytes, original machine, destination and signatures before reading any upload secret.
  * @param env Router output and machine configuration directory.
  * @param verifySignatures Platform verifier; tests inject a verifier for fixture bytes.
+ * @param verifyKernel Final-installer kernel verifier; tests inject one for synthetic archive bytes.
  * @returns Validated local publication context; no network operation is performed.
  */
-export async function prepareDesktopPublication(env: NodeJS.ProcessEnv, verifySignatures = verifyRetainedDesktopSignatures) {
+export async function prepareDesktopPublication(
+  env: NodeJS.ProcessEnv,
+  verifySignatures = verifyRetainedDesktopSignatures,
+  verifyKernel?: DesktopPackageKernelVerifier,
+) {
   const percentage = env.DESKTOP_STAGING_PERCENTAGE?.trim() || ''
   if (percentage !== '' && (!/^\d+$/u.test(percentage) || Number(percentage) > 100)) {
     throw new Error('desktop publish: staging percentage must be an integer from 0 to 100')
@@ -54,7 +60,8 @@ export async function prepareDesktopPublication(env: NodeJS.ProcessEnv, verifySi
     : { DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DOWNLOAD_PROD_COS_BUCKET: config.bucket }
   const plan = await createDesktopUploadPlan(source.target, { artifactsRoot: directory,
     stagingPercentage,
-    packagedProductVersion: source.productVersion, environment: { ...environment, DSH_DESKTOP_UPDATE_CHANNEL: source.channel } })
+    packagedProductVersion: source.productVersion, environment: { ...environment, DSH_DESKTOP_UPDATE_CHANNEL: source.channel },
+    ...verifyKernel === undefined ? {} : { verifyKernel } })
   if (plan.version !== source.version || plan.commit !== source.commit || plan.dirty !== false) throw new Error('desktop publish: completion record differs from retained source or has uncommitted changes')
   await verifySignatures(directory, manifest, config)
   const approval = createHash('sha256').update(JSON.stringify({ manifest, plan })).digest('hex')

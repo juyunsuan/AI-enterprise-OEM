@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
+import { join } from 'node:path'
+import { desktopBuildVersionPrefix } from '../scripts/desktop-build-version.mjs'
 
-const { verifyDesktopRuntime } = vi.hoisted(() => ({
+const { verifyDesktopRuntime, verifyPackagedDesktopFingerprintKernel } = vi.hoisted(() => ({
   verifyDesktopRuntime: vi.fn<(root: string, expected: string) => Promise<void>>(async () => undefined),
+  verifyPackagedDesktopFingerprintKernel: vi.fn(async () => undefined),
 }))
+vi.mock('../scripts/desktop-fingerprint-kernel.mjs', () => ({ verifyPackagedDesktopFingerprintKernel }))
 // The hook imports the built tree, which a clean checkout has not produced; this is the path it resolves.
 vi.mock('/apps/desktop/lib/types/runtime-tree.js', () => ({ verifyDesktopRuntime }))
 vi.mock('../scripts/windows-asar-unpack.mjs', async importOriginal => ({
@@ -29,9 +33,12 @@ const CONTEXT = { appOutDir: 'out', packager: { getResourcesDir: () => 'out/reso
  */
 async function requiredRuntimeVersion(preparedRuntime?: string, preparedRuntimeVersion?: string): Promise<unknown> {
   verifyDesktopRuntime.mockClear()
+  verifyPackagedDesktopFingerprintKernel.mockClear()
   const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
   const config = createElectronBuilderConfig(ENVIRONMENT, 'win32', 'x64', preparedRuntime, preparedRuntimeVersion)
   await config.afterPack(CONTEXT as never)
+  expect(verifyPackagedDesktopFingerprintKernel).toHaveBeenCalledWith('out/resources', 'win32', 'x64',
+    expect.stringContaining(join('.desktop-build', 'targets', 'win-x64', 'kernels')))
   return verifyDesktopRuntime.mock.calls[0]?.[1]
 }
 
@@ -55,8 +62,8 @@ describe('packaged runtime verification', () => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     verifyDesktopRuntime.mockClear()
     const config = createElectronBuilderConfig(
-      { ...ENVIRONMENT, DSH_DESKTOP_BUILD_VERSION: `${productVersion}.20260921.1` }, 'win32', 'x64')
-    expect(config.extraMetadata).toMatchObject({ version: `${productVersion}.20260921.1` })
+      { ...ENVIRONMENT, DSH_DESKTOP_BUILD_VERSION: `${desktopBuildVersionPrefix(productVersion)}20260921.1` }, 'win32', 'x64')
+    expect(config.extraMetadata).toMatchObject({ version: `${desktopBuildVersionPrefix(productVersion)}20260921.1` })
     await config.afterPack(CONTEXT as never)
     expect(verifyDesktopRuntime.mock.calls[0]?.[1]).toBe(productVersion)
   })

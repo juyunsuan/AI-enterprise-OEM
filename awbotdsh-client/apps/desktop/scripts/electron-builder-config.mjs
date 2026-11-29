@@ -1,7 +1,7 @@
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { X509Certificate } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,7 +14,7 @@ import {
   resolveMacOSSigningEnvironment,
 } from './desktop-release-environment.mjs'
 import { notarizeMacOSDiskImageArtifact } from './notarize-macos-disk-images.mjs'
-import { verifyMacOSDiskImageSignature, verifyMacOSSignatureAfterSign } from './verify-macos-signature.mjs'
+import { verifyMacOSDiskImageSignature, verifyMacOSRuntimeCode, verifyMacOSSignatureAfterSign } from './verify-macos-signature.mjs'
 import {
   createWindowsTokenSigner,
   installWindowsNsisBootstrapSigner,
@@ -30,6 +30,7 @@ import { installWindowsDirectoryInstaller } from './windows-directory-installer.
 import { preserveWindowsRuntimeSignature, signWindowsCode } from './windows-runtime-signature.mjs'
 import { prepareWindowsAsarUnpack, verifyWindowsAsarUnpack } from './windows-asar-unpack.mjs'
 import { recordPackagingEvent } from './packaging-run.mjs'
+import { verifyPackagedDesktopFingerprintKernel, verifySignedPackagedDesktopFingerprintKernel } from './desktop-fingerprint-kernel.mjs'
 import {
   resolveMacOSAppUpdateFeed,
   verifyMacOSAppUpdateConfig,
@@ -76,6 +77,7 @@ export function createElectronBuilderConfig(
   let primaryRuntimeDestination
   let dshDestination
   let windowsCode = []
+  let signedCode = []
   const unpack = ['**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@vscode/ripgrep-*/bin/rg',
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
@@ -161,10 +163,7 @@ export function createElectronBuilderConfig(
     asarUnpack: unpack,
     extraResources: [
       { from: buildPaths.runtime, to: 'runtime' },
-      // 指纹内核随安装包分发：客户端自动在 resources/kernels 查找 chrome.exe。
-      ...(existsSync(fileURLToPath(new URL('../resources/kernels', import.meta.url)))
-        ? [{ from: fileURLToPath(new URL('../resources/kernels', import.meta.url)), to: 'kernels' }]
-        : []),
+      { from: buildPaths.kernels, to: 'kernels' },
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
       ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
@@ -224,17 +223,35 @@ export function createElectronBuilderConfig(
       // release, and a rewritten one for installed-update qualification.
       await verifyDesktopRuntime(buildPaths.dsh,
         preparedRuntimeVersion ?? productVersion, { platform: resolvedPlatform, arch: resolvedArch })
+      await verifyPackagedDesktopFingerprintKernel(resourcesDir, resolvedPlatform, resolvedArch, buildPaths.kernels)
       // Unsigned Windows builds skip electron-builder's afterSign hook.
       if (packagesWindows && unsigned) await verifyWindowsAsarUnpack(buildPaths.dsh, resourcesDir, windowsCode)
     },
     afterSign: async context => {
       if (windowsSigner !== undefined) {
-        await signWindowsCode(context.appOutDir, {
+        await verifyPackagedDesktopFingerprintKernel(
+          context.packager.getResourcesDir(context.appOutDir), resolvedPlatform, resolvedArch, buildPaths.kernels)
+        signedCode = await signWindowsCode(context.appOutDir, {
           thumbprint: new X509Certificate(await readFile(env.DSH_DESKTOP_WINDOWS_CER_FILE)).fingerprint.replaceAll(':', ''),
+          requirePublisher: path => relative(context.appOutDir, path).split(sep).join('/').startsWith('resources/kernels/'),
           sign: windowsSigner,
           record: event => recordPackagingEvent(env.DSH_DESKTOP_PACKAGING_RUN_DIR, event),
         })
         await verifyWindowsAsarUnpack(buildPaths.dsh, context.packager.getResourcesDir(context.appOutDir), windowsCode)
+      }
+      if (!unsigned) {
+        const kernel = await verifySignedPackagedDesktopFingerprintKernel(
+          context.packager.getResourcesDir(context.appOutDir), resolvedPlatform, resolvedArch, buildPaths.kernels,
+          windowsSigner === undefined ? undefined : new Map(signedCode.map(identity => [
+            relative(context.appOutDir, identity.path).split(sep).join('/'), identity.sha256,
+          ])),
+          macOSSigning === undefined ? undefined : ({ path }) => verifyMacOSRuntimeCode(path, macOSSigning))
+        writeFileSync(env.DSH_DESKTOP_FINGERPRINT_KERNEL_EVIDENCE, `${JSON.stringify({
+          version: kernel.version,
+          executableSha256: kernel.executableSha256,
+          licenseSha256: kernel.licenseSha256,
+          treeSha256: kernel.treeSha256,
+        }, null, 2)}\n`, { flush: true })
       }
       if (context.electronPlatformName !== 'darwin' || unsigned) return
       const appPath = join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)

@@ -16,4 +16,8 @@ else {
   await writeFile(join(directory, `${filename}.blockmap`), 'inert test map')
   await writeFile(join(directory, 'nightly.yml'), JSON.stringify({ version, files: [{ url: filename,
     size: bytes.length, sha512: createHash('sha512').update(bytes).digest('base64') }] }))
+  await writeFile(join(run.root, version, 'fingerprint-kernel-evidence.json'), JSON.stringify({
+    version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+    licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64),
+  }))
 }

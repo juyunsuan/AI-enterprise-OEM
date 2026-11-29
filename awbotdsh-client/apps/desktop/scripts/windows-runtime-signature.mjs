@@ -1,5 +1,7 @@
 /** Inspect runtime signatures and preserve byte-identical copies made by electron-builder. */
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { lstat, open, readdir, readFile, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -128,32 +130,55 @@ async function inspectWindowsCodeBatch(files, inspect) {
   return signatures
 }
 
+async function sha256(path) {
+  const hash = createHash('sha256')
+  for await (const bytes of createReadStream(path)) hash.update(bytes)
+  return hash.digest('hex')
+}
+
+async function stableSignatures(paths, inspect) {
+  const before = await Promise.all(paths.map(path => sha256(path)))
+  const signatures = await inspectWindowsCode(paths, inspect)
+  const after = await Promise.all(paths.map(path => sha256(path)))
+  return signatures.map((signature, index) => {
+    const path = paths[index]
+    if (before[index] !== after[index]) throw new Error(`Windows code: file changed during signature verification: ${path}`)
+    return { path, sha256: after[index], ...signature }
+  })
+}
+
 /**
  * Preserve valid signatures and sign unsigned PE files with a supervised signer.
  * @param {string} root - Owned final runtime directory.
  * @param {import('./windows-runtime-signature.mjs').WindowsCodeSigningOptions} options - Supervised signer, certificate identity, audit sink.
- * @returns {Promise<void>} Resolves after bounded cache restores, batched target verification and sequential hardware signing; failures drain active work before rejecting.
+ * @returns {Promise<Array<{path: string, sha256: string, status: string, timestamped: boolean, thumbprint: string | null}>>} Every PE path bound to the exact bytes whose signature was confirmed.
  */
 export async function signWindowsCode(root, options) {
   const inspect = options.inspect ?? inspectWindowsRuntimeSignature
   const files = await windowsRuntimeCode(root)
   if (files.length === 0) throw new Error('Windows code: no Windows code found')
   const unsigned = []
-  const signatures = await inspectWindowsCode(files, inspect)
-  for (const [index, path] of files.entries()) {
-    const signature = signatures[index]
+  const initial = await stableSignatures(files, inspect)
+  const identities = new Map(initial.map(identity => [identity.path, identity]))
+  for (const identity of initial) {
+    const { path, ...signature } = identity
     options.record({ type: 'windows-code-signature', path, ...signature })
     if (signature.status === 'NotSigned') unsigned.push(path)
     else if (signature.status !== 'Valid') throw new Error(`Windows code: refusing ${signature.status} signature: ${path}`)
+    else if (options.requirePublisher?.(path) && (!signature.timestamped
+      || signature.thumbprint?.toUpperCase() !== options.thumbprint.toUpperCase())) {
+      throw new Error(`Windows code: signing verification failed: ${path}`)
+    }
   }
   options.record({ type: 'windows-code-signing-plan', files: files.length, unsigned: unsigned.length })
   async function verifySigned(paths) {
-    const verified = await inspectWindowsCode(paths, inspect)
-    for (const [index, path] of paths.entries()) {
-      const signature = verified[index]
+    const verified = await stableSignatures(paths, inspect)
+    for (const identity of verified) {
+      const { path, ...signature } = identity
       if (signature.status !== 'Valid' || !signature.timestamped || signature.thumbprint?.toUpperCase() !== options.thumbprint.toUpperCase()) {
         throw new Error(`Windows code: signing verification failed: ${path}`)
       }
+      identities.set(path, identity)
       options.record({ type: 'windows-code-signature-verified', path, ...signature })
     }
   }
@@ -180,6 +205,7 @@ export async function signWindowsCode(root, options) {
     await options.sign({ path, hash: 'sha256', isNest: false })
     await verifySigned([path])
   }
+  return files.map(path => identities.get(path))
 }
 
 /**

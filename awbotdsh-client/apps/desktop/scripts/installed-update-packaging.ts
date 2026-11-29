@@ -10,6 +10,9 @@ import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs
 import { desktopElectronBuilderEnvironment } from './package-target.ts'
 import { createPackagingRun, recordPackagingEvent } from './packaging-run.mjs'
 import { planInstalledUpdateDistribution } from './installed-update-distribution.ts'
+import { freezeDesktopFingerprintKernelInput, readDesktopFingerprintKernelInput,
+  type DesktopFingerprintKernelDescriptor } from './desktop-fingerprint-kernel.mjs'
+import { validateDesktopFingerprintKernelEvidence } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY = resolve(APP_ROOT, '../..')
@@ -50,11 +53,18 @@ export function installedUpdatePackagingEnvironment(environment: NodeJS.ProcessE
     .filter(([name]) => SIGNING_FIELDS.has(name) || !/KEY|SECRET|TOKEN|PASSWORD|^NODE_OPTIONS$|^NODE_PATH$/iu.test(name))), false)
 }
 
-async function inputHashes(manifest: string, version: string, environment: NodeJS.ProcessEnv): Promise<object> {
+async function inputHashes(manifest: string, version: string, environment: NodeJS.ProcessEnv): Promise<{
+  files: { path: string; sha256: string }[]
+  fingerprintKernel: DesktopFingerprintKernelDescriptor
+  sourceCommit: string
+  dirtyFiles: string[]
+  dependenciesByteFrozen: boolean
+}> {
   const run = await readInstalledUpdateRun(manifest)
   const paths = [manifest, join(run.root, 'application/result.json'), join(run.root, version, 'dsh/desktop-runtime.json'),
     join(REPOSITORY, 'pnpm-lock.yaml'), join(APP_ROOT, 'package.json'),
     ...['electron-builder-config.mjs', 'installed-update-builder.ts', 'build-installed-update-worker.mjs',
+      'desktop-fingerprint-kernel.mjs', '../resources/kernels/README.md',
       'windows-sign.mjs', 'windows-sign.cmd', 'windows-signing-state.mjs', 'windows-timestamp.mjs', 'windows-directory-installer.mjs',
       'installer.nsh', 'prepare-windows-installer.ps1'].map(path => join(import.meta.dirname, path)),
     environment.DSH_DESKTOP_WINDOWS_CER_FILE!, environment.DSH_DESKTOP_WINDOWS_SIGNTOOL!]
@@ -63,7 +73,8 @@ async function inputHashes(manifest: string, version: string, environment: NodeJ
     files.push({ path, sha256: createHash('sha256').update(await readFile(path)).digest('hex') })
   }
   const git = (args: string[]): string => execFileSync('git', args, { cwd: REPOSITORY, windowsHide: true, encoding: 'utf8' }).trim()
-  return { files, sourceCommit: git(['rev-parse', 'HEAD']),
+  const fingerprintKernel = await readDesktopFingerprintKernelInput(environment, 'win32', 'x64')
+  return { files, fingerprintKernel, sourceCommit: git(['rev-parse', 'HEAD']),
     dirtyFiles: git(['status', '--porcelain=v1', '--untracked-files=normal']).split('\n').filter(Boolean),
     dependenciesByteFrozen: false }
 }
@@ -98,15 +109,26 @@ export async function packageInstalledUpdate(
   let success = false
   try {
     await mkdir(output)
-    await writeFile(join(record.directory, 'inputs.json'), `${JSON.stringify(before, null, 2)}\n`, { flag: 'wx', flush: true })
-    if (JSON.stringify(await inputHashes(manifest, version, environment)) !== JSON.stringify(before)) {
+    const frozenKernelPath = join(record.directory, `fingerprint-kernel-${before.fingerprintKernel.version}`)
+    const frozenKernel = await freezeDesktopFingerprintKernelInput(environment, 'win32', 'x64', frozenKernelPath)
+    if (JSON.stringify(frozenKernel) !== JSON.stringify(before.fingerprintKernel)) {
+      throw new Error('installed update: external kernel changed before its bytes could be frozen')
+    }
+    const buildEnvironment = { ...environment, AWBOTDSH_PACKAGE_KERNEL_DIR: frozenKernelPath }
+    await writeFile(join(record.directory, 'inputs.json'), `${JSON.stringify({ ...before, frozenFingerprintKernel: frozenKernel }, null, 2)}\n`, { flag: 'wx', flush: true })
+    if (JSON.stringify(await inputHashes(manifest, version, buildEnvironment)) !== JSON.stringify(before)) {
       throw new Error('installed update: recorded source or tool inputs changed before packaging')
     }
     await record.run('signed-installer', process.execPath,
       ['--import', 'tsx', join(import.meta.dirname, 'build-installed-update-worker.mjs'), resolve(manifest), version],
-      { cwd: REPOSITORY, env: environment, timeoutMs: 15 * 60_000 })
-    await createInstalledUpdateBuilderConfig(manifest, version, environment)
-    if (JSON.stringify(await inputHashes(manifest, version, environment)) !== JSON.stringify(before)) {
+      { cwd: REPOSITORY, env: buildEnvironment, timeoutMs: 15 * 60_000 })
+    const finalKernel = validateDesktopFingerprintKernelEvidence(JSON.parse(await readFile(
+      join(run.root, version, 'fingerprint-kernel-evidence.json'), 'utf8')), 'installed update final fingerprint kernel evidence')
+    if (finalKernel.version !== frozenKernel.version || finalKernel.licenseSha256 !== frozenKernel.licenseSha256) {
+      throw new Error('installed update: final kernel evidence differs from the frozen input')
+    }
+    await createInstalledUpdateBuilderConfig(manifest, version, buildEnvironment)
+    if (JSON.stringify(await inputHashes(manifest, version, buildEnvironment)) !== JSON.stringify(before)) {
       throw new Error('installed update: recorded source or tool inputs changed during packaging')
     }
     const files = await planInstalledUpdateDistribution(manifest, version)

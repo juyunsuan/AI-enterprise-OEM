@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { createRequire } from 'node:module'
-import type { AddressInfo, Socket } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { afterEach, describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
@@ -14,7 +15,7 @@ const wsClient = require('../src/vendor/ws-client.cjs') as {
 }
 
 const servers: Server[] = []
-const sockets = new Set<Socket>()
+const sockets = new Set<Duplex>()
 
 afterEach(async () => {
   for (const socket of sockets) socket.destroy()
@@ -65,7 +66,7 @@ async function websocket(onMessage?: (message: any, send: (value: unknown) => vo
     socket.on('data', chunk => {
       pending = Buffer.concat([pending, chunk])
       if (pending.length < 2) return
-      let length = pending[1] & 0x7f
+      let length = pending.readUInt8(1) & 0x7f
       let offset = 2
       if (length === 126) {
         if (pending.length < 4) return
@@ -76,13 +77,18 @@ async function websocket(onMessage?: (message: any, send: (value: unknown) => vo
         length = Number(pending.readBigUInt64BE(2))
         offset = 10
       }
-      const masked = (pending[1] & 0x80) !== 0
+      const masked = (pending.readUInt8(1) & 0x80) !== 0
       if (masked) offset += 4
       if (pending.length < offset + length) return
       const payload = Buffer.from(pending.subarray(offset, offset + length))
       if (masked) {
         const mask = pending.subarray(offset - 4, offset)
-        for (let index = 0; index < payload.length; index += 1) payload[index] ^= mask[index % 4]
+        for (let index = 0; index < payload.length; index += 1) {
+          payload.writeUInt8(
+            payload.readUInt8(index) ^ mask.readUInt8(index % 4),
+            index,
+          )
+        }
       }
       pending = pending.subarray(offset + length)
       const message = JSON.parse(payload.toString('utf8'))
@@ -154,14 +160,12 @@ describe('browser CDP vendor client', () => {
   })
 
   it('closes an oversized WebSocket frame before buffering its payload', async () => {
-    let serverSocket: Socket | undefined
     let port = 0
     const server = createServer((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser` }))
     })
     server.on('upgrade', (_request, socket) => {
-      serverSocket = socket
       const key = String(_request.headers['sec-websocket-key'] || '')
       const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
       socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')

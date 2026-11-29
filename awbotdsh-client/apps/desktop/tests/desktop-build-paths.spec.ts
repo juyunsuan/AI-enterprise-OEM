@@ -19,6 +19,7 @@ describe('desktop build paths', () => {
       'unsignedArtifacts',
       'unnotarizedArtifacts',
       'runtime',
+      'kernels',
       'packageSet',
       'dsh',
       'dshPnpm',

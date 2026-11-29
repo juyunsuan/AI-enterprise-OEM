@@ -6,7 +6,7 @@ import { createInstalledUpdateRun } from '../scripts/installed-update-qualificat
 import { assertInstalledUpdateSigningClear, installedUpdatePackagingEnvironment, packageInstalledUpdate } from '../scripts/installed-update-packaging.ts'
 
 const state = vi.hoisted(() => ({ home: '', settings: {} as NodeJS.ProcessEnv, loads: 0,
-  sourceCommit: 'a'.repeat(40), dirtyFiles: '' }))
+  sourceCommit: 'a'.repeat(40), dirtyFiles: '', kernelTreeSha256: '3'.repeat(64) }))
 // Other test processes create workspace probes; only this fixture controls its recorded Git inputs.
 vi.mock('node:child_process', async (original) => {
   const actual = await original<typeof import('node:child_process')>()
@@ -22,6 +22,20 @@ vi.mock('node:os', async original => ({ ...await original<typeof import('node:os
 vi.mock('../scripts/desktop-package-environment.mjs', () => ({
   loadDesktopPackageEnvironment: () => { state.loads++; return state.settings },
   validateDesktopPackageEnvironment: () => undefined,
+}))
+vi.mock('../scripts/desktop-fingerprint-kernel.mjs', () => ({
+  readDesktopFingerprintKernelInput: vi.fn(async () => ({
+    version: '150.0.7871.186', executable: 'chrome.exe',
+    executableSha256: '1'.repeat(64), license: 'LICENSE.ungoogled-chromium.txt',
+    licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64),
+  })),
+  freezeDesktopFingerprintKernelInput: vi.fn(async (_environment: NodeJS.ProcessEnv, _platform: string,
+    _arch: string, destination: string) => {
+    const { mkdir } = await import('node:fs/promises')
+    await mkdir(destination)
+    return { version: '150.0.7871.186', executable: 'chrome.exe', executableSha256: '1'.repeat(64),
+      license: 'LICENSE.ungoogled-chromium.txt', licenseSha256: '2'.repeat(64), treeSha256: state.kernelTreeSha256 }
+  }),
 }))
 vi.mock('../scripts/installed-update-builder.ts', () => ({ createInstalledUpdateBuilderConfig: async () => ({}) }))
 vi.mock('../scripts/packaging-run.mjs', async (original) => {
@@ -130,19 +144,22 @@ describe('operator-driven packaging entry', () => {
     })
   })
 
-  it.runIf(process.platform === 'win32' && process.arch === 'x64').each(['output', 'source', 'git-head', 'git-status'] as const)(
+  it.runIf(process.platform === 'win32' && process.arch === 'x64').each(['output', 'source', 'git-head', 'git-status', 'kernel'] as const)(
     'refuses an intervening %s change before launching the builder', async (change) => {
       await fixture(async (manifest, root) => {
         await expect(packageInstalledUpdate(manifest, versions[0], { execute: true, confirm: async () => {
           if (change === 'source') await writeFile(join(root, 'certificate.cer'), 'changed certificate bytes')
           else if (change === 'git-head') state.sourceCommit = 'b'.repeat(40)
           else if (change === 'git-status') state.dirtyFiles = ' M apps/desktop/package.json'
+          else if (change === 'kernel') state.kernelTreeSha256 = '4'.repeat(64)
           else {
             await mkdir(join(manifest, '..', versions[0], 'installer'))
             await writeFile(join(manifest, '..', versions[0], 'installer/owner.txt'), 'preserve')
           }
           return true
-        } })).rejects.toThrow(change === 'output' ? 'EEXIST' : 'recorded source or tool inputs changed before packaging')
+        } })).rejects.toThrow(change === 'output' ? 'EEXIST' : change === 'kernel'
+          ? 'external kernel changed before its bytes could be frozen'
+          : 'recorded source or tool inputs changed before packaging')
         const parent = join(manifest, '..', versions[0], 'packaging')
         const record = join(parent, (await readdir(parent))[0]!)
         expect(await readFile(join(record, 'events.jsonl'), 'utf8')).not.toContain('stage-spawn')

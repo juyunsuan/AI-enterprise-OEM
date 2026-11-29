@@ -1,13 +1,12 @@
 /** Build one release target with matching Electron and dsh architecture. */
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReadStream, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { join, resolve } from 'node:path'
-import {
-  desktopBuildRecordFilename,
-  resolveDesktopAutoUpdateConfig,
-} from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+import { desktopBuildRecordFilename, resolveDesktopAutoUpdateConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+import { validateDesktopFingerprintKernelEvidence } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 import { desktopArtifactOutput, desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { packageMacOSArtifacts, type DesktopPrepackagedArtifact } from './package-macos.ts'
 import { loadDesktopPackageEnvironment, localMacOSPackageEnvironment, validateDesktopPackageEnvironment } from './desktop-package-environment.mjs'
@@ -25,6 +24,10 @@ import { suggestDesktopBuildVersion } from './desktop-build-version-discovery.ts
 import { desktopBuildCommitEnvironment, readDesktopBuildCommit, resolveDesktopBuildCommit } from './desktop-build-commit.mjs'
 import { requireDesktopToolchain } from './desktop-toolchain-preflight.ts'
 import { withMacOSNotarizationProxy } from './macos-notarization-proxy.ts'
+import {
+  prepareDesktopFingerprintKernel,
+  readDesktopFingerprintKernelInput,
+} from './desktop-fingerprint-kernel.mjs'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
@@ -134,11 +137,14 @@ function packageVersion(path: string, label: string): string {
   return manifest.version
 }
 
-function writeReleaseRecord(
+async function writeReleaseRecord(
   target: DesktopPackageTarget,
   environment: NodeJS.ProcessEnv,
   artifactsRoot: string,
-): void {
+  fingerprintEvidencePath: string,
+): Promise<void> {
+  const fingerprintKernel = validateDesktopFingerprintKernelEvidence(
+    JSON.parse(readFileSync(fingerprintEvidencePath, 'utf8')), 'post-signing fingerprint kernel evidence')
   const desktopVersion = packageVersion(join(APP_ROOT, 'package.json'), 'desktop package')
   const dshVersion = packageVersion(join(REPOSITORY_ROOT, 'package.json'), 'dsh package')
   if (desktopVersion !== dshVersion) {
@@ -149,6 +155,18 @@ function writeReleaseRecord(
   const update = resolveDesktopAutoUpdateConfig(environment, target.platform, target.arch)
   const recordPath = join(artifactsRoot, desktopBuildRecordFilename(target.name))
   const temporaryPath = `${recordPath}.tmp`
+  let installer: { filename: string; size: number; sha512: string } | undefined
+  if (target.platform === 'darwin') {
+    const filename = `awbotdsh-${buildVersion}-mac-${target.arch}.dmg`
+    const hash = createHash('sha512')
+    let size = 0
+    for await (const chunk of createReadStream(join(artifactsRoot, filename)) as AsyncIterable<Buffer>) {
+      size += chunk.length
+      hash.update(chunk)
+    }
+    if (size === 0) throw new Error(`desktop package: missing or empty artifact ${filename}`)
+    installer = { filename, size, sha512: hash.digest('base64') }
+  }
   writeFileSync(temporaryPath, `${JSON.stringify({
     schemaVersion: 1,
     target: target.name,
@@ -156,6 +174,13 @@ function writeReleaseRecord(
     environment: update.environment,
     channel: update.channel,
     publicUrl: update.publicUrl,
+    fingerprintKernel: {
+      version: fingerprintKernel.version,
+      executableSha256: fingerprintKernel.executableSha256,
+      licenseSha256: fingerprintKernel.licenseSha256,
+      treeSha256: fingerprintKernel.treeSha256,
+    },
+    ...installer === undefined ? {} : { installer },
     // Upload reads this to tag the commit a production release was packaged from.
     ...packaged === undefined ? {} : { commit: packaged.commit, dirty: packaged.dirty },
   }, null, 2)}\n`)
@@ -357,7 +382,8 @@ async function main(): Promise<void> {
   if (invocation.check) {
     validateDesktopPackageEnvironment(environment, target, invocation)
     await requireDesktopToolchain(target.platform, environment)
-    process.stdout.write(`desktop package: ${target.name} would publish ${buildVersion}; local configuration and toolchain valid, signing and notarization were not attempted\n`)
+    const kernel = invocation.prepareOnly ? undefined : await readDesktopFingerprintKernelInput(environment, target.platform, target.arch)
+    process.stdout.write(`desktop package: ${target.name} would publish ${buildVersion}; local configuration and toolchain valid, signing and notarization were not attempted${kernel === undefined ? '' : `; fingerprint kernel ${kernel.version} validated`}\n`)
     return
   }
   process.stdout.write(`desktop package: ${target.name} publishes ${buildVersion}${buildVersion === productVersion ? '' : ` for product version ${productVersion}`}\n`)
@@ -402,7 +428,7 @@ async function main(): Promise<void> {
   if (success && target.platform === 'darwin' && !invocation.directory && !invocation.prepareOnly) {
     const paths = desktopTargetBuildPaths(target.name, environment)
     const output = desktopArtifactOutput(paths, invocation)
-    const filename = `deepseek-harness-${buildVersion}-mac-${target.arch}${output.suffix}.dmg`
+    const filename = `awbotdsh-${buildVersion}-mac-${target.arch}${output.suffix}.dmg`
     console.log(`DMG: ${join(output.directory, filename)}`)
   }
 }
@@ -427,10 +453,15 @@ export async function packageTarget(
   const packConcurrency = mac?.packConcurrency ?? resolveWindowsPackageSettings(environment).packConcurrency
   const packArguments = ['--concurrency', String(packConcurrency)]
   const buildPaths = desktopTargetBuildPaths(target.name, environment)
+  if (!invocation.prepareOnly) {
+    await prepareDesktopFingerprintKernel(environment, target.platform, target.arch, buildPaths.kernels)
+  }
   const releaseRecordPath = join(buildPaths.artifacts, desktopBuildRecordFilename(target.name))
+  const fingerprintEvidencePath = join(buildPaths.root, 'fingerprint-kernel-evidence.json')
   if (!invocation.prepareOnly && !invocation.unsigned && !invocation.skipNotarization) {
     rmSync(releaseRecordPath, { force: true })
     rmSync(`${releaseRecordPath}.tmp`, { force: true })
+    rmSync(fingerprintEvidencePath, { force: true })
   }
   const artifactsRoot = desktopArtifactOutput(buildPaths, invocation).directory
   const buildEnv = withoutWindowsSigningEnvironment(withoutDesktopUploadCredentials(
@@ -442,7 +473,10 @@ export async function packageTarget(
     DSH_DESKTOP_TARGET_ARCH: target.arch,
   }
   const downloadEnv = macOSDownloadEnvironment(targetEnv, mac?.downloadProxy)
-  const electronBuilderEnv = desktopElectronBuilderEnvironment(downloadEnv, invocation.unsigned)
+  const electronBuilderEnv: NodeJS.ProcessEnv = {
+    ...desktopElectronBuilderEnvironment(downloadEnv, invocation.unsigned),
+    DSH_DESKTOP_FINGERPRINT_KERNEL_EVIDENCE: fingerprintEvidencePath,
+  }
   if (target.platform === 'win32') {
     electronBuilderEnv.ELECTRON_BUILDER_COMPRESSION_LEVEL = String(resolveWindowsPackageSettings(environment).compressionLevel)
   }
@@ -562,7 +596,7 @@ export async function packageTarget(
       ...(invocation.unsigned ? ['--unsigned'] : []), ...(invocation.skipNotarization ? ['--skip-notarization'] : [])], targetEnv)
   }
   if (!invocation.directory && !invocation.unsigned && !invocation.skipNotarization) {
-    writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts)
+    await writeReleaseRecord(target, electronBuilderEnv, buildPaths.artifacts, fingerprintEvidencePath)
   }
   if (journal) recordPackagingEvent(journal, { type: 'artifacts', directory: artifactsRoot })
 }

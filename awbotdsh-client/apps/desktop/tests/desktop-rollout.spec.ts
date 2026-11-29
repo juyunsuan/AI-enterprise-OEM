@@ -8,21 +8,30 @@ import { join } from 'node:path'
 import { teo } from 'tencentcloud-sdk-nodejs-teo'
 import { readDesktopPublishConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-config.ts'
 import { createDesktopUploadPlan } from '../scripts/desktop-upload-plan.ts'
-import { desktopBuildRecordFilename, desktopWebsiteInstallerUrl } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
+import { desktopBuildRecordFilename, desktopWebsiteInstallerUrl, resolveDesktopAutoUpdateConfig } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { dump, load } from 'js-yaml'
 import { expect, it, vi } from 'vitest'
 import { prepareDesktopRollout, rolloutDesktopRelease } from '@deepseek-ai/dsh-desktop-publisher/desktop-rollout.ts'
 import * as cosTransport from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-cos.ts'
 import * as websitePublisher from '@deepseek-ai/dsh-desktop-publisher/publish-website-ci.ts'
-import { prepareDesktopRolloutCi, publishDesktopRolloutCi } from '@deepseek-ai/dsh-desktop-publisher/publish-desktop-rollout-ci.ts'
+import { prepareDesktopRolloutCi, publishDesktopRolloutCi as publishRollout } from '@deepseek-ai/dsh-desktop-publisher/publish-desktop-rollout-ci.ts'
+import type { DesktopWebsiteSignatureVerifier } from '@deepseek-ai/dsh-desktop-publisher/publish-website-ci.ts'
 import { createDesktopPublicationRecord } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-record.ts'
 import { readRetainedDesktopManifest, type DesktopRetainedManifest } from '@deepseek-ai/dsh-desktop-publisher/desktop-release-store.ts'
 import { resolveRetainedDesktopPublication } from '@deepseek-ai/dsh-desktop-publisher/resolve-retained-desktop-publish-ci.ts'
+import type { DesktopPackageKernelVerifier } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 import type { DesktopPublishEvent, DesktopRemoteObject, DesktopPublishTransport } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish.ts'
 
+const FINGERPRINT_KERNEL = { version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+  licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) }
 const digest = (contents: string) => ({
   size: Buffer.byteLength(contents), sha512: createHash('sha512').update(contents).digest('base64'),
 })
+const verifyKernel: DesktopPackageKernelVerifier = async input => input.evidence
+const verifyRolloutSignatures = vi.fn<DesktopWebsiteSignatureVerifier>(async () => {})
+function publishDesktopRolloutCi(mode: 'check' | 'apply' | 'website-upload' | 'website-purge', env: NodeJS.ProcessEnv) {
+  return publishRollout(mode, env, verifyRolloutSignatures, verifyKernel)
+}
 
 async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' = 'mac-arm64',
   preset: 'production' | 'test' = 'production', channel: 'nightly' | 'stable' = 'nightly') {
@@ -32,19 +41,32 @@ async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' = 'mac-arm64'
     await mkdir(directory, { recursive: true })
     const version = '0.2.2-rc.1'
     const payload = `awbotdsh-${version}-${target}.${target === 'win-x64' ? 'exe' : 'zip'}`
+    const installerFilename = `awbotdsh-${version}-${target}.${target === 'win-x64' ? 'exe' : 'dmg'}`
     const contents = dump({ version, files: [{ url: payload, ...digest('installer') }],
       path: payload, sha512: digest('installer').sha512, releaseDate: '2026-11-04T00:00:00.000Z' })
     const filename = `${channel}${target === 'win-x64' ? '' : '-mac'}.yml`
+    const environment = { DSH_DESKTOP_AUTO_UPDATE_ENV: preset, DOWNLOAD_PROD_COS_BUCKET: 'bucket-123',
+      DOWNLOAD_TEST_ORIGIN: 'https://test.example.com', DOWNLOAD_TEST_COS_BUCKET: 'test-123', DOWNLOAD_TEST_RELEASE_ID: 'a'.repeat(32) }
+    const platform = target === 'win-x64' ? 'win32' : 'darwin'
+    const publicUrl = resolveDesktopAutoUpdateConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: channel },
+      platform, target === 'mac-arm64' ? 'arm64' : 'x64').publicUrl
+    const recordName = desktopBuildRecordFilename(target)
+    const recordContents = JSON.stringify({ schemaVersion: 1, target, version, channel, environment: preset,
+      publicUrl, commit: 'a'.repeat(40), dirty: false, fingerprintKernel: FINGERPRINT_KERNEL,
+      ...(target === 'win-x64' ? {} : { installer: { filename: `awbotdsh-${version}-${target}.dmg`, ...digest('installer') } }) })
     const manifest: DesktopRetainedManifest = { schemaVersion: 1, source: {
       repository: 'owner/repo', runId: '42', attempt: '1', commit: 'a'.repeat(40), workflowCommit: 'b'.repeat(40),
       sourceRef: 'dsh-v0.2.2-rc.1', runnerName: 'runner', target, preset, channel,
       productVersion: version, version, testReleaseId: preset === 'test' ? 'a'.repeat(32) : null, qualification: target === 'win-x64' ? 'signed' : 'notarized',
-    }, files: [{ name: filename, ...digest(contents) }, { name: payload, ...digest('installer') }] }
+    }, files: [{ name: filename, ...digest(contents) }, { name: payload, ...digest('installer') },
+      ...(target === 'win-x64' ? [] : [{ name: installerFilename, ...digest('installer') }]),
+      { name: recordName, ...digest(recordContents) }] }
+    await writeFile(join(directory, payload), 'installer')
+    if (target !== 'win-x64') await writeFile(join(directory, installerFilename), 'installer')
     await writeFile(join(directory, filename), contents)
+    await writeFile(join(directory, recordName), recordContents)
     await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest))
-    const environment = { DSH_DESKTOP_AUTO_UPDATE_ENV: preset, DOWNLOAD_PROD_COS_BUCKET: 'bucket-123',
-      DOWNLOAD_TEST_ORIGIN: 'https://test.example.com', DOWNLOAD_TEST_COS_BUCKET: 'test-123', DOWNLOAD_TEST_RELEASE_ID: 'a'.repeat(32) }
-    const plan = await prepareDesktopRollout(directory, manifest, environment)
+    const plan = await prepareDesktopRollout(directory, manifest, environment, verifyKernel)
     return { root, directory, manifest, plan, filename, environment }
   } catch (error) { await rm(root, { recursive: true, force: true }); throw error }
 }
@@ -72,7 +94,7 @@ function transport(contents: string) {
 it.each([
   ['mac-arm64', 'production', 'nightly'], ['win-x64', 'production', 'nightly'],
   ['mac-x64', 'production', 'stable'], ['mac-arm64', 'test', 'nightly'], ['win-x64', 'test', 'stable'],
-] as const)('promotes %s %s %s from 10 to 30 to 100 without installer files or binary requests', async (target, preset, channel) => {
+] as const)('promotes %s %s %s from 10 to 30 to 100 without remote binary requests', async (target, preset, channel) => {
   const f = await fixture(target, preset, channel)
   try {
     const original = load(f.plan.expected) as Record<string, unknown>
@@ -127,11 +149,50 @@ it('rejects changed retained YAML before reading remote metadata', async () => {
   const f = await fixture()
   try {
     await writeFile(join(f.directory, f.filename), 'version: 9.0.0')
-    await expect(prepareDesktopRollout(f.directory, f.manifest, f.environment)).rejects.toThrow(/differs from manifest/u)
+    await expect(prepareDesktopRollout(f.directory, f.manifest, f.environment, verifyKernel)).rejects.toThrow(/differs from manifest/u)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
 
-it('requires initial publication evidence and prepares approval without installer or credential files', async () => {
+it('blocks retained rollout when the final payload kernel is rejected', async () => {
+  const f = await fixture()
+  const verified: string[] = []
+  try {
+    await expect(prepareDesktopRollout(f.directory, f.manifest, f.environment, async (input) => {
+      verified.push(input.packagePath)
+      throw new Error('retained installer kernel invalid')
+    })).rejects.toThrow('retained installer kernel invalid')
+    expect(verified).toEqual([join(f.directory, 'awbotdsh-0.2.2-rc.1-mac-arm64.zip')])
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+it('carries verified kernel evidence into the metadata-only rollout plan', async () => {
+  const f = await fixture()
+  try {
+    expect(f.plan.upload.fingerprintKernel).toEqual(FINGERPRINT_KERNEL)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+it.each(['missing', 'changed', 'evidence'] as const)('rejects %s retained kernel evidence before rollout', async (scenario) => {
+  const f = await fixture()
+  try {
+    const recordName = desktopBuildRecordFilename(f.manifest.source.target)
+    let manifest = f.manifest
+    if (scenario === 'missing') manifest = { ...manifest, files: manifest.files.filter(file => file.name !== recordName) }
+    if (scenario === 'changed') await writeFile(join(f.directory, recordName), 'changed')
+    if (scenario === 'evidence') {
+      const record = JSON.parse(await readFile(join(f.directory, recordName), 'utf8')) as Record<string, unknown>
+      delete record.fingerprintKernel
+      const contents = Buffer.from(JSON.stringify(record))
+      await writeFile(join(f.directory, recordName), contents)
+      manifest = { ...manifest, files: manifest.files.map(file => file.name === recordName
+        ? { ...file, size: contents.length, sha512: createHash('sha512').update(contents).digest('base64') } : file) }
+    }
+    await expect(prepareDesktopRollout(f.directory, manifest, f.environment, verifyKernel))
+      .rejects.toThrow(scenario === 'evidence' ? /fingerprint kernel evidence/u : /retained file|differs from manifest/u)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+it('requires initial publication evidence and prepares approval without upload credentials', async () => {
   const f = await fixture()
   try {
     const config = join(f.root, 'config')
@@ -143,32 +204,65 @@ it('requires initial publication evidence and prepares approval without installe
     const route = { ...f.manifest.source, runnerLabel: 'dsh-runner' }
     const env = { RUNNER_NAME: 'runner', GITHUB_REPOSITORY: 'owner/repo', DSH_PACKAGING_CONFIG_DIR: config,
       DESKTOP_PUBLISH_ROUTE: JSON.stringify(route), DESKTOP_ROLLOUT_PERCENTAGE: '30', DESKTOP_UPLOAD_WEBSITE: 'false' }
-    await expect(prepareDesktopRolloutCi(env)).rejects.toThrow(/initial COS/u)
+    await expect(prepareDesktopRolloutCi(env, verifyKernel)).rejects.toThrow(/initial COS/u)
     const record = await createDesktopPublicationRecord(join(f.root, 'upload-records'), {
       repository: 'owner/repo', runId: '42', attempt: '1',
       destination: `bucket-123/${f.plan.upload.publicUrl}nightly`, actor: 'operator',
       operation: 'publish', reason: 'fixture', stagingPercentage: 10,
     })
     await record.record({ type: 'feeds-complete' })
-    const context = await prepareDesktopRolloutCi(env)
+    const context = await prepareDesktopRolloutCi(env, verifyKernel)
     expect(context.target).toBe(30)
-    expect((await prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '100' })).approval).not.toBe(context.approval)
-    await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '' })).rejects.toThrow(/select a percentage/u)
-    await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: 'NaN' })).rejects.toThrow(/integer/u)
-    await expect(prepareDesktopRolloutCi({ ...env, RUNNER_NAME: 'other' })).rejects.toThrow(/original machine/u)
-    await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_UPLOAD_WEBSITE: 'true' })).rejects.toThrow(/edgeOneZoneId/u)
+    expect((await prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '100' }, verifyKernel)).approval).not.toBe(context.approval)
+    await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '' }, verifyKernel)).rejects.toThrow(/select a percentage/u)
+    await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: 'NaN' }, verifyKernel)).rejects.toThrow(/integer/u)
+    await expect(prepareDesktopRolloutCi({ ...env, RUNNER_NAME: 'other' }, verifyKernel)).rejects.toThrow(/original machine/u)
+    await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_UPLOAD_WEBSITE: 'true' }, verifyKernel)).rejects.toThrow(/edgeOneZoneId/u)
     const configPath = join(config, 'publishing/production.json')
     const settings = await readDesktopPublishConfig(config, 'production')
     await writeFile(configPath, JSON.stringify({ ...settings, edgeOneZoneId: 'zone-example' }))
     const websiteEnv = { ...env, DESKTOP_ROLLOUT_PERCENTAGE: '', DESKTOP_UPLOAD_WEBSITE: 'true' }
-    const websiteContext = await prepareDesktopRolloutCi(websiteEnv)
+    const websiteContext = await prepareDesktopRolloutCi(websiteEnv, verifyKernel)
     expect(websiteContext.website).toBe(true)
     await writeFile(configPath, JSON.stringify({ ...settings, edgeOneZoneId: 'zone-changed' }))
-    expect((await prepareDesktopRolloutCi(websiteEnv)).approval).not.toBe(websiteContext.approval)
+    expect((await prepareDesktopRolloutCi(websiteEnv, verifyKernel)).approval).not.toBe(websiteContext.approval)
   } finally { await rm(f.root, { recursive: true, force: true }) }
 })
 
-it('keeps rollout approval and website recovery separate without tag creation or full package verification', async () => {
+it('rejects an invalid final website DMG before reading upload credentials', async () => {
+  const f = await fixture()
+  try {
+    const config = join(f.root, 'config')
+    await mkdir(join(config, 'publishing'), { recursive: true })
+    await writeFile(join(config, 'publishing/production.json'), JSON.stringify({
+      edgeOneZoneId: 'zone-fixture', bucket: 'bucket-123', origin: 'https://download.deepseek.com',
+      credentialsFile: join(f.root, 'absent-secret'),
+      githubApp: { clientId: 'app', privateKeyFile: join(f.root, 'absent-key') },
+    }))
+    const record = await createDesktopPublicationRecord(join(f.root, 'upload-records'), {
+      repository: 'owner/repo', runId: '42', attempt: '1', actor: 'operator',
+      destination: `bucket-123/${f.plan.upload.publicUrl}nightly`, operation: 'publish', reason: 'fixture',
+    })
+    await record.record({ type: 'feeds-complete' })
+    const env = { RUNNER_NAME: 'runner', GITHUB_REPOSITORY: 'owner/repo', DSH_PACKAGING_CONFIG_DIR: config,
+      DESKTOP_PUBLISH_ROUTE: JSON.stringify({ ...f.manifest.source, runnerLabel: 'dsh-runner' }),
+      DESKTOP_ROLLOUT_PERCENTAGE: '', DESKTOP_UPLOAD_WEBSITE: 'true' }
+    const context = await prepareDesktopRolloutCi(env, verifyKernel)
+    let dmgChecks = 0
+    const rejectDmg: DesktopPackageKernelVerifier = async (input) => {
+      const retained = join(f.directory, f.manifest.files[0]!.name)
+      if (input.packagePath.endsWith('.dmg') && input.packagePath !== retained && ++dmgChecks === 1) {
+        throw new Error('final website DMG kernel invalid')
+      }
+      return input.evidence
+    }
+    await expect(publishRollout('website-upload', { ...env, DESKTOP_ROLLOUT_APPROVAL: context.approval },
+      async () => {}, rejectDmg)).rejects.toThrow('final website DMG kernel invalid')
+    expect(dmgChecks).toBe(1)
+  } finally { await rm(f.root, { recursive: true, force: true }) }
+})
+
+it('keeps rollout approval and website recovery separate without tag creation or package revalidation', async () => {
   const text = await readFile('.github/workflows/desktop-rollout.yml', 'utf8')
   expect(text).not.toContain('DOWNLOAD_PROD_EO_ZONE_ID')
   const workflow = load(text) as {
@@ -225,7 +319,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
       DESKTOP_PUBLISH_ROUTE: JSON.stringify({ ...f.manifest.source, runnerLabel: 'dsh-runner' }),
       DESKTOP_ROLLOUT_PERCENTAGE: scenario === 'website' ? '   ' : '30', DESKTOP_UPLOAD_WEBSITE: scenario === 'website' ? 'true' : 'false',
       GITHUB_OUTPUT: join(f.root, 'output'), GITHUB_STEP_SUMMARY: join(f.root, 'summary') }
-    const context = await prepareDesktopRolloutCi(env)
+    const context = await prepareDesktopRolloutCi(env, verifyKernel)
     await publishDesktopRolloutCi('check', env)
     expect(await readFile(env.GITHUB_OUTPUT, 'utf8')).toContain(`approval=${context.approval}`)
     expect(await readFile(env.GITHUB_OUTPUT, 'utf8')).toContain(`rollout-requested=${scenario !== 'website'}\n`)
@@ -254,6 +348,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
       await execution
       expect(mock.writes).toHaveLength(scenario === 'apply' ? 1 : 0)
       expect(website).toHaveBeenCalledTimes(scenario === 'website' ? 1 : 0)
+      expect(verifyRolloutSignatures).toHaveBeenCalledTimes(scenario === 'website' ? 1 : 0)
       const output = await readFile(env.GITHUB_OUTPUT, 'utf8')
       const key = scenario === 'website' ? 'rollout-record=' : 'record='
       const directory = output.split('\n').find(line => line.startsWith(key))!.slice(key.length)
@@ -264,7 +359,7 @@ it.each(['apply', 'changed-approval', 'replaced-feed', 'website'] as const)('che
   } finally { vi.restoreAllMocks(); await rm(f.root, { recursive: true, force: true }) }
 })
 
-it('routes without package binaries only for the explicit metadata-only reader and keeps reviewer checks', async () => {
+it('resolves routes through metadata-only and complete retained readers while keeping reviewer checks', async () => {
   const f = await fixture()
   try {
     const env = { RUNNER_NAME: 'runner', GITHUB_REPOSITORY: 'owner/repo', DSH_PACKAGING_CONFIG_DIR: join(f.root, 'config'),
@@ -276,7 +371,8 @@ it('routes without package binaries only for the explicit metadata-only reader a
       }) }
     const api = async (path: string) => path.includes('/environments/')
       ? { protection_rules: [{ type: 'required_reviewers', reviewers: [{}] }] } : { sha: f.manifest.source.commit }
-    await expect(resolveRetainedDesktopPublication(env, api)).rejects.toThrow()
+    expect(await resolveRetainedDesktopPublication(env, api, readRetainedDesktopManifest)).toEqual(
+      await resolveRetainedDesktopPublication(env, api))
     expect(await resolveRetainedDesktopPublication(env, api, readRetainedDesktopManifest)).toMatchObject({
       runId: '42', attempt: '1', runnerName: 'runner', preset: 'production',
     })
@@ -339,17 +435,13 @@ it('runs the real route CLI without gh and emits the selected route and preset',
 it.each(['mac-arm64', 'win-x64'] as const)('accepts %s metadata produced by the original full upload planner', async (target) => {
   const f = await fixture(target)
   try {
-    const base = `deepseek-harness-${f.manifest.source.version}-${target}`
+    const base = `awbotdsh-${f.manifest.source.version}-${target}`
     const extension = target === 'win-x64' ? 'exe' : 'zip'
     await writeFile(join(f.directory, `${base}.${extension}`), 'installer')
     await writeFile(join(f.directory, `${base}.${extension}.blockmap`), 'blockmap')
     if (target !== 'win-x64') await writeFile(join(f.directory, `${base}.dmg`), 'installer')
-    await writeFile(join(f.directory, desktopBuildRecordFilename(target)), JSON.stringify({
-      schemaVersion: 1, target, version: f.manifest.source.version, channel: 'nightly',
-      environment: 'production', publicUrl: f.plan.upload.publicUrl, commit: f.manifest.source.commit, dirty: false,
-    }))
     const original = await createDesktopUploadPlan(target, { artifactsRoot: f.directory, environment: f.environment,
-      packagedProductVersion: f.manifest.source.version, stagingPercentage: 10 })
+      packagedProductVersion: f.manifest.source.version, stagingPercentage: 10, verifyKernel })
     const feed = original.artifacts.find(artifact => artifact.channelMetadata)!
     const mock = transport(feed.contents!)
     expect(await rolloutDesktopRelease(f.plan, 30, { transport: mock.api, record: mock.record }))

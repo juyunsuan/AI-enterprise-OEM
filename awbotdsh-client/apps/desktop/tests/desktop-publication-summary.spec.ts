@@ -4,6 +4,10 @@ import { desktopPublicationSummary } from '../scripts/desktop-publication-summar
 import type { DesktopRetainedSource } from '@deepseek-ai/dsh-desktop-publisher/desktop-release-store.ts'
 import type { DesktopUploadPlan } from '../scripts/desktop-upload-plan.ts'
 
+function approved(contents: string) {
+  return { expectedSize: Buffer.byteLength(contents), expectedSha512: createHash('sha512').update(contents).digest('base64'),
+    expectedSha256: createHash('sha256').update(contents).digest('hex') }
+}
 const source: DesktopRetainedSource = {
   repository: 'owner/repo', runId: '20', attempt: '3', commit: 'a'.repeat(40), workflowCommit: 'b'.repeat(40),
   sourceRef: 'dsh-v1.0.0', channel: 'stable', runnerName: 'windows-publisher', target: 'win-x64',
@@ -11,19 +15,20 @@ const source: DesktopRetainedSource = {
 }
 const plan: DesktopUploadPlan = {
   environment: 'production', target: 'win-x64', version: '1.0.0', bucket: 'production-1234567890',
+  fingerprintKernel: { version: '150.0.7871.186', executableSha256: '1'.repeat(64), licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) },
   publicUrl: 'https://download.example.com/dsh-desk/feeds/win-x64/', secretIdEnvName: 'SECRET_ID', secretKeyEnvName: 'SECRET_KEY',
   artifacts: [
-    { path: '/not-read/installer.exe', filename: 'deepseek-harness-1.0.0-win-x64.exe', key: 'dsh-desk/bin/win-x64/stable/deepseek-harness-1.0.0-win-x64.exe',
-      contents: 'installer bytes', contentType: 'application/octet-stream', channelMetadata: false },
+    { path: '/not-read/installer.exe', filename: 'awbotdsh-1.0.0-win-x64.exe', key: 'dsh-desk/bin/win-x64/stable/awbotdsh-1.0.0-win-x64.exe',
+      contents: 'installer bytes', contentType: 'application/octet-stream', channelMetadata: false, ...approved('installer bytes') },
     { path: '/not-read/stable.yml', filename: 'stable.yml', key: 'dsh-desk/feeds/win-x64/stable.yml',
-      contents: 'version: 1.0.0\n', contentType: 'application/yaml', channelMetadata: true },
+      contents: 'version: 1.0.0\n', contentType: 'application/yaml', channelMetadata: true, ...approved('version: 1.0.0\n') },
   ],
 }
 
 it('shows production destinations and tag after approval with upload-byte fingerprints', async () => {
   const summary = await desktopPublicationSummary(source, plan, 'c'.repeat(64), false)
   await expect(summary).toMatchFileSnapshot('./expected/publication-production.md')
-  expect(summary).toContain('/stable/deepseek-harness-1.0.0-win-x64.exe')
+  expect(summary).toContain('/stable/awbotdsh-1.0.0-win-x64.exe')
   expect(summary).toContain('https&#58;//download.example.com/dsh-desk/feeds/win-x64/stable.yml')
   expect(summary).toContain(createHash('sha256').update('version: 1.0.0\n').digest('hex'))
   expect(summary).not.toContain('测试 release ID |')
@@ -41,7 +46,8 @@ it('escapes runner display text without adding Markdown rows or HTML elements', 
 it('fails instead of rendering success when an upload file cannot be read', async () => {
   await expect(desktopPublicationSummary(source, { ...plan,
     artifacts: [{ path: '/missing-desktop-summary-artifact/installer.exe', filename: 'installer.exe',
-      key: 'installer.exe', contentType: 'application/octet-stream', channelMetadata: false }],
+      key: 'installer.exe', contentType: 'application/octet-stream', channelMetadata: false,
+      expectedSize: 0, expectedSha512: createHash('sha512').update('').digest('base64'), expectedSha256: createHash('sha256').update('').digest('hex') }],
   }, 'c'.repeat(64), false)).rejects.toThrow()
 })
 

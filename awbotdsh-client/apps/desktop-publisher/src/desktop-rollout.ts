@@ -1,14 +1,17 @@
 /** Change only the rollout percentage of an already published Desktop update feed. */
 import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { dump, load } from 'js-yaml'
 import { z } from 'zod'
 import { desktopUpdateMetadataFilename, resolveDesktopUploadConfig } from './desktop-auto-update-environment.mjs'
+import { readVerifiedDesktopPackageRecord } from './desktop-retained-package-record.ts'
 import type { DesktopRetainedManifest } from './desktop-release-store.ts'
 import type { DesktopSingleUploadPlan } from './desktop-upload-types.ts'
 import { desktopArtifactDigest, type DesktopPublishOperations, type DesktopRemoteObject } from './desktop-publish.ts'
+import type { DesktopPackageKernelVerifier } from './desktop-fingerprint-kernel-evidence.ts'
 
 const percentage = z.number().int().min(0).max(100)
 const metadataSchema = z.object({
@@ -24,7 +27,7 @@ function metadata(contents: string) {
   catch { throw new Error('desktop rollout: invalid update metadata') }
 }
 
-/** Validated immutable update identity; no installer bytes are read. */
+/** Validated immutable update identity bound to the retained installer kernel. */
 export interface DesktopRolloutPlan {
   readonly upload: DesktopSingleUploadPlan
   readonly expected: string
@@ -35,16 +38,18 @@ export interface DesktopRolloutPlan {
  * @param directory Original attempt's retained directory.
  * @param manifest Inventory verified against GitHub identity.
  * @param environment Deployment settings loaded from the original machine.
+ * @param verifyKernel Final installer kernel verifier, run before publication credentials are read.
  * @returns A plan permitting only this channel metadata object.
  */
 export async function prepareDesktopRollout(directory: string, manifest: DesktopRetainedManifest,
-  environment: NodeJS.ProcessEnv): Promise<DesktopRolloutPlan> {
+  environment: NodeJS.ProcessEnv, verifyKernel: DesktopPackageKernelVerifier): Promise<DesktopRolloutPlan> {
   const source = manifest.source
   const windows = source.target === 'win-x64'
   const platform = windows ? 'win32' : 'darwin'
   const update = resolveDesktopUploadConfig({ ...environment, DSH_DESKTOP_UPDATE_CHANNEL: source.channel },
     platform, source.target === 'mac-arm64' ? 'arm64' : 'x64')
   if (update.environment !== source.preset) throw new Error('desktop rollout: environment differs from original package')
+  const record = await readVerifiedDesktopPackageRecord(directory, manifest, update.publicUrl)
   const filename = desktopUpdateMetadataFilename(source.version, platform, source.channel)
   const item = manifest.files.find(file => file.name === filename)
   if (!item) throw new Error(`desktop rollout: manifest has no update metadata ${filename}`)
@@ -54,7 +59,7 @@ export async function prepareDesktopRollout(directory: string, manifest: Desktop
     throw new Error('desktop rollout: retained update metadata differs from manifest')
   }
   const parsed = metadata(contents)
-  const payload = `deepseek-harness-${source.version}-${source.target}.${windows ? 'exe' : 'zip'}`
+  const payload = `awbotdsh-${source.version}-${source.target}.${windows ? 'exe' : 'zip'}`
   const file = manifest.files.find(entry => entry.name === payload)
   const entry = parsed.files[0]
   if (parsed.version !== source.version || entry.url !== payload || !file
@@ -63,15 +68,29 @@ export async function prepareDesktopRollout(directory: string, manifest: Desktop
     || (parsed.sha512 !== undefined && parsed.sha512 !== file.sha512)) {
     throw new Error('desktop rollout: update metadata does not identify the retained payload')
   }
+  const payloadPath = join(directory, payload)
+  const payloadInfo = await lstat(payloadPath)
+  if (!payloadInfo.isFile() || payloadInfo.isSymbolicLink()) throw new Error('desktop rollout: retained payload must be a regular file')
+  const payloadHash = createHash('sha512')
+  for await (const chunk of createReadStream(payloadPath) as AsyncIterable<Buffer>) payloadHash.update(chunk)
+  const payloadSha512 = payloadHash.digest('base64')
+  if (payloadInfo.size !== file.size || payloadSha512 !== file.sha512) {
+    throw new Error('desktop rollout: retained payload differs from manifest')
+  }
+  await verifyKernel({ packagePath: payloadPath, targetName: source.target, evidence: record.fingerprintKernel,
+    packageSize: file.size, packageSha512: file.sha512 })
   const url = `${update.origin}/${update.binaryKeyPrefix}/${payload}`
   const expected = dump({ ...parsed, files: [{ ...entry, url }],
     ...(parsed.path === undefined ? {} : { path: url }) })
   return { expected, upload: {
-    environment: source.preset, target: source.target, version: source.version, commit: source.commit, dirty: false,
+    environment: source.preset, target: source.target, version: source.version,
+    fingerprintKernel: record.fingerprintKernel, commit: record.commit, dirty: record.dirty,
     publicUrl: update.publicUrl, bucket: update.bucket,
     secretIdEnvName: update.secretIdEnvName, secretKeyEnvName: update.secretKeyEnvName,
     artifacts: [{ path: join(directory, filename), filename, key: `${update.keyPrefix}/${filename}`,
-      contents: expected, contentType: 'application/yaml', channelMetadata: true }],
+      contents: expected, contentType: 'application/yaml', channelMetadata: true,
+      expectedSize: Buffer.byteLength(expected), expectedSha512: createHash('sha512').update(expected).digest('base64'),
+      expectedSha256: createHash('sha256').update(expected).digest('hex') }],
   } }
 }
 
@@ -113,7 +132,10 @@ export async function rolloutDesktopRelease(plan: DesktopRolloutPlan, target: nu
     await operations.record({ type: 'object-present', key: artifact.key })
     return { before: current.percentage, after: next }
   }
-  const updated = { ...artifact, contents: dump({ ...current.metadata, stagingPercentage: next }) }
+  const contents = dump({ ...current.metadata, stagingPercentage: next })
+  const updated = { ...artifact, contents, expectedSize: Buffer.byteLength(contents),
+    expectedSha512: createHash('sha512').update(contents).digest('base64'),
+    expectedSha256: createHash('sha256').update(contents).digest('hex') }
   const digest = await desktopArtifactDigest(updated)
   const confirmed = await operations.transport.read(artifact.key, true)
   if (confirmed?.contents !== before.contents) throw new Error('desktop rollout: feed changed before write; inspect and retry')

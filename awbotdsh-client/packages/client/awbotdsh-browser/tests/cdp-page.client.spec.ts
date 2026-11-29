@@ -21,7 +21,12 @@ function session(targetId: string, overrides: Record<string, unknown> = {}) {
   return {
     page: { targetId },
     sessionId: 'session-' + targetId,
-    call: vi.fn(async () => ({ result: { value: true } })),
+    call: vi.fn(async (
+      _method: string,
+      _params?: object,
+      _timeoutMs?: number,
+      _signal?: AbortSignal,
+    ): Promise<unknown> => ({ result: { value: true } })),
     browserCall: vi.fn(async () => ({})),
     close: vi.fn(),
     ...overrides,
@@ -54,12 +59,12 @@ describe('CDP page ownership', () => {
     const factory = createCdpPageFactory({ profileId: 'agent', startUrlFor: () => 'https://example.com/', pageTimeoutMs: 100 })
     const controller = new AbortController()
     const channel = await factory.open(model, controller.signal)
-    expect(mocks.browserSession.mock.calls.map(call => call[0])).toEqual([9222, 9333, 9333])
+    expect(mocks.browserSession.mock.calls.map((call: readonly unknown[]) => call[0])).toEqual([9222, 9333, 9333])
     expect(mocks.browserSession.mock.calls[2]?.[2]).toBe('created-target')
     await channel.evaluate('location.href', controller.signal)
     expect(page.call).toHaveBeenCalledWith('Runtime.evaluate', expect.any(Object), 25_000, controller.signal)
     await channel.release()
-    expect(mocks.browserSession.mock.calls.map(call => call[0])).toEqual([9222, 9333, 9333, 9333])
+    expect(mocks.browserSession.mock.calls.map((call: readonly unknown[]) => call[0])).toEqual([9222, 9333, 9333, 9333])
     expect(cleanup.browserCall).toHaveBeenCalledWith('Target.closeTarget', { targetId: 'created-target' }, 5000, expect.any(AbortSignal))
   })
 

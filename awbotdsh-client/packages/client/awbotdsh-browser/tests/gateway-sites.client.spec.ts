@@ -56,15 +56,15 @@ describe('DeepSeek 接入只回报读到的会话标识', () => {
     const site = deepSeekSite(recipe)
     const read = site.readSiteSession
     if (read === undefined) throw new Error('站点定义缺少 readSiteSession')
-    expect(await read({ evaluate: async () => 'https://chat.deepseek.com/c/6f1a2b3c4d5e' } as never)).toBe('6f1a2b3c4d5e')
-    expect(await read({ evaluate: async () => 'https://chat.deepseek.com/' } as never)).toBe('')
+    expect(await read({ evaluate: async (_expression: string, _signal?: AbortSignal) => 'https://chat.deepseek.com/c/6f1a2b3c4d5e' } as never, new AbortController().signal)).toBe('6f1a2b3c4d5e')
+    expect(await read({ evaluate: async (_expression: string, _signal?: AbortSignal) => 'https://chat.deepseek.com/' } as never, new AbortController().signal)).toBe('')
   })
 
   it('页面读取失败不抛错，空串让账本继续整段重发', async () => {
     const site = deepSeekSite(recipe)
     const read = site.readSiteSession
     if (read === undefined) throw new Error('站点定义缺少 readSiteSession')
-    expect(await read({ evaluate: async () => { throw new Error('页面已关闭') } } as never)).toBe('')
+    expect(await read({ evaluate: async (_expression: string, _signal?: AbortSignal) => { throw new Error('页面已关闭') } } as never, new AbortController().signal)).toBe('')
   })
 })
 

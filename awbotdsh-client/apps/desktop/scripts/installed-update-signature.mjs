@@ -21,6 +21,17 @@ export async function installedUpdateFileHash(path) {
 }
 
 /**
+ * Hash a file as lowercase SHA-256 without loading its complete contents into memory.
+ * @param {string} path Local file.
+ * @returns {Promise<string>} Hexadecimal SHA-256.
+ */
+export async function installedUpdateFileSha256(path) {
+  const hash = createHash('sha256')
+  for await (const bytes of createReadStream(path)) hash.update(bytes)
+  return hash.digest('hex')
+}
+
+/**
  * Require the real updater verifier, a valid Authenticode signature, and a timestamp.
  * @param {string} file Executable inspected as data, never executed.
  * @param {string} publisher Expected DN from the trusted public release certificate, not downloaded YAML.
@@ -30,6 +41,7 @@ export async function installedUpdateFileHash(path) {
 export async function verifyInstalledUpdateSignature(file, publisher, directory) {
   if (process.platform !== 'win32') throw new Error('installed update: signature verification requires Windows')
   const before = await installedUpdateFileHash(file)
+  const beforeSha256 = await installedUpdateFileSha256(file)
   const config = join(directory, 'signature-config.json')
   await writeFile(config, `${JSON.stringify({ publisherName: [publisher] })}\n`, { flag: 'wx', flush: true })
   const environment = Object.fromEntries(Object.entries(process.env)
@@ -45,8 +57,10 @@ export async function verifyInstalledUpdateSignature(file, publisher, directory)
   const details = JSON.parse(stdout)
   if (stderr || details.valid !== true || details.timestamped !== true || !/^[A-Fa-f0-9]{40}$/u.test(details.signer)
     || !/^[A-Fa-f0-9]{40}$/u.test(details.timestamp)) throw new Error('installed update: valid timestamped signature is required')
-  if (await installedUpdateFileHash(file) !== before) throw new Error('installed update: file changed during signature verification')
-  return { sha512: before, valid: true, timestamped: true, signerThumbprint: details.signer,
+  if (await installedUpdateFileHash(file) !== before || await installedUpdateFileSha256(file) !== beforeSha256) {
+    throw new Error('installed update: file changed during signature verification')
+  }
+  return { sha512: before, sha256: beforeSha256, valid: true, timestamped: true, signerThumbprint: details.signer,
     timestampThumbprint: details.timestamp, updaterVerificationInvoked: true }
 }
 

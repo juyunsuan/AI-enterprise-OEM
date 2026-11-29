@@ -1,6 +1,8 @@
 upload-start
 put-intent
 put-confirmed
+put-verified
 put-intent
 put-confirmed
+put-verified
 upload-complete

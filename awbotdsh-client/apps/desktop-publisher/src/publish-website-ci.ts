@@ -7,11 +7,14 @@ import { z } from 'zod'
 import { readDesktopPublishConfig, readDesktopUploadCredentials, requireDesktopEdgeOneZoneId } from './desktop-publish-config.ts'
 import { desktopReleasesRoot } from './desktop-releases-root.ts'
 import { readRetainedDesktopManifest, retainedDesktopPath } from './desktop-release-store.ts'
-import { prepareWebsiteInstaller, uploadWebsiteInstaller } from './desktop-website-installer.ts'
+import type { DesktopPublishConfig } from './desktop-publish-config.ts'
+import type { DesktopRetainedManifest } from './desktop-release-store.ts'
+import { prepareWebsiteInstaller, uploadWebsiteInstaller, type DesktopWebsiteInstaller } from './desktop-website-installer.ts'
 import { desktopPublishCos } from './desktop-publish-cos.ts'
 import { withDesktopChannelLock } from './desktop-publish-record.ts'
 import { recoverDesktopPurge, type DesktopPurgeRecord } from './desktop-purge-recovery.ts'
 import { desktopPublicationFailure } from './desktop-publication-failure.ts'
+import type { DesktopPackageKernelVerifier } from './desktop-fingerprint-kernel-evidence.ts'
 
 const routeSchema = z.object({ runId: z.string().regex(/^[1-9]\d*$/u), attempt: z.string().regex(/^[1-9]\d*$/u),
   commit: z.string().regex(/^[a-f0-9]{40}$/u), runnerName: z.string(), runnerLabel: z.string(), sourceRef: z.string(),
@@ -33,13 +36,28 @@ export function websiteApproval(manifest: unknown, bucket: string): string {
   return createHash('sha256').update(JSON.stringify({ manifest, bucket })).digest('hex')
 }
 
+/** Original-platform Authenticode or notarization verification supplied by the Desktop app. */
+export type DesktopWebsiteSignatureVerifier = (
+  directory: string,
+  manifest: DesktopRetainedManifest,
+  config: DesktopPublishConfig,
+) => Promise<void>
+
 /**
  * Upload a fixed installer or recover its cache purge, using a publication-run-owned journal.
  * @param mode Explicit website operation; purge never opens or uploads installer bytes.
  * @param env Actions identity, approved build and machine configuration.
+ * @param verifySignatures Original-platform verifier required before upload credentials are read.
+ * @param preparedInstaller Combined-rollout installer verified before credentials; its caller owns and closes the handle.
  * @returns Resolves on success or a prominently reported unknown purge result.
  */
-export async function publishWebsiteCi(mode: 'upload' | 'purge', env: NodeJS.ProcessEnv): Promise<void> {
+export async function publishWebsiteCi(
+  mode: 'upload' | 'purge',
+  env: NodeJS.ProcessEnv,
+  verifySignatures: DesktopWebsiteSignatureVerifier,
+  verifyKernel?: DesktopPackageKernelVerifier,
+  preparedInstaller?: DesktopWebsiteInstaller,
+): Promise<void> {
   const route = routeSchema.parse(JSON.parse(env.DESKTOP_PUBLISH_ROUTE || '{}'))
   if (env.RUNNER_NAME !== route.runnerName || !/^[1-9]\d*$/u.test(env.GITHUB_RUN_ID || '')
     || !/^[1-9]\d*$/u.test(env.GITHUB_RUN_ATTEMPT || '')) throw new Error('website publication: invalid Actions identity or original machine')
@@ -62,10 +80,17 @@ export async function publishWebsiteCi(mode: 'upload' | 'purge', env: NodeJS.Pro
     await rename(temporary, stateFile)
   }
   if (env.GITHUB_OUTPUT) await appendFile(env.GITHUB_OUTPUT, `record=${directory}\n`)
-  const credentials = await readDesktopUploadCredentials(config)
   if (mode === 'upload') {
-    const installer = await prepareWebsiteInstaller(retainedDesktopPath(root, route.runId, route.attempt), manifest, route,
-      env.GITHUB_REPOSITORY || '', config.bucket)
+    const retained = retainedDesktopPath(root, route.runId, route.attempt)
+    let installer = preparedInstaller
+    if (installer === undefined) {
+      const kernelVerifier = verifyKernel
+        ?? (await import('../../desktop/scripts/verify-package-fingerprint-kernel.ts')).verifyDesktopPackageFingerprintKernel
+      await verifySignatures(retained, manifest, config)
+      installer = await prepareWebsiteInstaller(retained, manifest, route,
+        env.GITHUB_REPOSITORY || '', config.bucket, kernelVerifier)
+    }
+    const credentials = await readDesktopUploadCredentials(config)
     try {
       const outcome = await withDesktopChannelLock(join(dirname(root), 'publish-locks'), `${config.bucket}/${installer.plan.artifacts[0].key}`, async () => {
         const previouslyUploaded = state.uploadConfirmed === true || state.upload === 'uploaded'
@@ -80,9 +105,10 @@ export async function publishWebsiteCi(mode: 'upload' | 'purge', env: NodeJS.Pro
       const text = `Website installer ${disposition}: ${installer.plan.publicUrl}; version ${installer.plan.version}\n`
       process.stdout.write(text)
       if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, text)
-    } finally { await installer.handle.close() }
+    } finally { if (preparedInstaller === undefined) await installer.source.close() }
     return
   }
+  const credentials = await readDesktopUploadCredentials(config)
   if (state.upload !== 'uploaded') throw new Error('website publication: upload completion is not confirmed; recover the upload job first')
   const { desktopWebsiteInstallerUrl } = await import('./desktop-auto-update-environment.mjs')
   const publicUrl = desktopWebsiteInstallerUrl(route.target)
@@ -121,7 +147,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
   try {
     const mode = process.argv[2]
     if (process.argv.length !== 3 || (mode !== 'upload' && mode !== 'purge')) throw new Error('Usage: publish-website-ci.ts upload|purge')
-    await publishWebsiteCi(mode, process.env)
+    const { verifyRetainedDesktopSignatures } = await import('../../desktop/scripts/verify-retained-desktop.ts')
+    await publishWebsiteCi(mode, process.env, verifyRetainedDesktopSignatures)
   } catch (error) {
     process.stderr.write(`${JSON.stringify(desktopPublicationFailure(error, 'website publication'))}\n`)
     process.exitCode = 1

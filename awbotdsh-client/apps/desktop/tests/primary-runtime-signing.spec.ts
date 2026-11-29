@@ -199,6 +199,30 @@ it('retains vendor signatures and verifies each new signature before execution',
   expect(smoke).toHaveBeenCalledWith(root)
 })
 
+it.each([
+  { ...valid, thumbprint: 'B'.repeat(40) },
+  { ...valid, timestamped: false },
+])('requires the release publisher for selected pre-signed kernel code: %j', async (signature) => {
+  const root = await fixture(['chrome.exe'])
+  const sign = vi.fn(async () => {})
+  await expect(signWindowsCode(root, { thumbprint, sign, record: () => {},
+    requirePublisher: path => path.endsWith('chrome.exe'), inspect: async () => signature,
+  })).rejects.toThrow('signing verification failed')
+  expect(sign).not.toHaveBeenCalled()
+})
+
+it('accepts a selected pre-signed kernel file only when its timestamp and publisher match', async () => {
+  const root = await fixture(['chrome.exe'])
+  const sign = vi.fn(async () => {})
+  const identities = await signWindowsCode(root, { thumbprint, sign, record: () => {},
+    requirePublisher: () => true, inspect: async () => valid,
+  })
+  expect(sign).not.toHaveBeenCalled()
+  expect(identities).toHaveLength(1)
+  expect(identities[0]).toMatchObject({ status: 'Valid', timestamped: true, thumbprint })
+  expect(identities[0]!.sha256).toMatch(/^[a-f0-9]{64}$/u)
+})
+
 it.each(['HashMismatch', 'NotTrusted', 'UnknownError'])('rejects existing %s signatures before any hardware call', async (status) => {
   const root = await fixture()
   const sign = vi.fn(async () => {})

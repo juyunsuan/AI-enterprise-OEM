@@ -1,6 +1,6 @@
 /** Verify identity and update configuration from an extracted installer payload, not a neighboring unpacked build. */
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, lstat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { load } from 'js-yaml'
@@ -9,6 +9,8 @@ import { readInstalledUpdateRun } from './installed-update-qualification.ts'
 import { verifyInstalledUpdateApplication } from './prepare-installed-update-application.ts'
 import { inventoryDesktopRuntime, readDesktopRuntime, runtimePath, verifyDesktopRuntime } from '../src/runtime-tree.ts'
 import { resolveDesktopPolicyConfig } from '../src/mandatory-update-policy.ts'
+import { inspectDesktopFingerprintKernel } from './desktop-fingerprint-kernel.mjs'
+import { validateDesktopFingerprintKernelEvidence } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 
 const require = createRequire(import.meta.url)
 const builderRequire = createRequire(require.resolve('app-builder-lib/package.json'))
@@ -87,6 +89,26 @@ export async function verifyInstalledUpdatePackageContent(manifest: string, vers
     || !Array.isArray(update.publisherName) || update.publisherName.length !== 1 || update.publisherName[0] !== publisher) {
     throw new Error('installed update: packaged feed, cache identity, channel, or publisher differs')
   }
+  const kernelEvidence = validateDesktopFingerprintKernelEvidence(JSON.parse(await readFile(
+    join(run.root, version, 'fingerprint-kernel-evidence.json'), 'utf8')), 'installed update fingerprint kernel evidence')
+  const kernelsRoot = join(payload, 'resources/kernels')
+  const kernelEntries = await readdir(kernelsRoot, { withFileTypes: true })
+  const expectedKernelEntries = ['AWBOTDSH_KERNEL.json', 'README.md', kernelEvidence.version].sort()
+  if (JSON.stringify(kernelEntries.map(entry => entry.name).sort()) !== JSON.stringify(expectedKernelEntries)) {
+    throw new Error('installed update: packaged kernel must contain exactly one version directory and its identity files')
+  }
+  const kernelDirectory = kernelEntries.find(entry => entry.name === kernelEvidence.version)
+  if (kernelDirectory === undefined || !kernelDirectory.isDirectory()
+    || (await lstat(join(kernelsRoot, kernelEvidence.version))).isSymbolicLink()) {
+    throw new Error('installed update: packaged kernel version directory is invalid')
+  }
+  const packagedKernel = await inspectDesktopFingerprintKernel(kernelsRoot, 'win32', 'x64', true)
+  for (const field of ['version', 'executableSha256', 'licenseSha256', 'treeSha256'] as const) {
+    if (packagedKernel[field] !== kernelEvidence[field]) {
+      throw new Error(`installed update: packaged kernel ${field} differs from final evidence`)
+    }
+  }
+  const kernelExecutable = join(kernelsRoot, packagedKernel.executable)
   const extracted = await mkdtemp(join(dirname(payload), 'asar-'))
   extractAll(join(payload, 'resources/app.asar'), extracted)
   const prepared = await verifyDesktopRuntime(join(run.root, version, 'dsh'), version, { platform: 'win32', arch: 'x64' })
@@ -116,6 +138,7 @@ export async function verifyInstalledUpdatePackageContent(manifest: string, vers
   }
   return { version, appId: run.appId, applicationFiles: inventory.files.length, dependencies, dependenciesFrozen: false,
     runtimeFiles: runtime.files.length, feedUrl: `${run.origin}/${run.feedKey}`, installed: false,
+    fingerprintKernel: kernelEvidence, kernelExecutable,
     resignedExecutables: runtime.files.filter(file => file.path.endsWith('.exe')).map((file) => {
       if (archive.getFile(join('dsh', file.path), false).unpacked !== true) {
         throw new Error('installed update: executable runtime file must be outside ASAR')

@@ -4,6 +4,8 @@ import { createElectronBuilderConfig } from './electron-builder-config.mjs'
 import { readInstalledUpdateRun } from './installed-update-qualification.ts'
 import { verifyInstalledUpdateApplication } from './prepare-installed-update-application.ts'
 import { verifyDesktopRuntime } from '../src/runtime-tree.ts'
+import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { prepareDesktopFingerprintKernel } from './desktop-fingerprint-kernel.mjs'
 
 /**
  * Validate one version and construct its signed-only, test-only builder configuration.
@@ -22,7 +24,9 @@ export async function createInstalledUpdateBuilderConfig(manifest: string, versi
   const application = await verifyInstalledUpdateApplication(run.root)
   const dsh = join(run.root, version, 'dsh')
   await verifyDesktopRuntime(dsh, version, { platform: 'win32', arch: 'x64' })
+  await prepareDesktopFingerprintKernel(environment, 'win32', 'x64', desktopTargetBuildPaths('win-x64', environment).kernels)
   const config = createElectronBuilderConfig({ ...environment, DSH_DESKTOP_APP_ID: run.appId,
+    DSH_DESKTOP_FINGERPRINT_KERNEL_EVIDENCE: join(run.root, version, 'fingerprint-kernel-evidence.json'),
     DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_DESKTOP_UNSIGNED: '0' }, 'win32', 'x64', dsh, version)
   return { ...config,
     productName: run.productName,

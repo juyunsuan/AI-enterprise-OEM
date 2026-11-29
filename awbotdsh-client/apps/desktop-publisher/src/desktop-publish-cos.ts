@@ -1,12 +1,12 @@
 /** COS transport for resumable Desktop publication; callers authorize writes and own the channel lock. */
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { Readable, Writable } from 'node:stream'
+import { once } from 'node:events'
+import { Writable } from 'node:stream'
 import type COS from 'cos-nodejs-sdk-v5'
 import { createDesktopCos, DESKTOP_COS_REGION, type DesktopCosCredentials } from './desktop-cos.ts'
 import { cosOperation } from './cos-operation.ts'
 import type { DesktopUploadPlan } from './desktop-upload-types.ts'
-import { desktopArtifactDigest, type DesktopPublishTransport } from './desktop-publish.ts'
+import { freezeDesktopUploadArtifact, type DesktopPublishTransport } from './desktop-publish.ts'
 import { DesktopCosOperationError } from './desktop-publication-failure.ts'
 
 function missing(error: unknown): boolean {
@@ -62,23 +62,26 @@ export function desktopPublishCos(
       if (keys.get(artifact.key) !== artifact.channelMetadata || forbidOverwrite === artifact.channelMetadata) {
         throw new Error('desktop publish: object write policy mismatch')
       }
-      const actual = await desktopArtifactDigest(artifact)
-      if (actual.size !== digest.size || actual.sha512 !== digest.sha512) throw new Error('desktop publish: local input changed')
-      const cos = client()
-      const md5 = createHash('md5')
-      const bytes = artifact.contents === undefined
-        ? createReadStream(artifact.path) as AsyncIterable<Buffer> : [Buffer.from(artifact.contents)]
-      for await (const chunk of bytes) md5.update(chunk)
-      const body = artifact.contents === undefined ? createReadStream(artifact.path) : Readable.from([Buffer.from(artifact.contents)])
+      const frozen = await freezeDesktopUploadArtifact(artifact)
       try {
-        await cosOperation(cos, 900_000, () => cos.putObject({
-          ...address, Body: body, ContentLength: digest.size, ContentType: artifact.contentType,
-          Headers: { 'Content-MD5': md5.digest('base64'),
-            ...(artifact.contentDisposition ? { 'Content-Disposition': artifact.contentDisposition } : {}), ...(forbidOverwrite ? { 'x-cos-forbid-overwrite': 'true' } : {}) },
-        }))
-      } catch (error) {
-        throw new DesktopCosOperationError('PutObject', error)
-      } finally { body.destroy() }
+        if (frozen.fingerprint.size !== digest.size || frozen.fingerprint.sha512 !== digest.sha512) {
+          throw new Error('desktop publish: local input changed')
+        }
+        const cos = client()
+        const body = frozen.body()
+        try {
+          await cosOperation(cos, 900_000, () => cos.putObject({
+            ...address, Body: body, ContentLength: frozen.fingerprint.size, ContentType: artifact.contentType,
+            Headers: { 'Content-MD5': frozen.fingerprint.md5,
+              ...(artifact.contentDisposition ? { 'Content-Disposition': artifact.contentDisposition } : {}), ...(forbidOverwrite ? { 'x-cos-forbid-overwrite': 'true' } : {}) },
+          }))
+        } catch (error) {
+          throw new DesktopCosOperationError('PutObject', error)
+        } finally {
+          body.destroy()
+          if (!body.closed) await once(body, 'close')
+        }
+      } finally { await frozen.close() }
     },
   }
 }

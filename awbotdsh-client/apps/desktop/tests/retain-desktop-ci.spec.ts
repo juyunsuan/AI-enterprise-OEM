@@ -23,11 +23,19 @@ async function retainedFixture(target: 'win-x64' | 'mac-x64' | 'mac-arm64', qual
   await mkdir(join(config, 'presets'), { recursive: true })
   await writeFile(join(appRoot, 'package.json'), '{"version":"1.0.0"}')
   await writeFile(join(config, 'presets/test.env'), `DSH_DESKTOP_AUTO_UPDATE_ENV=test\nDOWNLOAD_TEST_RELEASE_ID=${'a'.repeat(32)}\n`)
-  const names = debug ? (target === 'win-x64' ? [`deepseek-harness-1.0.0-win-x64-${qualification}.exe`]
-    : [`deepseek-harness-1.0.0-${target}-${qualification}.dmg`, `deepseek-harness-1.0.0-${target}-${qualification}.zip`]) : target === 'win-x64'
-    ? ['deepseek-harness-1.0.0-win-x64.exe', 'deepseek-harness-1.0.0-win-x64.exe.blockmap', 'win-x64-release.json', 'nightly.yml']
-    : [`deepseek-harness-1.0.0-${target}.dmg`, `deepseek-harness-1.0.0-${target}.zip`, `deepseek-harness-1.0.0-${target}.zip.blockmap`, `${target}-release.json`, 'nightly-mac.yml']
-  await Promise.all(names.map(name => writeFile(join(artifacts, name), `fixture ${name}`)))
+  const names = debug ? (target === 'win-x64' ? [`awbotdsh-1.0.0-win-x64-${qualification}.exe`]
+    : [`awbotdsh-1.0.0-${target}-${qualification}.dmg`, `awbotdsh-1.0.0-${target}-${qualification}.zip`]) : target === 'win-x64'
+    ? ['awbotdsh-1.0.0-win-x64.exe', 'awbotdsh-1.0.0-win-x64.exe.blockmap', 'win-x64-release.json', 'nightly.yml']
+    : [`awbotdsh-1.0.0-${target}.dmg`, `awbotdsh-1.0.0-${target}.zip`, `awbotdsh-1.0.0-${target}.zip.blockmap`, `${target}-release.json`, 'nightly-mac.yml']
+  await Promise.all(names.map(async (name) => {
+    const contents = name.endsWith('-release.json')
+      ? JSON.stringify({ schemaVersion: 1, target, version: '1.0.0', environment: 'test', channel: 'nightly',
+        publicUrl: 'https://example.com/dsh-desk', commit: 'b'.repeat(40), dirty: false,
+        fingerprintKernel: { version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+          licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) } })
+      : `fixture ${name}`
+    await writeFile(join(artifacts, name), contents)
+  }))
   const env = {
     DSH_DESKTOP_RELEASES_DIR: '', DSH_PACKAGING_CONFIG_DIR: config, DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_TARGET_PLATFORM: target === 'win-x64' ? 'win32' : 'darwin',
     DSH_DESKTOP_TARGET_ARCH: target === 'mac-arm64' ? 'arm64' : 'x64', PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: 'b'.repeat(40), PACKAGE_VERSION: '1.0.0',

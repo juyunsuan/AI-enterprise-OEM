@@ -1,6 +1,6 @@
 /** Upload Desktop artifacts to COS and refresh production fixed downloads through EdgeOne. */
 
-import { resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import type { DesktopPackageTargetName } from './package-target.ts'
 import { createDesktopCos } from '@deepseek-ai/dsh-desktop-publisher/desktop-cos.ts'
@@ -11,6 +11,7 @@ import { createDesktopUploadPlan, type DesktopUploadPlan } from './desktop-uploa
 import { desktopReleaseTag, tagDesktopRelease } from './desktop-release-tag.ts'
 import { uploadDesktopRelease } from './desktop-upload-run.ts'
 import { DesktopPurgeError, purgeDesktopInstaller, resolveDesktopPurgeConfig } from './desktop-edgeone.ts'
+import { withDesktopChannelLock } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-record.ts'
 
 const SUPPORTED_TARGETS = new Set<DesktopPackageTargetName>(['mac-arm64', 'mac-x64', 'win-x64'])
 
@@ -117,12 +118,14 @@ export async function uploadDesktopTarget(args: string[]): Promise<void> {
     secretKey: requiredEnvironmentValue(environment, plan.secretKeyEnvName),
   })
   process.stdout.write(`desktop upload: ${plan.target} ${plan.version} -> ${plan.publicUrl}\n`)
-  await uploadDesktopRelease(plan, cos, recordsRoot)
-  if (purge !== undefined) {
-    process.stdout.write('desktop upload: installer uploaded; submitting cache purge.\n')
-    await purgeDesktopInstaller(purge)
-  }
-  if (plan.environment === 'production' && !values.latest) recordProductionRelease(plan)
+  await withDesktopChannelLock(join(dirname(recordsRoot), 'publish-locks'), `${plan.bucket}/${plan.publicUrl}`, async () => {
+    await uploadDesktopRelease(plan, cos, recordsRoot)
+    if (purge !== undefined) {
+      process.stdout.write('desktop upload: installer uploaded; submitting cache purge.\n')
+      await purgeDesktopInstaller(purge)
+    }
+    if (plan.environment === 'production' && !values.latest) recordProductionRelease(plan)
+  })
 }
 
 /**

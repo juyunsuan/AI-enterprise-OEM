@@ -32,11 +32,14 @@
 
 ```bash
 pnpm install
+export AWBOTDSH_PACKAGE_KERNEL_DIR="/absolute/path/outside/this/repository/fingerprint-chromium"
 pnpm build                                   # 构建库与桌面端
 pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned   # Windows 免签名安装包
 ```
 
-产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`。macOS 用
+`AWBOTDSH_PACKAGE_KERNEL_DIR` 必须指向仓库外的绝对路径；内核输入、打包暂存和完整校验要求见
+[`apps/desktop/resources/kernels/README.md`](apps/desktop/resources/kernels/README.md)。产物在
+`apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`。macOS 用
 `package:mac:${arch}:unsigned`（`arm64` / `x64`）。构建期间工作区不得同时被修改，否则安装包内的
 版本自证会失败。
 
@@ -44,8 +47,10 @@ pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned   # Windows 
 
 - 构建产物与缓存：`node_modules/`、各包 `lib/` 与 `dist/`、`apps/desktop/.desktop-build/`、
   `.dsh-build/`、`*.tsbuildinfo` 等（本目录 `.gitignore` 已覆盖，可重新生成）。
-- **指纹内核二进制**：体积大（每版 200–300MB）且需单独授权，属运行时资产。安装包默认不内置，
-  由用户在「设置 → 浏览器设置 → 内核与运行」导入，见
+- **指纹内核二进制**：体积大（每版 200–300MB），不作为源码入 Git，但**每个可分发性客户端都必须内置**。
+  构建者从仓库外的绝对路径提供内核及非空上游许可证；打包脚本验证后复制到安装包的
+  `resources/kernels/<版本>/`。输入缺失、目标平台可执行文件或许可证缺失、打包产物漏带或改变内核文件，
+  都会终止构建。用户安装后可直接使用，也可在「设置 → 浏览器设置 → 内核与运行」导入替代内核，见
   [`apps/desktop/resources/kernels/README.md`](apps/desktop/resources/kernels/README.md)。
 - **本地配置与签名材料**：`.env*` 实际配置、证书与签名私钥一律不入库。
 - **仅内部审计的第三方通道插件**：随安装包分发集合与默认 profile 之外的那部分源码不在本目录，

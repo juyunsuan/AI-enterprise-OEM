@@ -7,14 +7,26 @@ import { createInstalledUpdateRun } from '../scripts/installed-update-qualificat
 import { prepareInstalledUpdateBootstrap } from '../scripts/prepare-installed-update-bootstrap.ts'
 import { prepareInstalledUpdateApplication, verifyInstalledUpdateApplication } from '../scripts/prepare-installed-update-application.ts'
 import { createInstalledUpdateBuilderConfig } from '../scripts/installed-update-builder.ts'
+import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
 import { runtimeFixture } from './runtime-fixture.ts'
 import { writeDesktopRuntime } from '../src/runtime-tree.ts'
 
+vi.mock('../scripts/electron-builder-config.mjs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../scripts/electron-builder-config.mjs')>()
+  return { ...actual, createElectronBuilderConfig: vi.fn(actual.createElectronBuilderConfig) }
+})
 vi.mock('../scripts/windows-sign.mjs', () => ({
   createWindowsTokenSigner: () => () => { throw new Error('test must not invoke hardware signing') },
   installWindowsNsisBootstrapSigner: () => undefined,
   resolveWindowsUpdatePublisher: () => 'CN=Fixture,O=Fixture,C=CN',
   scrubWindowsSigningEnvironment: (environment: NodeJS.ProcessEnv) => environment,
+}))
+vi.mock('../scripts/desktop-fingerprint-kernel.mjs', () => ({
+  prepareDesktopFingerprintKernel: vi.fn(async () => ({
+    version: '150.0.7871.186', executable: 'chrome.exe',
+    executableSha256: '1'.repeat(64), license: 'LICENSE.ungoogled-chromium.txt',
+    licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64),
+  })),
 }))
 
 const versions = ['0.1.6-nightly.20260914.1', '0.1.6-nightly.20260914.2'] as const
@@ -94,6 +106,11 @@ describe('installed-update application inputs and builder configuration', () => 
         expect(config.extraMetadata.main).toBe('qualification-bootstrap.mjs')
         expect(config.directories.output).toBe(join(manifest, '..', versions[index]!, 'installer'))
         const dsh = join(manifest, '..', versions[index]!, 'dsh')
+        const builderCall = vi.mocked(createElectronBuilderConfig).mock.calls.find(call => call[3] === dsh)
+        expect(builderCall?.[0]).toMatchObject({
+          DSH_DESKTOP_FINGERPRINT_KERNEL_EVIDENCE: join(manifest, '..', versions[index]!, 'fingerprint-kernel-evidence.json'),
+          DSH_DESKTOP_UNSIGNED: '0',
+        })
         expect(config.files.at(-2)).toMatchObject({ from: dsh, to: 'dsh' })
         expect(config.files.at(-1)).toMatchObject({ from: join(dsh, 'node_modules'), to: 'dsh/node_modules' })
         expect(config.files).toContain('!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map')

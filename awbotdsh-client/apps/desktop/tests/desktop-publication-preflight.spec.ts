@@ -7,6 +7,7 @@ import { expect, it } from 'vitest'
 import { retainDesktopCi } from '../scripts/retain-desktop-ci.ts'
 import { desktopPublicationSummary } from '../scripts/desktop-publication-summary.ts'
 import { prepareDesktopPublication } from '../scripts/publish-desktop-ci.ts'
+import type { DesktopPackageKernelVerification } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 
 it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s build without credentials or source checkout manifests', async (target) => {
   const root = await mkdtemp(join(tmpdir(), 'desktop-preflight-'))
@@ -24,14 +25,19 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
       bucket: 'fixture-1250000000', origin: 'https://EXAMPLE.com:443/', credentialsFile: join(root, 'absent-credentials.json'),
     }))
     const commit = 'b'.repeat(40)
-    const base = `deepseek-harness-1.0.0-${target}`
+    const base = `awbotdsh-1.0.0-${target}`
     const extension = target === 'win-x64' ? 'exe' : 'zip'
     const bytes = 'fixture installer bytes'
+    const dmgBytes = 'fixture DMG'
     await writeFile(join(artifacts, `${base}.${extension}`), bytes)
     await writeFile(join(artifacts, `${base}.${extension}.blockmap`), 'fixture blockmap')
-    if (target !== 'win-x64') await writeFile(join(artifacts, `${base}.dmg`), 'fixture DMG')
+    if (target !== 'win-x64') await writeFile(join(artifacts, `${base}.dmg`), dmgBytes)
     await writeFile(join(artifacts, `${target}-release.json`), JSON.stringify({
       schemaVersion: 1, target, environment: 'test', version: '1.0.0', commit, dirty: false,
+      fingerprintKernel: { version: '150.0.7871.186', executableSha256: '1'.repeat(64),
+        licenseSha256: '2'.repeat(64), treeSha256: '3'.repeat(64) },
+      ...(target === 'win-x64' ? {} : { installer: { filename: `${base}.dmg`, size: Buffer.byteLength(dmgBytes),
+        sha512: createHash('sha512').update(dmgBytes).digest('base64') } }),
       publicUrl: `https://example.com/dsh-desk/${releaseId}/feeds/${target}/`,
     }))
     await writeFile(join(artifacts, target === 'win-x64' ? 'nightly.yml' : 'nightly-mac.yml'), JSON.stringify({
@@ -49,38 +55,43 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
     const retained = await retainDesktopCi(env, app)
     await rm(app, { recursive: true })
     let signatureChecks = 0
+    let kernelChecks = 0
     const signature = async () => { signatureChecks++ }
-    const prepared = await prepareDesktopPublication(env, signature)
+    const kernel = async (input: DesktopPackageKernelVerification) => { kernelChecks++; return input.evidence }
+    const prepared = await prepareDesktopPublication(env, signature, kernel)
     expect(prepared.plan.version).toBe('1.0.0')
     expect(prepared.plan.artifacts.every(file => file.path.startsWith(retained))).toBe(true)
     expect(signatureChecks).toBe(1)
+    expect(kernelChecks).toBe(target === 'win-x64' ? 1 : 2)
     const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plan, 'c'.repeat(64), false)
     await expect(summary).toMatchFileSnapshot(`./expected/publication-${target}.md`)
     const feed = prepared.plan.artifacts.find(file => file.channelMetadata)!
     expect(summary).toContain(createHash('sha256').update(feed.contents!).digest('hex'))
+    expect(summary).toContain('150.0.7871.186')
+    expect(summary).toContain('1'.repeat(64))
     expect(summary).toContain('https&#58;//github.com/owner/repo/actions/runs/10/attempts/2')
     expect(summary).not.toContain('example.com//')
     expect(summary).not.toContain(root)
     expect(summary).not.toContain('absent-credentials')
     for (const percentage of ['0', '10', '100']) {
-      const staged = await prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage }, signature)
+      const staged = await prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage }, signature, kernel)
       const stagedFeed = staged.plan.artifacts.find(file => file.channelMetadata)!
       expect(load(stagedFeed.contents!)).toMatchObject({ stagingPercentage: Number(percentage) })
       expect(staged.approval).not.toBe(prepared.approval)
       expect(await desktopPublicationSummary(staged.manifest.source, staged.plan, staged.approval, false)).toContain(`${percentage}%`)
       await expect(prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage,
-        DESKTOP_APPROVED_PACKAGE: prepared.approval }, signature)).rejects.toThrow(/changed after approval/u)
+        DESKTOP_APPROVED_PACKAGE: prepared.approval }, signature, kernel)).rejects.toThrow(/changed after approval/u)
     }
     for (const percentage of ['-1', '101', '1.5', 'NaN', 'Infinity', '1e1']) {
-      await expect(prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage }, signature))
+      await expect(prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage }, signature, kernel))
         .rejects.toThrow(/integer from 0 to 100/u)
     }
-    const blank = await prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: ' ' }, signature)
+    const blank = await prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: ' ' }, signature, kernel)
     expect(blank.approval).toBe(prepared.approval)
-    await expect(prepareDesktopPublication({ ...env, DESKTOP_APPROVED_PACKAGE: 'wrong' }, signature)).rejects.toThrow(/changed after approval/u)
-    await expect(prepareDesktopPublication({ ...env, RUNNER_NAME: 'other-machine' }, signature)).rejects.toThrow(/different machine/u)
+    await expect(prepareDesktopPublication({ ...env, DESKTOP_APPROVED_PACKAGE: 'wrong' }, signature, kernel)).rejects.toThrow(/changed after approval/u)
+    await expect(prepareDesktopPublication({ ...env, RUNNER_NAME: 'other-machine' }, signature, kernel)).rejects.toThrow(/different machine/u)
     await writeFile(join(retained, `${base}.${extension}`), 'changed')
-    await expect(prepareDesktopPublication(env, signature)).rejects.toThrow(/changed file/u)
+    await expect(prepareDesktopPublication(env, signature, kernel)).rejects.toThrow(/changed file/u)
 
   } finally { await rm(root, { recursive: true, force: true }) }
 })

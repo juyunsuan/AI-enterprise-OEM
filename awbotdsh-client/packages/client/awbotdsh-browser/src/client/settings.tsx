@@ -367,7 +367,7 @@ function BrowserSettings({
             <div><h3 className={css.cardTitle}>{t('runtime.kernel')}</h3><p className={css.cardDesc}>{t('runtime.current', { path: state?.currentKernel || '—' })}</p></div>
             <span className={`${css.tag} ${state?.currentKernel ? css.ok : css.warn}`}>{state?.currentKernel ? t('runtime.ready') : t('runtime.missing')}</span>
           </div>
-          {!state?.currentKernel && <p className={css.hint}>{t('runtime.notBundled')}</p>}
+          {!state?.currentKernel && <p className={css.hint}>{t('runtime.missingHint')}</p>}
           <div className={css.form} style={{ marginTop: 10 }}>
             <input className={css.input} value={currentKernelPath} onChange={event => setKernelPath(event.target.value)} placeholder={t('runtime.pathPlaceholder')} />
             <button className={`${css.btn} ${css.primary}`} disabled={busy === 'runtime.imported'} onClick={() => void run('runtime.imported', 'kernels', { path: currentKernelPath })}>{t('runtime.import')}</button>

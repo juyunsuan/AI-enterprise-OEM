@@ -13,6 +13,7 @@ import { verifyInstalledUpdatePackageContent } from '../scripts/installed-update
 import { readDesktopRuntime, writeDesktopRuntime } from '../src/runtime-tree.ts'
 import { runtimeFixture } from './runtime-fixture.ts'
 import { validateInstalledUpdateArchivePaths, verifyInstalledUpdatePackage } from '../scripts/verify-installed-update-package.ts'
+import { inspectDesktopFingerprintKernel } from '../scripts/desktop-fingerprint-kernel.mjs'
 
 type ArchiveExecute = (tool: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => Promise<{
   stdout: string
@@ -38,6 +39,33 @@ const { createPackageWithOptions, uncache } = builderRequire('@electron/asar') a
 }
 const versions = ['0.1.6-nightly.20260914.1', '0.1.6-nightly.20260914.2'] as const
 const publisher = 'CN=Fixture,O=Fixture,C=CN'
+const kernelVersion = '150.0.7871.186'
+
+function executableFixture(): Buffer {
+  const bytes = Buffer.alloc(1024)
+  bytes.writeUInt16LE(0x5a4d)
+  bytes.writeUInt32LE(64, 60)
+  bytes.write('PE\0\0', 64, 'ascii')
+  bytes.writeUInt16LE(0x8664, 68)
+  bytes.writeUInt16LE(1, 70)
+  bytes.writeUInt16LE(240, 84)
+  bytes.writeUInt16LE(0x0022, 86)
+  bytes.writeUInt16LE(0x20b, 88)
+  bytes.writeUInt32LE(0x1000, 104)
+  bytes.writeUInt32LE(0x1000, 120)
+  bytes.writeUInt32LE(0x200, 124)
+  bytes.writeUInt32LE(0x2000, 144)
+  bytes.writeUInt32LE(0x200, 148)
+  bytes.writeUInt32LE(16, 196)
+  bytes.write('.text', 328, 'ascii')
+  bytes.writeUInt32LE(0x200, 336)
+  bytes.writeUInt32LE(0x1000, 340)
+  bytes.writeUInt32LE(0x200, 344)
+  bytes.writeUInt32LE(0x200, 348)
+  bytes.writeUInt32LE(0x60000020, 364)
+  bytes[0x200] = 0xc3
+  return bytes
+}
 
 async function fixture(body: (context: {
   manifest: string
@@ -46,6 +74,9 @@ async function fixture(body: (context: {
   version: string
   seal: () => Promise<void>
   resealRuntime: () => Promise<void>
+  kernelsRoot: string
+  kernelExecutable: string
+  fingerprintKernel: { version: string; executableSha256: string; licenseSha256: string; treeSha256: string }
 }) => Promise<void>, version: string = versions[0]): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-package-content-'))
   const archive = join(root, 'payload/resources/app.asar')
@@ -82,6 +113,24 @@ async function fixture(body: (context: {
     await cp(dsh, join(source, 'dsh'), { recursive: true })
     const payload = join(root, 'payload')
     await mkdir(join(payload, 'resources'), { recursive: true })
+    await writeFile(join(payload, `${run.productName}.exe`), 'inert application executable fixture')
+    const kernelsRoot = join(payload, 'resources/kernels')
+    const kernelDirectory = join(kernelsRoot, kernelVersion)
+    await mkdir(kernelDirectory, { recursive: true })
+    const executableBytes = executableFixture()
+    await writeFile(join(kernelDirectory, 'chrome.exe'), executableBytes)
+    await writeFile(join(kernelDirectory, 'LICENSE.ungoogled-chromium.txt'), 'upstream license fixture')
+    await writeFile(join(kernelsRoot, 'README.md'), 'bundled kernel fixture')
+    const executableSha256 = createHash('sha256').update(executableBytes).digest('hex')
+    const licenseSha256 = createHash('sha256').update('upstream license fixture').digest('hex')
+    await writeFile(join(kernelsRoot, 'AWBOTDSH_KERNEL.json'), JSON.stringify({ schemaVersion: 1,
+      version: kernelVersion, executable: `${kernelVersion}/chrome.exe`, executableSha256,
+      license: `${kernelVersion}/LICENSE.ungoogled-chromium.txt`, licenseSha256 }))
+    const kernel = await inspectDesktopFingerprintKernel(kernelsRoot, 'win32', 'x64', true)
+    const fingerprintKernel = { version: kernel.version, executableSha256: kernel.executableSha256,
+      licenseSha256: kernel.licenseSha256, treeSha256: kernel.treeSha256 }
+    await writeFile(join(run.root, version, 'fingerprint-kernel-evidence.json'), JSON.stringify(fingerprintKernel))
+    const kernelExecutable = join(kernelDirectory, 'chrome.exe')
     await writeFile(join(payload, 'resources/app-update.yml'), JSON.stringify({ provider: 'generic', channel: 'nightly',
       url: `${run.origin}/${run.feedKey.slice(0, -'nightly.yml'.length)}`, publisherName: [publisher],
       updaterCacheDirName: `dsh-update-test-${run.id}-updater` }))
@@ -92,10 +141,11 @@ async function fixture(body: (context: {
       uncache(archive)
     }
     await seal()
-    await body({ manifest, source, payload, version, seal, resealRuntime: async () => {
-      reseal(join(source, 'dsh'))
-      await seal()
-    } })
+    await body({ manifest, source, payload, version, seal, kernelsRoot, kernelExecutable, fingerprintKernel,
+      resealRuntime: async () => {
+        reseal(join(source, 'dsh'))
+        await seal()
+      } })
   } finally {
     uncache(archive)
     await rm(root, { recursive: true, force: true })
@@ -192,6 +242,19 @@ describe('installed update archive contents', () => {
       })
     })
 
+  it.each(['missing-kernel', 'missing-evidence', 'changed-kernel', 'extra-version', 'changed-evidence'] as const)(
+    'rejects %s in the final payload kernel evidence chain', async (failure) => {
+      await fixture(async ({ manifest, payload, version, kernelsRoot, kernelExecutable, fingerprintKernel }) => {
+        const evidencePath = join(manifest, '..', version, 'fingerprint-kernel-evidence.json')
+        if (failure === 'missing-kernel') await rm(kernelsRoot, { recursive: true })
+        if (failure === 'missing-evidence') await rm(evidencePath)
+        if (failure === 'changed-kernel') await writeFile(kernelExecutable, Buffer.from([0]), { flag: 'a' })
+        if (failure === 'extra-version') await mkdir(join(kernelsRoot, '151.0.0.1'))
+        if (failure === 'changed-evidence') await writeFile(evidencePath, JSON.stringify({ ...fingerprintKernel, treeSha256: '0'.repeat(64) }))
+        await expect(verifyInstalledUpdatePackageContent(manifest, version, payload, publisher)).rejects.toThrow()
+      })
+    })
+
   it('identifies changed executable resources for separate signature verification', async () => {
     await fixture(async ({ manifest, source, payload, version, resealRuntime }) => {
       const executable = join(payload, 'resources/app.asar.unpacked/dsh/tool.exe')
@@ -218,7 +281,7 @@ describe('installed update verification records', () => {
       expect(() => validateInstalledUpdateArchivePaths(listing)).toThrow()
     })
 
-  it.each(['success', 'signature', 'unsafe-path', 'extraction', 'content', 'changed-input'])(
+  it.each(['success', 'signature', 'kernel-signature', 'unsafe-path', 'extraction', 'content', 'changed-input'])(
     'retains %s evidence and stops later stages after failure', async (failure) => {
       await fixture(async ({ manifest, payload, version }) => {
         vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -236,8 +299,11 @@ describe('installed update verification records', () => {
         const tool = join(root, 'reviewed-archive.exe')
         await writeFile(certificate, 'inert public certificate, parser substituted')
         await writeFile(tool, 'inert archive tool, process substituted')
-        external.signature.mockResolvedValue({ valid: true, timestamped: true })
+        external.signature.mockImplementation(async (file: string) => ({ valid: true, timestamped: true,
+          sha256: createHash('sha256').update(await readFile(file)).digest('hex') }))
         if (failure === 'signature') external.signature.mockRejectedValueOnce(new Error('fixture signature failure'))
+        if (failure === 'kernel-signature') external.signature.mockResolvedValueOnce({ valid: true, timestamped: true })
+          .mockResolvedValueOnce({ valid: true, timestamped: true }).mockRejectedValueOnce(new Error('fixture kernel signature failure'))
         external.archive.mockImplementation(async (command, args, options) => {
           expect(command).toBe(tool)
           expect(args.at(-1)).toBe(installer)
@@ -261,11 +327,12 @@ describe('installed update verification records', () => {
         const result = JSON.parse(await readFile(join(record, 'result.json'), 'utf8')) as Record<string, unknown>
         expect(result).toMatchObject({ version, passed: failure === 'success', installerExecuted: false, published: false,
           manualChecks: ['installer-registration', 'startup', 'upgrade', 'data-retention'] })
-        const stage = { success: 'complete', signature: 'installer-signature', 'unsafe-path': 'archive-paths',
-          extraction: 'extraction', content: 'payload-content', 'changed-input': 'unchanged-inputs' }[failure]
+        const stage = { success: 'complete', signature: 'installer-signature', 'kernel-signature': 'kernel-signature',
+          'unsafe-path': 'archive-paths', extraction: 'extraction', content: 'payload-content', 'changed-input': 'unchanged-inputs' }[failure]
         expect(result.stage).toBe(stage)
         expect(external.archive).toHaveBeenCalledTimes(failure === 'signature' ? 0 : failure === 'unsafe-path' ? 1 : 2)
-        expect(external.signature).toHaveBeenCalledTimes(['success', 'changed-input'].includes(failure) ? 3 : 1)
+        expect(external.signature).toHaveBeenCalledTimes(failure === 'success' || failure === 'changed-input' ? 4
+          : failure === 'kernel-signature' ? 3 : 1)
         expect(await readFile(join(record, 'events.jsonl'), 'utf8')).toContain(`"stage":"${stage}"`)
       })
     })

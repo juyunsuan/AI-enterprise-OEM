@@ -1,7 +1,9 @@
 /** Validate packaged Desktop update artifacts before any network upload begins. */
 
 import type { DesktopPackageTargetName } from './package-target.ts'
-import type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
+import { validateDesktopFingerprintKernelEvidence } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
+import type { DesktopFingerprintKernelEvidence, DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
+import type { DesktopPackageKernelVerifier } from '@deepseek-ai/dsh-desktop-publisher/desktop-fingerprint-kernel-evidence.ts'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -15,8 +17,9 @@ import {
 } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { validateDesktopBuildVersion } from './desktop-build-version.mjs'
+import { verifyDesktopPackageFingerprintKernel } from './verify-package-fingerprint-kernel.ts'
 
-export type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
+export type { DesktopFingerprintKernelEvidence, DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
 
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
@@ -42,6 +45,7 @@ export interface DesktopUploadPlanOptions {
   readonly artifactsRoot?: string
   /** Original product version from a verified retained build; absent reads the checkout manifests. */
   readonly packagedProductVersion?: string
+  readonly verifyKernel?: DesktopPackageKernelVerifier
 }
 
 interface UpdateFileInfo {
@@ -69,6 +73,15 @@ function numberField(value: unknown, label: string): number {
     throw new Error(`desktop upload: ${label} must be a positive integer`)
   }
   return value
+}
+
+function fingerprintKernelEvidence(value: unknown, label: string): DesktopFingerprintKernelEvidence {
+  try {
+    return validateDesktopFingerprintKernelEvidence(value, label)
+  }
+  catch (error) {
+    throw new Error(`desktop upload: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 async function jsonFile(path: string, label: string): Promise<Record<string, unknown>> {
@@ -133,19 +146,38 @@ async function requireArtifact(artifactsRoot: string, filename: string): Promise
   return path
 }
 
-function uploadArtifact(
+async function uploadArtifact(
   path: string,
   keyPrefix: string,
   contentType: string,
   channelMetadata = false,
-): DesktopUploadArtifact {
+  contents?: string,
+  expected?: UpdateFileInfo,
+): Promise<DesktopUploadArtifact> {
   const filename = basename(path)
+  const sha512 = createHash('sha512')
+  const sha256 = createHash('sha256')
+  let size = 0
+  const source = contents === undefined ? createReadStream(path) : [Buffer.from(contents)]
+  for await (const chunk of source) {
+    size += chunk.length
+    sha512.update(chunk)
+    sha256.update(chunk)
+  }
+  const expectedSha512 = sha512.digest('base64')
+  if (size === 0 || (expected !== undefined && (size !== expected.size || expectedSha512 !== expected.sha512))) {
+    throw new Error(`desktop upload: ${filename} changed after package verification`)
+  }
   return {
     path,
     filename,
     key: `${keyPrefix}/${filename}`,
     contentType,
     channelMetadata,
+    expectedSize: size,
+    expectedSha512,
+    expectedSha256: sha256.digest('hex'),
+    ...(contents === undefined ? {} : { contents }),
   }
 }
 
@@ -195,6 +227,8 @@ export async function createDesktopUploadPlan(
     || buildRecord.publicUrl !== update.publicUrl) {
     throw new Error(`desktop upload: ${targetName} package completion record for ${buildVersion} does not match the ${update.environment} update destination`)
   }
+  const fingerprintKernel = fingerprintKernelEvidence(buildRecord.fingerprintKernel,
+    `${targetName} package completion record fingerprint kernel evidence`)
 
   const metadataFilename = desktopUpdateMetadataFilename(buildVersion, target.platform, update.channel)
   const metadataPath = join(artifactsRoot, metadataFilename)
@@ -214,33 +248,55 @@ export async function createDesktopUploadPlan(
     throw new Error(`desktop upload: ${metadataFilename}.files must contain exactly one target update file`)
   }
 
-  const base = `deepseek-harness-${buildVersion}-${target.os}-${target.arch}`
+  const base = `awbotdsh-${buildVersion}-${target.os}-${target.arch}`
   const updaterExtension = target.platform === 'darwin' ? 'zip' : 'exe'
   const updaterInfo = updateFileInfo(metadata.files[0], `${metadataFilename}.files[0]`, `${base}.${updaterExtension}`)
   const updaterPath = await verifyChecksummedArtifact(artifactsRoot, updaterInfo)
+  const verifyKernel = options.verifyKernel ?? verifyDesktopPackageFingerprintKernel
+  const verifiedUpdaterKernel = await verifyKernel({ packagePath: updaterPath, targetName,
+    evidence: fingerprintKernel, packageSize: updaterInfo.size, packageSha512: updaterInfo.sha512 })
   const artifacts: DesktopUploadArtifact[] = []
   const binaryPrefix = update.binaryKeyPrefix
   let installerArtifact: DesktopUploadArtifact
 
   if (target.platform === 'darwin') {
-    const dmgPath = await requireArtifact(artifactsRoot, `${base}.dmg`)
+    const filename = `${base}.dmg`
+    const installer = object(buildRecord.installer, `${targetName} package completion record installer evidence`)
+    if (stringField(installer.filename, `${targetName} package completion record installer.filename`) !== filename) {
+      throw new Error(`desktop upload: ${targetName} package completion record installer must reference ${filename}`)
+    }
+    const installerInfo: UpdateFileInfo = {
+      filename,
+      size: numberField(installer.size, `${targetName} package completion record installer.size`),
+      sha512: stringField(installer.sha512, `${targetName} package completion record installer.sha512`),
+    }
+    const dmgPath = await verifyChecksummedArtifact(artifactsRoot, installerInfo)
+    const verifiedDmgKernel = await verifyKernel({ packagePath: dmgPath, targetName,
+      evidence: verifiedUpdaterKernel, packageSize: installerInfo.size,
+      packageSha512: installerInfo.sha512 })
+    if (JSON.stringify(verifiedDmgKernel) !== JSON.stringify(verifiedUpdaterKernel)) {
+      throw new Error('desktop upload: DMG and ZIP contain different fingerprint kernels')
+    }
     const blockmapPath = await requireArtifact(artifactsRoot, `${base}.zip.blockmap`)
-    installerArtifact = uploadArtifact(dmgPath, binaryPrefix, 'application/x-apple-diskimage')
+    installerArtifact = await uploadArtifact(dmgPath, binaryPrefix, 'application/x-apple-diskimage', false, undefined, installerInfo)
     artifacts.push(
       installerArtifact,
-      uploadArtifact(updaterPath, binaryPrefix, 'application/zip'),
-      uploadArtifact(blockmapPath, binaryPrefix, 'application/octet-stream'),
+      await uploadArtifact(updaterPath, binaryPrefix, 'application/zip', false, undefined, updaterInfo),
+      await uploadArtifact(blockmapPath, binaryPrefix, 'application/octet-stream'),
     )
   }
   else {
     const blockmapPath = await requireArtifact(artifactsRoot, `${base}.exe.blockmap`)
-    installerArtifact = uploadArtifact(
+    installerArtifact = await uploadArtifact(
       updaterPath,
       binaryPrefix,
       'application/vnd.microsoft.portable-executable',
+      false,
+      undefined,
+      updaterInfo,
     )
     artifacts.push(installerArtifact)
-    artifacts.push(uploadArtifact(blockmapPath, binaryPrefix, 'application/octet-stream'))
+    artifacts.push(await uploadArtifact(blockmapPath, binaryPrefix, 'application/octet-stream'))
   }
 
   const payloadUrl = `${update.origin}/${binaryPrefix}/${updaterInfo.filename}`
@@ -250,9 +306,10 @@ export async function createDesktopUploadPlan(
     files: [{ ...object(metadata.files[0], `${metadataFilename}.files[0]`), url: payloadUrl }],
     ...(metadata.path === undefined ? {} : { path: payloadUrl }),
   }
+  const publishedContents = dump(published)
   const channelArtifact = {
-    ...uploadArtifact(metadataPath, update.keyPrefix, 'application/yaml', true),
-    contents: dump(published),
+    ...await uploadArtifact(metadataPath, update.keyPrefix, 'application/yaml', true, publishedContents),
+    contents: publishedContents,
   }
   artifacts.push(channelArtifact)
   const latestFilename = desktopLatestInstallerFilename(targetName)
@@ -261,6 +318,7 @@ export async function createDesktopUploadPlan(
     environment: update.environment,
     target: targetName,
     version: buildVersion,
+    fingerprintKernel,
     publicUrl: options.latest ? `${update.origin}/${latestKey}` : update.publicUrl,
     bucket: update.bucket,
     secretIdEnvName: update.secretIdEnvName,
