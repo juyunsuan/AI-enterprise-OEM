@@ -1,0 +1,48 @@
+{
+  "name": "@aipdd/dsh-awbotdsh-vectcut",
+  "version": "0.1.0",
+  "description": "AIPDD-VectCut：纯本地视频剪辑草稿工具，可生成剪映/CapCut 草稿",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "id": "awbotdsh-vectcut",
+    "name": "AIPDD-VectCut",
+    "version": "0.1.0",
+    "permissions": "读取用户指定的本地媒体与字幕文件；在本地创建、保存和复制剪映/CapCut 草稿；不访问网络",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "bundle": "tsdown"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-tools": "^1.8.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@types/node": "^24.0.0"
+  },
+  "files": [
+    "assets",
+    "cordis.patch.yml",
+    "lib/index.js",
+    "lib/types/**/*.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.map",
+    "LICENSE",
+    "LICENSES",
+    "NOTICE.md",
+    "README.md"
+  ]
+}

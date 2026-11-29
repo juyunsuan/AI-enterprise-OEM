@@ -1,0 +1,45 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { applyEntryPatches } from '@deepseek-ai/cordis-plugin-include'
+import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
+import { describe, expect, it } from 'vitest'
+import { DEFAULT_PROFILE_PLUGINS } from '../../../boot/app-boot/src/profile.ts'
+import { browserTools } from '../../../client/awbotdsh-browser/src/browser-tools.ts'
+import type { BrowserAutomationService } from '../../../client/awbotdsh-browser/src/browser-service.ts'
+
+const packageName = '@aipdd/dsh-awbotdsh-browser'
+const packageDir = fileURLToPath(new URL('../../../client/awbotdsh-browser/', import.meta.url))
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+const browserManifest = JSON.parse(readFileSync(packageDir + 'package.json', 'utf8'))
+
+describe('web app browser service composition', () => {
+  it('ships the browser service as a runtime dependency and default profile plugin', () => {
+    expect(manifest.dependencies[packageName]).toBe('workspace:*')
+    expect(DEFAULT_PROFILE_PLUGINS[packageName]).toBe(browserManifest.version)
+    expect(browserManifest.dsh.bundle.patch).toBe('./cordis.patch.yml')
+  })
+
+  it('composes the package-owned patch into an enabled entry', () => {
+    const patchPath = packageDir + browserManifest.dsh.bundle.patch
+    const rows = loadOverlayPatches('awbotdsh-browser', patchPath)
+      .flatMap(patch => patch.insert ?? [])
+      .filter(row => row.id === 'awbotdsh-browser')
+    expect(rows).toHaveLength(1)
+    const configured = applyEntryPatches(rows, [], message => { throw new Error(message) }).data
+    expect(configured).toEqual([{ id: 'awbotdsh-browser', name: packageName }])
+  })
+
+  it('exposes all browser, Automa, and AIPDD tools from the shipped service factory', () => {
+    const tools = browserTools({} as BrowserAutomationService)
+    expect(tools.map(tool => tool.name)).toEqual([
+      'awbotdsh_browser_capabilities',
+      'awbotdsh_browser_extensions',
+      'awbotdsh_browser_manage',
+      'awbotdsh_browser_read',
+      'awbotdsh_browser_act',
+      'awbotdsh_browser_screenshot',
+      'awbotdsh_browser_automa',
+      'awbotdsh_browser_aipdd',
+    ])
+  })
+})

@@ -1,0 +1,57 @@
+# AWBotDSH PC 客户端 — 源码说明（PROVENANCE）
+
+本目录是 **AWBotDSH 桌面客户端（Windows / macOS）的完整源码**，与 GitHub Release 上分发的
+`AWBotDSH-<版本>-win-x64[-unsigned].exe` / `.dmg` 安装包同源，供使用者复核、修改与自行构建。
+
+## 许可与上游
+
+- 许可证：**MIT**，见同目录 [`LICENSE`](LICENSE)，第三方声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；
+  版权与许可声明按上游原样保留。
+- 上游工程：**DeepSeek Harness**（`@deepseek-ai/dsh`，https://github.com/deepseek-ai/deepseek-harness ，MIT）。
+  本目录基于其 `0.2.2-rc.5` 底座的一份工作快照，**不含上游 git 历史**，按文件收录。
+- 客户端产品版本：**1.8.0**（[`apps/desktop/package.json`](apps/desktop/package.json)）。它与平台站点版本号
+  （如 `v1.8.0`）**不是同一套编号**，升级识别只看安装包资产文件名里的版本。
+
+## 本副本包含的改造
+
+底层沿用 DSH 的「一切皆插件」架构与官方 Web UI（React + slot 扩展），AWBotDSH 的改动落在
+`apps/desktop/`（Electron 外壳、安装器、更新提醒）与 `packages/client/`（Host / Client 双层插件）：
+
+- **品牌**：应用名、图标、安装器文案、关于页统一为 AWBotDSH / AIPDD。
+- **平台对接**：与 oem-enterprise 平台的连接码配对、主机心跳、逐台对话与定时任务、按设备授权模型；
+  Remote 插件（`aipdd-ds-harness-remote`）。
+- **AIPDD 插件组**：`awbotdsh-aipdd`（模型服务）、`awbotdsh-browser`（指纹窗口 / Chrome 扩展桥接 /
+  RPA）、`awbotdsh-vectcut`（本地剪辑草稿）、`awbotdsh-drama`、`awbotdsh-knowledge`、`awbotdsh-market`、
+  `awbotdsh-persona`、`awbotdsh-link`、`awbotdsh-welcome`、`awbotdsh-hello`。
+- **升级提醒**：应用菜单「检查更新…」与启动/回前台/唤醒时的提醒，读 GitHub Release 资产清单，
+  发布口径见平台仓 [`docs/客户端发布与升级提醒约定.md`](../docs/客户端发布与升级提醒约定.md)。
+
+## 构建方式
+
+要求 Node.js ≥ 24.9、pnpm 11.28.5（见根 `package.json` 的 `engines` / `packageManager`）：
+
+```bash
+pnpm install
+pnpm build                                   # 构建库与桌面端
+pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned   # Windows 免签名安装包
+```
+
+产物在 `apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/`。macOS 用
+`package:mac:${arch}:unsigned`（`arm64` / `x64`）。构建期间工作区不得同时被修改，否则安装包内的
+版本自证会失败。
+
+## 有意排除的内容
+
+- 构建产物与缓存：`node_modules/`、各包 `lib/` 与 `dist/`、`apps/desktop/.desktop-build/`、
+  `.dsh-build/`、`*.tsbuildinfo` 等（本目录 `.gitignore` 已覆盖，可重新生成）。
+- **指纹内核二进制**：体积大（每版 200–300MB）且需单独授权，属运行时资产。安装包默认不内置，
+  由用户在「设置 → 浏览器设置 → 内核与运行」导入，见
+  [`apps/desktop/resources/kernels/README.md`](apps/desktop/resources/kernels/README.md)。
+- **本地配置与签名材料**：`.env*` 实际配置、证书与签名私钥一律不入库。
+- **仅内部审计的第三方通道插件**：随安装包分发集合与默认 profile 之外的那部分源码不在本目录，
+  构建脚本中的对应登记与锁定项已同步移除，不影响其余构建。
+
+## 与平台的分工
+
+平台（本仓 `backend/`、`frontend/`）只下发自然语言指令与授权；客户端在本机跑 Agent、浏览器工作台与
+本地工具，模型渠道与工作区目录不上报。协议与安全红线见平台仓 [`docs/Agent-Bot方案.md`](../docs/Agent-Bot方案.md)。

@@ -485,13 +485,13 @@ description: >                     # ≤1024 字符；触发词前置，说清�
 | 名称 / 上游 URL | deepseek-harness、dsh-Go、Automa、CRMEB v8、new-api、ub-mode(@poteto)、crapper/dryer/mutator、dartssh2、AIPDD 插件… |
 | 许可证 | MIT / AGPL-3.0-only / Apache-2.0 / **未标注（待补）** |
 | 引入形态 | 依赖引入 / vendored 改写 / 随包分发二进制 / 仅参考未移植 / 文档引用 |
-| 作用域 | 根目录、`awbot-app/`、`.scratch`/`.tmp`（参考副本不计入分发）；AWBotDSH 桌面端源码自 v1.8.x 起不在本仓 |
+| 作用域 | 根目录、`awbot-app/`、`awbotdsh-client/`、`.scratch`/`.tmp`（参考副本不计入分发） |
 | 对应文件/证据 | `awbot-app/THIRD_PARTY_NOTICES.md:82-105`、`PROVENANCE.md:8-12`、`README.md:666`、manifest 路径 |
 | 改动与约束 | 是否可改、是否需署名、是否禁止商业化套皮（`awbot-app/README.md:336-343`） |
 | 合规状态 | ✅ 已声明 / ⚠️ 部分 / ❌ 缺失待补 |
 
 **必须如实写进方案与后台页的三条现状**（不能美化）：
-1. `bot-host-client/` 与其内置 Automa **缺 LICENSE/PROVENANCE/NOTICE**，根 README 只有功能描述 → 标 ❌，列为 P0 合规待办（补 `bot-host-client/THIRD_PARTY_NOTICES.md` 或直接引用 Automa 上游许可）；
+1. 历史 `bot-host-client/` 曾缺 LICENSE/PROVENANCE/NOTICE；现行 `awbotdsh-client/` 已按上游 MIT 提供桌面端与 DSH 插件源码，并附 `LICENSE`、`PROVENANCE.md`、`THIRD_PARTY_NOTICES.md`。其内置 Automa 构建产物仍缺独立许可声明，继续标 ❌ 并列为 P0 合规待办；
 2. 根项目 `AGPL-3.0-only`（`package.json:5`、`README.md:684-686` 第 13 条网络服务须提供对应源码），`awbot-app/` 同为 AGPL 且 `docs/商业授权说明.md:36-38` 明确其第三方组件**不在商业授权范围**；
 3. `update/sources/3/.../LICENSE` 是 **Apache-2.0**（201 行），与根 AGPL 不一致，属升级包内旧版残留，需标注「不代表当前项目许可」。
 

@@ -1,0 +1,87 @@
+{
+  "plugins": [
+    {
+      "name": "@aipdd/dsh-awbotdsh-drama",
+      "spec": "",
+      "version": "0.1.0",
+      "description": "视频/短剧：小说导入、分集、故事、剧本、分镜提示词与项目工作台。",
+      "homepage": "",
+      "tags": [
+        "内置",
+        "视频/短剧"
+      ],
+      "builtin": true
+    },
+    {
+      "name": "@aipdd/dsh-awbotdsh-persona",
+      "spec": "",
+      "version": "0.1.0",
+      "description": "数字分身：本机人设、提示词与工具能力。",
+      "homepage": "",
+      "tags": [
+        "内置",
+        "数字分身"
+      ],
+      "builtin": true
+    },
+    {
+      "name": "@aipdd/dsh-awbotdsh-knowledge",
+      "spec": "",
+      "version": "0.3.0",
+      "description": "知识库：本地知识上传/检索，可通过平台账号连接 AWBot 线上知识库（带开关）。",
+      "homepage": "",
+      "tags": [
+        "内置",
+        "知识库"
+      ],
+      "builtin": true
+    },
+    {
+      "name": "@deepseek-ai/dsh-mcp-client",
+      "spec": "@deepseek-ai/dsh-mcp-client@0.2.2-rc.5",
+      "version": "0.2.2-rc.5",
+      "description": "MCP 客户端桥：把 MCP 服务器工具注册到 Agent。官方默认随运行时提供，由 MCP 管理器挂载。",
+      "homepage": "https://www.npmjs.com/package/@deepseek-ai/dsh-mcp-client",
+      "tags": [
+        "内置",
+        "MCP"
+      ],
+      "builtin": true
+    },
+    {
+      "name": "@cocofhu/skillhub",
+      "spec": "@cocofhu/skillhub@0.2.16",
+      "version": "0.2.16",
+      "description": "在对话中搜索、安装和管理 SkillHub 技能与 DSH 插件（社区参考实现）。",
+      "homepage": "https://github.com/cocofhu/skillhub",
+      "tags": [
+        "技能",
+        "插件市场"
+      ]
+    },
+    {
+      "name": "@aipdd/dsh-awbotdsh-link",
+      "spec": "",
+      "version": "0.1.0",
+      "description": "连接 AWBotDSH 平台：登录、6 位连接码、5 秒心跳、指令与结果回传。",
+      "homepage": "",
+      "tags": [
+        "内置",
+        "平台连接"
+      ],
+      "builtin": true
+    },
+    {
+      "name": "@aipdd/dsh-awbotdsh-browser",
+      "spec": "",
+      "version": "0.1.0",
+      "description": "浏览器工作台：指纹窗口、Chrome 扩展与 CDP 工具。",
+      "homepage": "",
+      "tags": [
+        "内置",
+        "浏览器"
+      ],
+      "builtin": true
+    }
+  ]
+}

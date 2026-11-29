@@ -14,7 +14,7 @@
 4. **公共终端底座**：`shared/mini-core/`。多个小程序共用的请求、会话、鉴权与登录骨架。
 5. **小程序模板**：各 `miniprogram-*` / `*-miniprogram` 目录，只承载终端差异。
 6. **客户端与外部终端**：`awbot-app/`、`workbuddy-host-client/` 等，
-   通过公开通道或契约接口与主仓协作，不直接读写主库。AWBotDSH 桌面端源码自 v1.8.x 起不在本仓。
+   通过公开通道或契约接口与主仓协作，不直接读写主库。AWBotDSH 桌面端与 DSH 插件源码收录在 `awbotdsh-client/`（上游 MIT）。
 
 ## 鉴权与数据归属
 

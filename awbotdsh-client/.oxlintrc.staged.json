@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./.oxlintrc.json"],
+  "options": {
+    "typeAware": false
+  },
+  "ignorePatterns": [
+    "**/lib/**",
+    "**/node_modules/**",
+    "**/.sessions/**",
+    ".claude/**",
+    "**/.doc-typecheck-*/**",
+    "**/.node-next-types-*/**",
+    "website/.generated/**",
+    "vendor/**",
+    "native/**",
+    "**/*.js",
+    "**/*.mjs",
+    "**/*.config.ts",
+    "packages/client/tsdown.client.ts",
+    // 旧版「网页大模型」DOM 抓取链路：协议中继网关（awbotdsh-browser/src/gateway/）已接管同一条能力，本目录整体待退役。
+    // 豁免只覆盖这一个遗留目录，随 M5 删除本目录时一并撤掉本段豁免；新代码一律按完整规则校验。
+    "packages/client/awbotdsh-browser/src/webchat/**",
+    // 浏览器设置插件的 Host/Client 两半（指纹窗口、Chrome 插件、RPA）：`any` 全部来自无类型标注的 `src/vendor/*.cjs`
+    // 互操作，与本次网页模型重构无关；补 `.d.cts` 声明后撤销本豁免。gateway 侧同类互操作已在 cdp-page.ts 单点收口。
+    "packages/client/awbotdsh-browser/src/index.ts",
+    "packages/client/awbotdsh-browser/src/client/index.ts"
+  ]
+}

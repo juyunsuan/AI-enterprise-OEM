@@ -1,0 +1,3 @@
+- insert:
+    - id: awbotdsh-browser
+      name: '@aipdd/dsh-awbotdsh-browser'

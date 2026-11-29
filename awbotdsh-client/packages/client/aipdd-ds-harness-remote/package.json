@@ -1,0 +1,55 @@
+{
+  "name": "@aipdd/aipdd-ds-harness-remote",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "AIPDD 品牌化的 DSH Remote Host 插件（复用 ds-harness-remote）",
+  "files": [
+    "dist",
+    "lib",
+    "locale",
+    "client.cjs",
+    "icon.png",
+    "index.js",
+    "cordis.patch.yml"
+  ],
+  "main": "./lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "default": "./dist/client.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-file-upload",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings-plugin-inventory",
+        "@deepseek-ai/dsh-client-ui-settings-plugins"
+      ],
+      "platform": "web"
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.5",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7",
+    "ws": "^8.21.3",
+    "@xterm/headless": "6.0.0",
+    "@xterm/addon-serialize": "0.14.0"
+  },
+  "license": "MIT"
+}

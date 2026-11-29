@@ -1,0 +1,762 @@
+/**
+ * AWBotDSH 平台账号（Host 半）：登录、6 位连接码配对与主机状态。
+ *
+ * 协议与桌面客户端一致：
+ *   POST /api/public/awbotdsh/login      账号密码 → 30 天会话令牌
+ *   POST /api/public/awbotdsh/pair       申请 6 位码
+ *   POST /api/public/awbotdsh/pair/poll  认领后取 bot_ 主机令牌
+ * 密码只在登录时使用一次，不落盘；会话令牌与主机令牌存本机 0600 文件。
+ * 心跳负责两件事：同步平台下发的模型授权（写入 llm-pi-ai provider）与轮询 RPA 任务；
+ * 平台 Agent 指令的执行桥接尚未接入，领到后按失败回执。
+ */
+import { randomUUID } from 'node:crypto'
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { homedir, hostname } from 'node:os'
+import { dirname, join } from 'node:path'
+import { credentialRef } from '@deepseek-ai/dsh-credentials'
+
+export const name = 'awbotdsh-link'
+export const inject = ['webServer', 'settings', 'credentials']
+
+type State = {
+  baseUrl: string
+  username: string
+  userToken: string
+  token: string
+  hostId: number
+  hostName: string
+  siteName: string
+  pairedAt: string
+}
+
+const EMPTY: State = { baseUrl: '', username: '', userToken: '', token: '', hostId: 0, hostName: '', siteName: '', pairedAt: '' }
+
+function dshHome(): string {
+  return process.env.DSH_HOME || join(homedir(), '.dsh')
+}
+
+function cleanBase(raw: unknown): string {
+  const value = String(raw || '').trim().replace(/\/+$/, '')
+  if (!value) throw new Error('请填写平台地址')
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('平台地址格式不正确')
+  }
+  if (!/^https?:$/.test(url.protocol)) throw new Error('平台地址只支持 http/https')
+  return value
+}
+
+async function browserCaps(): Promise<any> {
+  try {
+    const raw = JSON.parse(await readFile(join(dshHome(), 'awbotdsh-browser', 'profiles.json'), 'utf8'))
+    const list = (Array.isArray(raw.profiles) ? raw.profiles : []).slice(0, 200).map((p: any) => ({
+      id: String(p.id || ''),
+      name: String(p.name || ''),
+      groupName: String(p.groupName || ''),
+      kernelVersion: '',
+      lastOpenAt: p.lastOpenAt || null,
+    })).filter((p: any) => p.id)
+    return { windows: list, defaultId: String(raw.agentProfileId || '') }
+  } catch {
+    return { windows: [], defaultId: '' }
+  }
+}
+
+let pluginCtx: any = null
+
+function apiRoot(raw: string): string {
+  const base = String(raw || '').replace(/\/+$/, '')
+  return /\/api\/v1$/i.test(base) ? base : base + '/api/v1'
+}
+
+async function ensurePlatformProvider(store: LinkStore, grant?: any): Promise<void> {
+  if (!pluginCtx) return
+  const status: any = store.status()
+  const baseURL = grant && grant.baseUrl ? String(grant.baseUrl) : apiRoot(status.baseUrl)
+  if (!baseURL) return
+  const model = String((grant && grant.model) || 'deepseek-chat')
+  const displayName = String(status.siteName || status.username || '平台')
+  try {
+    await pluginCtx.settings.mutate('llm-pi-ai', [{
+      op: 'set',
+      path: ['providers', 'awbotdsh-platform'],
+      value: {
+        displayName,
+        apiKeyEnv: 'AWBOTDSH_PLATFORM_KEY',
+        api: 'openai-completions',
+        baseURL,
+        models: [{ id: model, name: model, contextWindow: 65536, maxTokens: 8192 }],
+      },
+    }])
+  } catch {
+    /* 设置尚未就绪时下一次心跳再试 */
+  }
+  if (grant && grant.apiKey) {
+    try {
+      await pluginCtx.credentials.set(credentialRef('AWBOTDSH_PLATFORM_KEY'), String(grant.apiKey))
+    } catch {
+      /* 凭据服务不可用时由用户在模型页手填 */
+    }
+  }
+}
+
+type PlatformCommand = {
+  commandCode: string
+  kind?: string
+  title?: string
+  instruction?: string
+  cwd?: string
+  mode?: string
+  timeoutSec?: number
+}
+
+type RunningCommand = {
+  controller: AbortController
+  canceled: boolean
+  timedOut: boolean
+  agent?: any
+}
+
+function textOf(content: unknown): string {
+  return Array.isArray(content)
+    ? content.filter((block: any) => block?.type === 'text').map((block: any) => String(block.text || '')).join('')
+    : ''
+}
+
+class LinkStore {
+  private state: State = { ...EMPTY }
+  private queue: PlatformCommand[] = []
+  private draining = false
+  private active = new Map<string, RunningCommand>()
+  private get file(): string {
+    return join(dshHome(), 'awbotdsh-link', 'link.json')
+  }
+
+  async init(): Promise<void> {
+    try {
+      const raw = JSON.parse(await readFile(this.file, 'utf8'))
+      if (raw && typeof raw === 'object') this.state = { ...EMPTY, ...raw }
+    } catch {
+      this.state = { ...EMPTY }
+    }
+    this.state.hostId = Number(this.state.hostId) || 0
+  }
+
+  private async persist(): Promise<void> {
+    await mkdir(dirname(this.file), { recursive: true })
+    await writeFile(this.file, JSON.stringify(this.state, null, 2), { mode: 0o600 })
+    await chmod(this.file, 0o600).catch(() => undefined)
+  }
+
+  status() {
+    return {
+      baseUrl: this.state.baseUrl,
+      username: this.state.username,
+      loggedIn: Boolean(this.state.userToken),
+      paired: Boolean(this.state.token),
+      hostId: this.state.hostId,
+      hostName: this.state.hostName,
+      siteName: this.state.siteName,
+      pairedAt: this.state.pairedAt,
+    }
+  }
+
+  private async call(pathname: string, init: RequestInit = {}, bearer = true): Promise<any> {
+    const base = this.state.baseUrl
+    if (!base) throw new Error('还没有填写平台地址')
+    const res = await fetch(`${base}${pathname}`, {
+      ...init,
+      headers: {
+        accept: 'application/json',
+        ...(init.body ? { 'content-type': 'application/json' } : {}),
+        ...(bearer && this.state.userToken ? { authorization: `Bearer ${this.state.userToken}` } : {}),
+        ...(init.headers || {}),
+      },
+      signal: AbortSignal.timeout(20000),
+    })
+    const data = await res.json().catch(() => null)
+    if (res.status === 401) {
+      this.state.userToken = ''
+      this.state.token = ''
+      await this.persist().catch(() => undefined)
+      throw new Error('平台登录已失效，请重新登录')
+    }
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error((data && data.message) || `平台返回 HTTP ${res.status}`)
+    }
+    return data
+  }
+
+  async login(baseUrl: unknown, username: unknown, password: unknown) {
+    this.state.baseUrl = cleanBase(baseUrl)
+    const user = String(username || '').trim()
+    const pass = typeof password === 'string' ? password : ''
+    if (!user || !pass) throw new Error('请填写账号和密码')
+    const data = await this.call('/api/public/awbotdsh/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: user, password: pass }),
+    }, false)
+    if (!data.token) throw new Error('平台没有返回登录令牌')
+    this.state.username = user
+    this.state.siteName = String(data.site?.name || '')
+    this.state.userToken = String(data.token)
+    await this.persist()
+    await ensurePlatformProvider(this)
+    return this.status()
+  }
+
+  async pairOpen() {
+    if (!this.state.userToken) throw new Error('请先登录平台账号')
+    const data = await this.call('/api/public/awbotdsh/pair', {
+      method: 'POST',
+      body: JSON.stringify({
+        clientKind: 'DESKTOP',
+        deviceInfo: { os: process.platform, hostname: hostname(), clientVersion: '0.3.0' },
+      }),
+    })
+    if (!data.code) throw new Error('平台没有返回连接码')
+    return { code: String(data.code), expiresAt: String(data.expiresAt || '') }
+  }
+
+  /**
+   * /AWBot：把后面的指令发到同一账号下已配对的手机，等它执行完再把结果带回 PC。
+   * 手机上仍是原有的心跳领取与本地 Agent 执行，平台通道不需要新增方向。
+   */
+  async sendPhoneTask(
+    instruction: unknown,
+    signal?: AbortSignal,
+  ): Promise<{ hostName: string; text: string }> {
+    if (!this.state.userToken) throw new Error('请先在「设备绑定」里登录平台账号')
+    const text = String(instruction || '').trim()
+    if (!text) throw new Error('用法：/AWBot <要手机做的事>')
+
+    const listed = await this.call('/enterprise/bot-hosts?kind=AWBOT', { method: 'GET' })
+    const hosts = Array.isArray(listed?.data?.list) ? listed.data.list : []
+    if (!hosts.length) {
+      throw new Error('还没有配对的 AWBot 手机，请先在「设备绑定」里用手机扫码配对')
+    }
+    const host =
+      hosts.find((row: any) => row.online === true || row.status === 'ONLINE') ||
+      hosts[0]
+    const hostName = String(host.name || 'AWBot 手机')
+    const online = host.online === true || host.status === 'ONLINE'
+
+    const sent = await this.call(
+      `/enterprise/bot-hosts/${Number(host.id)}/send`,
+      { method: 'POST', body: JSON.stringify({ text }) },
+    )
+    const commandCode = String(sent?.data?.command?.commandCode || '')
+    if (!commandCode) return { hostName, text: `已下发到「${hostName}」` }
+    if (!online) {
+      return { hostName, text: `已排队：手机「${hostName}」上线后会执行这条指令。` }
+    }
+
+    const deadline = Date.now() + 10 * 60_000
+    while (Date.now() < deadline) {
+      if (signal?.aborted) throw new Error('已取消等待手机执行')
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+      const conversation = await this.call(
+        `/enterprise/bot-hosts/${Number(host.id)}/conversation`,
+        { method: 'GET' },
+      )
+      const commands = Array.isArray(conversation?.data?.commands)
+        ? conversation.data.commands
+        : []
+      const row = commands.find((item: any) => item.commandCode === commandCode)
+      if (!row) continue
+      const status = String(row.status || '')
+      if (status === 'DONE') {
+        return {
+          hostName,
+          text: String(row.resultText || row.text || '手机已执行完成'),
+        }
+      }
+      if (status === 'FAILED' || status === 'CANCELED' || status === 'TIMEOUT') {
+        throw new Error(
+          `手机「${hostName}」${status === 'FAILED' ? '执行失败' : status === 'CANCELED' ? '已取消' : '执行超时'}：${String(row.error || row.resultText || status)}`,
+        )
+      }
+    }
+    throw new Error(`等待手机「${hostName}」执行超时（10 分钟）`)
+  }
+
+  async pairPoll(code: unknown) {
+    if (!this.state.userToken) throw new Error('请先登录平台账号')
+    const value = String(code || '').trim()
+    if (!/^\d{6}$/.test(value)) throw new Error('请输入 6 位连接码')
+    const data = await this.call('/api/public/awbotdsh/pair/poll', {
+      method: 'POST',
+      body: JSON.stringify({ code: value }),
+    })
+    if (!data.paired) return { paired: false }
+    this.state.token = String(data.token || '')
+    this.state.hostId = Number(data.hostId) || 0
+    this.state.hostName = String(data.hostName || '')
+    this.state.pairedAt = new Date().toISOString()
+    await this.persist()
+    return this.status()
+  }
+
+  private heartbeatTimer: any = null
+  async startHeartbeat(): Promise<void> {
+    if (this.heartbeatTimer) return
+    this.heartbeatTimer = setInterval(() => void this.heartbeat(), 5000)
+    void this.heartbeat()
+  }
+  async heartbeat(): Promise<void> {
+    if (!this.state.token) return
+    try {
+      const data = await this.call('/api/public/awbotdsh/heartbeat', {
+        method: 'POST',
+        headers: { 'x-bot-token': this.state.token },
+        body: JSON.stringify({
+          clientVersion: '0.3.0',
+          platform: process.platform,
+          caps: { client: { channel: 'awbotdsh', version: '0.3.0' }, agent: { fingerprint: await browserCaps() } },
+        }),
+      }, false)
+      if (data.modelGrant || data.grantUnchanged === false) {
+        const grant = data.modelGrant
+        if (grant && grant.baseUrl && grant.model) {
+          await mkdir(dirname(join(dshHome(), 'awbotdsh-link', 'model.json')), { recursive: true })
+          await writeFile(join(dshHome(), 'awbotdsh-link', 'model.json'), JSON.stringify(grant, null, 2), { mode: 0o600 })
+          await ensurePlatformProvider(this, grant)
+        }
+      }
+      const commands = Array.isArray(data.commands) ? data.commands : []
+      if (commands.length) this.enqueue(commands as PlatformCommand[])
+      if (Array.isArray(data.stop)) this.cancel(data.stop.map(String))
+    } catch (error: any) {
+      if (String(error.message || '').includes('登录已失效')) {
+        if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
+        this.heartbeatTimer = null
+      }
+    }
+  }
+
+  private enqueue(commands: PlatformCommand[]): void {
+    for (const command of commands) {
+      if (!command?.commandCode) continue
+      if (this.active.has(command.commandCode) || this.queue.some(row => row.commandCode === command.commandCode)) continue
+      this.queue.push(command)
+    }
+    void this.drain()
+  }
+
+  private cancel(codes: string[]): void {
+    for (const code of codes) {
+      const index = this.queue.findIndex(row => row.commandCode === code)
+      if (index >= 0) {
+        const [command] = this.queue.splice(index, 1)
+        if (command) void this.finish(command, { ok: false, canceled: true, errorMessage: '已取消' })
+        continue
+      }
+      const entry = this.active.get(code)
+      if (!entry || entry.canceled) continue
+      entry.canceled = true
+      try {
+        entry.agent?.cancel?.({ kind: 'user' })
+      } catch {
+        /* 已结束的 Agent 不需要再取消 */
+      }
+      entry.controller.abort()
+    }
+  }
+
+  private async drain(): Promise<void> {
+    if (this.draining) return
+    this.draining = true
+    try {
+      while (this.queue.length) {
+        const command = this.queue.shift() as PlatformCommand
+        await this.execute(command)
+      }
+    } finally {
+      this.draining = false
+      if (this.queue.length) void this.drain()
+    }
+  }
+
+  private async readGrant(): Promise<any> {
+    try {
+      return JSON.parse(await readFile(join(dshHome(), 'awbotdsh-link', 'model.json'), 'utf8'))
+    } catch {
+      return null
+    }
+  }
+
+  private async sendProgress(commandCode: string, text: string, sessionId: string): Promise<boolean> {
+    if (!text) return false
+    try {
+      const data = await this.call('/api/public/awbotdsh/progress', {
+        method: 'POST',
+        headers: { 'x-bot-token': this.state.token },
+        body: JSON.stringify({ commandCode, text: text.slice(0, 4000), acpSessionId: sessionId }),
+      }, false)
+      return data?.cancelRequested === true
+    } catch {
+      return false
+    }
+  }
+
+  private async finish(command: PlatformCommand, outcome: {
+    ok: boolean
+    canceled?: boolean
+    text?: string
+    errorMessage?: string
+    failReason?: string
+    workspace?: string
+    sessionId?: string
+  }): Promise<void> {
+    await this.call('/api/public/awbotdsh/result', {
+      method: 'POST',
+      headers: { 'x-bot-token': this.state.token },
+      body: JSON.stringify({
+        commandCode: command.commandCode,
+        ok: outcome.ok,
+        canceled: outcome.canceled === true,
+        text: String(outcome.text || '').slice(0, 20000),
+        errorMessage: String(outcome.errorMessage || '').slice(0, 500),
+        failReason: String(outcome.failReason || '').slice(0, 64),
+        acpSessionId: String(outcome.sessionId || '').slice(0, 80),
+        effectiveWorkspace: String(outcome.workspace || '').slice(0, 300),
+      }),
+    }, false).catch(() => undefined)
+  }
+
+  /**
+   * 用 DSH 原生 Agent 执行一条平台指令：新会话、平台模型授权、无人工审批，
+   * 文本增量转成 /progress，回合结束把最终回复写回 /result。
+   */
+  private async execute(command: PlatformCommand): Promise<void> {
+    const ctx = pluginCtx
+    const entry: RunningCommand = { controller: new AbortController(), canceled: false, timedOut: false }
+    this.active.set(command.commandCode, entry)
+    const cleanups: Array<() => void> = []
+    let timer: any = null
+    let flushTimer: any = null
+    let sessionId = ''
+    let workspace = String(command.cwd || '')
+    let progress = ''
+    let finalText = ''
+    let turnReason: any = null
+    try {
+      if (!ctx) throw new Error('DSH 宿主上下文不可用')
+      const agents = ctx.get?.('agents')
+      if (!agents || typeof agents.create !== 'function') throw new Error('当前 DSH 没有可用的 Agent 服务')
+      const grant = await this.readGrant()
+      let selection: any
+      if (grant?.model) selection = { provider: 'awbotdsh-platform', model: String(grant.model) }
+      else {
+        try {
+          selection = ctx.get?.('agentDefaultModel')?.currentSelection?.()
+        } catch {
+          selection = undefined
+        }
+      }
+      const agentOptions = selection?.provider && selection?.model
+        ? { provider: selection.provider, model: selection.model }
+        : undefined
+      const create = (cwd: string | undefined, withModel: boolean) => agents.create({
+        sessionId: `session-${randomUUID()}`,
+        ...(cwd ? { meta: { cwd } } : {}),
+        ...(withModel && agentOptions ? { agentOptions } : {}),
+        signal: entry.controller.signal,
+        setup: (_agentCtx: any, agent: any) => {
+          try {
+            if (withModel && agentOptions) agent.model.select(agentOptions)
+          } catch {
+            /* 平台 provider 尚未写入时沿用默认模型 */
+          }
+        },
+      })
+      sessionId = `session-${randomUUID()}`
+      let handle: any
+      const attempts: Array<{ cwd?: string; withModel: boolean }> = [
+        ...(workspace ? [{ cwd: workspace, withModel: Boolean(agentOptions) }] : []),
+        { withModel: Boolean(agentOptions) },
+        ...(agentOptions ? [{ withModel: false }] : []),
+      ]
+      let lastError: any
+      for (const attempt of attempts) {
+        try {
+          handle = await create(attempt.cwd, attempt.withModel)
+          break
+        } catch (error) {
+          lastError = error
+        }
+      }
+      if (!handle) throw lastError || new Error('无法创建 Agent 会话')
+      sessionId = String(handle?.agent?.session?.id || handle?.sessionId || sessionId)
+      const agent = handle.agent
+      entry.agent = agent
+      workspace = workspace || String(agent?.session?.meta?.cwd || agent?.session?.header?.cwd || '')
+      try {
+        const presets = ctx.get?.('permissionPresets')
+        const preset = command.mode === 'allow-all' ? 'danger-full-access'
+          : command.mode === 'deny' ? 'read-only' : 'workspace-write'
+        presets?.set?.(agent.session, preset)
+        // 平台指令无人值守，审批开着会永远等不到人：一律 never，靠沙箱边界兜底。
+        agent.session?.append?.('approval/policy', { policy: 'never' })
+      } catch {
+        /* 权限服务不可用时沿用会话默认 */
+      }
+      const timeoutSec = Math.max(10, Number(command.timeoutSec) || 600)
+      timer = setTimeout(() => {
+        entry.timedOut = true
+        try {
+          agent.cancel?.({ kind: 'user' })
+        } catch {
+          /* 已结束 */
+        }
+      }, timeoutSec * 1000)
+      const flush = async (force = false): Promise<void> => {
+        const chunk = progress
+        if (!chunk) return
+        progress = ''
+        const cancelRequested = await this.sendProgress(command.commandCode, chunk, sessionId)
+        if (cancelRequested && !entry.canceled) {
+          entry.canceled = true
+          try {
+            agent.cancel?.({ kind: 'user' })
+          } catch {
+            /* 已结束 */
+          }
+        }
+        if (force) await Promise.resolve()
+      }
+      const schedule = (): void => {
+        if (flushTimer) return
+        flushTimer = setTimeout(() => {
+          flushTimer = null
+          void flush()
+        }, 700)
+      }
+      const offStream = ctx.on?.('agent/assistant-stream', (payload: any) => {
+        if (payload?.agent !== agent || payload?.frame?.type !== 'chunk') return
+        const chunk = payload.frame.chunk
+        if (chunk?.type === 'text-delta' && chunk.text) {
+          progress += String(chunk.text)
+          schedule()
+        }
+      })
+      if (typeof offStream === 'function') cleanups.push(offStream)
+      const offSession = ctx.on?.('session/event', (session: any, event: any) => {
+        if (session !== agent.session) return
+        if (event?.type === 'assistant/message') {
+          finalText = textOf(event.data?.message?.content) || finalText
+        } else if (event?.type === 'tool/call') {
+          progress += `\n• ${String(event.data?.name || '工具')}\n`
+          schedule()
+        } else if (event?.type === 'turn/end') {
+          turnReason = event.data?.reason || null
+        }
+      })
+      if (typeof offSession === 'function') cleanups.push(offSession)
+      if (await this.sendProgress(command.commandCode, `${command.title || '平台指令'}：开始执行\n`, sessionId)) {
+        entry.canceled = true
+        try {
+          agent.cancel?.({ kind: 'user' })
+        } catch {
+          /* 已结束 */
+        }
+      }
+      agent.followup({
+        id: randomUUID(),
+        role: 'user',
+        content: [{ type: 'text', text: String(command.instruction || '') }],
+        source: { kind: 'user' },
+      })
+      const subagents = ctx.get?.('subagents')
+      for (;;) {
+        await agent.whenIdle()
+        const idleSeq = agent.session.seq
+        if (!(await subagents?.waitForTreeWork?.(agent))
+          && agent.status === 'idle' && agent.session.seq === idleSeq) break
+      }
+      if (flushTimer) {
+        clearTimeout(flushTimer)
+        flushTimer = null
+      }
+      await flush()
+      try {
+        await ctx.get?.('sessions')?.flush?.(agent.session)
+      } catch {
+        /* 落盘失败不影响本次回执 */
+      }
+      const canceled = !entry.timedOut && (entry.canceled || turnReason?.kind === 'aborted')
+      const ok = !canceled && turnReason?.kind === 'completed'
+      let errorMessage = ''
+      if (!ok && !canceled) {
+        errorMessage = entry.timedOut
+          ? `执行超时（${timeoutSec} 秒）`
+          : turnReason?.kind === 'error'
+            ? String(turnReason.error?.message || '执行失败')
+            : turnReason?.kind
+              ? `执行未完成：${String(turnReason.kind)}`
+              : '执行未返回结果'
+      }
+      await this.finish(command, {
+        ok,
+        canceled,
+        text: finalText || progress,
+        errorMessage,
+        failReason: entry.timedOut ? 'TIMEOUT' : canceled ? 'CANCELED' : turnReason?.kind === 'error' ? String(turnReason.error?.code || '') : '',
+        workspace,
+        sessionId,
+      })
+    } catch (error: any) {
+      await this.finish(command, {
+        ok: false,
+        canceled: entry.canceled,
+        text: finalText,
+        errorMessage: String(error?.message || error || '执行失败'),
+        failReason: entry.timedOut ? 'TIMEOUT' : entry.canceled ? 'CANCELED' : '',
+        workspace,
+        sessionId,
+      })
+    } finally {
+      if (timer) clearTimeout(timer)
+      if (flushTimer) clearTimeout(flushTimer)
+      for (const off of cleanups) {
+        try {
+          off()
+        } catch {
+          /* 订阅已释放 */
+        }
+      }
+      entry.agent = undefined
+      this.active.delete(command.commandCode)
+    }
+  }
+
+  stopAll(): void {
+    this.stopHeartbeat()
+    this.cancel([...this.active.keys(), ...this.queue.map(row => row.commandCode)])
+  }
+
+  async createQr(): Promise<any> {
+    if (!this.state.token) throw new Error('请先完成设备绑定')
+    return this.call('/api/public/awbotdsh/pair/qr/create', {
+      method: 'POST',
+      headers: { 'x-bot-token': this.state.token },
+      body: JSON.stringify({ siteUrl: this.state.baseUrl }),
+    }, false)
+  }
+
+  async phones(): Promise<any> {
+    if (!this.state.token) throw new Error('请先完成设备绑定')
+    return this.call('/api/public/awbotdsh/peers/phones', {
+      method: 'GET',
+      headers: { 'x-bot-token': this.state.token },
+    }, false)
+  }
+
+  async sendPhone(hostId: unknown, text: unknown): Promise<any> {
+    if (!this.state.token) throw new Error('请先完成设备绑定')
+    return this.call('/api/public/awbotdsh/peers/phones/send', {
+      method: 'POST',
+      headers: { 'x-bot-token': this.state.token },
+      body: JSON.stringify({ hostId: Number(hostId) || 0, text: String(text || '') }),
+    }, false)
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
+    this.heartbeatTimer = null
+  }
+
+  async logout() {
+    this.cancel([...this.active.keys(), ...this.queue.map(row => row.commandCode)])
+    this.stopHeartbeat()
+    this.state = { ...EMPTY }
+    await this.persist()
+    return this.status()
+  }
+}
+
+async function readBody(req: any): Promise<Record<string, any>> {
+  return new Promise((resolveBody) => {
+    let raw = ''
+    req.on('data', (chunk: Buffer) => {
+      raw += chunk.toString('utf8')
+      if (raw.length > 1024 * 1024) req.destroy()
+    })
+    req.on('end', () => {
+      try {
+        const value = JSON.parse(raw || '{}')
+        resolveBody(value && typeof value === 'object' ? value : {})
+      } catch {
+        resolveBody({})
+      }
+    })
+    req.on('error', () => resolveBody({}))
+  })
+}
+
+function sendJson(res: any, status: number, body: unknown) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(body))
+}
+
+export async function apply(ctx: any): Promise<void> {
+  const store = new LinkStore()
+  await store.init()
+  ctx.inject(['settings', 'credentials'], (child: any) => { pluginCtx = child })
+  if (store.status().paired) void store.startHeartbeat()
+
+  ctx.inject(['webServer'], (child: any) => {
+    child.webServer.register({
+      kind: 'prefix',
+      path: '/api/link',
+      handler: async (req: any, res: any) => {
+        try {
+          const url = new URL(req.url || '/', 'http://local')
+          const action = url.pathname.slice('/api/link/'.length)
+          const data = req.method === 'POST' ? await readBody(req) : {}
+          let result: any
+          if (action === 'status') result = store.status()
+          else if (action === 'login') result = await store.login(data.baseUrl, data.username, data.password)
+          else if (action === 'pair') result = await store.pairOpen()
+          else if (action === 'poll') { result = await store.pairPoll(data.code); if (result.paired) void store.startHeartbeat() }
+          else if (action === 'logout') result = await store.logout()
+          else if (action === 'qr') result = await store.createQr()
+          else if (action === 'phones') result = await store.phones()
+          else if (action === 'phone-send') result = await store.sendPhone(data.hostId, data.text)
+          else return sendJson(res, 404, { error: '接口不存在' })
+          return sendJson(res, 200, result)
+        } catch (error: any) {
+          return sendJson(res, 400, { error: error.message || '请求失败' })
+        }
+      },
+    })
+  })
+  // “+”菜单 → 指令：手机任务。选中后输入 /AWBot <指令>，由 Host 半转发给手机，
+  // 手机执行完再把结果作为这条命令的输出带回 PC。
+  ctx.inject(['commands'], (child: any) => child.effect(() => {
+    if (typeof child.commands?.register !== 'function') return
+    const dispose = child.commands.register({
+      definitionId: 'awbotdsh:phone-task',
+      name: 'AWBot',
+      description: '手机任务：把后面的指令同步到已配对的 AWBot 手机执行',
+      input: { hint: '要手机做的事' },
+      recordInput: true,
+      handler: async (invocation: any) => {
+        try {
+          const result = await store.sendPhoneTask(
+            invocation?.rawInput,
+            invocation?.signal,
+          )
+          return { kind: 'success', text: result.text }
+        } catch (error: any) {
+          return { kind: 'error', text: String(error?.message || error) }
+        }
+      },
+    })
+    return () => dispose?.()
+  }))
+
+  ctx.effect(() => () => store.stopAll())
+}

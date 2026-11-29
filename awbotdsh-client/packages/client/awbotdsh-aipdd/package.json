@@ -1,0 +1,54 @@
+{
+  "name": "@aipdd/dsh-awbotdsh-aipdd",
+  "version": "0.1.0",
+  "description": "AIPDD 多模态与算力：AIPDD、火山 AI MediaKit、方舟 Seedance/Seedream、本系统算力广场与 NewAPI",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./api": {
+      "types": "./lib/types/api.d.ts",
+      "default": "./lib/types/api.js"
+    },
+    "./volc": {
+      "types": "./lib/types/volcengine.d.ts",
+      "default": "./lib/types/volcengine.js"
+    },
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "id": "awbotdsh-aipdd",
+    "name": "AIPDD 多模态",
+    "version": "0.1.0",
+    "permissions": "读取本机 AIPDD_API_KEY；按模型调用向 AIPDD 网关发送文本、图片、视频、语音、嵌入、决策与 ASR 请求；读取用户指定的本机图片/音频文件并保存生成产物；可选读取 VOLCENGINE_MEDIAKIT_API_KEY 使用 AI MediaKit 媒体编辑；可选读取 ARK_API_KEY 调用火山方舟 Seedance/Seedream；可选读取 AWBOTDSH 平台登录授权或 AWBOTDSH_PLATFORM_KEY 调用本系统算力广场；可选读取 NEWAPI_BASE_URL 与 NEWAPI_API_KEY 调用 NewAPI 算力",
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "bundle": "tsdown"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-credentials": "^1.8.0",
+    "@deepseek-ai/dsh-tools": "^1.8.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-credentials": "workspace:*",
+    "@deepseek-ai/dsh-skill": "workspace:*",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@types/node": "^24.0.0"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "lib",
+    "LICENSE",
+    "README.md"
+  ]
+}

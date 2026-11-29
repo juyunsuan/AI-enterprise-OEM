@@ -78,11 +78,11 @@
 2. **「未配对不起心跳」已是现状**
    客户端 `startHeartbeat()` 只在 `isPaired()` 为真时启动，方案把它列为待改造项，实际只需纳入验收测试。
 
-3. **桌面客户端是 AGPL-3.0-only**
-   `bot-host-client/package.json:6` 明确为 `AGPL-3.0-only`。方案事实 5 表述为“项目自有，可自由改造”不够完整：自有代码可改，但**分发桌面端仍须履行 AGPL 义务**（源码随包或可获取）。改名不能顺便改为闭源，`LICENSE`、`THIRD_PARTY_NOTICES`、`PROVENANCE` 必须同步。`awbot-app/` 为 AGPL 上游快照，只能参考设计，不能把其代码复制进桌面端。
+3. **桌面客户端许可已随源码开放发生变化**
+   评审时 `bot-host-client/package.json:6` 为 `AGPL-3.0-only`，当时要求分发桌面端须履行 AGPL 义务。现行 AWBotDSH 桌面端与 DSH 插件源码已收录在 `awbotdsh-client/`，按上游 MIT 许可提供；许可与来源以 `awbotdsh-client/LICENSE`、`PROVENANCE.md`、`THIRD_PARTY_NOTICES.md` 为准。`awbot-app/` 仍为 AGPL 上游快照，不能把其代码复制进桌面端。
 
-4. **DSH rc.5 底座不在本仓库（硬阻塞）**
-   仓库只有 `awbot-app/runtime/locks/dsh-0.2.1-rc.4` 与 `dsh-0.2.2-rc.1`，无 `@deepseek-ai/dsh@0.2.2-rc.5`、无 `dsh-cordis-client-runner`、无官方 `apps/desktop` 源码。方案第十章“整体沿用 DSH 官方 UI”在拿到并验证底座前无法开工，必须先做 B7 的可行性 spike。
+4. **DSH rc.5 底座已随现行客户端源码收录**
+   评审时仓库无 `@deepseek-ai/dsh@0.2.2-rc.5` 与官方 `apps/desktop` 源码，因此将“整体沿用 DSH 官方 UI”列为硬阻塞。现行 `awbotdsh-client/` 已包含基于 `0.2.2-rc.5` 工作快照的桌面端与插件源码，来源与构建方式见 `awbotdsh-client/PROVENANCE.md`。
 
 5. **「Agent 插件改写成 Cordis 插件」是重写，不是移植**
    BotBuddy 的插件是声明式 `http/command`（`plugins.js`），与 Cordis 宿主插件模型不同。方案 10.2 第 4 条的工作量应按“新写”估算。

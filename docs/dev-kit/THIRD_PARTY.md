@@ -5,7 +5,7 @@
 
 ## 统计口径
 
-- 作用域：`root`（主仓）、`awbot-app/`、`workbuddy-host-client/`；AWBotDSH 桌面端源码自 v1.8.x 起不在本仓（随客户端二进制分发的组件仍按下表登记）；`.scratch/`、`.tmp/` 只作本地参考，不计入分发。
+- 作用域：`root`（主仓）、`awbot-app/`、`awbotdsh-client/`、`workbuddy-host-client/`；`.scratch/`、`.tmp/` 只作本地参考，不计入分发。
 - 引入形态：依赖引入 / vendored 改写 / 随包分发二进制 / 仅参考未移植 / 文档引用。
 - 合规状态：✅ 已声明 / ⚠️ 部分 / ❌ 缺失待补。
 
@@ -13,14 +13,14 @@
 
 | 名称 | 上游 | 许可证 | 引入形态 | 作用域 | 证据路径 | 改动与约束 | 状态 |
 |---|---|---|---|---|---|---|---|
-| DeepSeek Harness | https://github.com/deepseek-ai/deepseek-harness | MIT | vendored 改写（算法与 UI 组件） | `awbot-app/` | `awbot-app/THIRD_PARTY_NOTICES.md`（DeepSeek Harness 段，含逐文件映射） | 保留版权与许可；派生关系写入 NOTICE | ✅ |
+| DeepSeek Harness | https://github.com/deepseek-ai/deepseek-harness | MIT | vendored 改写（算法与 UI 组件） | `awbot-app/`、`awbotdsh-client/` | `awbot-app/THIRD_PARTY_NOTICES.md`（DeepSeek Harness 段，含逐文件映射）；`awbotdsh-client/PROVENANCE.md`、`awbotdsh-client/LICENSE`、`awbotdsh-client/THIRD_PARTY_NOTICES.md` | 保留版权与许可；AWBotDSH 基于 `0.2.2-rc.5` 工作快照，派生关系写入 PROVENANCE / NOTICE | ✅ |
 | dsh-go（上游工程） | `io.github.ccch1mneyyy` 的 dsh-go | AGPL-3.0 | 源码快照 + 品牌改写 | `awbot-app/` | `awbot-app/PROVENANCE.md`、`awbot-app/LICENSE` | 随 APK 提供对应源码；品牌与吉祥物不在 AGPL 范围（`awbot-app/ASSETS.md`） | ✅ |
 | Phase | 见 `awbot-app/THIRD_PARTY_NOTICES.md` | MIT | vendored 改写（认证后的压缩支持） | `awbot-app/` | 同上「Phase」段 | 不改密码算法 | ✅ |
 | DS Bot | 见 `awbot-app/THIRD_PARTY_NOTICES.md` | Apache-2.0 | vendored 改写 | `awbot-app/` | 同上「DS Bot」段 | 已修改，须保留许可与变更说明 | ✅ |
 | dartssh2 | https://github.com/vicajilau/dartssh2（4.1.0） | MIT | vendored 本地包 | `awbot-app/` | `awbot-app/packages/dartssh2/VENDORED.md`、包内 `LICENSE` | 保留包内原始许可；Flutter 按本地依赖收集 | ✅ |
-| Automa | https://github.com/AutomaApp/automa | 未标注（待补） | 随客户端内置扩展 | AWBotDSH 客户端（私有源码，不在本仓） | `builtin-extensions/automa/`（私有源码仓） | 随客户端二进制分发；当前缺独立 LICENSE / NOTICE / PROVENANCE | ❌ |
-| fingerprint-chromium 指纹内核 | https://github.com/adryfish/fingerprint-chromium | BSD-3-Clause（The ungoogled-chromium Authors） | 随包分发二进制（未改动） | DSH 桌面端构建：`deepseek-harness/apps/desktop/resources/kernels/150.0.7871.186/` | 内核目录内 `LICENSE.ungoogled-chromium.txt`；ZIP sha256 `4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03`；说明见同目录 `README.md` | 仅按 `--fingerprint=` 协议调用，不改二进制；Chromium 组件级许可清单仍需在正式发布前补全 | ⚠️ |
-| BotBuddy 客户端 | 自研（私有源码，不在本仓） | UNLICENSED | 自研 | AWBotDSH 客户端（私有源码仓） | 随客户端二进制分发 | 第三方 Electron / Chromium 许可随分发目录保留 | ⚠️ |
+| Automa | https://github.com/AutomaApp/automa | 未标注（待补） | 随客户端内置扩展（构建产物） | `awbotdsh-client/` | `awbotdsh-client/packages/client/awbotdsh-browser/bundled-extensions/automa/` | 构建产物随仓收录；当前缺独立 LICENSE / NOTICE / PROVENANCE | ❌ |
+| fingerprint-chromium 指纹内核 | https://github.com/adryfish/fingerprint-chromium | BSD-3-Clause（The ungoogled-chromium Authors） | 可选运行时二进制（用户导入，不入库、不随安装包默认内置） | `awbotdsh-client/` | `awbotdsh-client/apps/desktop/resources/kernels/README.md`；`awbotdsh-client/PROVENANCE.md` | 仅按 `--fingerprint=` 协议调用，不改二进制；导入时须提供上游许可。Chromium 组件级许可清单仍需在正式分发前补全 | ⚠️ |
+| BotBuddy 客户端（已退役） | 历史自研客户端 | 历史版本为 UNLICENSED | 历史组件，未收录于当前源码树 | 当前 `awbotdsh-client/` 的前身，已被 AWBotDSH 替代 | 当前源码树无 BotBuddy 文件；现行客户端许可见 `awbotdsh-client/LICENSE` | 不作为现行分发物；现行 AWBotDSH 桌面端与 DSH 插件按 MIT 提供 | ⚠️ |
 | WorkBuddy 客户端 | 本仓 `workbuddy-host-client/` | 与本仓一致（AGPL-3.0-only） | 自研 | `workbuddy-host-client/` | `workbuddy-host-client/` | 同上 | ⚠️ |
 | CRMEB v8.0 | https://www.crmeb.com/ | Apache-2.0 | **仅参考**（业务分层与数据结构） | `.scratch/`（本地，不入库） | `README.md` 致谢；`.gitignore` 忽略 `.scratch/` | 未移植源码，不计入分发 | ⚠️ |
 | new-api | https://github.com/QuantumNous/new-api | 未在本仓标注 | **仅参考**（本地 `.tmp/new-api-ref/`） | 本地 `.tmp/`，不入库 | `.gitignore` 忽略 `.tmp/` | 不计入分发；如后续引入须补许可证与来源 | ⚠️ |
@@ -32,15 +32,15 @@
 
 ## 必须如实保留的四条现状
 
-1. AWBotDSH 客户端（私有源码，不在本仓）内置 Automa 目前**没有独立许可证声明**，标 ❌；补 `THIRD_PARTY_NOTICES.md`
+1. `awbotdsh-client/` 内置 Automa 的构建产物目前**没有独立许可证声明**，标 ❌；补 `THIRD_PARTY_NOTICES.md`
    或直接引用 Automa 上游许可是待办。在此之前不得宣称该部分已合规。
 2. 根项目与 `awbot-app/` 均为 **AGPL-3.0-only**；通过网络提供服务须履行第 13 条
    「提供对应源码」。`awbot-app/` 的第三方组件**不在商业授权范围**（`docs/商业授权说明.md`）。
 3. `update/sources/` 下的旧 `LICENSE` 为 **Apache-2.0** 历史残留，不代表当前项目许可，
    也不得作为分发许可依据。
-4. AWBotDSH 桌面安装包自 2026-11-22 起**随包分发 fingerprint-chromium 指纹内核**
-   （150.0.7871.186，BSD-3 上游声明已随包写入内核目录）。但 Chromium 自身的组件级许可清单
-   尚未随包补全，在此之前不得宣称该部分已完全合规；正式发布前必须补齐组件清单。
+4. AWBotDSH 桌面安装包自 2026-11-22 起支持**随包分发 fingerprint-chromium 指纹内核**
+   （BSD-3 上游声明须随导入资产提供）。当前源码树不包含内核二进制，Chromium 自身的组件级许可清单
+   尚未补全，在此之前不得宣称该部分已完全合规；正式分发前必须补齐组件清单。
 
 ## 维护
 
