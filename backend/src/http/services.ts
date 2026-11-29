@@ -505,6 +505,8 @@ import { SkillReviewService } from '../feature/skill-review.service';
 import { SkillReviewRunner } from '../feature/skill-review.runner';
 import { PointsSettingsService } from '../points/points-settings.service';
 import { PointsService } from '../points/points.service';
+import { AccessSetupService } from '../points/access-setup.service';
+import { PointsAccessController } from '../points/points-access.controller';
 import { ServiceMarketService } from '../service-market/service-market.service';
 import {
   ServiceMarketAdminController,
@@ -2720,6 +2722,14 @@ export function createServices() {
     accountCrypto,
   );
   const pointsService = new PointsService(prismaService, pointsSettingsService);
+  const accessSetupService = new AccessSetupService(
+    prismaService,
+    contentModelSettingService,
+  );
+  const pointsAccessController = new PointsAccessController(
+    accessSetupService,
+    pointsService,
+  );
   const serviceMarketService = new ServiceMarketService(
     prismaService,
     pointsService,
@@ -4549,6 +4559,7 @@ export function createServices() {
       aiSocialController,
       platformController,
       pointsBillingController,
+      pointsAccessController,
       modelPlazaController,
       hardwareController,
       acquisitionController,

@@ -168,6 +168,7 @@ export * from "./service-market";
 export * from "./tool-launch";
 export * from "./mini-guide";
 export * from "./dev-guide";
+export * from "./points-access";
 export { ContentEndpoints as contentEndpoints } from "./content";
 export * from "./knowledge-pay";
 

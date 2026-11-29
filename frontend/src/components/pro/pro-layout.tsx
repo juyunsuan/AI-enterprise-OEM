@@ -62,6 +62,8 @@ import { TermsGate } from "@/components/terms-gate";
 import { UsageTracker } from "@/components/usage-tracker";
 import { usePathname, useRouter } from "next/navigation";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import type { AccessSetupStatus } from "@enterprise/contracts";
+import { pointsAccessApi } from "@/api/points-access";
 import { PRO_AVATAR, PRO_LAYOUT_BACKGROUNDS } from "@/config/default-settings";
 import { navigationFor, type EnterpriseRoute } from "@/config/routes";
 import { governanceApi } from "@/api/governance";
@@ -185,6 +187,24 @@ const IDENTITY_GUIDE: Record<string, string> = {
   PROVIDER_STAFF: "请先到「身份与资质」提交职员备案并完成绑定。",
 };
 
+const ACCESS_SETUP_ALLOWED_PATHS = [
+  "/onboarding",
+  "/points",
+  "/model-settings",
+  "/model-plaza",
+  "/developer/keys",
+  "/identity",
+  "/account",
+  "/help",
+];
+
+function isAccessSetupAllowed(pathname: string | null) {
+  if (!pathname) return false;
+  return ACCESS_SETUP_ALLOWED_PATHS.some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
+}
+
 export function EnterpriseProLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -198,6 +218,12 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
   const isPlatformArea =
     pathname === "/admin" || pathname.startsWith("/admin/");
   const identity = me?.currentIdentity;
+  const accessSurface = identity === "PLATFORM_ADMIN" || isPlatformArea ? "ADMIN" : "USER";
+  const setupAllowed = isAccessSetupAllowed(pathname);
+  const [accessStatus, setAccessStatus] = useState<AccessSetupStatus | null>(null);
+  const [accessLoading, setAccessLoading] = useState(true);
+  const [accessError, setAccessError] = useState("");
+  const [accessNonce, setAccessNonce] = useState(0);
   // 管理员在「站点设置」隐藏的用户侧菜单项（含首页与各分组）：站配置经 SiteBrandProvider 全局透出，保存后即时生效。
   const siteBrand = useSiteBrand();
   // 功能开关（§5.10）：登录后拉有效目录，closed 节点的 path 集合用于菜单过滤；身份切换重拉。
@@ -265,15 +291,77 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
     setPathnameReady(true);
   }, []);
 
-  // 新注册账号（一个身份都没开通）：默认用户身份，直接带到「身份与资质」提交材料
+  useEffect(() => {
+    if (!me?.userId) return;
+    let alive = true;
+    setAccessLoading(true);
+    setAccessError("");
+    setAccessStatus(null);
+    void pointsAccessApi
+      .setupStatus({ query: { surface: accessSurface } })
+      .then((status) => {
+        if (alive) setAccessStatus(status);
+      })
+      .catch((error) => {
+        if (alive) {
+          setAccessError(error instanceof Error ? error.message : "初始化状态读取失败");
+        }
+      })
+      .finally(() => {
+        if (alive) setAccessLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [accessSurface, accessNonce, me?.userId]);
+
+  useEffect(() => {
+    const refresh = () => setAccessNonce((value) => value + 1);
+    window.addEventListener("access-setup:changed", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("access-setup:changed", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!pathnameReady || !me || accessLoading || accessError || !accessStatus) return;
+    if (pathname === "/onboarding") return;
+    const flag = `access-onboarding-active:${me.userId}`;
+    if (!setupAllowed) {
+      if (!accessStatus.completed) {
+        window.sessionStorage.setItem(flag, "1");
+        router.replace(`/onboarding?surface=${accessSurface}`);
+      }
+      return;
+    }
+    if (accessStatus.completed && window.sessionStorage.getItem(flag) === "1") {
+      window.sessionStorage.removeItem(flag);
+      router.replace(accessSurface === "ADMIN" ? "/admin" : "/dashboard");
+    }
+  }, [
+    accessError,
+    accessLoading,
+    accessStatus,
+    accessSurface,
+    me,
+    pathname,
+    pathnameReady,
+    router,
+    setupAllowed,
+  ]);
+
+  // 新注册账号（一个身份都没开通）：先完成充值或模型配置，再引导提交身份材料。
   useEffect(() => {
     if (!me || isPlatformArea || pathname?.startsWith("/identity")) return;
-    if (me.identities?.length) return;
+    if (pathname === "/onboarding" || isAccessSetupAllowed(pathname)) return;
+    if (!accessStatus?.completed || me.identities?.length) return;
     const asked = `aiworkin-identity-onboarded:${me.userId}`;
     if (window.sessionStorage.getItem(asked)) return;
     window.sessionStorage.setItem(asked, "1");
     router.replace("/identity?identity=ENTERPRISE_USER");
-  }, [isPlatformArea, me, pathname, router]);
+  }, [accessStatus?.completed, isPlatformArea, me, pathname, router]);
 
   return (
     <div id="enterprise-pro-layout" className="enterprise-pro-layout">
@@ -530,6 +618,23 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
               )
             }
           />
+        ) : !setupAllowed && accessError ? (
+          <Result
+            status="warning"
+            title={t("暂时无法确认初始化状态")}
+            subTitle={accessError}
+            extra={
+              <Button type="primary" onClick={() => setAccessNonce((value) => value + 1)}>
+                {t("重试")}
+              </Button>
+            }
+          />
+        ) : !setupAllowed && (accessLoading || !accessStatus || !accessStatus.completed) ? (
+          <div className="workspace-loading">
+            <Spin description={t("正在检查使用准备…")}>
+              <div />
+            </Spin>
+          </div>
         ) : (
           <Fragment key={`${me.userId}:${identity}`}>{children}</Fragment>
         )}

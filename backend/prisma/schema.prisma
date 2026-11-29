@@ -7695,6 +7695,24 @@ model PointTransaction {
   @@map("point_transactions")
 }
 
+/// 积分消费授权：授权人保留积分所有权，被授权人消费时优先扣自己的余额，再整笔使用一份有效委托。
+model PointDelegation {
+  id             Int       @id @default(autoincrement())
+  grantorUserId  String    @map("grantor_user_id") @db.VarChar(64)
+  granteeUserId  String    @map("grantee_user_id") @db.VarChar(64)
+  limitAmount    Decimal   @map("limit_amount") @db.Decimal(18, 4)
+  usedAmount     Decimal   @default(0) @map("used_amount") @db.Decimal(18, 4)
+  status         String    @default("ACTIVE") @map("status") @db.VarChar(16)
+  expiresAt      DateTime? @map("expires_at")
+  note           String    @default("") @map("note") @db.VarChar(200)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([granteeUserId, status, expiresAt])
+  @@index([grantorUserId, status])
+  @@map("point_delegations")
+}
+
 /// 充值订单：建单锁定币种 / 汇率 / 档位赠送；渠道 transactionId 唯一索引＝回调幂等键
 model RechargeOrder {
   id                Int       @id @default(autoincrement())

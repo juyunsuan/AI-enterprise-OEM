@@ -15,6 +15,9 @@
 | `Card_createCashOrder` | POST | `/enterprise/points/card-orders/cash` | 新建CASH订单 | 写 | session(会话) |  |  | templateCode, channel | data |
 | `Card_exchangeByPoints` | POST | `/enterprise/points/card-orders/points` | 积分EXCHANGEBY | 写 | session(会话) |  |  | templateCode | data |
 | `Card_templates` | GET | `/enterprise/points/cards` | 模板 | 读 | session(会话) |  |  |  | data |
+| `PointDelegation_list` | GET | `/enterprise/points/delegations` | 列表 | 读 | session(会话) |  | page, pageSize, direction |  | data |
+| `PointDelegation_create` | POST | `/enterprise/points/delegations` | 新建 | 写 | session(会话) |  |  | identifier, amount, expiresAt, note | data |
+| `PointDelegation_revoke` | POST | `/enterprise/points/delegations/:id/revoke` | 吊销 | 写 | session(会话) | id |  |  | data |
 | `Card_myCards` | GET | `/enterprise/points/my-cards` | 图卡我的 | 读 | session(会话) |  |  |  | data |
 | `Promo_promoCodes` | GET | `/enterprise/points/promos` | 活码优惠码 | 读 | session(会话) |  |  |  | data |
 | `Promo_savePromoCode` | POST | `/enterprise/points/promos` | 保存优惠码活码 | 写 | session(会话) |  |  | id, code, name, kind, value, minAmount, maxRedemptions, perUserLimit, startsAt, endsAt, status, assetType, cardCode | data |

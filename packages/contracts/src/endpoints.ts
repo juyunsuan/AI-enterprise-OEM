@@ -99,6 +99,10 @@ import { serviceMarketEndpoints } from "./service-market";
 import { toolLaunchEndpoints } from "./tool-launch";
 import { miniGuideEndpoints } from "./mini-guide";
 import { devGuideEndpoints } from "./dev-guide";
+import {
+  accessSetupEndpoints,
+  pointDelegationEndpoints,
+} from "./points-access";
 const jsonValueSchema = z.union([
   z.null(),
   z.string(),
@@ -15691,7 +15695,9 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof serviceMarketEndpoints &
   typeof toolLaunchEndpoints &
   typeof miniGuideEndpoints &
-  typeof devGuideEndpoints;
+  typeof devGuideEndpoints &
+  typeof accessSetupEndpoints &
+  typeof pointDelegationEndpoints;
 export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...adminPageEndpoints,
   ...automationEndpoints,
@@ -15777,6 +15783,8 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...toolLaunchEndpoints,
   ...miniGuideEndpoints,
   ...devGuideEndpoints,
+  ...accessSetupEndpoints,
+  ...pointDelegationEndpoints,
   ...localEndpoints,
 };
 export type EndpointId = keyof typeof endpoints;

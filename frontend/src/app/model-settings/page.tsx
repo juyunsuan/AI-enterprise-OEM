@@ -210,6 +210,7 @@ export default function ModelSettingsPage() {
       });
       if (result) applySettings(result);
       message.success("已保存模型设置");
+      window.dispatchEvent(new Event("access-setup:changed"));
     } catch (caught) {
       message.error((caught as Error).message || "保存失败");
     } finally {
@@ -386,6 +387,7 @@ export default function ModelSettingsPage() {
         }
       }
       await reload();
+      window.dispatchEvent(new Event("access-setup:changed"));
     } catch (caught) {
       message.error((caught as Error).message || "渠道保存失败");
     } finally {

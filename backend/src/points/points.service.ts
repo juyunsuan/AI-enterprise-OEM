@@ -1,4 +1,4 @@
-import type { Prisma } from '../../generated/prisma';
+import { Prisma } from '../../generated/prisma';
 import { PrismaService } from '../prisma/prisma.service';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
@@ -393,17 +393,26 @@ export class PointsService {
       throw new BusinessException(ErrorCode.BAD_REQUEST, '扣减积分必须为正数');
     }
     await this.ensureAccount(userId);
-    return this.prisma.$transaction(async (tx) => {
-      const res = await tx.pointAccount.updateMany({
-        where: { userId, balanceAmount: { gte: value } },
-        data: {
-          balanceAmount: { decrement: value },
-          totalSpendAmount: { increment: value },
-        },
-      });
-      if (res.count === 0) {
-        throw new BusinessException(ErrorCode.POINTS_INSUFFICIENT);
-      }
+    return this.prisma.$transaction((tx) =>
+      this.debitInTx(tx, userId, type, value, input),
+    );
+  }
+
+  private async debitInTx(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    type: 'SPEND' | 'TRANSFER_OUT' | 'ADMIN_ADJUST',
+    value: number,
+    input: LedgerInput,
+  ) {
+    const own = await tx.pointAccount.updateMany({
+      where: { userId, balanceAmount: { gte: value } },
+      data: {
+        balanceAmount: { decrement: value },
+        totalSpendAmount: { increment: value },
+      },
+    });
+    if (own.count > 0) {
       const account = await tx.pointAccount.findUnique({ where: { userId } });
       const txRow = await tx.pointTransaction.create({
         data: {
@@ -417,10 +426,78 @@ export class PointsService {
           refId: input.refId || '',
           operator: input.operator || '',
           remark: (input.remark || '').slice(0, 500),
+          ...(input.idempotencyKey
+            ? { idempotencyKey: input.idempotencyKey }
+            : {}),
         },
       });
       return { balance: toNum(account!.balanceAmount), txId: txRow.id };
+    }
+    if (type !== 'SPEND') {
+      throw new BusinessException(ErrorCode.POINTS_INSUFFICIENT);
+    }
+
+    const now = new Date();
+    const candidates = await tx.pointDelegation.findMany({
+      where: {
+        granteeUserId: userId,
+        status: 'ACTIVE',
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
     });
+    for (const delegation of candidates) {
+      const limit = toNum(delegation.limitAmount);
+      const used = toNum(delegation.usedAmount);
+      if (limit - used < value) continue;
+      const reserved = await tx.pointDelegation.updateMany({
+        where: {
+          id: delegation.id,
+          status: 'ACTIVE',
+          usedAmount: { lte: new Prisma.Decimal(limit).minus(value) },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+        data: { usedAmount: { increment: value } },
+      });
+      if (reserved.count === 0) continue;
+      const paid = await tx.pointAccount.updateMany({
+        where: {
+          userId: delegation.grantorUserId,
+          balanceAmount: { gte: value },
+        },
+        data: {
+          balanceAmount: { decrement: value },
+          totalSpendAmount: { increment: value },
+        },
+      });
+      if (paid.count === 0) {
+        await tx.pointDelegation.updateMany({
+          where: { id: delegation.id },
+          data: { usedAmount: { decrement: value } },
+        });
+        continue;
+      }
+      const grantor = await tx.pointAccount.findUnique({
+        where: { userId: delegation.grantorUserId },
+      });
+      const grantee = await tx.pointAccount.findUnique({ where: { userId } });
+      const txRow = await tx.pointTransaction.create({
+        data: {
+          userId: delegation.grantorUserId,
+          type: 'SPEND',
+          scene: input.scene || '',
+          amount: -value,
+          balanceAmount: grantor!.balanceAmount,
+          counterparty: userId,
+          refType: 'point_delegation',
+          refId: String(delegation.id),
+          operator: input.operator || '',
+          remark: (input.remark || `授权账号 ${userId} 消费`).slice(0, 500),
+        },
+      });
+      return { balance: toNum(grantee!.balanceAmount), txId: txRow.id };
+    }
+    throw new BusinessException(ErrorCode.POINTS_INSUFFICIENT);
   }
 
   /**
@@ -439,35 +516,167 @@ export class PointsService {
     if (!(value > 0)) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, '扣减积分必须为正数');
     }
-    const res = await tx.pointAccount.updateMany({
-      where: { userId, balanceAmount: { gte: value } },
-      data: {
-        balanceAmount: { decrement: value },
-        totalSpendAmount: { increment: value },
-      },
-    });
-    if (res.count === 0) {
-      throw new BusinessException(ErrorCode.POINTS_INSUFFICIENT);
+    return this.debitInTx(tx, userId, type, value, input);
+  }
+
+  async listDelegations(
+    userId: string,
+    opts: {
+      page: number;
+      pageSize: number;
+      direction: 'OUTGOING' | 'INCOMING' | 'ALL';
+    },
+  ) {
+    const where: Prisma.PointDelegationWhereInput =
+      opts.direction === 'OUTGOING'
+        ? { grantorUserId: userId }
+        : opts.direction === 'INCOMING'
+          ? { granteeUserId: userId }
+          : { OR: [{ grantorUserId: userId }, { granteeUserId: userId }] };
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.pointDelegation.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (opts.page - 1) * opts.pageSize,
+        take: opts.pageSize,
+      }),
+      this.prisma.pointDelegation.count({ where }),
+    ]);
+    const labels = await this.delegationLabels(rows);
+    return {
+      list: rows.map((row) => this.delegationView(row, labels)),
+      total,
+      page: opts.page,
+      pageSize: opts.pageSize,
+    };
+  }
+
+  async createDelegation(
+    userId: string,
+    input: {
+      identifier: string;
+      amount: number;
+      expiresAt?: string | null;
+      note?: string;
+    },
+  ) {
+    const amount = Number(input.amount.toFixed(4));
+    if (!(amount > 0)) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, '授权额度必须为正数');
     }
-    const account = await tx.pointAccount.findUnique({ where: { userId } });
-    const txRow = await tx.pointTransaction.create({
+    const target = await this.resolveUser(input.identifier);
+    if (!target) {
+      throw new BusinessException(
+        ErrorCode.NOT_FOUND,
+        '被授权账号不存在：请检查邀请码或用户名',
+      );
+    }
+    const granteeUserId = String(target.id);
+    if (granteeUserId === userId) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, '不能授权给自己');
+    }
+    if (target.status !== 'ACTIVE') {
+      throw new BusinessException(
+        ErrorCode.FORBIDDEN,
+        '被授权账号状态异常，无法授权',
+      );
+    }
+    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+    if (
+      expiresAt &&
+      (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date())
+    ) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '授权到期时间必须晚于当前时间',
+      );
+    }
+    const row = await this.prisma.pointDelegation.create({
       data: {
-        userId,
-        type,
-        scene: input.scene || '',
-        amount: -value,
-        balanceAmount: account!.balanceAmount,
-        counterparty: input.counterparty || '',
-        refType: input.refType || '',
-        refId: input.refId || '',
-        operator: input.operator || '',
-        remark: (input.remark || '').slice(0, 500),
-        ...(input.idempotencyKey
-          ? { idempotencyKey: input.idempotencyKey }
-          : {}),
+        grantorUserId: userId,
+        granteeUserId,
+        limitAmount: amount,
+        expiresAt,
+        note: (input.note || '').trim(),
       },
     });
-    return { balance: toNum(account!.balanceAmount), txId: txRow.id };
+    const labels = await this.delegationLabels([row]);
+    return this.delegationView(row, labels);
+  }
+
+  async revokeDelegation(userId: string, id: number) {
+    const revoked = await this.prisma.pointDelegation.updateMany({
+      where: { id, grantorUserId: userId, status: 'ACTIVE' },
+      data: { status: 'REVOKED' },
+    });
+    const row = await this.prisma.pointDelegation.findFirst({
+      where: { id, grantorUserId: userId },
+    });
+    if (!row) {
+      throw new BusinessException(ErrorCode.NOT_FOUND, '积分授权不存在');
+    }
+    if (revoked.count === 0 && row.status !== 'REVOKED') {
+      throw new BusinessException(
+        ErrorCode.CONFLICT,
+        '积分授权当前状态不可撤销',
+      );
+    }
+    const labels = await this.delegationLabels([row]);
+    return this.delegationView(row, labels);
+  }
+
+  private delegationView(
+    row: Prisma.PointDelegationGetPayload<Record<string, never>>,
+    labels: Map<string, string>,
+  ) {
+    const limitAmount = toNum(row.limitAmount);
+    const usedAmount = toNum(row.usedAmount);
+    const remainingAmount = Math.max(
+      0,
+      Number((limitAmount - usedAmount).toFixed(4)),
+    );
+    const status =
+      row.status !== 'ACTIVE'
+        ? 'REVOKED'
+        : row.expiresAt && row.expiresAt <= new Date()
+          ? 'EXPIRED'
+          : remainingAmount <= 0
+            ? 'EXHAUSTED'
+            : 'ACTIVE';
+    return {
+      id: row.id,
+      grantorUserId: row.grantorUserId,
+      granteeUserId: row.granteeUserId,
+      grantorUsername: labels.get(row.grantorUserId) || row.grantorUserId,
+      granteeUsername: labels.get(row.granteeUserId) || row.granteeUserId,
+      limitAmount,
+      usedAmount,
+      remainingAmount,
+      status,
+      expiresAt: row.expiresAt,
+      note: row.note,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  private async delegationLabels(
+    rows: Prisma.PointDelegationGetPayload<Record<string, never>>[],
+  ) {
+    const ids = [
+      ...new Set(rows.flatMap((row) => [row.grantorUserId, row.granteeUserId])),
+    ]
+      .map((id) => Number(id))
+      .filter((id) => Number.isInteger(id) && id > 0);
+    const accounts = ids.length
+      ? await this.prisma.account.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, username: true },
+        })
+      : [];
+    return new Map(
+      accounts.map((account) => [String(account.id), account.username]),
+    );
   }
 
   /**
@@ -582,7 +791,7 @@ export class PointsService {
   }
 
   /** 按邀请码或用户名解析账户。 */
-  private async resolveUser(identifier: string) {
+  async resolveUser(identifier: string) {
     const key = identifier.trim();
     if (!key) return null;
     const byCode = await this.prisma.account.findFirst({

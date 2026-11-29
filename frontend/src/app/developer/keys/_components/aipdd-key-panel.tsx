@@ -63,6 +63,7 @@ export function AipddKeyPanel() {
       setStatus(await aipddKeyApi.bind(key));
       setKeyInput("");
       message.success("绑定成功");
+      window.dispatchEvent(new Event("access-setup:changed"));
     } catch (error) {
       if (error instanceof Error) message.error(error.message);
     } finally {
@@ -82,6 +83,7 @@ export function AipddKeyPanel() {
           await aipddKeyApi.unbind(keyId);
           message.success("已解绑");
           await reload();
+          window.dispatchEvent(new Event("access-setup:changed"));
         } catch (error) {
           message.error(error instanceof Error ? error.message : "解绑失败");
           throw error;

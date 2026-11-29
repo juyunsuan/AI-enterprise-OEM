@@ -851,6 +851,14 @@ export function registerAutomationRoutes(
     Agent_saveGrants: async (i) =>
       c.agentMemoryController.saveGrants(i.user, i.json),
 
+    // ---------- 首次使用引导与积分消费授权 ----------
+    AccessSetup_status: async (i) =>
+      c.pointsAccessController.status(
+        i.user,
+        i.token,
+        i.query['surface'] === 'ADMIN' ? 'ADMIN' : 'USER',
+      ),
+
     // ---------- 内容创作：模型设置与数字资产（「模型服务 → 模型设置」） ----------
     Content_settings: async (i) =>
       c.contentController.getSettings(i.user, i.token),
@@ -1470,6 +1478,7 @@ export function registerAutomationRoutes(
     moduleHandlers('InsightRwa_', c.insightAnalysisController),
     moduleHandlers('InsightAgent_', c.insightAnalysisController),
     moduleHandlers('AgentDispatch_', c.agentDispatchController),
+    moduleHandlers('PointDelegation_', c.pointsAccessController),
     moduleHandlers('LowCode_', c.lowcodeController),
     moduleHandlers('Okr_', c.okrController),
     // 租户 RBAC：子账号管理、当前账号授权上下文、操作日志。
@@ -1782,9 +1791,12 @@ export function registerAutomationRoutes(
           query: validated(context, 'query'),
           json: hasBody ? validated(context, 'json') : {},
           // 只有真正用上游 Key 的端点才解析凭证：未绑定时其余端点照常可用（管理端本地查询不 403）
-          token: UPSTREAM_TOKEN_OPERATIONS.has(operationId)
-            ? await upstreamToken(context)
-            : '',
+          token:
+            operationId === 'AccessSetup_status'
+              ? await upstreamTokenOrNull(context)
+              : UPSTREAM_TOKEN_OPERATIONS.has(operationId)
+                ? await upstreamToken(context)
+                : '',
           ip: String(
             context.req.header('x-forwarded-for') ||
               context.req.header('x-real-ip') ||

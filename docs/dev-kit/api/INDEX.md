@@ -7,6 +7,7 @@
 
 | 业务域 | 说明 | 端点数 | 打开 |
 |---|---|---:|---|
+| `access` | access | 1 | `access.md` |
 | `acquisition` | AI 获客 | 44 | `acquisition.md` |
 | `admin` | 平台管理后台 | 167 | `admin.md` |
 | `agent` | 智能体记忆 | 5 | `agent.md` |
@@ -90,7 +91,7 @@
 | `park` | park | 74 | `park.md` |
 | `parties` | 主体管理 | 3 | `parties.md` |
 | `platform` | 平台能力目录 | 13 | `platform.md` |
-| `points` | 积分与计费 | 15 | `points.md` |
+| `points` | 积分与计费 | 18 | `points.md` |
 | `project` | 项目与任务 | 59 | `project.md` |
 | `question-hall` | 专题大厅 | 10 | `question-hall.md` |
 | `quiz` | quiz | 19 | `quiz.md` |

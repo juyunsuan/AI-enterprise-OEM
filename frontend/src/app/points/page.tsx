@@ -43,6 +43,7 @@ import {
 import { useBusinessQuery } from "@/query/business";
 import { useI18n } from "@/lib/i18n/i18n";
 import { CardOrdersPanel } from "./_components/card-orders";
+import { DelegationsPanel } from "./_components/delegations";
 import { GapsPromoPanel } from "./_components/gaps-promo";
 import { ServiceMarketEarningsPanel } from "./_components/service-market-earnings";
 
@@ -187,6 +188,7 @@ export default function PointsPage() {
             await reloadSummary();
             setOrdersNonce((value) => value + 1);
             setTxNonce((value) => value + 1);
+            window.dispatchEvent(new Event("access-setup:changed"));
           }
         }
       } catch {
@@ -236,6 +238,7 @@ export default function PointsPage() {
           await reloadSummary();
           setOrdersNonce((value) => value + 1);
           setTxNonce((value) => value + 1);
+          window.dispatchEvent(new Event("access-setup:changed"));
         } else if (params.get("canceled") === "1") {
           message.info("已取消支付，可重新发起");
         }
@@ -350,6 +353,11 @@ export default function PointsPage() {
                   onDone={() => setTxNonce((value) => value + 1)}
                 />
               ),
+            },
+            {
+              key: "delegations",
+              label: t("积分授权"),
+              children: <DelegationsPanel />,
             },
             {
               key: "transactions",
