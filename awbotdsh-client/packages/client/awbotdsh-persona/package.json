@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-persona",
   "description": "AWBotDSH 数字分身：本地人设、提示词与工具能力",
-  "version": "0.1.0",
+  "version": "1.8.1",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

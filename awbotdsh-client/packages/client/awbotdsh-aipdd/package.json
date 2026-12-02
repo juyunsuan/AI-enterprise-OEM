@@ -1,6 +1,6 @@
 {
   "name": "@aipdd/dsh-awbotdsh-aipdd",
-  "version": "0.1.0",
+  "version": "1.8.1",
   "description": "AIPDD 多模态与算力：AIPDD、火山 AI MediaKit、方舟 Seedance/Seedream、本系统算力广场与 NewAPI",
   "type": "module",
   "main": "lib/index.js",

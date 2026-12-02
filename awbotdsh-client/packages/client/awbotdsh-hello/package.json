@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-hello",
   "description": "AWBotDSH settings section proof plugin",
-  "version": "0.1.0",
+  "version": "1.8.1",
   "private": true,
   "type": "module",
   "files": [

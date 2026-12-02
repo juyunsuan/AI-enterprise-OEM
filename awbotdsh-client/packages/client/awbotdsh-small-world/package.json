@@ -1,0 +1,55 @@
+{
+  "name": "@aipdd/dsh-awbotdsh-small-world",
+  "description": "AWBotDSH 小世界桌面导航与宿主适配",
+  "version": "1.8.1",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
+    "./client": { "types": "./lib/types/client/index.d.ts", "default": "./lib/client.js" },
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "dsh": {
+    "id": "awbotdsh-small-world",
+    "name": "小世界",
+    "version": "0.1.0",
+    "permissions": "在本机保存小世界数据；通过宿主所有者接口执行配对、开放、备份、恢复和 IPv6 诊断；不保存平台私钥。",
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ],
+      "platform": "web"
+    },
+    "bundle": { "patch": "./cordis.patch.yml" }
+  },
+  "scripts": {
+    "bundle": "tsdown --env.DSH_BUILD_FACE client",
+    "check": "tsc -b tsconfig.json",
+    "test": "vitest run --root ../../.. packages/client/awbotdsh-small-world/tests"
+  },
+  "license": "MIT",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-host-webserver": "^1.8.0"
+  },
+  "dependencies": {
+    "koffi": "3.1.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-client-locale": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-layout": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-renderer": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-sidebar": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
+    "@deepseek-ai/dsh-host-webserver": "workspace:*",
+    "react": "^18.2.0"
+  },
+  "files": ["cordis.patch.yml", "lib", "runtime", "LICENSE", "README.md"]
+}

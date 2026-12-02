@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-welcome",
   "description": "AWBotDSH 首次使用引导：平台账号 / API Key",
-  "version": "0.1.0",
+  "version": "1.8.1",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-link",
   "description": "AWBotDSH 平台账号：登录、6 位连接码配对与主机状态",
-  "version": "0.1.0",
+  "version": "1.8.1",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

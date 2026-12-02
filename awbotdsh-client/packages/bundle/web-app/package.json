@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-web-app",
   "description": "The dsh browser-surface bundle: the web patch layer over dsh-base plus the runtime glue plugin (frontend dist serving, bash runtime variables, URL line)",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "publishConfig": {
     "access": "public"
   },
@@ -60,10 +60,13 @@
   "dependencies": {
     "@aipdd/dsh-awbotdsh-browser": "workspace:*",
     "@aipdd/dsh-awbotdsh-drama": "workspace:*",
+    "@aipdd/dsh-awbotdsh-insight": "workspace:*",
     "@aipdd/dsh-awbotdsh-knowledge": "workspace:*",
     "@aipdd/dsh-awbotdsh-link": "workspace:*",
     "@aipdd/dsh-awbotdsh-market": "workspace:*",
+    "@aipdd/dsh-awbotdsh-marketing": "workspace:*",
     "@aipdd/dsh-awbotdsh-persona": "workspace:*",
+    "@aipdd/dsh-awbotdsh-small-world": "workspace:*",
     "@aipdd/dsh-awbotdsh-vectcut": "workspace:*",
     "@aipdd/dsh-awbotdsh-aipdd": "workspace:*",
     "@aipdd/dsh-awbotdsh-welcome": "workspace:*",

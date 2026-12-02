@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-root",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -224,7 +224,9 @@
     "verify-official-bundle-catalog": "tsx scripts/gen-official-bundle-catalog.ts --check",
     "gen-provider-data": "tsx packages/llm/llm-pi-ai/scripts/gen-provider-data.ts",
     "verify-provider-data": "tsx packages/llm/llm-pi-ai/scripts/gen-provider-data.ts --check",
-    "verify-product-use": "tsx scripts/verify-product-use.ts"
+    "verify-product-use": "tsx scripts/verify-product-use.ts",
+    "sync:remote": "node scripts/sync-remote-fork.mjs",
+    "build:remote-fork": "pnpm --dir ../services/ds-harness-remote --filter ds-harness-remote build && node scripts/sync-remote-fork.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-hooks-claude-code": "workspace:*",

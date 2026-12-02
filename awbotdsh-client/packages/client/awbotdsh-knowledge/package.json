@@ -1,6 +1,6 @@
 {
   "name": "@aipdd/dsh-awbotdsh-knowledge",
-  "version": "0.3.0",
+  "version": "1.8.1",
   "description": "AIPDD 知识库：本地知识沉淀与检索，可开关地连接 AWBot 平台线上知识库",
   "type": "module",
   "main": "./lib/index.js",

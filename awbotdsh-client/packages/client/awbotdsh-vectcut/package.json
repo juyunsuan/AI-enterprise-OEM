@@ -1,6 +1,6 @@
 {
   "name": "@aipdd/dsh-awbotdsh-vectcut",
-  "version": "0.1.0",
+  "version": "1.8.1",
   "description": "AIPDD-VectCut：纯本地视频剪辑草稿工具，可生成剪映/CapCut 草稿",
   "type": "module",
   "main": "lib/index.js",
