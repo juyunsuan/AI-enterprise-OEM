@@ -23627,3 +23627,23 @@ model InsightAgentRun {
   @@index([userId, tool, createdAt])
   @@map("insight_agent_runs")
 }
+
+/// Remote 设备绑定：平台生成的一次性绑定码（一码一设备、10 分钟），
+/// 桌面码允许 host+client，手机码只允许 client；库内只存 sha256。
+model RemoteBindCode {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id") @db.VarChar(64)
+  codeHash   String    @unique @map("code_hash") @db.VarChar(64)
+  /// DESKTOP | MOBILE
+  kind       String    @db.VarChar(16)
+  /// 允许注册的角色：["host","client"] / ["client"]
+  roles      Json      @default("[]")
+  serverUrl  String    @map("server_url") @db.VarChar(300)
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  consumedBy Json?
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("remote_bind_codes")
+}

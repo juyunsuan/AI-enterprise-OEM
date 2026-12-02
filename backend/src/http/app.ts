@@ -71,6 +71,7 @@ import {
   registerAWBotPublic,
   registerAWBotDSHPublic,
 } from '../bot-host/bot-host.public';
+import { registerRemoteBindPublic } from '../remote-bind/remote-bind.public';
 import { registerHardwareMachineRoutes } from '../hardware/hardware.machine';
 import { registerWechatMpPublic } from '../wechat-mp/wechat-mp.public';
 import { registerKnowledgePayPublic } from '../knowledge-pay/kp.public';
@@ -561,6 +562,8 @@ export function createApp(services: Services) {
   registerAWBotPublic(app, services, { account, auth, platform });
   // AWBotDSH 桌面：DSH 底座的新客户端，设备类型沿用 DESKTOP，只区分通道。
   registerAWBotDSHPublic(app, services, { account, auth, platform });
+  // Remote 设备绑定：awbot-remote 用共享密钥消费绑定码（不暴露给浏览器）。
+  registerRemoteBindPublic(app, services);
   // 微信服务号：服务器配置回调与微信内网页授权（免登录，靠微信签名/state 自证）。
   registerWechatMpPublic(app, services, {
     issueSession: async (userId) => {

@@ -50,6 +50,7 @@ export function HostPanel({
   const { message } = App.useApp();
   const { t } = useI18n();
   const { request, modal } = usePasswordConfirm();
+  const [origin, setOrigin] = useState("");
   const [pairOpen, setPairOpen] = useState(false);
   const [pairForm, setPairForm] = useState({ name: "", code: "" });
   const [busy, setBusy] = useState(false);
@@ -74,6 +75,20 @@ export function HostPanel({
   const [grantChannel, setGrantChannel] = useState<number>(-1);
   const [grantModel, setGrantModel] = useState("");
   const [grantBusy, setGrantBusy] = useState(false);
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
+  const copyRemoteDomain = async () => {
+    if (!origin) return;
+    try {
+      await navigator.clipboard.writeText(origin);
+      message.success("设备连接域名已复制");
+    } catch {
+      message.warning("复制失败，请手动选择域名复制");
+    }
+  };
 
   const loadGrant = useCallback(async (row: BotHostView) => {
     setGrantHost(row);
@@ -505,6 +520,30 @@ export function HostPanel({
         )
       }
     >
+      {!isMobile ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          title={
+            <span>
+              DS Harness Remote 设备连接域名：
+              <Typography.Text code copyable={{ text: origin || undefined }}>
+                {origin || "当前站点地址"}
+              </Typography.Text>
+              <Button type="link" size="small" onClick={() => void copyRemoteDomain()}>
+                复制域名
+              </Button>
+            </span>
+          }
+          description={
+            <div className="text-12">
+              本地 AWBotDSH 打开「设置 → DS Harness Remote」，填写上面的连接地址和本页配对生成的连接码后提交；
+              表格状态变为绿色「在线」即表示连接成功。连接码 5 分钟内有效、单次使用，过期后重新配对即可。
+            </div>
+          }
+        />
+      ) : null}
       {hosts.length ? (
         <Table<BotHostView>
           rowKey="id"

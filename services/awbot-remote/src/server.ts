@@ -12,6 +12,8 @@ export interface Config {
   dataFile: string
   publicUrl: string
   platformUrl: string
+  /** Shared secret for the platform-internal binding resolve endpoint. */
+  platformInternalSecret?: string
   trustedProxyIps?: readonly string[]
   logLevel?: LogLevel
   ice?: IceConfig
@@ -43,6 +45,24 @@ const pairingConfirmSchema = z.object({
   verificationCode: z.string().regex(/^\d{8}$/),
 }).strict()
 const loginSchema = z.object({ email: z.string().min(1).max(254), password: z.string().min(1).max(1024) }).strict()
+const bindClaimSchema = z.object({
+  v: z.literal(1),
+  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/),
+  devices: z.array(deviceSchema).min(1).max(2),
+}).strict()
+const bindResolveSchema = z.object({
+  ok: z.literal(true),
+  account: z.object({ userId: z.string().min(1).max(256), username: z.string().min(1).max(254) }),
+  site: z.object({ name: z.string().max(120).optional() }).optional(),
+  roles: z.array(z.enum(['host', 'client'])).min(1).max(2),
+  platformToken: z.string().min(16).max(8192),
+  platformTokenExpiresAt: z.number().int().positive(),
+  bot: z.object({
+    hostId: z.number().int().positive(),
+    token: z.string().min(1).max(256),
+    hostName: z.string().max(80),
+  }).optional(),
+}).passthrough()
 
 const MAX_PAIRING_BODY = 8192
 const SESSION_TTL = 180_000
@@ -102,6 +122,12 @@ function verifyProof(session: PairingSession, side: PairingSide, device: Pairing
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw new ApiError('PAIRING_PROOF_INVALID', 401)
 }
 function code8(): string { return String(randomBytes(4).readUInt32BE(0) % 100_000_000).padStart(8, '0') }
+function secretEqual(expected: string, given: string): boolean {
+  if (!expected || !given) return false
+  const a = Buffer.from(expected)
+  const b = Buffer.from(given)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
 function offer(session: PairingSession) {
   return {
     v: 1 as const,
@@ -253,6 +279,54 @@ export function createRemoteServer(config: Config) {
       sessions.set(hash(value), { account, username, expires: expiresAt })
       res.setHeader('Set-Cookie', `dsh_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${8 * 3600}${url.protocol === 'https:' ? '; Secure' : ''}`)
       json(res, 200, { account, profile: { displayName: username }, isAdmin: false, token: value, expiresAt })
+      return
+    }
+    if (method === 'POST' && path === '/api/v1/bind/claim') {      rate(`bind:${ip}`, 10)
+      const internalSecret = config.platformInternalSecret?.trim()
+      if (!internalSecret) throw new ApiError('BINDING_DISABLED', 503)
+      const claim = bindClaimSchema.parse(await jsonBody(req))
+      if (new Set(claim.devices.map(device => device.role)).size !== claim.devices.length) throw new ApiError('INVALID_MESSAGE', 409)
+      if (new Set(claim.devices.map(device => device.deviceId)).size !== claim.devices.length) throw new ApiError('INVALID_MESSAGE', 409)
+      const response = await fetch(`${config.platformUrl.replace(/\/+$/, '')}/api/public/awbotdsh/bind/resolve`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-awbot-remote-secret': internalSecret },
+        body: JSON.stringify({ v: 1, code: claim.code, serverUrl: url.origin, devices: claim.devices }),
+        signal: AbortSignal.timeout(15000),
+      }).catch(() => null)
+      const body: any = response ? await response.json().catch(() => null) : null
+      if (!response?.ok || body?.ok !== true) {
+        const code = typeof body?.code === 'string' ? body.code : ''
+        if (code === 'BIND_CODE_NOT_FOUND' || code === 'BIND_CODE_EXPIRED') throw new ApiError('BIND_CODE_INVALID', 401)
+        if (code === 'BIND_CODE_USED') throw new ApiError('BIND_CODE_USED', 409)
+        if (code === 'BIND_ROLE_DENIED') throw new ApiError('DEVICE_SCOPE_REQUIRED', 403)
+        if (response?.status === 429) throw new ApiError('RATE_LIMITED', 429)
+        if (response?.status === 401 || response?.status === 403) throw new ApiError('BINDING_DENIED', 403)
+        throw new ApiError('BIND_RESOLVE_FAILED', 502)
+      }
+      const resolved = bindResolveSchema.parse(body)
+      const allowed = new Set(resolved.roles)
+      if (claim.devices.some(device => !allowed.has(device.role))) throw new ApiError('DEVICE_SCOPE_REQUIRED', 403)
+      const account = `platform:${resolved.account.userId}`
+      let devices: Array<{ role: 'host' | 'client'; deviceId: string; tokens: ReturnType<Store['register']> }>
+      try {
+        devices = claim.devices.map(device => ({
+          role: device.role,
+          deviceId: device.deviceId,
+          tokens: store.register(account, device as AccountDeviceDescriptor),
+        }))
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'PEER_IDENTITY_MISMATCH') throw new ApiError('BIND_DEVICE_CONFLICT', 409)
+        throw error
+      }
+      json(res, 200, {
+        account,
+        profile: { displayName: resolved.account.username, siteName: resolved.site?.name ?? '' },
+        server: { origin: url.origin, transport: 'webrtc' },
+        platformToken: resolved.platformToken,
+        platformTokenExpiresAt: resolved.platformTokenExpiresAt,
+        bot: resolved.bot,
+        devices,
+      })
       return
     }
     if (method === 'GET' && path === '/api/v1/auth/me') {
@@ -445,6 +519,27 @@ export function createRemoteServer(config: Config) {
         json(res, 200, pairingView(s, 'host'))
       }
       return
+    }
+    if (path.startsWith('/api/v1/internal/')) {
+      const given = req.headers['x-awbot-remote-secret']
+      const givenValue = Array.isArray(given) ? given[0] ?? '' : given ?? ''
+      if (!secretEqual(config.platformInternalSecret?.trim() ?? '', givenValue)) throw new ApiError('BINDING_DENIED', 403)
+      const accountHeader = req.headers['x-account-id']
+      const account = Array.isArray(accountHeader) ? accountHeader[0] ?? '' : accountHeader ?? ''
+      if (!account.startsWith('platform:')) throw new ApiError('BINDING_DENIED', 403)
+      if (method === 'GET' && path === '/api/v1/internal/account/devices') {
+        json(res, 200, { items: store.list(account).map(descriptor) })
+        return
+      }
+      const revokeMatch = /^\/api\/v1\/internal\/account\/devices\/([^/]+)$/.exec(path)
+      if (method === 'DELETE' && revokeMatch) {
+        const deviceId = decodeURIComponent(revokeMatch[1]!)
+        if (store.get(deviceId).account !== account) throw new ApiError('DEVICE_NOT_FOUND', 404)
+        store.revoke(deviceId)
+        json(res, 200, { status: 'revoked' })
+        return
+      }
+      throw new ApiError('METHOD_NOT_FOUND', 404)
     }
     throw new ApiError('METHOD_NOT_FOUND', 404)
   }

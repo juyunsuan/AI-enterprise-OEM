@@ -54,6 +54,25 @@ class RemoteUser {
   String toString() => 'RemoteUser($account on $serverUrl)';
 }
 
+/// 一次 URL + 绑定码的结果：账号、平台会话令牌与（桌面）Bot 主机令牌。
+class RemoteBinding {
+  const RemoteBinding({
+    required this.user,
+    required this.siteName,
+    required this.platformToken,
+    this.botHostId,
+    this.botToken,
+    this.botHostName,
+  });
+
+  final RemoteUser user;
+  final String siteName;
+  final String platformToken;
+  final int? botHostId;
+  final String? botToken;
+  final String? botHostName;
+}
+
 enum RemoteHostTrust {
   /// Pinned identity key matches the Server descriptor.
   pinned,
@@ -455,6 +474,7 @@ class RemoteAccount {
   String get _identityKey => 'dsh_remote.v1.$_scope.identity';
   String get _credentialsKey => 'dsh_remote.v1.$_scope.credentials';
   String get _pinsKey => 'dsh_remote.v1.$_scope.pins';
+  String get _platformKey => 'dsh_remote.v1.$_scope.platform';
 
   // ---------------------------------------------------------------------------
   // Account state
@@ -595,6 +615,54 @@ class RemoteAccount {
   Future<RemoteUser> loginWithPassword(String email, String password) => _guard(() async {
     final login = await api.loginWithPassword(email, password);
     return _registerWithAccountToken(login.token, login.account, provider: 'password');
+  });
+
+  /// URL + 平台绑定码：一次完成账号、Remote 设备与（桌面）Bot 主机授权。
+  Future<RemoteBinding> claimBinding(String code) => _guard(() async {
+    await _restore();
+    final value = code.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z0-9]{4}-[A-Z0-9]{4}$').hasMatch(value)) {
+      throw const RemoteConnectException(
+        RemoteFailure('INVALID_MESSAGE', 'The binding code is invalid.', retryable: false),
+      );
+    }
+    final identity = await _ensureIdentity();
+    final claim = await api.claimBinding(value, _descriptor(identity));
+    RemoteBindingDevice? own;
+    for (final device in claim.devices) {
+      if (device.deviceId == identity.deviceId) own = device;
+    }
+    if (own == null) {
+      throw const RemoteConnectException(
+        RemoteFailure('INVALID_MESSAGE', 'The server did not authorize this device.', retryable: false),
+      );
+    }
+    await _saveCredentials(
+      _Credentials.fromTokens(identity.deviceId, claim.account, own.tokens, provider: 'binding'),
+      signIn: true,
+    );
+    await _secrets.write(
+      _platformKey,
+      jsonEncode({
+        'account': claim.account,
+        'siteName': claim.siteName,
+        'token': claim.platformToken,
+        'expiresAt': claim.platformTokenExpiresAt.toIso8601String(),
+      }),
+    );
+    return RemoteBinding(
+      user: RemoteUser(
+        account: claim.account,
+        deviceId: identity.deviceId,
+        serverUrl: serverUrl,
+        provider: 'binding',
+      ),
+      siteName: claim.siteName,
+      platformToken: claim.platformToken,
+      botHostId: claim.botHostId,
+      botToken: claim.botToken,
+      botHostName: claim.botHostName,
+    );
   });
 
   Future<RemoteUser> _registerWithAccountToken(

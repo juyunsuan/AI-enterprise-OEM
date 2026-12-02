@@ -1,0 +1,3 @@
+- insert:
+    - id: awbotdsh-small-world-adapter
+      name: '@aipdd/dsh-awbotdsh-small-world'

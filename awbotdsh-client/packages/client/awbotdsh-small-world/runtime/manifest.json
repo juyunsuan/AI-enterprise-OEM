@@ -1,0 +1,16 @@
+{
+  "id": "small-world",
+  "name": "AWBotDSH Small World",
+  "version": "0.3.0",
+  "entry": "lib/index.js",
+  "capabilities": {
+    "menu": "features-panel",
+    "camera": false,
+    "electron": false,
+    "mediaAdapter": false,
+    "structuredRepair": false
+  },
+  "data": "SQLite (node:sqlite, WAL)",
+  "network": "HTTP on selected global-unicast IPv6 only; control API on loopback only",
+  "hostIntegrationRequired": true
+}

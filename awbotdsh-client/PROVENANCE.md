@@ -22,9 +22,16 @@
   Remote 插件（`aipdd-ds-harness-remote`）。
 - **AIPDD 插件组**：`awbotdsh-aipdd`（模型服务）、`awbotdsh-browser`（指纹窗口 / Chrome 扩展桥接 /
   RPA）、`awbotdsh-vectcut`（本地剪辑草稿）、`awbotdsh-drama`、`awbotdsh-knowledge`、`awbotdsh-market`、
-  `awbotdsh-persona`、`awbotdsh-link`、`awbotdsh-welcome`、`awbotdsh-hello`。
+  `awbotdsh-persona`、`awbotdsh-link`、`awbotdsh-welcome`、`awbotdsh-hello`、`awbotdsh-small-world`。
 - **升级提醒**：应用菜单「检查更新…」与启动/回前台/唤醒时的提醒，读 GitHub Release 资产清单，
   发布口径见平台仓 [`docs/客户端发布与升级提醒约定.md`](../docs/客户端发布与升级提醒约定.md)。
+
+## 小世界源码收录
+
+`packages/client/awbotdsh-small-world/runtime/` 收录 AIworkin 提供的 `@aiworkin/dsh-plugin-small-world`
+0.1.0 业务源码，原样保留 MIT 许可；宿主没有把原插件重复挂载，而是由同包的 AWBotDSH 适配层直接持有
+运行时。适配层增加桌面导航、所有者 API、Windows DPAPI 设备 Token 保护和可验证的源码基线
+`runtime/.source-hashes.json`。原业务源码的后续修改应回传 AIworkin，不在本仓静默改写。
 
 ## 构建方式
 

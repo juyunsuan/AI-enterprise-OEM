@@ -1,4 +1,4 @@
-/** Desktop media permissions exclude external pages, subframes and camera requests. */
+/** Desktop media permissions exclude external pages and subframes. */
 import type { Session, WebContents } from 'electron'
 import { afterEach, expect, it, vi } from 'vitest'
 import { installMicrophonePermissions } from '../src/microphone-permissions.ts'
@@ -14,7 +14,7 @@ function fixture(platform: NodeJS.Platform = 'darwin') {
   installMicrophonePermissions({ setPermissionCheckHandler, setPermissionRequestHandler }, () => primary)
   return { primary, check: setPermissionCheckHandler.mock.calls[0]![0]!, request: setPermissionRequestHandler.mock.calls[0]![0]! }
 }
-it('allows only audio checks from the owned primary application frame', () => {
+it('allows only audio and video checks from the owned primary application frame', () => {
   const f = fixture(), details = { isMainFrame: true, mediaType: 'audio' as const }
   expect(f.check(f.primary, 'media', 'dsh-app://app', details)).toBe(true)
   expect(f.check(null, 'media', 'dsh-app://app', details)).toBe(false)
@@ -22,7 +22,8 @@ it('allows only audio checks from the owned primary application frame', () => {
   expect(f.check(f.primary, 'media', 'https://example.com', details)).toBe(false)
   expect(f.check(f.primary, 'media', 'invalid', details)).toBe(false)
   expect(f.check(f.primary, 'media', 'dsh-app://app', { ...details, isMainFrame: false })).toBe(false)
-  expect(f.check(f.primary, 'media', 'dsh-app://app', { ...details, mediaType: 'video' })).toBe(false)
+  expect(f.check(f.primary, 'media', 'dsh-app://app', { ...details, mediaType: 'video' })).toBe(true)
+  expect(access.getMediaAccessStatus).toHaveBeenCalledWith('camera')
   expect(f.check(f.primary, 'clipboard-sanitized-write', 'dsh-app://app', details)).toBe(true)
 })
 it.each(['not-determined', 'granted', 'denied', 'restricted', 'unknown'] as const)(
@@ -43,7 +44,14 @@ it.each([true, false])('waits for the first macOS authorization decision: %s', a
     expect(access.askForMediaAccess).toHaveBeenCalledExactlyOnceWith('microphone')
     expect(done).not.toHaveBeenCalled()
   } finally { decision.resolve(allowed); await decision.promise }
-  expect(done).toHaveBeenCalledExactlyOnceWith(allowed)
+  await vi.waitFor(() => { expect(done).toHaveBeenCalledExactlyOnceWith(allowed) })
+})
+it('requests macOS camera and microphone access for a live broadcast', async () => {
+  const f = fixture(), done = vi.fn()
+  f.request(f.primary, 'media', done, { isMainFrame: true, requestingUrl: 'dsh-app://app/', mediaTypes: ['audio', 'video'] })
+  await vi.waitFor(() => { expect(done).toHaveBeenCalledWith(true) })
+  expect(access.askForMediaAccess).toHaveBeenCalledWith('camera')
+  expect(access.askForMediaAccess).toHaveBeenCalledWith('microphone')
 })
 it('requests macOS microphone access and reports operating-system rejection', async () => {
   const f = fixture(), done = vi.fn(), details = { isMainFrame: true, requestingUrl: 'dsh-app://app/', mediaTypes: ['audio'] }

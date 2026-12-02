@@ -151,6 +151,7 @@ export * from "./upgrade";
 export * from "./ai-code";
 export * from "./wechat-mp";
 export * from "./bot-host";
+export * from "./remote-bind";
 export * from "./agent-dispatch";
 export * from "./miniprogram";
 export * from "./private-mini";

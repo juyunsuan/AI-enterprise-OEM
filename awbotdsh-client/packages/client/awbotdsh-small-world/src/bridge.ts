@@ -1,0 +1,203 @@
+import type { Context } from '@deepseek-ai/cordis'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import { DeviceTokenVault } from './vault.js'
+
+export interface SmallWorldRuntime {
+  init(): Promise<SmallWorldRuntime>
+  status(): unknown
+  pair(code: string, name: string): Promise<unknown>
+  open(): Promise<unknown>
+  close(): Promise<unknown>
+  setVisibility(value: string): Promise<unknown>
+  backup(destination: string, password: string): Promise<unknown>
+  restoreInspect(filename: string, password: string): Promise<unknown>
+  restore(filename: string, password: string, confirmation: string): Promise<unknown>
+  network(): Promise<unknown>
+  listChats(input: Record<string, unknown>): unknown
+  social(action: string, input?: Record<string, unknown>): Promise<unknown>
+  themes(): unknown
+  setTheme(id: string): unknown
+  importTheme(content: string): unknown
+  themeTemplate(): unknown
+  mailbox(action: string, input?: Record<string, unknown>): Promise<unknown>
+  startLive(options?: Record<string, unknown>): Promise<unknown>
+  stopLive(sessionId?: string): Promise<unknown>
+  liveAccess(): Promise<{ token: string; port: number }>
+  exportSource(destination: string): Promise<unknown>
+  shutdown(): Promise<void>
+}
+
+export interface SmallWorldContent {
+  id: string
+  kind: string
+  title: string
+  body: string
+  visibility: string
+  updated_at: number
+}
+
+export interface SmallWorldFile {
+  id: string
+  size: number
+  mime: string
+  created_at: number
+}
+
+export interface SmallWorldChannel {
+  id: string
+  name: string
+  icon: string | null
+  custom: number
+}
+
+export interface SmallWorldChatThread {
+  id: string
+  kind: string
+  message_count: number
+  last_message_at: number | null
+}
+
+export interface SmallWorldHome {
+  name: string
+  visibility: string
+  contents: SmallWorldContent[]
+  gallery: SmallWorldContent[]
+  files: SmallWorldFile[]
+  channels: SmallWorldChannel[]
+  chats: SmallWorldChatThread[]
+  live: { active?: boolean; mode?: string | null; supported?: boolean; message?: string }
+}
+
+type RuntimeStore = {
+  setting(key: string, fallback?: string): string | null
+  setSetting(key: string, value: string): void
+  list(kind: string): SmallWorldContent[]
+  db: { prepare(sql: string): { all(): unknown[] } }
+}
+
+type NetworkReport = {
+  globalAddresses?: unknown
+  preferredAddress?: unknown
+}
+
+type RuntimeWithStore = SmallWorldRuntime & {
+  store: RuntimeStore
+  room?: { status?: SmallWorldHome['live'] }
+  live?: { status?: SmallWorldHome['live'] }
+}
+
+const RUNTIME_ROOT = new URL('../runtime/', import.meta.url)
+const DATA_DIR = process.env.AWBOT_SMALL_WORLD_DATA_DIR || path.join(process.env.APPDATA || process.env.HOME || process.cwd(), 'AWBotDSH', 'data', 'plugins', 'xiaoshijie')
+
+function text(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+async function diagnoseRuntimeAddress(runtime: SmallWorldRuntime): Promise<unknown> {
+  const report = await runtime.network() as NetworkReport
+  const addresses = Array.isArray(report.globalAddresses)
+    ? report.globalAddresses.filter((value): value is string => typeof value === 'string')
+    : []
+  const store = (runtime as RuntimeWithStore).store
+  const configured = store.setting('ipv6')
+  if (configured && addresses.includes(configured)) return report
+  const preferred = report.preferredAddress
+  if (typeof preferred === 'string' && addresses.includes(preferred)) store.setSetting('ipv6', preferred)
+  return report
+}
+
+async function openRuntime(runtime: SmallWorldRuntime): Promise<unknown> {
+  await diagnoseRuntimeAddress(runtime)
+  // Upstream stores its open flag on the instance, shadowing the prototype method.
+  const open = (Object.getPrototypeOf(runtime) as { open?: (this: SmallWorldRuntime) => Promise<unknown> }).open
+  return typeof open === 'function' ? open.call(runtime) : runtime.open()
+}
+
+async function readHome(runtime: SmallWorldRuntime): Promise<SmallWorldHome> {
+  const target = runtime as RuntimeWithStore
+  const chats = await runtime.listChats({}) as { threads?: SmallWorldChatThread[] }
+  return {
+    name: target.store.setting('name', '小世界') || '小世界',
+    visibility: target.store.setting('visibility', 'PUBLIC') || 'PUBLIC',
+    contents: [...target.store.list('blog'), ...target.store.list('page')],
+    gallery: [...target.store.list('gallery'), ...target.store.list('video')],
+    files: target.store.db.prepare('SELECT id,size,mime,created_at FROM files ORDER BY created_at DESC').all() as SmallWorldFile[],
+    channels: target.store.db.prepare('SELECT id,name,icon,custom FROM channels ORDER BY position').all() as SmallWorldChannel[],
+    chats: chats.threads || [],
+    live: target.live?.status || target.room?.status || { active: false, supported: false },
+  }
+}
+
+export class SmallWorldSession {
+  readonly runtime: Promise<SmallWorldRuntime>
+  readonly initialization: Promise<SmallWorldRuntime>
+  private disposed = false
+  private disposal?: Promise<void>
+
+  constructor(ctx: Context) {
+    const moduleUrl = new URL('lib/runtime.js', RUNTIME_ROOT).href
+    const loaded = import(moduleUrl) as Promise<{ Runtime: new (options: Record<string, unknown>) => SmallWorldRuntime }>
+    const vault = new DeviceTokenVault(DATA_DIR)
+    this.runtime = loaded.then(({ Runtime }) => new Runtime({
+      ctx,
+      dataDir: vault.dataDir,
+      baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'http://127.0.0.1:1690',
+      sourceDir: fileURLToPath(RUNTIME_ROOT),
+      capabilities: {
+        services: ['awbotdsh-small-world'], panel: false, menu: true, camera: false,
+        electron: !!process.versions.electron, mediaAdapter: false, structuredRepair: false,
+      },
+      adapter: {
+        getCredential: async (name: string) => vault.get(name as 'small-world-device-token' | 'small-world-social-identity'),
+        setCredential: async (name: string, value: string) => { await vault.set(value, name as 'small-world-device-token' | 'small-world-social-identity') },
+      },
+    }))
+    this.initialization = this.runtime.then(runtime => runtime.init()).then(() => this.runtime)
+  }
+
+  get available(): boolean {
+    return !this.disposed
+  }
+
+  async invoke(id: string, input: Record<string, unknown>): Promise<unknown> {
+    const runtime = await this.initialization
+    switch (id) {
+      case 'small-world:pair': return runtime.pair(text(input.code), text(input.name, 'AWBotDSH'))
+      case 'small-world:open': return openRuntime(runtime)
+      case 'small-world:close': return runtime.close()
+      case 'small-world:visibility': return runtime.setVisibility(text(input.visibility))
+      case 'small-world:backup': return runtime.backup(text(input.destination), text(input.password))
+      case 'small-world:restore-inspect': return runtime.restoreInspect(text(input.filename), text(input.password))
+      case 'small-world:restore': return runtime.restore(text(input.filename), text(input.password), text(input.confirmation))
+      case 'small-world:ipv6': return diagnoseRuntimeAddress(runtime)
+      case 'small-world:home': return readHome(runtime)
+      case 'small-world:social': return runtime.social(text(input.socialAction), input)
+      case 'small-world:themes': return runtime.themes()
+      case 'small-world:theme-set': return runtime.setTheme(text(input.id))
+      case 'small-world:theme-import': return runtime.importTheme(text(input.content))
+      case 'small-world:theme-template': return runtime.themeTemplate()
+      case 'small-world:mailbox': return runtime.mailbox(text(input.mailAction), input)
+      case 'small-world:live-start': return runtime.startLive(input)
+      case 'small-world:live-stop': return runtime.stopLive(text(input.sessionId) || undefined)
+      case 'small-world:live-access': return runtime.liveAccess()
+      case 'small-world:source-state': {
+        const { sourceState } = await import(new URL('lib/source.js', RUNTIME_ROOT).href) as { sourceState: (directory: string) => Promise<unknown> }
+        return sourceState(fileURLToPath(RUNTIME_ROOT))
+      }
+      case 'small-world:source-export': return runtime.exportSource(text(input.destination))
+      default: throw new Error('unknown small-world action')
+    }
+  }
+
+  dispose(): Promise<void> {
+    if (this.disposal) return this.disposal
+    this.disposed = true
+    this.disposal = (async () => {
+      await this.initialization.catch(() => undefined)
+      const runtime = await this.runtime.catch(() => undefined)
+      await runtime?.shutdown()
+    })()
+    return this.disposal
+  }
+}

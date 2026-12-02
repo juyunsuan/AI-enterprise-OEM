@@ -26,6 +26,7 @@ export 'src/account/remote_account.dart'
     show
         HostTrustPrompt,
         RemoteAccount,
+        RemoteBinding,
         RemoteHost,
         RemoteHostTrust,
         RemoteLogin,

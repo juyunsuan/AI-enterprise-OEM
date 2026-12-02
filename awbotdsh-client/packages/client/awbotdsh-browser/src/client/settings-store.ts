@@ -40,6 +40,18 @@ export interface BrowserState {
     auto?: boolean
     last?: { status?: string; message?: string }
     tasks?: Array<{ id?: string; title?: string; done?: boolean; running?: boolean }>
+    channels?: {
+      managed?: { ready?: boolean; profiles?: number }
+      local?: { connected?: boolean; url?: string }
+      desktop?: {
+        provider?: string
+        installed?: boolean
+        enabled?: boolean
+        providerReady?: boolean
+        permissionReady?: boolean
+        error?: string
+      }
+    }
   }
 }
 
@@ -96,11 +108,13 @@ export function browserSettingsRequest(
     ...(hasBody ? { headers: { 'content-type': 'application/json' } } : {}),
     ...(hasBody ? { body: JSON.stringify(payload || {}) } : {}),
     ...(signal ? { signal } : {}),
-  }).then(async response => {
+  }).then(async (response) => {
     const data: unknown = await response.json().catch(() => ({}))
     if (!response.ok) {
       const body = record(data)
-      throw new BrowserSettingsRequestError(String(body.error || `HTTP ${response.status}`), String(body.code || ''))
+      const errorText = typeof body.error === 'string' && body.error ? body.error : `HTTP ${response.status}`
+      const code = typeof body.code === 'string' ? body.code : ''
+      throw new BrowserSettingsRequestError(errorText, code)
     }
     return data
   })

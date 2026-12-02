@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_PROFILE_PLUGINS } from '../../../boot/app-boot/src/profile.ts'
 import { browserTools } from '../../../client/awbotdsh-browser/src/browser-tools.ts'
 import type { BrowserAutomationService } from '../../../client/awbotdsh-browser/src/browser-service.ts'
+import type { RpaService } from '../../../client/awbotdsh-browser/src/rpa/service.ts'
 
 const packageName = '@aipdd/dsh-awbotdsh-browser'
 const packageDir = fileURLToPath(new URL('../../../client/awbotdsh-browser/', import.meta.url))
@@ -40,6 +41,24 @@ describe('web app browser service composition', () => {
       'awbotdsh_browser_screenshot',
       'awbotdsh_browser_automa',
       'awbotdsh_browser_aipdd',
+    ])
+  })
+
+  it('exposes the unified RPA router beside the legacy browser tools', () => {
+    const tools = browserTools({} as BrowserAutomationService, {} as RpaService)
+    expect(tools.map(tool => tool.name)).toEqual([
+      'awbotdsh_browser_capabilities',
+      'awbotdsh_browser_extensions',
+      'awbotdsh_browser_manage',
+      'awbotdsh_browser_read',
+      'awbotdsh_browser_act',
+      'awbotdsh_browser_screenshot',
+      'awbotdsh_browser_automa',
+      'awbotdsh_browser_aipdd',
+      'awbotdsh_rpa_observe',
+      'awbotdsh_rpa_act',
+      'awbotdsh_rpa_screenshot',
+      'awbotdsh_rpa_windows',
     ])
   })
 })

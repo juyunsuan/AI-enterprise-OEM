@@ -70,7 +70,6 @@ Uri controlSocketUrl(Uri server) =>
 /// `CONNECTION_FAILED` (network), `INVALID_MESSAGE` (bad response), ...
 class RemoteApiException implements Exception {
   const RemoteApiException(this.code, this.message, {this.status, this.retryable = false});
-
   final String code;
   final String message;
   final int? status;
@@ -229,6 +228,89 @@ class DeviceTokenPair {
   final DateTime accessTokenExpiresAt;
   final String refreshToken;
   final DateTime refreshTokenExpiresAt;
+}
+
+/// `POST /api/v1/bind/claim` 的一台设备结果。
+class RemoteBindingDevice {
+  const RemoteBindingDevice({
+    required this.role,
+    required this.deviceId,
+    required this.tokens,
+  });
+
+  final String role;
+  final String deviceId;
+  final DeviceTokenPair tokens;
+}
+
+/// 一次绑定结果：平台账号、Remote 设备令牌与（桌面）Bot 主机令牌。
+class RemoteBindingClaim {
+  const RemoteBindingClaim({
+    required this.account,
+    required this.siteName,
+    required this.platformToken,
+    required this.platformTokenExpiresAt,
+    required this.devices,
+    this.botHostId,
+    this.botToken,
+    this.botHostName,
+  });
+
+  final String account;
+  final String siteName;
+  final String platformToken;
+  final DateTime platformTokenExpiresAt;
+  final List<RemoteBindingDevice> devices;
+  final int? botHostId;
+  final String? botToken;
+  final String? botHostName;
+
+  factory RemoteBindingClaim.parse(Map<String, dynamic>? map) {
+    final account = asString(map?['account']);
+    final platformToken = asString(map?['platformToken']);
+    final expiresAt = asInt(map?['platformTokenExpiresAt']);
+    final devices = map?['devices'];
+    if (map == null ||
+        account == null ||
+        account.isEmpty ||
+        platformToken == null ||
+        platformToken.length < 16 ||
+        expiresAt == null ||
+        devices is! List) {
+      throw const RemoteApiException('INVALID_MESSAGE', 'The server returned an invalid binding.');
+    }
+    final parsed = <RemoteBindingDevice>[];
+    for (final raw in devices) {
+      final device = asMap(raw);
+      final role = asString(device?['role']);
+      final deviceId = asString(device?['deviceId']);
+      if (device == null ||
+          (role != 'host' && role != 'client') ||
+          deviceId == null ||
+          deviceId.isEmpty) {
+        throw const RemoteApiException('INVALID_MESSAGE', 'The server returned an invalid binding device.');
+      }
+      parsed.add(
+        RemoteBindingDevice(
+          role: role!,
+          deviceId: deviceId!,
+          tokens: DeviceTokenPair.parse(device['tokens']),
+        ),
+      );
+    }
+    final profile = asMap(map['profile']);
+    final bot = asMap(map['bot']);
+    return RemoteBindingClaim(
+      account: account,
+      siteName: asString(profile?['siteName']) ?? '',
+      platformToken: platformToken,
+      platformTokenExpiresAt: DateTime.fromMillisecondsSinceEpoch(expiresAt),
+      devices: parsed,
+      botHostId: asInt(bot?['hostId']),
+      botToken: asString(bot?['token']),
+      botHostName: asString(bot?['hostName']),
+    );
+  }
 }
 
 /// A Host as listed by `GET /api/v1/devices` (no identity key there).
@@ -447,6 +529,24 @@ class RemoteServerApi {
         '/api/v1/devices/register',
         body: {'v': 1, 'device': device.toJson()},
         bearer: accountToken,
+      ),
+    );
+  }
+
+  /// `POST /api/v1/bind/claim`: URL + 平台绑定码一次完成账号与设备授权。
+  Future<RemoteBindingClaim> claimBinding(String code, DeviceDescriptor device) async {
+    device.validate();
+    return RemoteBindingClaim.parse(
+      asMap(
+        await _request(
+          'POST',
+          '/api/v1/bind/claim',
+          body: {
+            'v': 1,
+            'code': code,
+            'devices': [device.toJson()],
+          },
+        ),
       ),
     );
   }

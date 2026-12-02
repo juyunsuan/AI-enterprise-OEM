@@ -22,7 +22,12 @@ async function resolvePublicUrl(): Promise<string> {
 }
 
 const publicUrl = await resolvePublicUrl()
-const { server } = createRemoteServer({ dataFile, publicUrl, platformUrl })
+const { server } = createRemoteServer({
+  dataFile,
+  publicUrl,
+  platformUrl,
+  platformInternalSecret: process.env.AWBOT_REMOTE_INTERNAL_SECRET || '',
+})
 server.listen(port, process.env.DSH_SERVER_HOST || '0.0.0.0', () => {
   console.log(`awbot-remote listening on ${port}, public ${publicUrl}, platform ${platformUrl}`)
 })

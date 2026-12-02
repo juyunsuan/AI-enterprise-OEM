@@ -152,6 +152,24 @@ class DshRemoteRelayBackend implements RelayBackend, RelayNetworkBackend, RelayP
   }
 
   @override
+  Future<RelayUser> claimBinding(String code) async {
+    try {
+      final binding = await account.claimBinding(code);
+      return _user(binding.user);
+    } on remote.RemoteConnectException catch (e) {
+      final code = e.failure.code;
+      if (code.contains('AUTH') || code.contains('CREDENTIAL') || code == 'UNAUTHORIZED') {
+        throw HostLinkError(
+          HostLinkErrorKind.authFailed,
+          appL10n.remoteErrEmailPassword,
+          detail: '$code: ${e.failure.message}',
+        );
+      }
+      throw describe(e.failure);
+    }
+  }
+
+  @override
   Future<void> logout() => _map(() => account.logout());
 
   @override

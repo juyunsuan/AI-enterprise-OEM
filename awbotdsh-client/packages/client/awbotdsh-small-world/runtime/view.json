@@ -1,0 +1,19 @@
+{
+  "type": "stack",
+  "children": [
+    { "type": "text", "text": "小世界数据只保存在本机 SQLite；AIworkin 只接收主人索引/名片与心跳，不保存内容。", "tone": "muted" },
+    { "type": "actions", "items": [
+      { "label": "状态 / Status", "action": "small-world:status" },
+      { "label": "连接账号 / Pair", "action": "small-world:pair" },
+      { "label": "开放上线 / Open", "action": "small-world:open" },
+      { "label": "关闭上线 / Close", "action": "small-world:close" },
+      { "label": "分布式索引 / DHT", "action": "small-world:dht" },
+      { "label": "发布索引 / Publish", "action": "small-world:dht-publish" },
+      { "label": "备份 / Backup", "action": "small-world:backup" },
+      { "label": "恢复 / Restore", "action": "small-world:restore" },
+      { "label": "IPv6 诊断 / Diagnose", "action": "small-world:ipv6" },
+      { "label": "源码状态 / Source", "action": "small-world:source-state" }
+    ] },
+    { "type": "text", "text": "真实菜单、摄像头与 Electron 媒体能力由运行时适配器检测。未检测到时禁用实时操作并说明待宿主接入。", "tone": "muted" }
+  ]
+}

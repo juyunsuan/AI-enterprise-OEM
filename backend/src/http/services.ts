@@ -140,6 +140,8 @@ import { WorkbuddyLlmService } from '../workbuddy/workbuddy-llm.service';
 import { WorkbuddyController } from '../workbuddy/workbuddy.controller';
 import { WorkbuddyCloudService } from '../workbuddy/workbuddy-cloud.service';
 import { BotHostService } from '../bot-host/bot-host.service';
+import { RemoteBindService } from '../remote-bind/remote-bind.service';
+import { RemoteBindController } from '../remote-bind/remote-bind.controller';
 import type { BotTerminalNoticePayload } from '../bot-host/dispatch-notice';
 import { BotHostController } from '../bot-host/bot-host.controller';
 import { AgentDispatchController } from '../bot-host/agent-dispatch.controller';
@@ -1136,6 +1138,11 @@ export function createServices() {
   // 平台按心跳下发指令、客户端串行执行；设备通道免登录，只认主机令牌。
   const botHostService = new BotHostService(prismaService, hrmScopeService);
   const botHostController = new BotHostController(botHostService);
+  const remoteBindService = new RemoteBindService(
+    prismaService,
+    botHostService,
+  );
+  const remoteBindController = new RemoteBindController(remoteBindService);
   const aiCallCrypto = new AiCallCrypto();
   const aiCallAccountService = new AiCallAccountService(
     prismaService,
@@ -4427,6 +4434,8 @@ export function createServices() {
     },
     // Bot 主机：客户端通道（根 app 公开路由，只认主机令牌）与界面端点共用同一份服务实例。
     botHost: botHostService,
+    // Remote 设备绑定：发码/设备清单/解绑；内部 resolve 由 awbot-remote 调用。
+    remoteBind: remoteBindService,
     // AI 调用账号：设备令牌通道（/api/public/{bot-host,awbot}/ai-call/**）按绑定取凭据。
     aiCall: aiCallAccountService,
     // 健康管理小程序：C 端公开通道与工作台控制器共用同一批领域服务。
@@ -4478,6 +4487,7 @@ export function createServices() {
       rpaChromeController,
       workbuddyController,
       botHostController,
+      remoteBindController,
       agentDispatchController,
       aiCallController,
       aiCallOpenController,

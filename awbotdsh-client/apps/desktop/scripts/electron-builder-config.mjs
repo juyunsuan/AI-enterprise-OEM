@@ -82,7 +82,9 @@ export function createElectronBuilderConfig(
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
     // Both architectures ship: they form one notarized payload whose manifest staging verifies as a whole.
-    '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*']
+    '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
+    // Windows Computer Use resolves its self-contained helper beside the provider package.
+    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*']
   const windowsSigner = packagesWindows && !unsigned
     ? createWindowsTokenSigner({
         certificateFile: env.DSH_DESKTOP_WINDOWS_CER_FILE,
@@ -127,6 +129,8 @@ export function createElectronBuilderConfig(
     artifactName: `awbotdsh-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
     directories: { output: output.directory },
     asar: true,
+    // Editable plugin source integrity includes package scripts.
+    removePackageScripts: false,
     electronDist: buildPaths.electron,
     electronFuses: { runAsNode: true },
     beforeBuild: async () => {

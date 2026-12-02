@@ -1,0 +1,45 @@
+{
+  "name": "@aiworkin/dsh-plugin-small-world",
+  "version": "0.3.0",
+  "description": "AWBotDSH local-first Small World source plugin. No runtime dependencies.",
+  "type": "module",
+  "main": "lib/index.js",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "minApp": "0.10.0",
+    "title": {
+      "zh": "小世界",
+      "en": "Small World"
+    },
+    "icon": "globe",
+    "contributes": {
+      "panels": [
+        {
+          "id": "small-world",
+          "title": {
+            "zh": "小世界",
+            "en": "Small World"
+          },
+          "icon": "globe",
+          "placement": [
+            "features"
+          ],
+          "view": "view.json"
+        }
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=24.0.0",
+    "dsh": ">=0.2.1-rc.2 <0.3.0-0"
+  },
+  "license": "MIT"
+}

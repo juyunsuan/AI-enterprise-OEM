@@ -297,6 +297,15 @@ async function runAction(action, params) {
     if (value.ok === false && value.error) throw new Error(value.error);
     return value;
   }
+  if (action === 'page.screenshot') {
+    const id = await activeTabId(Number(p.tabId));
+    await chrome.tabs.update(id, { active: true });
+    const tab = await chrome.tabs.get(id);
+    if (!tab.windowId) throw new Error('目标标签页没有窗口');
+    const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+    if (!dataUrl || !/^data:image\/png;base64,/.test(dataUrl)) throw new Error('浏览器没有返回截图');
+    return { tabId: id, url: tab.url || '', dataUrl };
+  }
   if (action === 'page.read') {
     return runStep(p.tabId, { op: 'read', selectors: p.selectors || [p.selector], mode: p.mode || 'last' });
   }

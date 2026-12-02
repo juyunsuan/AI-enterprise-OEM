@@ -1,0 +1,827 @@
+import { createElement as h, useCallback, useEffect, useRef, useState, type CSSProperties, type ChangeEvent, type FocusEvent, type FormEvent, type ReactNode } from 'react'
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, IconLoadingOutlineMedium, Input, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { en, NS, zh } from './locales.js'
+import { themeStyle, useDarkMode, type ThemePackage, type ThemeState } from './themes.js'
+import styles from './index.module.css'
+import { SocialPanel } from './social.js'
+
+const API = '/api/awbotdsh/small-world'
+const VISIBILITY = [['PUBLIC', 'public'], ['FOLLOWERS', 'followers'], ['FRIENDS', 'friends']] as const
+
+type Status = {
+  open?: boolean
+  state?: string
+  paired?: boolean
+  ipv6?: string
+  port?: number
+  baseUrl?: string | null
+  dataDir?: string
+  capabilities?: { media?: boolean; structuredRepair?: boolean; electron?: boolean }
+  lastHeartbeat?: number | null
+  lastError?: string
+}
+
+type Content = { id: string; kind: string; title: string; body: string; visibility: string; updated_at: number }
+type Asset = { id: string; size: number; mime: string; created_at: number }
+type Channel = { id: string; name: string; icon: string | null; custom: number }
+type ChatThread = { id: string; kind: string; message_count: number; last_message_at: number | null }
+type Home = {
+  name: string
+  visibility: string
+  contents: Content[]
+  gallery: Content[]
+  files: Asset[]
+  channels: Channel[]
+  chats: ChatThread[]
+  live: { active?: boolean; mode?: string | null; supported?: boolean; message?: string }
+}
+
+type LiveInfo = { active?: boolean; sessionId?: string | null; title?: string; viewers?: number; topology?: string; message?: string }
+type ActionResult = { result?: unknown }
+
+async function request(action?: string, input: Record<string, unknown> = {}): Promise<{ status?: Status; result?: unknown }> {
+  const response = await fetch(API, action
+    ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...input }) }
+    : { cache: 'no-store' })
+  const data = await response.json().catch(() => ({})) as { error?: string; status?: Status } & ActionResult
+  if (!response.ok) throw new Error(data.error || 'request failed')
+  return data
+}
+
+function Icon({ size = 18 }: { size?: number }) {
+  return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
+    h('circle', { cx: 12, cy: 12, r: 9 }),
+    h('path', { d: 'M3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9S14.4 18.5 12 21c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3Z' }))
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return h('label', { className: styles.field }, h('span', null, label), children)
+}
+
+function Result({ value, title, empty }: { value: unknown; title: string; empty: string }) {
+  if (value === undefined) return null
+  const rows = value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? Object.entries(value)
+    : undefined
+  return h('section', { className: styles.card },
+    h('div', { className: styles.cardHead }, h('h2', null, title)),
+    rows
+      ? h('dl', { className: styles.resultRows }, rows.map(([key, item]) =>
+        h('div', { key }, h('dt', null, key), h('dd', { className: styles.wrap },
+          item !== null && typeof item === 'object' ? JSON.stringify(item) : String(item)))))
+      : h('pre', { className: styles.result }, value === null ? empty : JSON.stringify(value, null, 2)))
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return h('div', { className: styles.emptyState }, h('span', { className: styles.emptyMark, 'aria-hidden': true }, '—'), h('p', null, children))
+}
+
+function formatBytes(size: number, zero: string): string {
+  if (!Number.isFinite(size) || size <= 0) return zero
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const index = Math.min(units.length - 1, Math.floor(Math.log(size) / Math.log(1024)))
+  return `${(size / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`
+}
+
+type Translator = PropsLocale<typeof NS>['t']
+
+function WorldView({ home, status, t, onOpenVisitor }: {
+  home: Home
+  status?: Status | undefined
+  t: Translator
+  onOpenVisitor: () => void
+}) {
+  const visibility = VISIBILITY.find(([value]) => value === home.visibility)?.[1]
+  const sections = [
+    { key: 'blog', label: t('blog'), count: home.contents.length, empty: t('emptyBlog') },
+    { key: 'gallery', label: t('gallery'), count: home.gallery.length, empty: t('emptyGallery') },
+    { key: 'assets', label: t('assets'), count: home.files.length, empty: t('emptyAssets') },
+    { key: 'channels', label: t('channels'), count: home.channels.length, empty: t('emptyChannels') },
+    { key: 'live', label: t('live'), count: home.live.active ? 1 : 0, empty: home.live.active ? t('liveActive') : (home.live.message || t('liveHint')) },
+    { key: 'chat', label: t('chat'), count: home.chats.length, empty: t('emptyChat') },
+  ]
+  const counts = [
+    home.contents.length, home.gallery.length, home.files.length,
+    home.channels.length, home.live.active ? 1 : 0, home.chats.length,
+  ]
+  return <div className={styles.world}>
+    <section className={styles.worldHero}>
+      <div className={styles.heroCopy}>
+        <span className={styles.heroMark}><Icon size={28} /></span>
+        <div>
+          <h2>{home.name}</h2>
+          <p>{t('subtitle')}</p>
+          <div className={styles.actions}>
+            <Tag tone={status?.open ? 'success' : 'neutral'}>{status?.open ? t('opened') : t('closed')}</Tag>
+            {visibility && <Tag tone="neutral">{t(visibility)}</Tag>}
+          </div>
+        </div>
+      </div>
+      <div className={styles.heroActions}>
+        <p>{status?.open ? t('visitorReady') : t('closedHint')}</p>
+        <Button variant="primary" size="sm" disabled={!status?.open || !status.baseUrl} onClick={onOpenVisitor}>{t('openVisitor')}</Button>
+      </div>
+    </section>
+    <section className={styles.overview} aria-label={t('contentOverview')}>
+      {sections.map((section, index) => h('div', { key: section.key, className: styles.stat },
+        h('span', null, section.label), h('strong', null, String(counts[index] ?? 0).padStart(2, '0'))))}
+    </section>
+    <div className={styles.worldGrid}>
+      {sections.map(section => h('section', { key: section.key, className: styles.worldCard },
+        h('div', { className: styles.cardHead },
+          h('div', null, h('h2', null, section.label)),
+          h(Tag, { tone: 'neutral' }, String(section.count))),
+        section.key === 'blog' && (home.contents.length
+          ? <div className={styles.contentList}>{home.contents.map(item =>
+            <article className={styles.contentItem} key={item.id}>
+              <strong>{item.title}</strong>
+              {item.body && <p>{item.body}</p>}
+            </article>)}</div>
+          : <Empty>{section.empty}</Empty>),
+        section.key === 'gallery' && (home.gallery.length
+          ? <div className={styles.mediaGrid}>{home.gallery.map(item =>
+            <article className={styles.mediaItem} key={item.id}>
+              <span className={styles.mediaCover} data-kind={item.kind} aria-hidden="true" />
+              <strong>{item.title}</strong>
+              <p>{item.kind === 'video' ? t('video') : t('galleryItem')}</p>
+            </article>)}</div>
+          : <Empty>{section.empty}</Empty>),
+        section.key === 'assets' && (home.files.length
+          ? <div className={styles.contentList}>{home.files.map(file =>
+            <article className={styles.contentItem} key={file.id}>
+              <strong>{file.mime}</strong><p>{formatBytes(file.size, t('zeroBytes'))}</p>
+            </article>)}</div>
+          : <Empty>{section.empty}</Empty>),
+        section.key === 'channels' && (home.channels.length
+          ? <div className={styles.channelList}>{home.channels.map(channel =>
+            <article key={channel.id}><span className={styles.channelMark}>{channel.name.slice(0, 1).toUpperCase()}</span><strong>{channel.name}</strong><p>{channel.custom ? t('customChannel') : t('channel')}</p></article>)}</div>
+          : <Empty>{section.empty}</Empty>),
+        section.key === 'live' && <div className={styles.liveState}>
+          <span className={styles.liveDot} data-active={home.live.active ? 'true' : 'false'} />
+          <div><p>{section.empty}</p><p className={styles.hint}>{t('readOnly')}</p></div>
+        </div>,
+        section.key === 'chat' && (home.chats.length
+          ? <div className={styles.contentList}>{home.chats.map(thread =>
+            <article className={styles.contentItem} key={thread.id}>
+              <strong>{thread.kind === 'group' ? t('groupChat') : t('directChat')}</strong>
+              <p>{`${thread.message_count} ${t('messages')}`}</p>
+            </article>)}</div>
+          : <Empty>{section.empty}</Empty>)))}
+    </div>
+  </div>
+}
+
+function LivePanel({ t, onChanged }: { t: Translator; onChanged: () => Promise<void> }) {
+  const [title, setTitle] = useState('')
+  const [active, setActive] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [state, setState] = useState('')
+  const video = useRef<HTMLVideoElement>(null)
+  const stream = useRef<MediaStream | null>(null)
+  const peers = useRef(new Map<string, RTCPeerConnection>())
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null)
+  const access = useRef<{ token: string; port: number } | null>(null)
+  const session = useRef('')
+  const pendingIce = useRef(new Map<string, RTCIceCandidateInit[]>())
+  const polling = useRef(false)
+
+  const release = useCallback(() => {
+    if (timer.current) clearInterval(timer.current)
+    timer.current = null
+    stream.current?.getTracks().forEach((track) => { track.stop() })
+    stream.current = null
+    for (const connection of peers.current.values()) connection.close()
+    peers.current.clear()
+    pendingIce.current.clear()
+    if (video.current) video.current.srcObject = null
+    setActive(false)
+  }, [])
+
+  useEffect(() => () => {
+    if (timer.current) clearInterval(timer.current)
+    stream.current?.getTracks().forEach((track) => { track.stop() })
+    for (const connection of peers.current.values()) connection.close()
+    const id = session.current
+    if (id) void request('small-world:live-stop', { sessionId: id }).catch(() => {})
+  }, [])
+
+  const stop = useCallback(async () => {
+    const id = session.current
+    release()
+    setBusy(true)
+    try { if (id) await request('small-world:live-stop', { sessionId: id }) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
+    finally { session.current = ''; setBusy(false); await onChanged() }
+  }, [onChanged, release])
+
+  const start = useCallback(async () => {
+    setError(''); setBusy(true)
+    let captured: MediaStream | null = null
+    try {
+      const media = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 25 } },
+      })
+      captured = media
+      stream.current = media
+      if (video.current) video.current.srcObject = media
+      const started = await request('small-world:live-start', { title })
+      session.current = (started.result as LiveInfo | undefined)?.sessionId || ''
+      const accessResult = await request('small-world:live-access')
+      access.current = (accessResult.result as { token: string; port: number } | undefined) || null
+      const credentials = access.current
+      if (!credentials || !session.current) throw new Error('直播控制连接失败')
+      const send = async (peerId: string, kind: string, payload: Record<string, unknown> = {}) => {
+        const response = await fetch(`http://127.0.0.1:${credentials.port}/api/control/live/signal`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-awbot-session-token': credentials.token },
+          body: JSON.stringify({ sessionId: session.current, peerId, kind, ...payload }),
+        })
+        if (!response.ok) throw new Error('直播信令发送失败')
+      }
+      setActive(true)
+      setState(t('liveConnecting'))
+      timer.current = setInterval(async () => {
+        if (polling.current || !session.current || !access.current) return
+        polling.current = true
+        try {
+          const current = access.current
+          const response = await fetch(
+            `http://127.0.0.1:${current.port}/api/control/live/signals?sessionId=${encodeURIComponent(session.current)}`,
+            { headers: { 'x-awbot-session-token': current.token }, cache: 'no-store' },
+          )
+          if (!response.ok) throw new Error('直播连接已中断')
+          const data = await response.json() as {
+            messages: Array<{
+              sender: string
+              kind: string
+              description?: RTCSessionDescriptionInit
+              candidate?: RTCIceCandidateInit
+            }>
+          }
+          for (const message of data.messages) {
+            let pc = peers.current.get(message.sender)
+            if (message.kind === 'offer' && message.description) {
+              if (!pc) {
+                pc = new RTCPeerConnection({ iceServers: [] })
+                peers.current.set(message.sender, pc)
+                pendingIce.current.set(message.sender, [])
+                for (const track of media.getTracks()) pc.addTrack(track, media)
+                pc.onicecandidate = ({ candidate }) => {
+                  if (candidate) void send(message.sender, 'ice', { candidate }).catch(() => {})
+                }
+                pc.onconnectionstatechange = () => {
+                  if (pc?.connectionState === 'connected') setState(t('liveConnected'))
+                  if (pc?.connectionState === 'failed') { pc.close(); peers.current.delete(message.sender); pendingIce.current.delete(message.sender) }
+                }
+              }
+              await pc.setRemoteDescription(message.description)
+              for (const candidate of pendingIce.current.get(message.sender)?.splice(0) || []) await pc.addIceCandidate(candidate)
+              await pc.setLocalDescription(await pc.createAnswer())
+              await send(message.sender, 'answer', { description: pc.localDescription })
+            } else if (message.kind === 'ice' && message.candidate && pc) {
+              if (pc.remoteDescription) await pc.addIceCandidate(message.candidate)
+              else pendingIce.current.get(message.sender)?.push(message.candidate)
+            } else if (message.kind === 'leave' && pc) {
+              pc.close(); peers.current.delete(message.sender); pendingIce.current.delete(message.sender)
+            }
+          }
+        } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
+        finally { polling.current = false }
+      }, 1200)
+    } catch (cause) {
+      const id = session.current
+      if (id) void request('small-world:live-stop', { sessionId: id }).catch(() => {})
+      session.current = ''
+      captured?.getTracks().forEach((track) => { track.stop() })
+      release()
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }, [title, release, t])
+
+  return h('section', { className: styles.card },
+    h('div', { className: styles.cardHead }, h('div', null, h('h2', null, t('live')), h('p', null, t('liveHint'))),
+      h('button', { type: 'button', className: styles.readMore, onClick: active ? stop : start, disabled: busy }, busy ? t('loading') : active ? t('stopLive') : t('startLive'))),
+    h('div', { className: styles.liveStudio },
+      h('video', { ref: video, muted: true, autoPlay: true, playsInline: true, 'aria-label': t('livePreview') }),
+      h('div', { className: styles.form },
+        h(Field, { label: t('liveTitle'), children: h(Input, { value: title, onChange: (event: ChangeEvent<HTMLInputElement>) => { setTitle(event.target.value) }, disabled: active, placeholder: t('liveTitlePlaceholder') }) }),
+        h('p', { className: styles.hint }, t('p2pHint')),
+        state && h('p', { className: styles.hint, role: 'status' }, state),
+        error && h('p', { className: styles.error, role: 'alert' }, error))),
+  )
+}
+
+type MailAccount = {
+  id: string
+  name: string
+  email: string
+  protocol: string
+  enabled: boolean
+  status: string
+  imapHost: string | null
+  imapPort: number | null
+  smtpHost: string | null
+  smtpPort: number | null
+  encryption: string
+  lastErrorCode: string | null
+  processed24h?: number
+}
+type MailRecord = {
+  id: string
+  subject: string
+  fromAddress: string
+  action: string
+  status: string
+  summary?: string | null
+  errorCode?: string | null
+  receivedAt: string
+}
+type MailDraft = { id: string; subject: string; body: string; toAddress: string; status: string }
+type MailAutomation = { id: string; autoRead: boolean; unreadOnly: boolean; actions: string[]; intervalMinutes: number }
+type MailPage = { list: MailRecord[]; total: number; page: number; pageSize: number; hasMore: boolean }
+type MailBinding = { id: string; twinId: string; twin?: { name: string } | null }
+
+function MailboxPanel({ t }: { t: Translator }) {
+  const [accounts, setAccounts] = useState<MailAccount[]>([])
+  const [selected, setSelected] = useState('')
+  const [records, setRecords] = useState<MailPage>({ list: [], total: 0, page: 1, pageSize: 10, hasMore: false })
+  const [drafts, setDrafts] = useState<MailDraft[]>([])
+  const [bindings, setBindings] = useState<MailBinding[]>([])
+  const [automation, setAutomation] = useState<MailAutomation | null>(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [form, setForm] = useState<Record<string, string>>({ name: '', email: '', secret: '', imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465', encryption: 'SSL', protocol: 'IMAP' })
+  const [draftEdit, setDraftEdit] = useState<MailDraft | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const mail = useCallback(async (mailAction: string, input: Record<string, unknown> = {}) => {
+    const data = await request('small-world:mailbox', { mailAction, ...input })
+    return data.result
+  }, [])
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('')
+    try {
+      const rows = await mail('accounts') as MailAccount[]
+      setAccounts(rows)
+      const id = rows.some(row => row.id === selected) ? selected : rows[0]?.id || ''
+      setSelected(id)
+      if (id) {
+        const [recordPage, draftRows, bindingRows, automationRows] = await Promise.all([
+          mail('records', { accountId: id, page: '1', pageSize: '10' }) as Promise<MailPage>,
+          mail('drafts', { accountId: id }) as Promise<MailDraft[]>,
+          mail('bindings', { id }) as Promise<MailBinding[]>,
+          mail('automation', { id }) as Promise<MailAutomation[]>,
+        ])
+        setRecords(recordPage); setDrafts(draftRows); setBindings(bindingRows); setAutomation(automationRows[0] || null)
+      } else {
+        setRecords({ list: [], total: 0, page: 1, pageSize: 10, hasMore: false }); setDrafts([]); setBindings([]); setAutomation(null)
+      }
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
+    finally { setLoading(false) }
+  }, [mail, selected])
+
+  useEffect(() => { void load() }, [load])
+
+  const run = async (action: () => Promise<unknown>) => {
+    setBusy(true); setError(''); setNotice('')
+    try { await action(); setNotice(t('mailSuccess')); await load() }
+    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
+    finally { setBusy(false) }
+  }
+
+  const set = (key: string, value: string) => { setForm(current => ({ ...current, [key]: value })) }
+  const account = accounts.find(row => row.id === selected)
+
+  const accountList = accounts.map(row => h('button', {
+    key: row.id,
+    type: 'button',
+    className: styles.mailAccount,
+    'aria-pressed': row.id === selected,
+    onClick: () => { setSelected(row.id) },
+  }, h('strong', null, row.name), h('span', null, row.email), h('span', null, `${row.status} · ${row.processed24h || 0} / 24h`)))
+
+  const draftList = drafts.map(draft => h('article', { key: draft.id, className: styles.contentItem },
+    h('strong', null, draft.subject || t('mailNoSubject')),
+    h('p', null, `${draft.toAddress} · ${draft.status}`),
+    h('p', null, draft.body),
+    draft.status === 'DRAFT' && h('div', { className: styles.actions },
+      h(Button, { size: 'sm', onClick: () => { setDraftEdit(draft) } }, t('edit')),
+      h(Button, { size: 'sm', variant: 'primary', disabled: busy, onClick: () => void run(() => mail('send-draft', { id: draft.id })) }, t('send')),
+      h(Button, { size: 'sm', disabled: busy, onClick: () => void run(() => mail('delete-draft', { id: draft.id })) }, t('delete')))))
+
+  let content: ReactNode = h(Empty, null, t('mailNoAccounts'))
+  if (loading) content = h('div', { className: styles.loading }, t('loading'))
+  else if (accounts.length && account) {
+    content = h('div', { className: styles.mailLayout },
+      h('aside', { className: styles.mailAccounts, 'aria-label': t('mailAccounts') }, accountList),
+      h('div', { className: styles.mailDetail },
+        h('div', { className: styles.cardHead }, h('div', null, h('h3', null, account.name), h('p', null, account.email)),
+          h('div', { className: styles.actions },
+            h(Button, { size: 'sm', disabled: busy, onClick: () => void run(() => mail('test-account', { id: account.id })) }, t('testMail')),
+            h(Button, { size: 'sm', variant: 'primary', disabled: busy, onClick: () => void run(() => mail('sync', { id: account.id })) }, t('syncMail')))),
+        account.lastErrorCode && h('p', { className: styles.error }, account.lastErrorCode),
+        h('div', { className: styles.mailSection },
+          h('div', { className: styles.cardHead }, h('h3', null, t('mailAutomation')),
+            h(Button, { size: 'sm', disabled: busy, onClick: () => void run(async () => {
+              const next = automation ? { ...automation, id: account.id, autoRead: !automation.autoRead } : { autoRead: true, unreadOnly: true, actions: ['DRAFT', 'SUMMARY'], intervalMinutes: 15 }
+              await mail('save-automation', { id: account.id, ...next })
+            }) }, automation?.autoRead ? t('mailAutoOn') : t('mailAutoOff'))),
+          h('p', { className: styles.hint }, t('mailAutoHint')),
+          automation && h('div', { className: styles.actions },
+            h('label', null, h('input', { type: 'checkbox', checked: automation.unreadOnly, onChange: (event: ChangeEvent<HTMLInputElement>) => void run(() => mail('save-automation', { ...automation, id: account.id, unreadOnly: event.target.checked })) }), ` ${t('unreadOnly')}`),
+            h('label', null, h('input', { type: 'checkbox', checked: automation.actions.includes('SUMMARY'), onChange: (event: ChangeEvent<HTMLInputElement>) => void run(() => mail('save-automation', { ...automation, id: account.id, actions: event.target.checked ? ['DRAFT', 'SUMMARY'] : ['DRAFT'] })) }), ` ${t('mailSummary')}`),
+            h('label', null, h('input', { type: 'checkbox', checked: automation.actions.includes('DRAFT'), onChange: (event: ChangeEvent<HTMLInputElement>) => void run(() => mail('save-automation', { ...automation, id: account.id, actions: event.target.checked ? ['DRAFT', 'SUMMARY'] : ['SUMMARY'] })) }), ` ${t('mailDraft')}`))),
+        h('div', { className: styles.mailSection },
+          h('h3', null, t('mailAiBinding')), h('p', { className: styles.hint }, t('mailBindingHint')),
+          bindings.length ? bindings.map(binding => h('p', { key: binding.id }, binding.twin?.name || binding.twinId)) : h('p', { className: styles.hint }, t('mailNoBinding')),
+          h('div', { className: styles.actions }, h(Input, { 'aria-label': t('twinId'), placeholder: t('twinId'), onBlur: (event: FocusEvent<HTMLInputElement>) => { const twinId = event.target.value.trim(); if (twinId) void run(() => mail('save-binding', { id: account.id, twinId })) } }))),
+        h('div', { className: styles.mailSection },
+          h('div', { className: styles.cardHead }, h('h3', null, `${t('mailRecords')} · ${records.total}`)),
+          records.list.length ? records.list.map(record => h('article', { key: record.id, className: styles.contentItem },
+            h('strong', null, record.subject || t('mailNoSubject')), h('p', null, `${record.fromAddress} · ${record.action} · ${record.status}`),
+            record.summary && h('p', null, record.summary), record.errorCode && h('p', null, record.errorCode))) : h(Empty, null, t('mailNoRecords'))),
+        h('div', { className: styles.mailSection },
+          h('h3', null, `${t('mailDrafts')} · ${drafts.length}`),
+          draftList.length ? draftList : h(Empty, null, t('mailNoDrafts')))))
+  }
+
+  return h('section', { className: styles.mailbox },
+    h('div', { className: styles.cardHead }, h('div', null, h('h2', null, t('mailbox')), h('p', null, t('mailboxHint'))),
+      h('div', { className: styles.actions },
+        h(Button, { size: 'sm', onClick: () => void run(load), disabled: busy || loading }, t('refresh')),
+        h(Button, { size: 'sm', variant: 'primary', onClick: () => { setShowCreate(value => !value) } }, showCreate ? t('cancel') : t('addMailAccount')))),
+    error && h('p', { className: styles.error, role: 'alert' }, error),
+    notice && h('p', { className: styles.hint, role: 'status' }, notice),
+    showCreate && h('form', { className: styles.card, onSubmit: (event: FormEvent) => { event.preventDefault(); void run(async () => { await mail('create-account', form); setShowCreate(false); setForm({ name: '', email: '', secret: '', imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465', encryption: 'SSL', protocol: 'IMAP' }) }) } },
+      h('div', { className: styles.mailForm },
+        ...([['name', 'mailName'], ['email', 'mailEmail'], ['secret', 'mailSecret'], ['imapHost', 'imapHost'], ['imapPort', 'imapPort'], ['smtpHost', 'smtpHost'], ['smtpPort', 'smtpPort']] as const).map(([key, label]) =>
+          h(Field, { key, label: t(label as Parameters<Translator>[0]), children: h(Input, { type: key === 'secret' ? 'password' : key.endsWith('Port') ? 'number' : 'text', value: form[key], onChange: (event: ChangeEvent<HTMLInputElement>) => { set(key, event.target.value) }, required: ['name', 'email', 'secret'].includes(key) }) })),
+        h(Field, { label: t('protocol'), children: h('select', { value: form.protocol, onChange: (event: ChangeEvent<HTMLSelectElement>) => { set('protocol', event.target.value) } }, h('option', { value: 'IMAP' }, 'IMAP')) }),
+        h(Field, { label: t('encryption'), children: h('select', { value: form.encryption, onChange: (event: ChangeEvent<HTMLSelectElement>) => { set('encryption', event.target.value) } }, ['SSL', 'STARTTLS'].map(value => h('option', { key: value, value }, value))) })),
+      h(Button, { type: 'submit', disabled: busy }, t('saveMailAccount'))),
+    content,
+    draftEdit && h('div', { className: styles.card },
+      h('h3', null, t('editDraft')),
+      h(Field, { label: t('subject'), children: h(Input, { value: draftEdit.subject, onChange: (event: ChangeEvent<HTMLInputElement>) => { setDraftEdit({ ...draftEdit, subject: event.target.value }) } }) }),
+      h(Field, { label: t('body'), children: h('textarea', { className: styles.mailEditor, value: draftEdit.body, onChange: (event: ChangeEvent<HTMLTextAreaElement>) => { setDraftEdit({ ...draftEdit, body: event.target.value }) } }) }),
+      h('div', { className: styles.actions },
+        h(Button, { disabled: busy, onClick: () => void run(async () => {
+          await mail('update-draft', { id: draftEdit.id, subject: draftEdit.subject, body: draftEdit.body })
+          setDraftEdit(null)
+        }) }, t('save')),
+        h(Button, { onClick: () => { setDraftEdit(null) } }, t('cancel')))))
+}
+
+function themeName(theme: ThemePackage, english: boolean): string {
+  return english ? theme.name.en : theme.name.zh
+}
+
+function ThemeCard({ theme, active, busy, english, t, onApply }: {
+  theme: ThemePackage
+  active: boolean
+  busy: boolean
+  english: boolean
+  t: Translator
+  onApply: () => void
+}) {
+  const palette = theme.modes.light
+  const preview = {
+    '--preview-background': palette.background,
+    '--preview-surface': palette.surface,
+    '--preview-muted': palette.mutedSurface,
+    '--preview-foreground': palette.foreground,
+    '--preview-border': palette.border,
+    '--preview-primary': palette.primary,
+    '--preview-soft': palette.primarySoft,
+  } as CSSProperties
+  return h('button', {
+    type: 'button',
+    className: styles.themeCard,
+    'aria-pressed': active,
+    'aria-label': `${t('applyTheme')}: ${themeName(theme, english)}`,
+    disabled: busy,
+    onClick: onApply,
+  },
+  h('span', { className: styles.themePreview, style: preview, 'aria-hidden': true },
+    h('span', { className: styles.previewSidebar }),
+    h('span', { className: styles.previewBody },
+      h('span', { className: styles.previewTitle }),
+      h('span', { className: styles.previewLine }),
+      h('span', { className: styles.previewCards },
+        h('span', null, h('span', { className: styles.previewDot }), h('span', { className: styles.previewLine })),
+        h('span', null, h('span', { className: styles.previewDot }), h('span', { className: styles.previewLine }))),
+      h('span', { className: styles.previewButton }))),
+  h('span', { className: styles.themeCardTitle },
+    h('strong', null, themeName(theme, english)),
+    active && h('span', { className: styles.themeCurrent }, t('currentTheme'))),
+  h('span', { className: styles.themeDescription }, english ? theme.description.en : theme.description.zh),
+  h('span', { className: styles.themeMeta }, `${t('themeAuthor')} · ${theme.author}`))
+}
+
+function SmallWorld(props: PropsLocale<typeof NS>) {
+  const { t } = props
+  const [tab, setTab] = useState<'social' | 'world' | 'mailbox' | 'live' | 'manage' | 'appearance'>('social')
+  const [status, setStatus] = useState<Status>()
+  const [home, setHome] = useState<Home>()
+  const [appearance, setAppearance] = useState<ThemeState>()
+  const [themeNotice, setThemeNotice] = useState('')
+  const dark = useDarkMode()
+  const english = typeof document !== 'undefined' && document.documentElement.lang.toLowerCase().startsWith('en')
+  const [result, setResult] = useState<unknown>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [code, setCode] = useState('')
+  const [name, setName] = useState('AWBotDSH')
+  const [backupPath, setBackupPath] = useState('')
+  const [backupPassword, setBackupPassword] = useState('')
+  const [restorePassword, setRestorePassword] = useState('')
+  const [restorePath, setRestorePath] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [exportPath, setExportPath] = useState('')
+
+  const loadStatus = async () => {
+    const data = await request()
+    setStatus(data.status)
+  }
+
+  const loadHome = async () => {
+    const data = await request('small-world:home')
+    setHome(data.result as Home)
+  }
+
+  const loadThemes = async () => {
+    const data = await request('small-world:themes')
+    setAppearance(data.result as ThemeState)
+  }
+
+  const refresh = useCallback(async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await Promise.all([loadStatus(), loadHome(), loadThemes()])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }, [])
+
+  useEffect(() => { void refresh() }, [refresh])
+
+  const runTheme = async (action: string, input: Record<string, unknown> = {}) => {
+    setBusy(true)
+    setError('')
+    setThemeNotice('')
+    try {
+      const data = await request(action, input)
+      setAppearance(data.result as ThemeState)
+      setThemeNotice(t('themeApplied'))
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }
+
+  const downloadTemplate = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const data = await request('small-world:theme-template')
+      const blob = new Blob([`${JSON.stringify(data.result, null, 2)}\n`], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'small-world-theme-template.json'
+      document.body.append(link)
+      link.click()
+      link.remove()
+      setTimeout(() => { URL.revokeObjectURL(url) }, 10000)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }
+
+  const uploadTheme = async (file: File | undefined) => {
+    if (!file) return
+    if (file.size > 65536) {
+      setError(t('themeTooLarge'))
+      return
+    }
+    try {
+      await runTheme('small-world:theme-import', { content: await file.text() })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  const run = async (action: string, input: Record<string, unknown> = {}) => {
+    setBusy(true)
+    setError('')
+    try {
+      const data = await request(action, input)
+      setResult(data.result)
+      await Promise.all([loadStatus(), loadHome()])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }
+
+  const action = (label: string, id: string, variant: 'primary' | 'outline' | 'ghost' = 'outline') =>
+    h(Button, { variant, size: 'sm', disabled: busy, onClick: () => void run(id) }, label)
+
+  const openVisitor = () => {
+    if (!status?.open || !status.baseUrl) return
+    try {
+      const url = new URL(status.baseUrl)
+      if (url.protocol !== 'http:') throw new Error('invalid visitor URL')
+      window.open(url.href, '_blank', 'noopener,noreferrer')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  return <div className={styles.page} style={themeStyle(appearance?.theme, dark)} aria-busy={busy}>
+    <header className={styles.header}>
+      <div className={styles.heading}>
+        <span className={styles.mark}><Icon size={24} /></span>
+        <div><h1>{t('title')}</h1><p>{t('subtitle')}</p></div>
+      </div>
+      <div className={styles.actions}>
+        {status && <Tag tone={status.open ? 'success' : 'neutral'}>{status.open ? t('opened') : t('closed')}</Tag>}
+        <Button size="sm" disabled={busy} onClick={() => void refresh()}>{t('refresh')}</Button>
+        {status?.open
+          ? h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => void run('small-world:close') }, t('close'))
+          : h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void run('small-world:open') }, t('open'))}
+      </div>
+    </header>
+    {busy && <div className={styles.progress} role="status"><IconLoadingOutlineMedium size={14} />{t('loading')}</div>}
+    {error && <div className={styles.error} role="alert">{`${t('failed')}：${error}`}</div>}
+    {!status && !busy && !error && <div className={styles.loading} role="status"><IconLoadingOutlineMedium size={18} />{t('loading')}</div>}
+    <div className={styles.warning} role="note">{t('warningShort')}</div>
+    <div className={styles.tabs}>
+      <SegmentedControl
+        id="small-world-tab"
+        value={tab}
+        label={t('title')}
+        options={[
+          { value: 'social', label: t('socialTitle') },
+          { value: 'world', label: t('world') },
+          { value: 'mailbox', label: t('mailbox') },
+          { value: 'live', label: t('live') },
+          { value: 'appearance', label: t('appearance') },
+          { value: 'manage', label: t('manage') },
+        ]}
+        onChange={setTab}
+      />
+    </div>
+    {tab === 'social'
+      ? <section role="tabpanel" id="small-world-tab-social-panel" aria-labelledby="small-world-tab-social" aria-busy={busy}><SocialPanel request={request} t={t} onNavigate={setTab} /></section>
+      : tab === 'world'
+        ? <div role="tabpanel" id="small-world-tab-world-panel" aria-labelledby="small-world-tab-world" aria-busy={busy}>
+          {home
+            ? h(WorldView, { home, status, t, onOpenVisitor: openVisitor })
+            : <div className={styles.loading}><IconLoadingOutlineMedium size={18} />{t('loadingHome')}</div>}
+        </div>
+        : tab === 'mailbox'
+          ? <section role="tabpanel" id="small-world-tab-mailbox-panel" aria-labelledby="small-world-tab-mailbox" aria-busy={busy}><MailboxPanel t={t} /></section>
+          : tab === 'live'
+            ? <section role="tabpanel" id="small-world-tab-live-panel" aria-labelledby="small-world-tab-live" aria-busy={busy}><LivePanel t={t} onChanged={async () => { await Promise.all([loadStatus(), loadHome()]) }} /></section>
+            : tab === 'appearance'
+              ? <section role="tabpanel" id="small-world-tab-appearance-panel" aria-labelledby="small-world-tab-appearance" aria-busy={busy} className={styles.appearance}>
+                <div className={styles.card}>
+                  <div className={styles.cardHead}><h2>{t('presetThemes')}</h2>{appearance && <Tag tone="neutral">{themeName(appearance.theme, english)}</Tag>}</div>
+                  <p className={styles.hint}>{t('appearanceHint')}</p>
+                  {themeNotice && <p className={styles.themeNotice} role="status">{themeNotice}</p>}
+                  {appearance
+                    ? <div className={styles.themeGrid}>{appearance.themes.map(theme => h(ThemeCard, {
+                      key: theme.id,
+                      theme,
+                      active: appearance.activeId === theme.id,
+                      busy,
+                      english,
+                      t,
+                      onApply: () => void runTheme('small-world:theme-set', { id: theme.id }),
+                    }))}</div>
+                    : <div className={styles.loading}><IconLoadingOutlineMedium size={18} />{t('loading')}</div>}
+                </div>
+                <div className={styles.card}>
+                  <h2>{t('uploadTheme')}</h2>
+                  <p className={styles.hint}>{t('themeUploadHint')}</p>
+                  <div className={styles.themeUpload}>
+                    <Field label={t('uploadTheme')}>
+                      <input
+                        id="small-world-theme-file"
+                        className={styles.fileInput}
+                        type="file"
+                        accept=".json,application/json"
+                        disabled={busy}
+                        onChange={(event) => {
+                          const input = event.currentTarget
+                          const file = input.files?.[0]
+                          void uploadTheme(file).finally(() => { input.value = '' })
+                        }}
+                      />
+                    </Field>
+                    <div className={styles.actions}>
+                      <Button variant="outline" size="sm" disabled={busy} onClick={() => void downloadTemplate()}>{t('downloadTemplate')}</Button>
+                      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void runTheme('small-world:theme-set', { id: 'indigo' })}>{t('resetTheme')}</Button>
+                    </div>
+                  </div>
+                  <p className={styles.hint}>{t('templateHint')}</p>
+                </div>
+              </section>
+              : <main className={styles.grid} role="tabpanel" id="small-world-tab-manage-panel" aria-labelledby="small-world-tab-manage" aria-busy={busy}>
+                <section className={styles.card}>
+                  <div className={styles.cardHead}>
+                    <h2>{t('status')}</h2>
+                    {status && <Tag tone={status.open ? 'success' : 'neutral'}>{status.open ? t('opened') : t('closed')}</Tag>}
+                  </div>
+                  <dl className={styles.facts}>
+                    <div><dt>{t('paired')}</dt><dd>{status?.paired ? t('paired') : t('unpaired')}</dd></div>
+                    <div><dt>{t('address')}</dt><dd className={styles.wrap}>{status?.baseUrl || '—'}</dd></div>
+                    <div><dt>{t('dataDir')}</dt><dd className={styles.wrap}>{status?.dataDir || '—'}</dd></div>
+                    {status?.lastError && <div><dt>{t('failed')}</dt><dd>{status.lastError}</dd></div>}
+                  </dl>
+                  <div className={styles.actions}>
+                    {action(t('diagnose'), 'small-world:ipv6')}
+                    {action(t('open'), 'small-world:open', 'primary')}
+                    {action(t('close'), 'small-world:close')}
+                  </div>
+                </section>
+                <section className={styles.card}>
+                  <h2>{t('capabilities')}</h2>
+                  <div className={styles.capabilities}>
+                    <div><span>{t('camera')}</span><Tag tone={status?.capabilities?.media ? 'success' : 'neutral'}>{status?.capabilities?.media ? t('supported') : t('unsupported')}</Tag></div>
+                    <div><span>{t('repair')}</span><Tag tone={status?.capabilities?.structuredRepair ? 'success' : 'neutral'}>{status?.capabilities?.structuredRepair ? t('supported') : t('unsupported')}</Tag></div>
+                  </div>
+                  <p className={styles.hint}>{t('pairHint')}</p>
+                  <div className={styles.form}>
+                    <Field label={t('code')}><Input value={code} inputMode="numeric" maxLength={6} placeholder="000000" onChange={(event) => { setCode(event.target.value) }} /></Field>
+                    <Field label={t('name')}><Input value={name} maxLength={80} onChange={(event) => { setName(event.target.value) }} /></Field>
+                    <Button variant="primary" size="sm" disabled={busy || !/^\d{6}$/.test(code)} onClick={() => void run('small-world:pair', { code, name })}>{t('submitPair')}</Button>
+                  </div>
+                  <div className={styles.formRow}>
+                    <Field label={t('visibilityLabel')}>
+                      <div className={styles.visibility}>
+                        {VISIBILITY.map(([value, label]) => h(Button, {
+                          key: value,
+                          variant: home?.visibility === value ? 'primary' : 'outline',
+                          size: 'sm',
+                          'aria-pressed': home?.visibility === value,
+                          disabled: busy,
+                          onClick: () => void run('small-world:visibility', { visibility: value }),
+                        }, t(label)))}
+                      </div>
+                    </Field>
+                  </div>
+                </section>
+                <section className={styles.card}>
+                  <h2>{t('backup')}</h2><p className={styles.hint}>{t('backupHint')}</p>
+                  <div className={styles.form}>
+                    <Field label={t('destination')}><Input value={backupPath} onChange={(event) => { setBackupPath(event.target.value) }} placeholder={t('backupPlaceholder')} /></Field>
+                    <Field label={t('backupPassword')}><Input type="password" value={backupPassword} autoComplete="new-password" onChange={(event) => { setBackupPassword(event.target.value) }} /></Field>
+                    <Button variant="primary" size="sm" disabled={busy || !backupPath || backupPassword.length < 10} onClick={() => void run('small-world:backup', { destination: backupPath, password: backupPassword })}>{t('createBackup')}</Button>
+                  </div>
+                </section>
+                <section className={styles.card}>
+                  <h2>{t('restore')}</h2><p className={styles.hint}>{t('restoreHint')}</p>
+                  <div className={styles.form}>
+                    <Field label={t('filename')}><Input value={restorePath} onChange={(event) => { setRestorePath(event.target.value) }} /></Field>
+                    <Field label={t('restorePassword')}><Input type="password" value={restorePassword} autoComplete="current-password" onChange={(event) => { setRestorePassword(event.target.value) }} /></Field>
+                    <Field label={t('confirmation')}><Input value={confirmation} onChange={(event) => { setConfirmation(event.target.value) }} placeholder={t('restorePlaceholder')} /></Field>
+                    <div className={styles.actions}>
+                      <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10} onClick={() => void run('small-world:restore-inspect', { filename: restorePath, password: restorePassword })}>{t('inspectRestore')}</Button>
+                      <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10 || !confirmation} onClick={() => void run('small-world:restore', { filename: restorePath, password: restorePassword, confirmation })}>{t('restore')}</Button>
+                    </div>
+                  </div>
+                </section>
+                <section className={styles.card}>
+                  <h2>{t('source')}</h2>
+                  <div className={styles.form}>
+                    <Field label={t('exportPath')}><Input value={exportPath} onChange={(event) => { setExportPath(event.target.value) }} /></Field>
+                    <div className={styles.actions}>
+                      {action(t('sourceState'), 'small-world:source-state')}
+                      <Button variant="outline" size="sm" disabled={busy || !exportPath} onClick={() => void run('small-world:source-export', { destination: exportPath })}>{t('exportSource')}</Button>
+                    </div>
+                  </div>
+                </section>
+              </main>}
+    <Result value={result} title={t('resultTitle')} empty={t('empty')} />
+  </div>
+}
+
+export const inject = ['slots', 'locale']
+
+export function apply(ctx: Context): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'small-world: dictionaries')
+  const t = ctx.locale.bind(NS)
+  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'small-world', locale: NS }, SmallWorld))
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'small-world', order: 43, locale: NS, label: () => t('title') }, Icon))
+}

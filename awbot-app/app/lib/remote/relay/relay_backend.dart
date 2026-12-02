@@ -133,6 +133,9 @@ abstract class RelayBackend {
   /// Email + password: self-hosted servers (and invited accounts).
   Future<RelayUser> loginWithPassword(String email, String password);
 
+  /// URL + 平台绑定码一次完成账号与设备授权。
+  Future<RelayUser> claimBinding(String code);
+
   Future<void> logout();
 
   /// Hosts on the account with live presence. [refresh] bypasses caches.
@@ -192,6 +195,9 @@ class UnavailableRelayBackend implements RelayBackend {
 
   @override
   Future<RelayUser> loginWithPassword(String email, String password) => Future.error(_error);
+
+  @override
+  Future<RelayUser> claimBinding(String code) => Future.error(_error);
 
   @override
   Future<void> logout() async {}

@@ -1,6 +1,6 @@
 /**
- * AWBotDSH 平台账号（Client 半）：设置 → 设备绑定。
- * 登录 → 申请 6 位连接码 → 平台网页认领 → 轮询取主机令牌。
+ * AWBotDSH 平台绑定（Client 半）：设置 → 设备绑定。
+ * 一次输入「服务器地址 + 绑定码」，同时完成平台账号、Remote Host/Client 与手机任务通道。
  */
 import { createElement as h, useEffect, useState } from 'react'
 import { IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -25,29 +25,18 @@ async function api(action: string, payload: Record<string, unknown> = {}): Promi
 function Panel(): ReturnType<typeof h> {
   const [status, setStatus] = useState<any>(null)
   const [baseUrl, setBaseUrl] = useState('')
+  const [code, setCode] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [code, setCode] = useState('')
+  const [advanced, setAdvanced] = useState(false)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
-  const [qr, setQr] = useState('')
-  const [phones, setPhones] = useState<any[]>([])
-  const [texts, setTexts] = useState<Record<string, string>>({})
 
   const load = async (): Promise<void> => {
     try {
       const data = await api('status')
       setStatus(data)
-      setBaseUrl(data.baseUrl || '')
-      setUsername(data.username || '')
-    } catch (error: any) {
-      setMessage(error.message)
-    }
-  }
-  const loadPhones = async (): Promise<void> => {
-    try {
-      const data = await api('phones')
-      setPhones(Array.isArray(data.items) ? data.items : [])
+      if (!baseUrl) setBaseUrl(data.baseUrl || '')
     } catch (error: any) {
       setMessage(error.message)
     }
@@ -55,9 +44,6 @@ function Panel(): ReturnType<typeof h> {
   useEffect(() => {
     void load()
   }, [])
-  useEffect(() => {
-    if (status?.paired) void loadPhones()
-  }, [status?.paired])
 
   const run = async (action: string, payload: Record<string, unknown>, ok: (data: any) => string): Promise<void> => {
     setBusy(action)
@@ -65,8 +51,7 @@ function Panel(): ReturnType<typeof h> {
     try {
       const data = await api(action, payload)
       setMessage(ok(data))
-      if (action === 'qr') setQr(data.image || '')
-      if (action !== 'pair') await load()
+      await load()
     } catch (error: any) {
       setMessage(error.message)
     } finally {
@@ -89,6 +74,9 @@ function Panel(): ReturnType<typeof h> {
     ...button, background: 'var(--dsw-alias-button-primary-fill,#111827)',
     color: 'var(--dsw-alias-label-primary-inverted,#fff)', borderColor: 'transparent',
   }
+  const muted = { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' }
+  const codeValid = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)
+  const servers = Array.isArray(status?.servers) ? status.servers : []
 
   return h(
     'div',
@@ -100,46 +88,48 @@ function Panel(): ReturnType<typeof h> {
     },
     h('div', { style: row },
       h('strong', { style: { fontSize: 16 } }, '设备绑定'),
-      h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' } }, '连接 AWBot 平台后可接收任务与授权')),
-    h('div', { style: row }, h('span', { style: label }, '平台地址'), h('input', { style: input, value: baseUrl, placeholder: 'https://your-platform.example.com', onChange: (e: any) => setBaseUrl(e.target.value) })),
-    h('div', { style: row }, h('span', { style: label }, '账号'), h('input', { style: input, value: username, autoComplete: 'username', onChange: (e: any) => setUsername(e.target.value) })),
-    h('div', { style: row }, h('span', { style: label }, '密码'), h('input', { style: input, type: 'password', value: password, autoComplete: 'current-password', onChange: (e: any) => setPassword(e.target.value) })),
-    h(
-      'div',
-      { style: row },
-      h('button', { style: primary, disabled: !!busy || !baseUrl || !username || !password, onClick: () => void run('login', { baseUrl, username, password }, (data) => '已登录：' + data.username) }, '登录'),
-      h('button', { style: button, disabled: !!busy || !status?.loggedIn, onClick: () => void run('pair', {}, (data) => '连接码 ' + data.code + '，请到平台「Bot 主机」页认领') }, '申请连接码'),
-      status?.paired ? h('button', { style: button, disabled: !!busy, onClick: () => void run('logout', {}, () => '已解除配对') }, '解除配对') : null
-    ),
-    h(
-      'div',
-      { style: row },
-      h('input', { style: input, value: code, maxLength: 6, placeholder: '输入平台显示的 6 位连接码', onChange: (e: any) => setCode(e.target.value.replace(/\D/g, '')) }),
-      h('button', { style: button, disabled: !!busy || !status?.loggedIn || code.length !== 6, onClick: () => void run('poll', { code }, (data) => (data.paired ? '配对成功：' + (data.hostName || data.hostId) : '平台还没有认领这个码')) }, '查询认领结果')
-    ),
+      h('span', { style: muted }, 'URL + 绑定码，一次完成平台账号、Remote 主机与手机任务通道')),
+    h('div', { style: row },
+      h('span', { style: label }, '服务器地址'),
+      h('input', { style: input, value: baseUrl, placeholder: 'https://your-platform.example.com', onChange: (e: any) => setBaseUrl(e.target.value) })),
+    h('div', { style: row },
+      h('span', { style: label }, '绑定码'),
+      h('input', {
+        style: input, value: code, maxLength: 9, autoComplete: 'one-time-code',
+        placeholder: 'XXXX-XXXX（平台「我的设备」生成）',
+        onChange: (e: any) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '')),
+      })),
+    h('div', { style: row },
+      h('button', {
+        style: primary,
+        disabled: !!busy || !baseUrl || !codeValid,
+        onClick: () => void run('claim', { baseUrl, code }, (data) => '已绑定：' + (data.siteName || data.username || data.baseUrl)),
+      }, busy === 'claim' ? '绑定中…' : '绑定'),
+      h('button', { style: button, disabled: !!busy, onClick: () => setAdvanced(!advanced) }, advanced ? '收起账号登录' : '改用账号登录')),
+    advanced
+      ? h('div', { style: { display: 'flex', flexDirection: 'column' as const, gap: 8 } },
+          h('div', { style: row }, h('span', { style: label }, '账号'), h('input', { style: input, value: username, autoComplete: 'username', onChange: (e: any) => setUsername(e.target.value) })),
+          h('div', { style: row }, h('span', { style: label }, '密码'), h('input', { style: input, type: 'password', value: password, autoComplete: 'current-password', onChange: (e: any) => setPassword(e.target.value) })),
+          h('div', { style: row },
+            h('button', { style: button, disabled: !!busy || !baseUrl || !username || !password, onClick: () => void run('login', { baseUrl, username, password }, (data) => '已登录：' + data.username) }, '登录')))
+      : null,
     h('div', { style: { fontSize: 12, color: message.includes('成功') || message.startsWith('已') ? 'var(--dsw-alias-state-success-primary,#047857)' : 'var(--dsw-alias-state-error-primary,#b91c1c)' } }, message || ''),
-    status?.paired ? h('div', { style: { ...row, alignItems: 'flex-start', flexDirection: 'column' as const, borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', paddingTop: 10 } },
-      h('div', { style: row },
-        h('button', { style: button, disabled: !!busy, onClick: () => void run('qr', {}, () => '二维码已生成，手机 AWBot 扫码即可绑定') }, '生成配对二维码'),
-        h('button', { style: button, disabled: !!busy, onClick: () => void loadPhones() }, '刷新手机')
-      ),
-      qr ? h('img', { src: qr, alt: '手机配对二维码', style: { width: 180, height: 180, borderRadius: 8, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)' } }) : null,
-      h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' } }, '手机 AWBot 扫码后，本机即可向手机下发任务。'),
-      ...phones.map((phone) => h('div', { key: phone.id, style: { ...row, width: '100%' } },
-        h('span', { style: { ...label, minWidth: 100 } }, phone.name || ('手机 #' + phone.id)),
-        h('input', { style: input, placeholder: '输入要发给手机的指令', value: texts[phone.id] || '', onChange: (e: any) => setTexts({ ...texts, [phone.id]: e.target.value }) }),
-        h('button', { style: primary, disabled: !!busy || !(texts[phone.id] || '').trim(), onClick: () => void api('phone-send', { hostId: phone.id, text: texts[phone.id] }).then(() => setMessage('已下发到手机：' + (phone.name || phone.id))).catch((error: any) => setMessage(error.message)) }, '发送')
-      )),
-      phones.length ? null : h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' } }, '还没有手机设备：请用 AWBot APP 扫描上方二维码')
-    ) : null,
-    h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' } },
-      status?.paired
-        ? '已配对主机：' + (status.hostName || '#' + status.hostId) + '（任务执行桥接接入后自动启用心跳）'
-        : status?.loggedIn
-          ? '已登录，尚未配对'
-          : '未登录'
-    )
-  )
+    servers.length
+      ? h('div', { style: { ...row, alignItems: 'stretch', flexDirection: 'column' as const, borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', paddingTop: 10 } },
+          h('div', { style: muted }, '已绑定服务器'),
+          ...servers.map((server: any) => h('div', { key: server.baseUrl, style: row },
+            h('span', { style: { flex: 1, minWidth: 0 } }, `${server.siteName || server.username || server.baseUrl} · ${server.baseUrl}`),
+            server.active
+              ? h('span', { style: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary,#047857)' } }, '当前')
+              : h('button', { style: button, disabled: !!busy, onClick: () => void run('switch', { baseUrl: server.baseUrl }, () => '已切换服务器') }, '切换'),
+            server.active
+              ? h('button', { style: button, disabled: !!busy, onClick: () => void run('unbind', {}, () => '已解绑当前服务器') }, '解绑')
+              : null)))
+      : null,
+    h('div', { style: muted },
+      status?.baseUrl
+        ? `当前：${status.username || ''} @ ${status.baseUrl}${status.paired ? ' · 手机任务已就绪' : ''}`
+        : '尚未绑定'))
 }
 
 export function apply(ctx: Context): void {

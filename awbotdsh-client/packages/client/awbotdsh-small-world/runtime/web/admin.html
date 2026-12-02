@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="forest">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小世界管理</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="ad-app">
+  <aside class="ad-rail" id="ad-rail">
+    <div class="sw-brand"><span class="sw-brand-mark">S</span><span><strong>小世界</strong><small>管理后台 · SNS</small></span></div>
+    <nav class="ad-nav" aria-label="管理后台导航">
+      <div class="ad-nav-group">总览</div>
+      <button class="ad-nav-item active" type="button" data-panel="overview">管理总览</button>
+      <button class="ad-nav-item" type="button" data-panel="world">世界设置</button>
+      <div class="ad-nav-group">社区</div>
+      <button class="ad-nav-item" type="button" data-panel="content">内容管理</button>
+      <button class="ad-nav-item" type="button" data-panel="members">成员与邀请</button>
+      <button class="ad-nav-item" type="button" data-panel="chat">聊天室</button>
+      <button class="ad-nav-item" type="button" data-panel="mystery">秘境 / 小组 / 活动</button>
+      <div class="ad-nav-group">运营</div>
+      <button class="ad-nav-item" type="button" data-panel="points">积分与支付</button>
+      <button class="ad-nav-item" type="button" data-panel="rss">RSS 发布</button>
+      <button class="ad-nav-item" type="button" data-panel="reader">外部订阅</button>
+      <button class="ad-nav-item" type="button" data-panel="search">Bot 搜索</button>
+      <button class="ad-nav-item" type="button" data-panel="sensitive">敏感词</button>
+      <div class="ad-nav-group">分发</div>
+      <button class="ad-nav-item" type="button" data-panel="dht">三千世界 / DHT</button>
+      <button class="ad-nav-item" type="button" data-panel="aiworkin">AIworkin 连接</button>
+      <button class="ad-nav-item" type="button" data-panel="live">直播网络</button>
+      <div class="ad-nav-group">系统</div>
+      <button class="ad-nav-item" type="button" data-panel="data">数据与责任</button>
+      <button class="ad-nav-item" type="button" data-panel="result">操作结果</button>
+    </nav>
+    <div class="sw-rail-foot"><a class="sw-nav-item" href="/">返回世界</a><a class="sw-nav-item" href="/about">数据与责任</a><a class="sw-nav-item" href="/mail" target="_blank" rel="noopener noreferrer">本机私信</a></div>
+  </aside>
+  <div class="ad-body">
+    <header class="ad-header">
+      <button id="ad-menu" class="sw-menu" type="button" aria-label="打开导航">☰</button>
+      <div><h1 id="admin-title">管理总览</h1><p id="admin-desc">成员、内容、社区与分布式索引</p></div>
+      <div class="spacer"></div>
+      <span id="admin-state" class="muted">正在读取管理状态…</span>
+      <label class="sw-theme">语言 <select id="admin-lang"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="ja">日本語</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select></label>
+      <label class="sw-theme">主题 <select id="admin-theme"><option value="forest">松林</option><option value="ocean">海蓝</option><option value="sunset">暖橙</option><option value="midnight">暗夜</option></select></label>
+    </header>
+    <main class="ad-main">
+      <section class="ad-panel active" data-panel="overview">
+        <div class="ad-panel-head"><div><h2>管理总览</h2><p>管理入口按社区、运营、分发和系统分组。</p></div></div>
+        <div class="ad-card"><h2>运行摘要</h2><pre id="summary" class="muted"></pre></div>
+        <div class="ad-card"><h2>快捷入口</h2><div class="ad-actions"><button class="secondary" type="button" data-target-panel="content">发布内容</button><button class="secondary" type="button" data-target-panel="members">创建成员</button><button class="secondary" type="button" data-target-panel="dht">发布索引</button><button class="secondary" type="button" data-target-panel="aiworkin">连接 AIworkin</button></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="world">
+        <div class="ad-panel-head"><div><h2>世界设置</h2><p>可见性、注册模式、默认语言和功能开关。</p></div></div>
+        <div class="ad-card"><form id="world-form">
+          <label>名称 <input name="name"></label>
+          <label>可见性 <select name="visibility"><option>PUBLIC</option><option>FOLLOWERS</option><option>FRIENDS</option></select></label>
+          <label>注册模式 <select name="registrationMode"><option>INVITE</option><option>OPEN</option><option>CLOSED</option></select></label>
+          <label>默认语言 <select name="defaultLanguage"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="ja">日本語</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select></label>
+          <label><input type="checkbox" name="requireLoginForRead"> 阅读需登录</label>
+          <label><input type="checkbox" name="pointsEnabled"> 开启积分</label>
+          <label><input type="checkbox" name="purchaseEnabled"> 开启积分购买</label>
+          <label><input type="checkbox" name="leaderboardEnabled"> 排行榜</label>
+          <label><input type="checkbox" name="rssEnabled"> 开启 RSS</label>
+          <label><input type="checkbox" name="rssPublicEnabled"> 公开 Feed</label>
+          <label><input type="checkbox" name="rssIncludeImages"> Feed 图片</label>
+          <label><input type="checkbox" name="sensitiveCommentsEnabled"> 评论敏感词</label>
+          <label><input type="checkbox" name="sensitiveChatEnabled"> 聊天敏感词</label>
+          <label><input type="checkbox" name="footprintsEnabled"> 开启足迹</label>
+          <label><input type="checkbox" name="liveArchiveOnEnd"> 直播结束归档聊天室</label>
+          <button type="submit">保存设置</button></form></div>
+        <div class="ad-card"><h2>访问密码</h2><p class="muted">未解锁不能浏览内容或注册；密码只存本地哈希。</p><form id="password-form"><label>新密码 <input name="password" type="password" minlength="8"></label><label>范围 <select name="scope"><option>VISITORS_ONLY</option><option>EVERYONE</option></select></label><label>提示 <input name="hint"></label><button type="submit">设置密码</button></form><button id="disable-password" class="secondary" type="button">关闭密码</button></div>
+      </section>
+
+      <section class="ad-panel" data-panel="content">
+        <div class="ad-panel-head"><div><h2>内容管理</h2><p>发布、删除博客/页面/相册/视频。</p></div></div>
+        <div class="ad-card"><form id="content-form"><label>类型 <select name="kind"><option>blog</option><option>page</option><option>gallery</option><option>video</option></select></label><label>标题 <input name="title" required></label><label>可见性 <select name="visibility"><option>PUBLIC</option><option>FOLLOWERS</option><option>FRIENDS</option></select></label><label>正文 <textarea name="body" rows="4"></textarea></label><button type="submit">发布</button></form></div>
+        <div class="ad-card"><h2>内容列表</h2><div id="content-list" class="ad-list"></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="members">
+        <div class="ad-panel-head"><div><h2>成员与邀请</h2><p>成员、注册模式和一次性邀请码。</p></div></div>
+        <div class="ad-card"><h2>成员</h2><div id="user-list" class="ad-list"></div><form id="member-form"><label>用户名 <input name="username" required></label><label>显示名 <input name="displayName"></label><label>密码 <input name="password" type="password" minlength="8" required></label><button type="submit">创建成员</button></form></div>
+        <div class="ad-card"><h2>邀请码</h2><div id="invite-list" class="ad-list"></div><form id="invite-form"><label>过期时间（毫秒时间戳，可选） <input name="expiresAt" type="number"></label><button type="submit">生成邀请码</button></form></div>
+      </section>
+
+      <section class="ad-panel" data-panel="chat">
+        <div class="ad-panel-head"><div><h2>聊天室</h2><p>创建、归档、关闭、移出成员和绑定直播。</p></div></div>
+        <div class="ad-card"><form id="room-form"><label>名称 <input name="name" required></label><label>可见性 <select name="visibility"><option>MEMBERS</option><option>FRIENDS</option><option>PUBLIC_READ</option></select></label><label>类型 <select name="roomType"><option>STANDALONE</option><option>LIVE</option></select></label><button type="submit">新建聊天室</button></form></div>
+        <div class="ad-card"><h2>聊天室列表</h2><div id="room-list" class="ad-list"></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="mystery">
+        <div class="ad-panel-head"><div><h2>秘境 / 小组 / 活动</h2><p>每个主人最多一个秘境。</p></div></div>
+        <div class="ad-card"><form id="mystery-form"><label>名称 <input name="name" required></label><label>简介 <input name="summary"></label><button type="submit">创建秘境</button></form></div>
+        <div class="ad-card"><h2>小组与活动</h2><div id="mystery-list" class="ad-list"></div><form id="group-form"><label>小组名称 <input name="name" required></label><label>简介 <input name="description"></label><button type="submit">创建小组</button></form><form id="activity-form"><label>活动标题 <input name="title" required></label><label>正文 <input name="body"></label><label>名额 <input name="capacity" type="number"></label><button type="submit">创建活动</button></form></div>
+      </section>
+
+      <section class="ad-panel" data-panel="points">
+        <div class="ad-panel-head"><div><h2>积分与支付</h2><p>规则、兑换、订单与支付宝当面付。</p></div></div>
+        <div class="ad-grid">
+          <div class="ad-card"><form id="rule-form"><label>事件 <input name="eventType" value="DAILY_CHECKIN"></label><label>分值 <input name="points" type="number" value="1"></label><label>每日上限 <input name="dailyLimit" type="number"></label><button type="submit">保存规则</button></form></div>
+          <div class="ad-card"><form id="package-form"><label>名称 <input name="name" value="积分包"></label><label>价格（分） <input name="priceCents" type="number" value="100"></label><label>积分 <input name="points" type="number" value="10"></label><button type="submit">创建积分包</button></form></div>
+          <div class="ad-card"><form id="adjust-form"><label>成员 ID <input name="userId" required></label><label>变动 <input name="delta" type="number" required></label><label>原因 <input name="note" required></label><button type="submit">调整积分</button></form></div>
+          <div class="ad-card"><form id="payment-form"><label>App ID <input name="appId"></label><label>支付宝公钥 <textarea name="alipayPublicKey" rows="2"></textarea></label><label>应用私钥 <textarea name="privateKey" rows="2" placeholder="只写不读"></textarea></label><label>网关 <input name="gateway" value="https://openapi.alipay.com/gateway.do"></label><label><input type="checkbox" name="enabled"> 启用当面付</label><button type="submit">保存支付配置</button></form></div>
+        </div>
+        <div class="ad-card"><h2>账户、兑换与订单</h2><div id="points-list" class="ad-list"></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="rss">
+        <div class="ad-panel-head"><div><h2>RSS 发布</h2><p>世界/博客/相册/秘境 Feed 与 Token。</p></div></div>
+        <div class="ad-card"><form id="rss-form"><label>内容模式 <select name="contentMode"><option>SUMMARY</option><option>FULL</option></select></label><label>条数上限 <input name="itemLimit" type="number" value="50"></label><button type="submit">保存 RSS</button></form><div class="ad-actions"><button id="rss-token" type="button">生成 OWNER Token</button></div><pre id="rss-result" class="muted"></pre></div>
+        <div class="ad-card"><h2>Token 列表</h2><div id="token-list" class="ad-list"></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="reader">
+        <div class="ad-panel-head"><div><h2>外部订阅</h2><p>客户端阅读器的外部 Feed，加密存储。</p></div></div>
+        <div class="ad-card"><form id="reader-form"><label>Feed URL <input name="url" type="url" required></label><label>标题 <input name="title"></label><button type="submit">添加订阅</button></form><div id="reader-list" class="ad-list"></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="search">
+        <div class="ad-panel-head"><div><h2>Bot 搜索</h2><p>只有公开、未启用密码且主人开启的公开内容进入索引。</p></div></div>
+        <div class="ad-card"><form id="search-form"><label><input type="checkbox" name="enabled"> 开启 Bot 搜索</label><label>模式 <select name="level"><option>META</option><option>FULLTEXT</option></select></label><label><input type="checkbox" name="includeBlog"> 博客</label><label><input type="checkbox" name="includeAlbum"> 相册</label><label><input type="checkbox" name="includeMystery"> 秘境</label><button type="submit">保存</button></form><div class="ad-actions"><button id="search-rebuild" class="secondary" type="button">重建索引</button></div><pre id="search-result" class="muted"></pre></div>
+      </section>
+
+      <section class="ad-panel" data-panel="sensitive">
+        <div class="ad-panel-head"><div><h2>敏感词</h2><p>秘境全量过滤；评论/聊天按开关。</p></div></div>
+        <div class="ad-card"><form id="sensitive-form"><label>词 <input name="pattern" required></label><label>动作 <select name="action"><option>MASK</option><option>BLOCK</option></select></label><label>替换 <input name="replacement" placeholder="***"></label><button type="submit">添加</button></form><div id="sensitive-list" class="ad-list"></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="dht">
+        <div class="ad-panel-head"><div><h2>三千世界 / DHT</h2><p>签名索引、bootstrap、五类列表策展与副本修复。</p></div></div>
+        <div class="ad-card"><pre id="dht-status" class="muted"></pre><form id="dht-form"><label>Bootstrap 种子（逗号分隔） <input name="bootstrap"></label><button type="submit">保存种子</button></form><div class="ad-actions"><button id="dht-publish" type="button">发布索引</button><button id="dht-refresh" class="secondary" type="button">刷新 peer</button><button id="dht-repair" class="secondary" type="button">修复副本</button></div></div>
+        <div class="ad-card"><h2>策展规则</h2><form id="display-form"><label><input type="checkbox" name="showWorld"> 世界列表</label><label><input type="checkbox" name="showBlog"> 博客列表</label><label><input type="checkbox" name="showAlbum"> 相册列表</label><label><input type="checkbox" name="showLive"> 直播列表</label><label><input type="checkbox" name="showChat"> 聊天室列表</label><label>world allowlist（逗号分隔） <input name="allowWorld"></label><label>blog allowlist <input name="allowBlog"></label><label>album allowlist <input name="allowAlbum"></label><label>live allowlist <input name="allowLive"></label><label>chat allowlist <input name="allowChat"></label><button type="submit">保存策展</button></form></div>
+      </section>
+
+      <section class="ad-panel" data-panel="aiworkin">
+        <div class="ad-panel-head"><div><h2>AIworkin 连接</h2><p>仅 loopback 控制接口；公网后台只显示连接状态。</p></div></div>
+        <div class="ad-card"><p id="aiworkin-status" class="muted"></p><p><a href="/mail" target="_blank" rel="noopener noreferrer">打开本机私信后台</a></p><div class="ad-actions"><button id="profile-publish" type="button">发布名片</button><button id="profile-heartbeat" class="secondary" type="button">发送心跳</button><button id="profile-remove" class="secondary" type="button">下线名片</button></div><pre id="profile-result" class="muted"></pre></div>
+      </section>
+
+      <section class="ad-panel" data-panel="live">
+        <div class="ad-panel-head"><div><h2>直播网络</h2><p>STUN/TURN 配置写入 keys 目录 0600 文件。</p></div></div>
+        <div class="ad-card"><form id="live-form"><label>ICE Servers JSON <textarea name="ice" rows="5" placeholder='[{"urls":"stun:stun.example.com:3478"}]'></textarea></label><button type="submit">保存</button></form><pre id="live-result" class="muted"></pre></div>
+      </section>
+
+      <section class="ad-panel" data-panel="data">
+        <div class="ad-panel-head"><div><h2>数据与责任</h2><p>导出和删除只在本机 loopback 控制接口执行。</p></div></div>
+        <div class="ad-card"><p id="world-id" class="muted"></p><p class="muted">删除需要输入 DELETE:&lt;worldId&gt; 精确确认，并会先把数据库、文件和密钥移入 backups 目录。</p><div class="ad-actions"><a class="button secondary" href="/about">查看完整声明</a></div></div>
+      </section>
+
+      <section class="ad-panel" data-panel="result">
+        <div class="ad-panel-head"><div><h2>操作结果</h2><p>所有写操作的最新返回。</p></div></div>
+        <div class="ad-card"><pre id="admin-result" class="muted"></pre></div>
+      </section>
+    </main>
+  </div>
+</div>
+<div id="admin-toast" class="sw-toast" role="status"></div>
+<script src="/locales.js"></script>
+<script src="/admin.js"></script>
+</body>
+</html>

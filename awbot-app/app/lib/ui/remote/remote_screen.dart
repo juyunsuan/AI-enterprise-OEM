@@ -562,6 +562,14 @@ class _LoginCard extends ConsumerWidget {
               ),
             ),
           ],
+          if (!account.loggingIn && available) ...[
+            FilledButton.tonalIcon(
+              onPressed: () => showSelfHostedLogin(context),
+              icon: const Icon(Icons.link, size: 18),
+              label: const Text('用 URL + 绑定码绑定'),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (account.loggingIn)
             _Waiting(url: account.loginUrl, onCancel: notifier.cancelLogin)
           else if (account.providers.isEmpty)

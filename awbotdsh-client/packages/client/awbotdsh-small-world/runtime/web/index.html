@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="forest">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>小世界 · Small World</title><link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="sw-app">
+  <aside class="sw-rail" id="sw-rail">
+    <div class="sw-brand"><span class="sw-brand-mark">S</span><span><strong>小世界</strong><small id="world-name">Small World</small></span></div>
+    <nav class="sw-nav" aria-label="小世界导航">
+      <button class="sw-nav-item active" type="button" data-page="home">我的详情</button>
+      <button class="sw-nav-item" type="button" data-page="blog">博客</button>
+      <button class="sw-nav-item" type="button" data-page="gallery">相册与直播</button>
+      <button class="sw-nav-item" type="button" data-page="files">文件资产</button>
+      <button class="sw-nav-item" type="button" data-page="mystery">秘境</button>
+      <button class="sw-nav-item" type="button" data-page="chat">聊天</button>
+      <button class="sw-nav-item" type="button" data-page="worlds">三千世界</button>
+      <button class="sw-nav-item" type="button" data-page="points">积分</button>
+      <button class="sw-nav-item" type="button" data-page="rss">RSS</button>
+      <button class="sw-nav-item" type="button" data-page="profile">资料卡</button>
+      <button class="sw-nav-item" type="button" data-page="footprints">足迹</button>
+    </nav>
+    <div class="sw-rail-foot">
+      <a id="admin-link" class="sw-nav-item" href="/admin" hidden>管理后台</a>
+      <a class="sw-nav-item" href="/about">数据与责任</a>
+      <div class="sw-rail-meta">本地优先 · 与 AIworkin 成员零关联</div>
+    </div>
+  </aside>
+  <div class="sw-body">
+    <header class="sw-header">
+      <button id="rail-toggle" class="sw-menu" type="button" aria-label="打开导航">☰</button>
+      <div class="sw-heading"><strong id="page-title">我的详情</strong><span id="page-subtitle">本地优先的独立世界</span></div>
+      <form id="world-search" class="sw-search"><input name="q" placeholder="搜索公开世界、博客、相册、秘境" maxlength="200" required><button type="submit">搜索</button></form>
+      <label class="sw-theme">语言 <select id="lang-select" aria-label="选择语言"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="ja">日本語</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select></label>
+      <label class="sw-theme">主题 <select id="theme-select" aria-label="选择主题"><option value="forest">松林</option><option value="ocean">海蓝</option><option value="sunset">暖橙</option><option value="midnight">暗夜</option></select></label>
+      <button id="account-toggle" class="sw-account" type="button">登录</button>
+    </header>
+    <main class="sw-main">
+      <div class="sw-content">
+        <section id="unlock" class="sw-card sw-unlock" hidden><h2>访问密码</h2><p class="muted" id="unlock-hint"></p><form id="unlock-form"><input name="password" type="password" autocomplete="current-password" placeholder="输入世界访问密码" required><button type="submit">解锁</button></form></section>
+
+        <section class="sw-page active" id="home" data-page="home">
+          <div class="sw-cover"></div>
+          <div class="sw-profile-head">
+            <div class="sw-avatar" id="home-avatar">SW</div>
+            <div class="sw-profile-info"><h1 id="home-name">我的详情</h1><p id="home-meta" class="muted"></p><div id="home-tags" class="sw-chips"></div></div>
+            <div id="home-actions" class="sw-actions"></div>
+          </div>
+          <div id="home-guest"></div>
+          <div id="home-stats" class="sw-stats"></div>
+          <div class="sw-home-grid">
+            <section class="sw-card"><div class="sw-card-head"><h2>最近内容</h2><button class="link-button" type="button" data-goto="blog">查看全部</button></div><div id="home-recent" class="sw-grid"></div></section>
+            <section class="sw-card"><div class="sw-card-head"><h2>资料卡</h2><button class="link-button" type="button" data-goto="profile">管理</button></div><div id="home-accounts"></div></section>
+          </div>
+        </section>
+
+        <section class="sw-page" id="blog" data-page="blog">
+          <div class="sw-page-head"><div><h1>博客</h1><p>主人发布的公开内容与本地评论。</p></div></div>
+          <div id="contents" class="sw-grid"></div><div id="content-detail"></div>
+        </section>
+
+        <section class="sw-page" id="gallery" data-page="gallery">
+          <div class="sw-page-head"><div><h1>相册与直播</h1><p>相册、视频和只读直播观看。</p></div></div>
+          <div id="gallery-list" class="sw-grid"></div>
+          <section class="sw-card"><div class="sw-card-head"><h2>直播只读观看</h2></div><p id="live-status" class="muted"></p><video id="live-video" controls playsinline hidden></video></section>
+        </section>
+
+        <section class="sw-page" id="files" data-page="files">
+          <div class="sw-page-head"><div><h1>文件与数字资产</h1><p>只展示当前可见内容下的文件。</p></div></div>
+          <div id="file-list" class="sw-grid"></div>
+        </section>
+
+        <section class="sw-page" id="mystery" data-page="mystery">
+          <div class="sw-page-head"><div><h1>秘境</h1><p>本地小组、帖子与活动报名。</p></div></div>
+          <div id="mystery-view"></div>
+        </section>
+
+        <section class="sw-page" id="chat" data-page="chat">
+          <div class="sw-page-head"><div><h1>聊天</h1><p>聊天室与 1v1 私聊，消息只保存在本机 SQLite。</p></div></div>
+          <section class="sw-card"><div class="sw-card-head"><h2>聊天室</h2></div><div class="sw-split"><div id="room-list" class="sw-side"></div><div class="sw-main-pane"><div id="messages" class="sw-messages"></div><form id="message-form" hidden><input name="body" placeholder="输入消息…" maxlength="4000" required><button type="submit">发送</button></form><p id="chat-status" class="muted"></p></div></div></section>
+          <section class="sw-card"><div class="sw-card-head"><h2>1v1 私聊</h2></div><div id="direct-targets" class="sw-row"></div><div id="direct-list" class="sw-row"></div><div id="direct-messages" class="sw-messages"></div><form id="direct-message-form" hidden><input name="body" placeholder="私聊消息…" maxlength="4000" required><button type="submit">发送</button></form><p id="direct-status" class="muted"></p></section>
+        </section>
+
+        <section class="sw-page" id="worlds" data-page="worlds">
+          <div class="sw-page-head"><div><h1>三千世界</h1><p>只读分布式索引，点击入口直连主人本地。</p></div></div>
+          <section class="sw-card"><div id="world-tabs" class="sw-row"></div><div id="world-search-results"></div><div id="world-list"></div></section>
+        </section>
+
+        <section class="sw-page" id="points" data-page="points">
+          <div class="sw-page-head"><div><h1>我的积分</h1><p>本地社区积分，不进入平台、DHT、搜索或 RSS。</p></div></div>
+          <section class="sw-card"><div class="sw-card-head"><h2>账户</h2></div><p id="points-balance" class="muted"></p><div id="points-actions" class="sw-row"></div></section>
+          <section class="sw-card" id="points-ledger"></section>
+          <section class="sw-card" id="points-rewards"></section>
+          <section class="sw-card" id="points-packages"></section>
+          <section class="sw-card" id="points-leaderboard"></section>
+        </section>
+
+        <section class="sw-page" id="rss" data-page="rss">
+          <div class="sw-page-head"><div><h1>RSS 阅读</h1><p>本世界 Feed 与已读状态；外部订阅在客户端后台管理。</p></div></div>
+          <section class="sw-card"><div id="rss-feeds" class="sw-row"></div><div id="rss-items"></div></section>
+        </section>
+
+        <section class="sw-page" id="profile" data-page="profile">
+          <div class="sw-page-head"><div><h1>资料卡</h1><p>账号资料只按本地关系展示。</p></div></div>
+          <section class="sw-card"><div id="profile-list"></div><form id="profile-form"><label>类型 <input name="kind" placeholder="telegram / email" required></label><label>标签 <input name="label"></label><label>值 <input name="value" required></label><label>可见性 <select name="visibility"><option>PUBLIC</option><option>FOLLOWERS</option><option>FRIENDS</option><option>PRIVATE</option></select></label><button type="submit">保存</button></form></section>
+        </section>
+
+        <section class="sw-page" id="footprints" data-page="footprints">
+          <div class="sw-page-head"><div><h1>足迹</h1><p>成员每天可以留下一条本地足迹。</p></div></div>
+          <section class="sw-card"><div id="footprint-view"></div><form id="footprint-form" hidden><input name="message" maxlength="500" placeholder="留一句话…"><button type="submit">留下足迹</button></form></section>
+        </section>
+
+        <section class="sw-page" id="account" data-page="account">
+          <div class="sw-page-head"><div><h1>本地账号</h1><p>注册、登录和退出；成员与 AIworkin 零关联。</p></div></div>
+          <section class="sw-card"><p id="account-state" class="muted">正在读取账号状态…</p><p class="muted" id="register-notice" hidden>你正在加入一个独立小世界，账号和数据只属于该世界，与 AIworkin 无关联。</p><form id="login-form" hidden><label>用户名 <input name="username" autocomplete="username" required></label><label>密码 <input name="password" type="password" autocomplete="current-password" required></label><button type="submit">登录</button></form><form id="register-form" hidden><label>用户名 <input name="username" autocomplete="username" required></label><label>显示名 <input name="displayName"></label><label>密码 <input name="password" type="password" autocomplete="new-password" required></label><label>邀请码 <input name="inviteCode"></label><button type="submit">注册</button></form><div id="account-actions" class="sw-row"></div></section>
+        </section>
+      </div>
+      <aside class="sw-right">
+        <section class="sw-card" id="rail-profile"></section>
+        <section class="sw-card" id="rail-world"></section>
+        <section class="sw-card" id="rail-links"><h2>快捷入口</h2><div class="sw-link-list"><button class="link-button" type="button" data-goto="worlds">三千世界搜索</button><button class="link-button" type="button" data-goto="points">积分与签到</button><button class="link-button" type="button" data-goto="rss">RSS 订阅</button><a href="/about">数据与责任</a></div></section>
+      </aside>
+    </main>
+  </div>
+</div>
+<div id="notice" class="sw-toast" role="status"></div>
+<script src="/locales.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

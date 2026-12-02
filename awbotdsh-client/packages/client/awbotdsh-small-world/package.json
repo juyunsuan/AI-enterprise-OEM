@@ -1,19 +1,25 @@
 {
   "name": "@aipdd/dsh-awbotdsh-small-world",
   "description": "AWBotDSH 小世界桌面导航与宿主适配",
-  "version": "1.8.1",
+  "version": "0.2.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
-    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
-    "./client": { "types": "./lib/types/client/index.d.ts", "default": "./lib/client.js" },
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "dsh": {
     "id": "awbotdsh-small-world",
     "name": "小世界",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": "在本机保存小世界数据；通过宿主所有者接口执行配对、开放、备份、恢复和 IPv6 诊断；不保存平台私钥。",
     "client": {
       "inject": [
@@ -25,7 +31,9 @@
       ],
       "platform": "web"
     },
-    "bundle": { "patch": "./cordis.patch.yml" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
   },
   "scripts": {
     "bundle": "tsdown --env.DSH_BUILD_FACE client",
@@ -51,5 +59,11 @@
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "react": "^18.2.0"
   },
-  "files": ["cordis.patch.yml", "lib", "runtime", "LICENSE", "README.md"]
+  "files": [
+    "cordis.patch.yml",
+    "lib",
+    "runtime",
+    "LICENSE",
+    "README.md"
+  ]
 }

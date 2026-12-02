@@ -97,6 +97,7 @@
 | `quiz` | quiz | 19 | `quiz.md` |
 | `qxy` | 企享云 | 7 | `qxy.md` |
 | `rbac` | rbac | 7 | `rbac.md` |
+| `remote-bind` | remote-bind | 3 | `remote-bind.md` |
 | `rental` | rental | 29 | `rental.md` |
 | `reports` | 报表目录 | 3 | `reports.md` |
 | `rpa` | RPA自动化 | 70 | `rpa.md` |

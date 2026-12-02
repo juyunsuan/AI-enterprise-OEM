@@ -1464,6 +1464,8 @@ export function registerAutomationRoutes(
   Object.assign(
     handlers,
     moduleHandlers('Crm_', c.crmController),
+    // Remote 设备绑定：发码 / 设备清单 / 解绑。
+    moduleHandlers('RemoteBind_', c.remoteBindController),
     moduleHandlers('Bi_', c.biController),
     moduleHandlers('Insight_', c.insightController),
     moduleHandlers('InsightAsset_', c.insightAssetController),

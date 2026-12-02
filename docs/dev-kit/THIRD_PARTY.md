@@ -14,8 +14,10 @@
 | 名称 | 上游 | 许可证 | 引入形态 | 作用域 | 证据路径 | 改动与约束 | 状态 |
 |---|---|---|---|---|---|---|---|
 | DeepSeek Harness | https://github.com/deepseek-ai/deepseek-harness | MIT | vendored 改写（算法与 UI 组件） | `awbot-app/`、`awbotdsh-client/` | `awbot-app/THIRD_PARTY_NOTICES.md`（DeepSeek Harness 段，含逐文件映射）；`awbotdsh-client/PROVENANCE.md`、`awbotdsh-client/LICENSE`、`awbotdsh-client/THIRD_PARTY_NOTICES.md` | 保留版权与许可；AWBotDSH 基于 `0.2.2-rc.5` 工作快照，派生关系写入 PROVENANCE / NOTICE | ✅ |
+| ds-harness-remote | https://github.com/liguobao/ds-harness-remote | MIT | vendored 改写（项目自持 fork） | 主仓 `services/ds-harness-remote/`、`awbotdsh-client/` | `services/ds-harness-remote/PROVENANCE-AIPDD.md`、`FORK.md`、包内 `LICENSE`；品牌包装包 `awbotdsh-client/packages/client/aipdd-ds-harness-remote/UPSTREAM.md` | 以 `0.6.9` 为 fork 基线，不再合并上游；保留 MIT 版权与许可；协议与行为以本仓为准 | ✅ |
 | dsh-go（上游工程） | `io.github.ccch1mneyyy` 的 dsh-go | AGPL-3.0 | 源码快照 + 品牌改写 | `awbot-app/` | `awbot-app/PROVENANCE.md`、`awbot-app/LICENSE` | 随 APK 提供对应源码；品牌与吉祥物不在 AGPL 范围（`awbot-app/ASSETS.md`） | ✅ |
 | Phase | 见 `awbot-app/THIRD_PARTY_NOTICES.md` | MIT | vendored 改写（认证后的压缩支持） | `awbot-app/` | 同上「Phase」段 | 不改密码算法 | ✅ |
+| 小世界业务源码 | AIworkin 提供的 `@aiworkin/dsh-plugin-small-world` 0.1.0 | MIT | 随 AWBotDSH 分发的可编辑源码 + 宿主适配 | `awbotdsh-client/packages/client/awbotdsh-small-world/runtime/` | 包内 `runtime/LICENSE`、`README.md`、`PROVENANCE.md` 与 `.source-hashes.json` | 业务源码原样保留；适配层负责桌面导航、所有者 API 与 DPAPI；升级不覆盖用户修改 | ✅ |
 | DS Bot | 见 `awbot-app/THIRD_PARTY_NOTICES.md` | Apache-2.0 | vendored 改写 | `awbot-app/` | 同上「DS Bot」段 | 已修改，须保留许可与变更说明 | ✅ |
 | dartssh2 | https://github.com/vicajilau/dartssh2（4.1.0） | MIT | vendored 本地包 | `awbot-app/` | `awbot-app/packages/dartssh2/VENDORED.md`、包内 `LICENSE` | 保留包内原始许可；Flutter 按本地依赖收集 | ✅ |
 | Automa | https://github.com/AutomaApp/automa | 未标注（待补） | 随客户端内置扩展（构建产物） | `awbotdsh-client/` | `awbotdsh-client/packages/client/awbotdsh-browser/bundled-extensions/automa/` | 构建产物随仓收录；当前缺独立 LICENSE / NOTICE / PROVENANCE | ❌ |

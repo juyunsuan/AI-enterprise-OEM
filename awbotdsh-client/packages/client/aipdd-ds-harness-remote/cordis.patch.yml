@@ -1,11 +1,12 @@
 # AIPDD 品牌化的 DSH Remote Host。
-# AIPDD_REMOTE_SERVER_URL 必须设置为平台域名 origin；未设置时插件不启用，不回退任何公网地址。
+# 默认启用，便于在「设置 → 设备绑定」中直接用 URL + 绑定码完成首次绑定；
+# AIPDD_REMOTE_SERVER_URL 仍是已有服务器档案的启动种子，为空时不建立 Host 连接。
 # 注意：Remote 协议要求这是纯 origin（不带路径），平台目录通过反向代理映射。
 - insert:
     - id: aipdd-ds-harness-remote
       name: '@aipdd/aipdd-ds-harness-remote'
       config:
-        enabled: !!js "Boolean(process.env.AIPDD_REMOTE_SERVER_URL)"
+        enabled: true
         role: host
         serverUrl: !!js "process.env.AIPDD_REMOTE_SERVER_URL || ''"
         codex:

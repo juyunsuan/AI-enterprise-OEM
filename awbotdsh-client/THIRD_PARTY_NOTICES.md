@@ -182,6 +182,13 @@ pnpm applies local patches to the following packages at install time, so shipped
 The optional experimental Inspector distributes a locally compiled copy of [chrome-devtools-frontend 1.0.1638082](https://www.npmjs.com/package/chrome-devtools-frontend/v/1.0.1638082), from upstream revision [0e1186138ed519d9659c1874bf6375eca4483c72](https://chromium.googlesource.com/devtools/devtools-frontend/+/0e1186138ed519d9659c1874bf6375eca4483c72). The build includes the Chromium [BSD-3-Clause license](packages/experimental/inspector/assets/devtools/LICENSE) and the third-party license and notice files supplied by the npm source. The Chromium root license does not replace those dependencies' licenses.
 
 
+## Fingerprint Chromium runtime
+
+Distributable AWBotDSH desktop clients bundle a fingerprint Chromium runtime supplied at build time from outside the source repository. The runtime is not included in this source tree. Packaging requires a target-platform executable and a nonempty `LICENSE.ungoogled-chromium.txt` from [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium), distributed under BSD-3-Clause by the ungoogled-chromium authors; the packaged license remains inside `resources/kernels/<version>/`.
+
+The upstream license and packaging checks are described in [the kernel build contract](apps/desktop/resources/kernels/README.md). Chromium's component-level licenses and notices have not yet been fully audited; the upstream license alone is not complete compliance evidence.
+
+
 ## Official Claude Code platform payloads
 
 The project owner authorizes distribution of every version of the official `@anthropic-ai/claude-agent-sdk` package and the official Claude Code CLI/platform payloads that each version declares through `optionalDependencies`. This identity-scoped authorization does not classify their declared terms as permissive and does not cover any unrelated runtime package; version, declared-license, and payload-set changes still require the ordinary dependency, lockfile, compatibility, terms, and notices review.

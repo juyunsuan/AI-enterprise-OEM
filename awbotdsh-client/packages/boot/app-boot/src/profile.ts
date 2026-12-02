@@ -194,15 +194,20 @@ autoInstallPeers: false
  */
 export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
   '@aipdd/dsh-awbotdsh-drama': '0.1.0',
+  '@aipdd/dsh-awbotdsh-insight': '0.1.0',
   '@aipdd/dsh-awbotdsh-knowledge': '0.3.0',
   '@aipdd/dsh-awbotdsh-market': '0.1.0',
+  '@aipdd/dsh-awbotdsh-marketing': '0.1.0',
   '@aipdd/dsh-awbotdsh-link': '0.1.0',
   '@aipdd/dsh-awbotdsh-persona': '0.1.0',
   '@aipdd/dsh-awbotdsh-vectcut': '0.1.0',
   '@aipdd/dsh-awbotdsh-aipdd': '0.1.0',
   '@aipdd/dsh-awbotdsh-browser': '0.1.0',
   '@aipdd/dsh-awbotdsh-welcome': '0.1.0',
+  '@aipdd/dsh-awbotdsh-small-world': '0.2.0',
   '@aipdd/aipdd-ds-harness-remote': '0.1.0',
+  // Computer Use is part of the default desktop automation surface; permissions stay per application.
+  '@deepseek-ai/dsh-cua-bundle': '1.8.0',
 }
 
 export const DEFAULT_PROFILE_BUNDLES: readonly string[] = Object.keys(DEFAULT_PROFILE_PLUGINS)

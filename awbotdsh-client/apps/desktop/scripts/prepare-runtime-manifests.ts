@@ -15,7 +15,7 @@ const { createTransformer } = createRequire(import.meta.url)('app-builder-lib/ou
  * @returns Resolves after dependency manifests are ready for integrity inventory.
  */
 export async function prepareRuntimeManifests(root: string): Promise<void> {
-  const transform = createTransformer(root, {}, undefined)
+  const transform = createTransformer(root, { removePackageScripts: false }, undefined)
   const modules = join(root, 'node_modules')
   for (const entry of await readdir(modules, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || entry.name !== 'package.json') continue

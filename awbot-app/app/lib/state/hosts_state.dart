@@ -414,6 +414,14 @@ class RelayServerController extends Notifier<String?> {
   /// and signs in there with email + password.
   Future<void> loginWithPassword({required String server, required String email, required String password}) =>
       ref.read(_relayServerActionsProvider).loginWithPassword(server: server, email: email, password: password);
+
+  /// 用 URL + 平台绑定码绑定服务器（桌面与手机同一条通道）。
+  Future<void> claimBinding({required String server, required String code}) =>
+      ref.read(_relayServerActionsProvider).claimBinding(server: server, code: code);
+
+  /// 解绑服务器：当前服务器会撤销设备令牌；其它档案只移除列表项。
+  Future<void> unbindServer(String server) =>
+      ref.read(_relayServerActionsProvider).unbindServer(server);
 }
 
 // Commands need their own Ref: the backend watches the server state, so the
@@ -441,7 +449,10 @@ class _RelayServerActions {
     final selection = origin == defaultRelayServer ? null : origin;
     final operation = ++_operation;
     await ref.read(relayServerProvider.notifier)._set(selection);
-    if (_owns(operation, selection)) ref.invalidate(relayAccountProvider);
+    if (_owns(operation, selection)) {
+      await ref.read(relayServersProvider.notifier).upsert(origin);
+      ref.invalidate(relayAccountProvider);
+    }
   }
 
   Future<void> loginWithPassword({required String server, required String email, required String password}) async {
@@ -456,18 +467,169 @@ class _RelayServerActions {
       throw HostLinkError(HostLinkErrorKind.other, appL10n.remoteSignInCancelled);
     }
     final backend = ref.read(relayBackendProvider);
-    await backend.loginWithPassword(email.trim(), password);
+    final user = await backend.loginWithPassword(email.trim(), password);
+    await ref.read(relayServersProvider.notifier).upsert(
+      origin,
+      account: user.displayName,
+    );
     // The captured account may have completed successfully after selection
     // changed. Keep that result, but do not rebuild/cancel its successor login.
     if (_owns(operation, selection) && identical(backend, ref.read(relayBackendProvider))) {
       ref.invalidate(relayAccountProvider);
     }
   }
+
+  Future<void> claimBinding({required String server, required String code}) async {
+    ref.read(readListCredentialEpochProvider.notifier).advance();
+    final origin = DshRemoteRelayBackend.normalizeServer(server);
+    final selection = origin == defaultRelayServer ? null : origin;
+    final operation = ++_operation;
+    await ref.read(relayServerProvider.notifier)._set(selection);
+    if (!_owns(operation, selection)) {
+      throw HostLinkError(HostLinkErrorKind.other, appL10n.remoteSignInCancelled);
+    }
+    final backend = ref.read(relayBackendProvider);
+    final user = await backend.claimBinding(code.trim().toUpperCase());
+    await ref.read(relayServersProvider.notifier).upsert(
+      origin,
+      account: user.displayName,
+    );
+    if (_owns(operation, selection) && identical(backend, ref.read(relayBackendProvider))) {
+      ref.invalidate(relayAccountProvider);
+    }
+  }
+
+  /// 解绑一台服务器：当前服务器会先撤销 Remote 设备令牌再移除；其它档案只移除列表项。
+  Future<void> unbindServer(String server) async {
+    final origin = DshRemoteRelayBackend.normalizeServer(server);
+    final active = ref.read(relayServerProvider) ?? defaultRelayServer;
+    if (origin != active) {
+      await ref.read(relayServersProvider.notifier).remove(origin);
+      return;
+    }
+    ref.read(readListCredentialEpochProvider.notifier).advance();
+    final operation = ++_operation;
+    try {
+      await ref.read(relayBackendProvider).logout();
+    } catch (_) {
+      // Still remove the local profile when the Server is unreachable.
+    }
+    await ref.read(relayServersProvider.notifier).remove(origin);
+    if (operation != _operation) return;
+    final remaining = ref.read(relayServersProvider);
+    if (remaining.isEmpty) {
+      await useDefault();
+    } else {
+      await useServer(remaining.first.origin);
+    }
+    ref.invalidate(relayAccountProvider);
+  }
 }
 
 const defaultRelayServer = 'https://dsh.r2049.cn';
 
 final relayServerProvider = NotifierProvider<RelayServerController, String?>(RelayServerController.new);
+
+/// A Server this phone has bound (origin + last account). Tokens stay in the
+/// per-origin secure store; this list is only for the "已绑定服务器" UI.
+class RelayServerProfile {
+  const RelayServerProfile({
+    required this.origin,
+    this.account = '',
+    this.siteName = '',
+    this.lastUsedAt,
+  });
+
+  final String origin;
+  final String account;
+  final String siteName;
+  final DateTime? lastUsedAt;
+
+  Map<String, dynamic> toJson() => {
+    'origin': origin,
+    'account': account,
+    'siteName': siteName,
+    if (lastUsedAt != null) 'lastUsedAt': lastUsedAt!.toIso8601String(),
+  };
+
+  static RelayServerProfile? fromJson(Object? raw) {
+    final map = raw is Map ? raw : null;
+    final origin = map?['origin'];
+    if (origin is! String || origin.isEmpty) return null;
+    return RelayServerProfile(
+      origin: origin,
+      account: map?['account'] is String ? map!['account'] as String : '',
+      siteName: map?['siteName'] is String ? map!['siteName'] as String : '',
+      lastUsedAt: DateTime.tryParse(
+        map?['lastUsedAt'] is String ? map!['lastUsedAt'] as String : '',
+      ),
+    );
+  }
+}
+
+class RelayServersController extends Notifier<List<RelayServerProfile>> {
+  static const prefsKey = 'remote_servers';
+
+  @override
+  List<RelayServerProfile> build() {
+    unawaited(_load());
+    return const [];
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(prefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final list = jsonDecode(raw);
+      if (list is! List) return;
+      state = list
+          .map(RelayServerProfile.fromJson)
+          .whereType<RelayServerProfile>()
+          .toList();
+    } catch (_) {
+      // No preferences backend (tests) or a corrupt entry: start empty.
+    }
+  }
+
+  Future<void> upsert(
+    String origin, {
+    String? account,
+    String? siteName,
+  }) async {
+    final previous = state.where((p) => p.origin == origin).firstOrNull;
+    state = [
+      RelayServerProfile(
+        origin: origin,
+        account: account ?? previous?.account ?? '',
+        siteName: siteName ?? previous?.siteName ?? '',
+        lastUsedAt: DateTime.now(),
+      ),
+      ...state.where((p) => p.origin != origin),
+    ];
+    await _save();
+  }
+
+  Future<void> remove(String origin) async {
+    state = state.where((p) => p.origin != origin).toList();
+    await _save();
+  }
+
+  Future<void> _save() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        prefsKey,
+        jsonEncode([for (final p in state) p.toJson()]),
+      );
+    } catch (_) {}
+  }
+}
+
+final relayServersProvider =
+    NotifierProvider<RelayServersController, List<RelayServerProfile>>(
+      RelayServersController.new,
+    );
 
 /// The relay client (`packages/dsh_remote`) for the chosen server. Tests
 /// override with a fake; [UnavailableRelayBackend] turns the native relay off.

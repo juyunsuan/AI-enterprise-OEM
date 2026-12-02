@@ -7,11 +7,16 @@
  * 安全：CDP 只连 127.0.0.1；代理密码 AES-256-GCM 加密；RPA 只在本机窗口执行。
  */
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { registerWebChat, resolveBundledExtensions } from './webchat/index.ts'
 import { BrowserAutomationService, type BrowserServiceDeps } from './browser-service.ts'
 import { browserTools } from './browser-tools.ts'
+import { CuaToolDesktopBackend, RpaService } from './rpa/service.ts'
+import { AdaptiveDesktopBackend, CuaProgramDesktopBackend, type CuaProgramInvoker } from './rpa/desktop-program.ts'
+import { RpaError, RPA_ERROR_CODES } from './rpa/contracts.ts'
+import type { CuaToolInvoker, RpaExecutionContext } from './rpa/desktop.ts'
 import { vendorRequire } from './vendor-loader.ts'
 import { appendInitReport, stepSummary } from './gateway/init-steps.ts'
 
@@ -348,7 +353,133 @@ function state(cfg: Record<string, any>, runtime: RpaState) {
   }
 }
 
-function browserSettingsState(cfg: Record<string, any>, runtime: RpaState, webchat?: WebChatRuntime) {
+function createCuaInvoker(ctx: any): CuaToolInvoker {
+  return {
+    available(exec: RpaExecutionContext): boolean {
+      return Boolean(exec.agent && typeof ctx.tools?.get === 'function' && ctx.tools.get('cua', exec.agent))
+    },
+    async call(method: string, params: Record<string, unknown>, exec: RpaExecutionContext): Promise<unknown> {
+      if (!exec.agent || typeof ctx.tools?.execute !== 'function') {
+        throw new RpaError('Computer Use is not available for this Agent.', RPA_ERROR_CODES.channelUnavailable)
+      }
+      const batch = await ctx.tools.execute({
+        calls: [{
+          type: 'tool-call',
+          id: 'rpa-cua-' + randomUUID(),
+          name: 'cua',
+          arguments: JSON.stringify({ method, params }),
+        }],
+        agent: exec.agent,
+        signal: exec.signal,
+      })
+      const result = batch?.results?.[0]?.result
+      if (!result || result.isError === true) {
+        throw new RpaError('Computer Use rejected the native operation.', RPA_ERROR_CODES.actionFailed)
+      }
+      return result.value
+    },
+  }
+}
+
+function createCuaProgramInvoker(ctx: any): CuaProgramInvoker {
+  return {
+    available(exec: RpaExecutionContext): boolean {
+      return Boolean(exec.agent && typeof ctx.tools?.get === 'function' && ctx.tools.get('cua_run_code', exec.agent))
+    },
+    async run(code: string, exec: RpaExecutionContext): Promise<unknown> {
+      if (!exec.agent || typeof ctx.tools?.execute !== 'function') {
+        throw new RpaError('Computer Use program mode is not available for this Agent.', RPA_ERROR_CODES.channelUnavailable)
+      }
+      const batch = await ctx.tools.execute({
+        calls: [{
+          type: 'tool-call',
+          id: 'rpa-cua-program-' + randomUUID(),
+          name: 'cua_run_code',
+          arguments: JSON.stringify({ code, description: 'AWBotDSH RPA visual fallback' }),
+        }],
+        agent: exec.agent,
+        signal: exec.signal,
+      })
+      const result = batch?.results?.[0]?.result
+      if (!result || result.isError === true) {
+        throw new RpaError('Computer Use rejected the visual fallback program.', RPA_ERROR_CODES.actionFailed)
+      }
+      return result.value
+    },
+  }
+}
+
+async function confirmSensitive(ctx: any, message: string, exec: RpaExecutionContext): Promise<boolean> {
+  const questions = ctx.get?.('userQuestions') ?? ctx.userQuestions
+  if (!questions || !exec.agent) return false
+  const answer = await questions.ask({
+    questions: [{
+      id: 'rpa-confirm',
+      header: 'Confirm RPA action',
+      question: message,
+      options: [{ label: 'Allow once' }, { label: 'Deny' }],
+    }],
+    agent: exec.agent,
+    signal: exec.signal,
+  })
+  const selected = answer?.answers?.[0]?.selected
+  return Array.isArray(selected) && (selected.includes('Allow once') || selected.includes('允许本次'))
+}
+
+async function cuaStatus(ctx: any): Promise<{
+  installed: boolean
+  enabled: boolean
+  providerReady: boolean
+  permissionReady: boolean
+  error: string
+}> {
+  try {
+    const manager = ctx.get?.('pluginManager') ?? ctx.pluginManager
+    if (!manager) return { installed: false, enabled: false, providerReady: false, permissionReady: false, error: 'plugin manager unavailable' }
+    const bundles: any[] = await manager.listBundles()
+    const plugins: any[] = await manager.listPlugins()
+    const bundle = bundles.find(item => item.name === '@deepseek-ai/dsh-cua-bundle')
+    const providerReady = plugins.some(item => item.enabled === true
+      && (item.moduleName === '@deepseek-ai/dsh-cua-windows'
+        || item.moduleName === '@deepseek-ai/dsh-cua-macos'
+        || item.name === '@deepseek-ai/dsh-cua-windows'
+        || item.name === '@deepseek-ai/dsh-cua-macos'))
+    let permissionReady = false
+    if (bundle?.enabled === true) {
+      try {
+        const access = ctx.get?.('cuaAccess') ?? ctx.cuaAccess
+        const permissions: Record<string, unknown> | null = access?.systemStatus === undefined
+          ? null
+          : await access.systemStatus()
+        permissionReady = permissions?.platform === 'darwin'
+          ? permissions.accessibility === true && permissions.screenRecording === true
+          : permissions?.platform === 'windows'
+            ? permissions.captureAvailable === true && permissions.sessionLocked !== true
+            : false
+      } catch {
+        permissionReady = false
+      }
+    }
+    return {
+      installed: bundle !== undefined && bundle.installed === true,
+      enabled: bundle?.enabled === true,
+      providerReady,
+      permissionReady,
+      error: '',
+    }
+  } catch (error) {
+    return { installed: false, enabled: false, providerReady: false, permissionReady: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+async function enableCua(ctx: any): Promise<{ enabled: boolean; restartRequired: boolean }> {
+  const manager = ctx.get?.('pluginManager') ?? ctx.pluginManager
+  if (!manager) throw new Error('插件管理器尚未就绪')
+  const result = await manager.setBundleEnabled('@deepseek-ai/dsh-cua-bundle', true)
+  return { enabled: true, restartRequired: result?.application === 'restart-required' }
+}
+
+async function browserSettingsState(cfg: Record<string, any>, runtime: RpaState, webchat?: WebChatRuntime, ctx?: any) {
   let currentKernel = ''
   let kernelItems: any[] = []
   try {
@@ -360,6 +491,9 @@ function browserSettingsState(cfg: Record<string, any>, runtime: RpaState, webch
   const gateway = projectGateway(webchat?.gateway)
   const lastRound = gateway.lastRound
   const bridge = webchat?.bridge
+  const cua = ctx === undefined
+    ? { installed: false, enabled: false, providerReady: false, permissionReady: false, error: 'plugin manager unavailable' }
+    : await cuaStatus(ctx)
   return {
     ...state(cfg, runtime),
     profiles: profiles.list().map(projectProfile),
@@ -381,6 +515,11 @@ function browserSettingsState(cfg: Record<string, any>, runtime: RpaState, webch
       auto: cfg.rpaAutoRun !== false,
       last: runtime.last,
       tasks: runtime.tasks,
+      channels: {
+        managed: { ready: Boolean(currentKernel), profiles: profiles.list().length },
+        local: { connected: bridge?.status().connected === true, url: bridge?.info().url || '' },
+        desktop: { provider: 'Computer Use', ...cua },
+      },
     },
   }
 }
@@ -396,7 +535,6 @@ export async function apply(ctx: any): Promise<void> {
   const service = new BrowserAutomationService(browserServiceDeps(() => {
     try { return Boolean(kernels.locate()) } catch { return false }
   }))
-  for (const definition of browserTools(service)) ctx.effect(() => ctx.tools.register(definition))
 
   let webchat: WebChatRuntime | undefined
   try {
@@ -415,6 +553,19 @@ export async function apply(ctx: any): Promise<void> {
     appendInitReport(dataDir(), { name: 'plugin-init', label: '插件装配', ok: false, error: reason })
   }
 
+  const rpaService = new RpaService({
+    browser: service,
+    ...(webchat?.bridge === undefined ? {} : { local: webchat.bridge }),
+    desktop: new AdaptiveDesktopBackend(
+      new CuaToolDesktopBackend(createCuaInvoker(ctx)),
+      new CuaProgramDesktopBackend(createCuaProgramInvoker(ctx)),
+    ),
+    dataDir: dataDir(),
+    ...(ctx.get?.('attachments') === undefined ? {} : { imageStore: ctx.get('attachments') }),
+    confirmSensitive: (message, exec) => confirmSensitive(ctx, message, exec),
+  })
+  for (const definition of browserTools(service, rpaService)) ctx.effect(() => ctx.tools.register(definition))
+
   ctx.inject(['webServer'], (child: any) => {
     child.effect(() => child.webServer.register({
       kind: 'prefix',
@@ -426,7 +577,7 @@ export async function apply(ctx: any): Promise<void> {
           const url = new URL(req.url || '/', 'http://local')
           const action = url.pathname.slice('/api/awbotdsh-browser/'.length)
           if (action === 'state' && req.method === 'GET') {
-            return send(res, 200, browserSettingsState(await settings(), rpaRuntime, webchat))
+            return send(res, 200, await browserSettingsState(await settings(), rpaRuntime, webchat, ctx))
           }
           if (req.method !== 'POST') return send(res, 405, { error: '请使用 POST 请求' })
           const data = await body(req)
@@ -485,6 +636,10 @@ export async function apply(ctx: any): Promise<void> {
             }
             await refreshRpa(rpaRuntime)
             return send(res, 200, { ok: true })
+          }
+          if (action === 'cua/enable') {
+            const result = await enableCua(ctx)
+            return send(res, 200, { ...result, cua: await cuaStatus(ctx) })
           }
           return send(res, 404, { error: '接口不存在' })
         } catch (error: any) {

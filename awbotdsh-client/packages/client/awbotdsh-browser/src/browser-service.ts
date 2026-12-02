@@ -287,6 +287,11 @@ export class BrowserAutomationService {
         actions: ['status', 'list', 'get', 'run', 'stop'],
       },
       aipdd: { installed: Boolean(aipddId), actions: ['capabilities', 'status', 'execute'], primitives: AIPDD_ACTIONS },
+      unifiedRpa: {
+        tools: ['awbotdsh_rpa_observe', 'awbotdsh_rpa_act', 'awbotdsh_rpa_screenshot', 'awbotdsh_rpa_windows'],
+        channels: ['managed', 'local', 'desktop'],
+        fallback: 'DOM miss only; unknown or sensitive outcomes never retry',
+      },
     }
   }
 

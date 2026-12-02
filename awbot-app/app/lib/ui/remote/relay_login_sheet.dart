@@ -29,6 +29,7 @@ class SelfHostedLoginSheet extends ConsumerStatefulWidget {
 
 class _SelfHostedLoginSheetState extends ConsumerState<SelfHostedLoginSheet> {
   late final _server = TextEditingController(text: widget.initialServer ?? ref.read(relayServerProvider) ?? '');
+  final _code = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
@@ -37,9 +38,69 @@ class _SelfHostedLoginSheetState extends ConsumerState<SelfHostedLoginSheet> {
   @override
   void dispose() {
     _server.dispose();
+    _code.dispose();
     _email.dispose();
     _password.dispose();
     super.dispose();
+  }
+
+  Future<void> _claim() async {
+    if (_busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final code = _code.text.trim().toUpperCase();
+    if (_server.text.trim().isEmpty || !RegExp(r'^[A-Z0-9]{4}-[A-Z0-9]{4}$').hasMatch(code)) {
+      setState(() => _error = '请输入服务器地址和 XXXX-XXXX 绑定码');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(relayServerProvider.notifier).claimBinding(server: _server.text, code: code);
+      if (mounted) Navigator.of(context).pop(true);
+    } on HostLinkError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = context.l10n.remoteErrSignIn);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _unbind(String origin) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('解绑服务器？'),
+        content: Text('解绑后这台手机将无法再连接 $origin。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('解绑'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(relayServerProvider.notifier).unbindServer(origin);
+      if (mounted) Navigator.of(context).pop(true);
+    } on HostLinkError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = '解绑失败');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _login({bool withPassword = true}) async {
@@ -76,6 +137,8 @@ class _SelfHostedLoginSheetState extends ConsumerState<SelfHostedLoginSheet> {
     final theme = Theme.of(context);
     final colors = DshColors.of(context);
     final custom = ref.watch(relayServerProvider);
+    final active = ref.read(relayServerProvider) ?? defaultRelayServer;
+    final servers = ref.watch(relayServersProvider);
     final insets = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.only(bottom: insets),
@@ -109,6 +172,72 @@ class _SelfHostedLoginSheetState extends ConsumerState<SelfHostedLoginSheet> {
                       decoration: InputDecoration(
                         labelText: l10n.remoteServerAddress,
                         hintText: 'https://remote.example.com',
+                      ),
+                    ),
+                    TextField(
+                      controller: _code,
+                      autocorrect: false,
+                      textCapitalization: TextCapitalization.characters,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _claim(),
+                      decoration: const InputDecoration(
+                        labelText: '绑定码',
+                        hintText: 'XXXX-XXXX（平台「我的设备」生成）',
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: _busy ? null : _claim,
+                      child: _busy
+                          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Text('用绑定码绑定'),
+                    ),
+                    if (servers.isNotEmpty) ...[
+                      const Divider(height: 20),
+                      Text('已绑定服务器', style: theme.textTheme.labelLarge),
+                      for (final item in servers)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            item.account.isEmpty
+                                ? item.origin
+                                : '${item.account} · ${item.origin}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: item.origin == active
+                              ? const Text('当前服务器')
+                              : null,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (item.origin != active)
+                                TextButton(
+                                  onPressed: _busy
+                                      ? null
+                                      : () async {
+                                          final navigator = Navigator.of(context);
+                                          await ref
+                                              .read(relayServerProvider.notifier)
+                                              .useServer(item.origin);
+                                          if (mounted) navigator.pop(true);
+                                        },
+                                  child: const Text('切换'),
+                                ),
+                              TextButton(
+                                onPressed: _busy ? null : () => _unbind(item.origin),
+                                child: Text(item.origin == active ? '解绑' : '移除'),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Text(
+                        '或使用账号登录（备用）',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(color: colors.textTertiary),
                       ),
                     ),
                     TextField(

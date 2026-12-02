@@ -64,8 +64,8 @@ import {
 
 /** 主机终态指令：心跳不再下发、重复回执按幂等处理。 */
 const TERMINAL_COMMAND = new Set<string>(BOT_TERMINAL_COMMAND_STATUSES);
-/** 配对码：6 位数字、单次有效、10 分钟过期。 */
-const PAIR_CODE_TTL_MS = 10 * 60_000;
+/** 配对码：6 位数字、单次有效、5 分钟过期。 */
+const PAIR_CODE_TTL_MS = 5 * 60_000;
 /** 扫码配对：平台生成的高熵一次性码，手机扫码后免登录兑换。 */
 const QR_PAIR_PREFIX = 'QR';
 const QR_PAIR_TTL_MS = 5 * 60_000;
@@ -509,6 +509,46 @@ export class BotHostService {
     // 换令牌通常伴随客户端重装/重配：清指纹，下一次心跳按「变化」重发授权。
     this.sentGrantPrints.delete(row.id);
     return { token, tokenPrefix: token.slice(0, 10) };
+  }
+
+  /**
+   * Remote 统一绑定：同一个绑定码顺带登记桌面 Bot 主机并返回主机令牌，
+   * 取代原来「客户端申请 6 位码 → 平台认领 → 客户端轮询」的三步流程。
+   * 同名主机重绑时轮换令牌而不是新建，避免 @@unique([userId, name]) 冲突。
+   */
+  async issueBindingHost(userId: string, name: string, platform: string) {
+    const safeName =
+      name.trim().slice(0, 80) || `AWBotDSH · ${Date.now().toString(36)}`;
+    const effectivePlatform = normalizePlatform(platform);
+    const existing = await this.prisma.workbuddyHost.findFirst({
+      where: { userId, name: safeName, clientKind: 'DESKTOP' },
+    });
+    if (existing) {
+      const token = newHostToken('DESKTOP');
+      await this.prisma.workbuddyHost.update({
+        where: { id: existing.id },
+        data: {
+          tokenHash: hashToken(token),
+          tokenPrefix: token.slice(0, 10),
+          ...(effectivePlatform ? { platform: effectivePlatform } : {}),
+          enabled: true,
+          ...(existing.status === 'DISABLED' ? { status: 'NEVER' } : {}),
+        },
+      });
+      this.sentGrantPrints.delete(existing.id);
+      return { hostId: existing.id, token, hostName: existing.name };
+    }
+    const created = await this.createHost(
+      { userId },
+      safeName,
+      effectivePlatform,
+      'DESKTOP',
+    );
+    return {
+      hostId: created.host.id,
+      token: created.token,
+      hostName: created.host.name,
+    };
   }
 
   async channels(user: CurrentUser, hostIdRaw: string) {

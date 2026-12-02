@@ -115,6 +115,8 @@ describe('browser service boundaries', () => {
     }))
     const capabilities = service.capabilities() as any
     expect(capabilities.profiles[0].proxy).toEqual({ mode: 'proxy', host: 'proxy.local', hasPassword: true })
+    expect(capabilities.unifiedRpa.tools).toContain('awbotdsh_rpa_act')
+    expect(capabilities.unifiedRpa.channels).toEqual(['managed', 'local', 'desktop'])
     expect(JSON.stringify(capabilities)).not.toContain('passwordCipher')
     expect(JSON.stringify(capabilities)).not.toContain('cdpPort')
   })

@@ -48,7 +48,13 @@ const HOST_BUNDLED_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
 }
 
 /** Third-party DSH plugins vendored as workspace packages and shipped with the Desktop runtime. */
-const VENDORED_PLUGINS = [] as const
+const VENDORED_PLUGINS: readonly {
+  readonly packageName: string
+  readonly upstreamName: string
+  readonly upstreamUrl: string
+  readonly sourceDirectory: string
+  readonly license: string
+}[] = []
 
 /** First-party public native packages: reachable at runtime but not third-party. */
 const FIRST_PARTY = new Set([
@@ -825,6 +831,12 @@ ${patchedLines.join('\n')}
 ## Chrome DevTools frontend
 
 The optional experimental Inspector distributes a locally compiled copy of [chrome-devtools-frontend ${DEVTOOLS_NPM_VERSION}](https://www.npmjs.com/package/chrome-devtools-frontend/v/${DEVTOOLS_NPM_VERSION}), from upstream revision [${DEVTOOLS_SOURCE_REVISION}](https://chromium.googlesource.com/devtools/devtools-frontend/+/${DEVTOOLS_SOURCE_REVISION}). The build includes the Chromium [BSD-3-Clause license](packages/experimental/inspector/assets/devtools/LICENSE) and the third-party license and notice files supplied by the npm source. The Chromium root license does not replace those dependencies' licenses.
+
+## Fingerprint Chromium runtime
+
+Distributable AWBotDSH desktop clients bundle a fingerprint Chromium runtime supplied at build time from outside the source repository. The runtime is not included in this source tree. Packaging requires a target-platform executable and a nonempty \`LICENSE.ungoogled-chromium.txt\` from [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium), distributed under BSD-3-Clause by the ungoogled-chromium authors; the packaged license remains inside \`resources/kernels/<version>/\`.
+
+The upstream license and packaging checks are described in [the kernel build contract](apps/desktop/resources/kernels/README.md). Packaging rechecks the complete tree after signing, and publication extracts the kernel from the final EXE, DMG, or ZIP to compare its identity evidence before reading upload credentials. Chromium's component-level licenses and notices have not yet been fully audited; the upstream license alone is not complete compliance evidence.
 
 ${renderClaudeDistribution(claudeDistribution)}
 ${kitRuntime ? `

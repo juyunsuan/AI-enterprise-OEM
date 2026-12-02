@@ -71,6 +71,7 @@ import { upgradeEndpoints } from "./upgrade";
 import { aiCodeEndpoints } from "./ai-code";
 import { wechatMpEndpoints } from "./wechat-mp";
 import { botHostEndpoints } from "./bot-host";
+import { remoteBindEndpoints } from "./remote-bind";
 import { miniprogramEndpoints } from "./miniprogram";
 import { knowledgePayEndpoints } from "./knowledge-pay";
 import { onsiteEndpoints } from "./onsite";
@@ -15670,6 +15671,7 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof aiCodeEndpoints &
   typeof wechatMpEndpoints &
   typeof botHostEndpoints &
+  typeof remoteBindEndpoints &
   typeof miniprogramEndpoints &
   typeof knowledgePayEndpoints &
   typeof onsiteEndpoints &
@@ -15757,6 +15759,7 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...aiCodeEndpoints,
   ...wechatMpEndpoints,
   ...botHostEndpoints,
+  ...remoteBindEndpoints,
   ...miniprogramEndpoints,
   ...brandMallEndpoints,
   ...takeoutEndpoints,

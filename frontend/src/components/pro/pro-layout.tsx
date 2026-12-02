@@ -39,6 +39,7 @@ import {
   SafetyCertificateOutlined,
   ApiOutlined,
   BarChartOutlined,
+  DesktopOutlined,
   SearchOutlined,
   SettingOutlined,
   ShopOutlined,
@@ -576,6 +577,12 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
                     onClick: () => router.push("/help"),
                   },
                   { type: "divider" },
+                  {
+                    key: "devices",
+                    icon: <DesktopOutlined />,
+                    label: t("我的设备"),
+                    onClick: () => router.push("/account/devices"),
+                  },
                   {
                     key: "security",
                     icon: <SafetyCertificateOutlined />,

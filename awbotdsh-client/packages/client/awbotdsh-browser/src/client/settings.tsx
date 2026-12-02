@@ -20,6 +20,7 @@ export interface BrowserSettingsInjected {
   load: () => Promise<void>
   execute: (action: string, payload: Record<string, unknown> | undefined, success: string) => Promise<boolean>
   notify: (message: string) => void
+  openCua: () => void
 }
 
 export type BrowserSettingsProps =
@@ -29,7 +30,7 @@ export type BrowserSettingsProps =
 
 
 function BrowserSettings({
-  t, useBrowserSettings, load, execute, notify,
+  t, useBrowserSettings, load, execute, notify, openCua,
 }: BrowserSettingsProps): React.ReactElement {
   const snapshot = useBrowserSettings(value => value)
   const state = snapshot.data
@@ -342,6 +343,30 @@ function BrowserSettings({
         <section className={css.card} data-browser-layout>
           <div className={css.cardHead}>
             <div>
+              <h3 className={css.cardTitle}>{t('rpa.channels')}</h3>
+              <p className={css.cardDesc}>{t('rpa.channelsHint')}</p>
+            </div>
+          </div>
+          <div className={css.task} data-browser-layout>
+            <div className={css.taskMain}>{t('rpa.managed')}<div className={css.windowMeta}>{state?.rpa?.channels?.managed?.ready ? t('rpa.managedReady', { count: state?.rpa?.channels?.managed?.profiles || 0 }) : t('rpa.managedMissing')}</div></div>
+            <span className={`${css.tag}${state?.rpa?.channels?.managed?.ready ? ` ${css.ok}` : ` ${css.warn}`}`}>{state?.rpa?.channels?.managed?.ready ? t('runtime.ready') : t('runtime.missing')}</span>
+          </div>
+          <div className={css.task} data-browser-layout>
+            <div className={css.taskMain}>{t('rpa.local')}<div className={css.windowMeta}>{state?.rpa?.channels?.local?.connected ? t('rpa.localConnected', { url: state?.rpa?.channels?.local?.url || '' }) : t('rpa.localDisconnected')}</div></div>
+            <span className={`${css.tag}${state?.rpa?.channels?.local?.connected ? ` ${css.ok}` : ''}`}>{state?.rpa?.channels?.local?.connected ? t('bridge.connected') : t('bridge.disconnected')}</span>
+          </div>
+          <div className={css.task} data-browser-layout>
+            <div className={css.taskMain}>{t('rpa.desktop')}<div className={css.windowMeta}>{t('rpa.desktopHint')}</div><div className={css.windowMeta}>{t('rpa.cuaNeedsPermission')}</div></div>
+            <span className={`${css.tag}${state?.rpa?.channels?.desktop?.providerReady ? ` ${css.ok}` : state?.rpa?.channels?.desktop?.enabled ? ` ${css.warn}` : ''}`}>
+              {state?.rpa?.channels?.desktop?.providerReady ? t('rpa.cuaProviderReady') : state?.rpa?.channels?.desktop?.permissionReady ? t('rpa.cuaPermissionReady') : state?.rpa?.channels?.desktop?.enabled ? t('rpa.cuaEnabled') : t('rpa.cuaDisabled')}
+            </span>
+            {!state?.rpa?.channels?.desktop?.enabled && <button className={`${css.btn} ${css.sm}`} disabled={busy === 'cua/enable'} onClick={() => void run('rpa.cuaEnabled', 'cua/enable')}>{t('rpa.cuaEnable')}</button>}
+            <button className={`${css.btn} ${css.sm}`} onClick={() => openCua()}>{t('rpa.cuaOpen')}</button>
+          </div>
+        </section>
+        <section className={css.card} data-browser-layout>
+          <div className={css.cardHead}>
+            <div>
               <h3 className={css.cardTitle}>{t('tab.rpa')}</h3>
               <p className={css.cardDesc}>{t('rpa.last', { status: state?.rpa?.last?.status || '—', message: state?.rpa?.last?.message || '' })}</p>
             </div>
@@ -442,6 +467,10 @@ export function apply(ctx: Context): void {
       execute: (action: string, payload: Record<string, unknown> | undefined, success: string) =>
         controller.execute(action, payload, success),
       notify: (value: string) => controller.notify(value),
+      openCua: () => {
+        const navigation = (ctx as Context & { pluginNavigation?: { openBundle?(name: string): void } }).pluginNavigation
+        navigation?.openBundle?.('@deepseek-ai/dsh-cua-bundle')
+      },
     }),
   }, BrowserSettings))
   ctx.slots.inject('settings.section.icon', () => ctx.slots.register({

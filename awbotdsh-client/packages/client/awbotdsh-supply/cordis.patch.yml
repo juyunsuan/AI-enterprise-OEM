@@ -1,0 +1,3 @@
+- insert:
+    - id: awbotdsh-supply
+      name: '@aipdd/dsh-awbotdsh-supply'

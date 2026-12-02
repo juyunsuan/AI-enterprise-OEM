@@ -18,7 +18,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 export const name = 'awbotdsh-link'
 export const inject = ['webServer', 'settings', 'credentials']
 
-type State = {
+type ServerProfile = {
   baseUrl: string
   username: string
   userToken: string
@@ -29,7 +29,22 @@ type State = {
   pairedAt: string
 }
 
-const EMPTY: State = { baseUrl: '', username: '', userToken: '', token: '', hostId: 0, hostName: '', siteName: '', pairedAt: '' }
+type State = ServerProfile & {
+  /** 按 serverUrl 归档的服务器档案；顶层字段是 active 档案的投影，兼容旧版 link.json。 */
+  servers: Record<string, ServerProfile>
+  active: string
+}
+
+const EMPTY: State = {
+  baseUrl: '', username: '', userToken: '', token: '', hostId: 0, hostName: '', siteName: '', pairedAt: '',
+  servers: {}, active: '',
+}
+
+function emptyState(): State {
+  return { ...EMPTY, servers: {} }
+}
+
+let rootCtx: any = null
 
 function dshHome(): string {
   return process.env.DSH_HOME || join(homedir(), '.dsh')
@@ -137,11 +152,47 @@ class LinkStore {
   async init(): Promise<void> {
     try {
       const raw = JSON.parse(await readFile(this.file, 'utf8'))
-      if (raw && typeof raw === 'object') this.state = { ...EMPTY, ...raw }
+      if (raw && typeof raw === 'object') {
+        const servers = raw.servers && typeof raw.servers === 'object' ? raw.servers : {}
+        this.state = { ...EMPTY, ...raw, servers }
+      }
     } catch {
-      this.state = { ...EMPTY }
+      this.state = emptyState()
     }
     this.state.hostId = Number(this.state.hostId) || 0
+    if (!Object.keys(this.state.servers).length && this.state.baseUrl) this.persistProfile()
+    if (!this.state.active) this.state.active = this.state.baseUrl || ''
+  }
+
+  /** 把顶层字段写回 servers[active]，顶层字段始终是 active 档案的投影。 */
+  private persistProfile(): void {
+    if (!this.state.baseUrl) return
+    const profile: ServerProfile = {
+      baseUrl: this.state.baseUrl,
+      username: this.state.username,
+      userToken: this.state.userToken,
+      token: this.state.token,
+      hostId: this.state.hostId,
+      hostName: this.state.hostName,
+      siteName: this.state.siteName,
+      pairedAt: this.state.pairedAt,
+    }
+    this.state.servers = { ...this.state.servers, [profile.baseUrl]: profile }
+    this.state.active = profile.baseUrl
+  }
+
+  private activateProfile(baseUrl: string): void {
+    const profile = this.state.servers[baseUrl]
+    if (!profile) throw new Error('服务器档案不存在')
+    this.state.baseUrl = profile.baseUrl
+    this.state.username = profile.username
+    this.state.userToken = profile.userToken
+    this.state.token = profile.token
+    this.state.hostId = profile.hostId
+    this.state.hostName = profile.hostName
+    this.state.siteName = profile.siteName
+    this.state.pairedAt = profile.pairedAt
+    this.state.active = profile.baseUrl
   }
 
   private async persist(): Promise<void> {
@@ -160,6 +211,14 @@ class LinkStore {
       hostName: this.state.hostName,
       siteName: this.state.siteName,
       pairedAt: this.state.pairedAt,
+      active: this.state.active,
+      servers: Object.values(this.state.servers).map((profile) => ({
+        baseUrl: profile.baseUrl,
+        username: profile.username,
+        siteName: profile.siteName,
+        paired: Boolean(profile.token),
+        active: profile.baseUrl === this.state.active,
+      })),
     }
   }
 
@@ -202,6 +261,7 @@ class LinkStore {
     this.state.username = user
     this.state.siteName = String(data.site?.name || '')
     this.state.userToken = String(data.token)
+    this.persistProfile()
     await this.persist()
     await ensurePlatformProvider(this)
     return this.status()
@@ -295,6 +355,68 @@ class LinkStore {
     this.state.hostId = Number(data.hostId) || 0
     this.state.hostName = String(data.hostName || '')
     this.state.pairedAt = new Date().toISOString()
+    this.persistProfile()
+    await this.persist()
+    return this.status()
+  }
+
+  /**
+   * 一次绑定：URL + 平台绑定码。Remote 插件在同一 Server 上注册 host/client，
+   * 平台内部解析顺带登记 Bot 主机并返回令牌，因此不再需要 6 位连接码。
+   */
+  async claim(baseUrl: unknown, code: unknown) {
+    const url = cleanBase(baseUrl)
+    const value = String(code || '').trim().toUpperCase()
+    if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(value)) throw new Error('请输入 XXXX-XXXX 格式的绑定码')
+    const control = rootCtx?.get?.('dshRemoteControl')
+    if (!control || typeof control.claimBinding !== 'function') {
+      throw new Error('Remote 插件未就绪，请重启客户端后重试')
+    }
+    const result = await control.claimBinding({ serverUrl: url, code: value })
+    this.state.baseUrl = url
+    this.state.username = String(result.account || '')
+    this.state.siteName = String(result.siteName || '')
+    this.state.userToken = String(result.platformToken || '')
+    this.state.token = String(result.bot?.token || '')
+    this.state.hostId = Number(result.bot?.hostId) || 0
+    this.state.hostName = String(result.bot?.hostName || '')
+    this.state.pairedAt = new Date().toISOString()
+    this.persistProfile()
+    await this.persist()
+    await ensurePlatformProvider(this)
+    if (this.state.token) void this.startHeartbeat()
+    return this.status()
+  }
+
+  /** 切换已绑定服务器：恢复该档案并让 Remote 插件切到同一 origin。 */
+  async switchServer(baseUrl: unknown) {
+    const base = cleanBase(baseUrl)
+    this.activateProfile(base)
+    await this.persist()
+    const control = rootCtx?.get?.('dshRemoteControl')
+    if (control && typeof control.activateServer === 'function') await control.activateServer(base)
+    this.stopHeartbeat()
+    if (this.state.token) void this.startHeartbeat()
+    return this.status()
+  }
+
+  /** 解绑当前服务器档案；还有其它档案时自动切到第一台。 */
+  async unbind() {
+    const base = this.state.baseUrl
+    if (base) {
+      const next = { ...this.state.servers }
+      delete next[base]
+      this.state.servers = next
+    }
+    const first = Object.values(this.state.servers)[0]
+    if (first) {
+      this.activateProfile(first.baseUrl)
+      const control = rootCtx?.get?.('dshRemoteControl')
+      if (control && typeof control.activateServer === 'function') await control.activateServer(first.baseUrl)
+    } else {
+      this.state = emptyState()
+      this.stopHeartbeat()
+    }
     await this.persist()
     return this.status()
   }
@@ -671,7 +793,7 @@ class LinkStore {
   async logout() {
     this.cancel([...this.active.keys(), ...this.queue.map(row => row.commandCode)])
     this.stopHeartbeat()
-    this.state = { ...EMPTY }
+    this.state = emptyState()
     await this.persist()
     return this.status()
   }
@@ -702,6 +824,7 @@ function sendJson(res: any, status: number, body: unknown) {
 }
 
 export async function apply(ctx: any): Promise<void> {
+  rootCtx = ctx
   const store = new LinkStore()
   await store.init()
   ctx.inject(['settings', 'credentials'], (child: any) => { pluginCtx = child })
@@ -721,6 +844,9 @@ export async function apply(ctx: any): Promise<void> {
           else if (action === 'login') result = await store.login(data.baseUrl, data.username, data.password)
           else if (action === 'pair') result = await store.pairOpen()
           else if (action === 'poll') { result = await store.pairPoll(data.code); if (result.paired) void store.startHeartbeat() }
+          else if (action === 'claim') result = await store.claim(data.baseUrl, data.code)
+          else if (action === 'switch') result = await store.switchServer(data.baseUrl)
+          else if (action === 'unbind') result = await store.unbind()
           else if (action === 'logout') result = await store.logout()
           else if (action === 'qr') result = await store.createQr()
           else if (action === 'phones') result = await store.phones()

@@ -77,6 +77,10 @@ class FakeRelayBackend implements RelayBackend {
     return user = RelayUser(id: 'u-pw', displayName: email, provider: 'password');
   }
 
+  @override
+  Future<RelayUser> claimBinding(String code) async =>
+      user = RelayUser(id: 'u-claim', displayName: code, provider: 'binding');
+
   /// Clients restarted through [reconnect].
   final List<DshClient> reconnected = [];
   int probes = 0;

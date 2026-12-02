@@ -5,6 +5,7 @@ export interface DesktopElectronBuilderConfig {
   readonly appId: string
   readonly copyright: string
   readonly artifactName: string
+  readonly removePackageScripts: false
   readonly protocols: readonly [{ readonly name: 'AWBotDSH'; readonly schemes: readonly ['dsh'] }]
   readonly directories: {
     readonly output: string
