@@ -12,12 +12,10 @@ import {
   PublishReviewService,
   type MediaVerdict,
 } from '../moderation/publish-review.service';
-import { AipddAssetClient, AIPDD_MEDIA_MAX_BYTES } from './aipdd-asset.client';
 import { extractLibraryText, libraryTypeOf } from './library-extract';
-import { aipddBaseUrl } from './content-shared';
 import { cosine } from '../ai/retrieval-kernel';
-import { ContentModelSettingService } from './model-setting.service';
 import { AssetVisionService } from './vision.service';
+import { MEDIA_DOWNLOAD_MAX_BYTES } from './media-download';
 
 /** 平台类型口径：列表筛选与手动上传都落这四类；其它类型只在「全部」里显示。 */
 const ASSET_TYPES = ['image', 'video', 'audio', 'file'] as const;
@@ -52,7 +50,6 @@ const LABELS_MAX = 20;
 const LABEL_LEN_MAX = 30;
 /** 单账号最多扫描这么多条台账；更早的资产不参与筛选（避免一次拉爆平台详情接口）。 */
 const SCAN_LIMIT = 500;
-const DETAIL_CONCURRENCY = 8;
 
 function labelsOf(raw: unknown) {
   const list = Array.isArray(raw) ? raw : [];
@@ -100,28 +97,6 @@ function vectorOf(raw: unknown): number[] | null {
   return vector.every((value) => Number.isFinite(value)) ? vector : null;
 }
 
-/** 平台资产 → 接口形状（只挑界面要用的字段）。 */
-function shape(item: Record<string, unknown>): ContentDigitalAsset {
-  const url = readText(item.url).trim();
-  const labels = Array.isArray(item.labels) ? labelsOf(item.labels) : [];
-  const size = Number(item.fileSize);
-  return {
-    id: Number(item.id) || 0,
-    type: readText(item.type).trim() || 'file',
-    name: readText(item.name).trim(),
-    url,
-    previewUrl: readText(item.previewUrl).trim() || url,
-    fileSize: Number.isFinite(size) ? size : 0,
-    labels,
-    isOpen: item.isOpen === true,
-    caption: readText(item.caption).trim(),
-    moderation: readText(item.moderation).trim(),
-    moderationNote: readText(item.moderationNote).trim(),
-    createdAt: readText(item.createdAt),
-    updatedAt: readText(item.updatedAt),
-  };
-}
-
 type EntryRow = {
   id: number;
   userId: string;
@@ -163,19 +138,6 @@ function fromEntry(row: EntryRow): ContentDigitalAsset {
   };
 }
 
-async function mapLimit<T, R>(
-  items: T[],
-  limit: number,
-  run: (item: T) => Promise<R>,
-) {
-  const results: R[] = [];
-  for (let index = 0; index < items.length; index += limit) {
-    const chunk = items.slice(index, index + limit);
-    results.push(...(await Promise.all(chunk.map((item) => run(item)))));
-  }
-  return results;
-}
-
 /**
  * 数字资产管理：字节统一存本站 OSS（新底座），台账只记归属与元数据。
  * 历史 AIPDD 托管资产（`ossKey` 为空）仍可读、可打标，并可由后台迁移任务转存本站；
@@ -186,19 +148,11 @@ export class DigitalAssetService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly settings: ContentModelSettingService,
-    private readonly client: AipddAssetClient,
     private readonly identity: IdentityService,
     private readonly storage: StorageService,
     private readonly moderation: PublishReviewService,
   ) {
     this.visions = new AssetVisionService(prisma);
-  }
-
-  private target(user: CurrentUser, token?: string) {
-    const apiKey = this.settings.aipddKey(user, token);
-    const baseUrl = aipddBaseUrl();
-    return { baseUrl, apiKey };
   }
 
   private async ownedEntries(user: CurrentUser) {
@@ -209,47 +163,11 @@ export class DigitalAssetService {
     });
   }
 
-  private async hydrate(
-    rows: EntryRow[],
-    baseUrl: string,
-    apiKey: string,
-    user: CurrentUser,
-  ) {
-    const assets = await mapLimit(rows, DETAIL_CONCURRENCY, async (row) => {
-      // ossKey 非空＝字节存自有 OSS 桶（新底座/营销产物）：直接读台账，不经 AIPDD 平台详情。
-      if (row.ossKey) return fromEntry(row);
-      try {
-        const detail = await this.client.detail({
-          baseUrl,
-          apiKey,
-          id: row.aipddAssetId,
-        });
-        return shape(detail);
-      } catch (error) {
-        // 平台侧已删除：从台账里清掉，不挡住其它资产
-        if (
-          error instanceof BusinessException &&
-          error.message.includes('HTTP 404')
-        ) {
-          await this.prisma.digitalAssetEntry
-            .deleteMany({
-              where: { userId: user.userId, aipddAssetId: row.aipddAssetId },
-            })
-            .catch(() => undefined);
-          return null;
-        }
-        return fromEntry(row);
-      }
-    });
-    return assets.filter((item): item is ContentDigitalAsset => Boolean(item));
+  private hydrate(rows: EntryRow[]) {
+    return rows.map((row) => fromEntry(row));
   }
 
-  async list(
-    user: CurrentUser,
-    token: string | undefined,
-    query: Record<string, unknown>,
-    keyUser?: CurrentUser,
-  ) {
+  async list(user: CurrentUser, query: Record<string, unknown>) {
     const type = readText(query.type).trim();
     if (type && !(ASSET_TYPES as readonly string[]).includes(type)) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, '资产类型不被支持');
@@ -260,15 +178,7 @@ export class DigitalAssetService {
     const label = readText(query.label).trim();
 
     const rows = (await this.ownedEntries(user)) as EntryRow[];
-    // 台账按 `user` 圈定；平台 Key 跟着 token 的真实持有者走（见 keyUser 注释）。
-    // 只有存在「非本地(无 ossKey)」的旧资产时才需要平台凭证，纯本地资产不触上游。
-    const hasPlatformRows = rows.some((row) => !row.ossKey);
-    let baseUrl = '';
-    let apiKey = '';
-    if (hasPlatformRows) {
-      ({ baseUrl, apiKey } = this.target(keyUser ?? user, token));
-    }
-    const assets = await this.hydrate(rows, baseUrl, apiKey, user);
+    const assets = this.hydrate(rows);
     const filtered = assets.filter((asset) => {
       if (type && assetType(asset.type) !== type) return false;
       if (keyword && !asset.name.toLowerCase().includes(keyword)) return false;
@@ -284,13 +194,9 @@ export class DigitalAssetService {
     };
   }
 
-  async labels(user: CurrentUser, token?: string) {
-    const { baseUrl, apiKey } = this.target(user, token);
-    const [platform, rows] = await Promise.all([
-      this.client.labelOptions({ baseUrl, apiKey }).catch(() => []),
-      this.ownedEntries(user),
-    ]);
-    const seen = new Set(platform);
+  async labels(user: CurrentUser) {
+    const rows = await this.ownedEntries(user);
+    const seen = new Set<string>();
     for (const row of rows) {
       for (const label of labelsOf(row.labels)) seen.add(label);
     }
@@ -356,40 +262,13 @@ export class DigitalAssetService {
     return entry;
   }
 
-  async tag(
-    user: CurrentUser,
-    token: string | undefined,
-    id: string,
-    body: Record<string, unknown>,
-  ) {
+  async tag(user: CurrentUser, id: string, body: Record<string, unknown>) {
     const assetId = Number(id);
     if (!Number.isInteger(assetId) || assetId <= 0) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, '资产编号无效');
     }
     const entry = await this.ownedAsset(user, assetId);
     const labels = labelsOf(body.labels);
-    // 本地资产（字节在自有 OSS）：只改台账标签，不回写 AIPDD 平台。
-    if (entry.ossKey) {
-      await this.prisma.digitalAssetEntry.update({
-        where: {
-          userId_aipddAssetId: { userId: user.userId, aipddAssetId: assetId },
-        },
-        data: { labels: toJsonInput(labels) },
-      });
-      await this.identity.audit(
-        user.userId,
-        '数字资产打标',
-        `#${assetId} ${labels.join(',')}`,
-      );
-      return fromEntry({ ...entry, labels });
-    }
-    const { baseUrl, apiKey } = this.target(user, token);
-    const updated = await this.client.update({
-      baseUrl,
-      apiKey,
-      id: assetId,
-      patch: { labels },
-    });
     await this.prisma.digitalAssetEntry.update({
       where: {
         userId_aipddAssetId: { userId: user.userId, aipddAssetId: assetId },
@@ -401,7 +280,7 @@ export class DigitalAssetService {
       '数字资产打标',
       `#${assetId} ${labels.join(',')}`,
     );
-    return shape(updated);
+    return fromEntry({ ...entry, labels });
   }
 
   /**
@@ -582,11 +461,7 @@ export class DigitalAssetService {
     const scoreById = new Map(
       ranked.map((item) => [item.row.aipddAssetId, item.score]),
     );
-    const hasPlatformRows = selected.some((row) => !row.ossKey);
-    const { baseUrl, apiKey } = hasPlatformRows
-      ? this.target(user, token)
-      : { baseUrl: '', apiKey: '' };
-    const assets = await this.hydrate(selected, baseUrl, apiKey, user);
+    const assets = this.hydrate(selected);
     return {
       list: assets,
       scores: assets.map((asset) =>
@@ -629,7 +504,10 @@ export class DigitalAssetService {
       select: { ossKey: true, name: true },
     });
     if (!entry?.ossKey) return null;
-    const bytes = await this.storage.read(entry.ossKey, AIPDD_MEDIA_MAX_BYTES);
+    const bytes = await this.storage.read(
+      entry.ossKey,
+      MEDIA_DOWNLOAD_MAX_BYTES,
+    );
     return { bytes, name: entry.name };
   }
 
@@ -780,7 +658,7 @@ export class DigitalAssetService {
     if (size <= 0) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, '文件内容为空');
     }
-    if (size > AIPDD_MEDIA_MAX_BYTES) {
+    if (size > MEDIA_DOWNLOAD_MAX_BYTES) {
       throw new BusinessException(ErrorCode.PAYLOAD_TOO_LARGE);
     }
     const requested = readText(body.type).trim();
@@ -797,7 +675,7 @@ export class DigitalAssetService {
     const safeName = filename.replace(/[^\w.-]/g, '_');
     const objectPath = `enterprise/${user.userId}/library/${Date.now()}-${randomBytes(4).toString('hex')}-${safeName}`;
     return this.storage.signFormPost(objectPath, {
-      maxBytes: AIPDD_MEDIA_MAX_BYTES,
+      maxBytes: MEDIA_DOWNLOAD_MAX_BYTES,
     });
   }
 
@@ -1085,7 +963,7 @@ export class DigitalAssetService {
     if (!file.size) {
       throw new BusinessException(ErrorCode.BAD_REQUEST, '文件内容为空');
     }
-    if (file.size > AIPDD_MEDIA_MAX_BYTES) {
+    if (file.size > MEDIA_DOWNLOAD_MAX_BYTES) {
       throw new BusinessException(ErrorCode.PAYLOAD_TOO_LARGE);
     }
     const requested = readText(fields.type).trim();
@@ -1207,6 +1085,26 @@ export class DigitalAssetService {
       dir: input.dir || 'deliverables',
       migratedFrom: 'local',
     });
+  }
+
+  /** 把上游直链下载后存本站 OSS 并登记台账；失败返回 null，由生成链路保留原链接。 */
+  async registerUrl(
+    userId: string,
+    input: { url: string; filename: string; kind: string; source?: string },
+  ) {
+    try {
+      const { downloadMediaBytes } = await import('./media-download');
+      const bytes = await downloadMediaBytes(input.url);
+      return await this.putLocal(userId, {
+        bytes,
+        filename: input.filename,
+        labels: ['ai-generated', input.kind],
+        dir: input.source || 'outputs',
+        source: input.source || 'media',
+      });
+    } catch {
+      return null;
+    }
   }
 
   /** 营销工具产物登记入口（后台任务无请求上下文，按 userId 直落）：尽力而为，

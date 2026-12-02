@@ -5,8 +5,6 @@ import { CurrentUser } from '../auth/current-user';
 import { IdentityService } from '../identity/identity.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
-import { ContentModelSettingService } from './model-setting.service';
-import { AipddAssetClient } from './aipdd-asset.client';
 import { PublishReviewService } from '../moderation/publish-review.service';
 import { stub } from '../../test/doubles';
 
@@ -77,8 +75,6 @@ function setup(row: Row = entry()) {
   const storage = { read: jest.fn() };
   const service = new DigitalAssetService(
     stub<PrismaService>(prisma),
-    stub<ContentModelSettingService>(),
-    stub<AipddAssetClient>(),
     stub<IdentityService>(identity),
     stub<StorageService>(storage),
     stub<PublishReviewService>(),

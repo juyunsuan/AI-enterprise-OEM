@@ -3,8 +3,8 @@ import { CurrentUser } from '../auth/current-user';
 import { Logger } from '../common/logger';
 import type { PrismaService } from '../prisma/prisma.service';
 import { stub } from '../../test/doubles';
-import type { AipddAssetClient } from './aipdd-asset.client';
 import { ContentJobService } from './content-job.service';
+import { downloadMediaBytes } from './media-download';
 import type { ContentMediaService } from './content-media.service';
 import type { DigitalAssetService } from './digital-asset.service';
 import type { ContentModelSettingService } from './model-setting.service';
@@ -34,7 +34,18 @@ type JobRow = {
   updatedAt: Date;
 };
 
+jest.mock('./media-download', () => ({
+  downloadMediaBytes: jest.fn(),
+  MEDIA_DOWNLOAD_MAX_BYTES: 100 * 1024 * 1024,
+}));
+
+const download = jest.mocked(downloadMediaBytes);
 const user = new CurrentUser('u1', 'u1', 'user');
+
+beforeEach(() => {
+  download.mockReset();
+  download.mockResolvedValue(Buffer.from([1, 2, 3]));
+});
 const upstreamUrl = 'https://upstream.example/result.png';
 const localUrl = 'https://oss.example/result.png';
 
@@ -124,7 +135,6 @@ function setup(initial: Partial<JobRow> = {}) {
       url: localUrl,
     }),
   );
-  const download = jest.fn(async () => new Uint8Array([1, 2, 3]));
   const readOwnedMedia = jest.fn(
     async (): Promise<{ bytes: Buffer; name: string } | null> => null,
   );
@@ -139,7 +149,6 @@ function setup(initial: Partial<JobRow> = {}) {
       generateImage,
     }),
     stub<DigitalAssetService>({ registerDeliverable, readOwnedMedia }),
-    stub<AipddAssetClient>({ download }),
   );
   return {
     service,
@@ -175,6 +184,8 @@ describe('ContentJobService 输入与产物入库', () => {
   let errorLog: jest.SpyInstance;
 
   beforeEach(() => {
+    download.mockReset();
+    download.mockResolvedValue(Buffer.from([1, 2, 3]));
     errorLog = jest
       .spyOn(Logger.prototype, 'error')
       .mockImplementation(() => undefined);
@@ -455,7 +466,7 @@ describe('ContentJobService 产物下载', () => {
 
   it('老产物只有上游直链时按直链代取，且带大小上限', async () => {
     const context = setup({ status: 'SUCCESS', assetUrl: upstreamUrl });
-    const bytes = new Uint8Array([1, 2, 3]);
+    const bytes = Buffer.from([1, 2, 3]);
     context.mocks.download.mockResolvedValueOnce(bytes);
     await expect(context.service.download(user, '1')).resolves.toEqual({
       bytes: Buffer.from(bytes),

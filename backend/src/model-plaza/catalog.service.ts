@@ -158,19 +158,26 @@ export class ModelCatalogService {
 
   /** 哪些上游当前可用：AIPDD 看平台 Key，自定义看启停 + 是否存了 Key。 */
   private async availability() {
-    const [aipdd, rows] = await Promise.all([
+    const { readAipddIntegration } =
+      await import('../platform/aipdd-integration.service');
+    const [aipdd, rows, integration] = await Promise.all([
       this.aipdd.platformKeyView(),
       this.prisma.modelUpstream.findMany({
         select: { id: true, enabled: true, keyCipher: true, name: true },
       }),
+      readAipddIntegration(this.prisma),
     ]);
     const map = new Map<
       number,
       { ok: boolean; reason: string; name: string }
     >();
     map.set(0, {
-      ok: aipdd.configured,
-      reason: aipdd.configured ? '' : '平台未配置 AIPDD API Key',
+      ok: integration.enabled && aipdd.configured,
+      reason: !integration.enabled
+        ? '平台已关闭 AIPDD'
+        : aipdd.configured
+          ? ''
+          : '平台未配置 AIPDD API Key',
       name: 'AIPDD',
     });
     for (const row of rows) {
@@ -245,14 +252,20 @@ export class ModelCatalogService {
   /** 用户侧目录：只出已上架模型 + 我的近 7 天用量 + 汇率与余额。 */
   async userCatalog(user: CurrentUser) {
     await ensurePlazaSeed(this.prisma);
-    const [rate, rows, summary] = await Promise.all([
+    const { readAipddIntegration } =
+      await import('../platform/aipdd-integration.service');
+    const [rate, rows, summary, integration] = await Promise.all([
       this.rate(),
       this.prisma.modelCatalog.findMany({
         where: { enabled: true },
         orderBy: [{ sort: 'desc' }, { id: 'asc' }],
       }),
       this.points.summary(user.userId),
+      readAipddIntegration(this.prisma),
     ]);
+    const visibleRows = integration.enabled
+      ? rows
+      : rows.filter((row) => row.upstreamId !== 0);
     const availability = await this.availability();
     const since = new Date(Date.now() - 7 * DAY_MS);
     const usageRows = await this.prisma.modelUsageLog.groupBy({
@@ -277,7 +290,7 @@ export class ModelCatalogService {
           },
         ]),
     );
-    const list = rows.map((row) => {
+    const list = visibleRows.map((row) => {
       const view = this.view(row, rate, availability);
       view.myUsage7d = usage.get(row.id) ?? view.myUsage7d;
       return view;

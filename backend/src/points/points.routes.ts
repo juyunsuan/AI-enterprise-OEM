@@ -16,6 +16,7 @@ import type { PaymentReconciliationService } from './payment-reconciliation.serv
 import type { StripeWebhookService } from './stripe-webhook.service';
 import type { CardService } from './card.service';
 import type { AwcoinClient } from './awcoin.client';
+import type { AipddIntegrationService } from '../platform/aipdd-integration.service';
 
 /** PointsModule 直接复用 services.ts 里已构造好的积分域实例（单一构造点）。 */
 export class PointsModule {
@@ -28,6 +29,7 @@ export class PointsModule {
   readonly stripeWebhook: StripeWebhookService;
   readonly card: CardService;
   readonly awcoin: AwcoinClient;
+  readonly integration: AipddIntegrationService;
 
   constructor(services: Services) {
     this.settings = services.points.settings;
@@ -39,6 +41,7 @@ export class PointsModule {
     this.stripeWebhook = services.points.stripeWebhook;
     this.card = services.gaps.card;
     this.awcoin = services.points.awcoin;
+    this.integration = services.aipddIntegration;
   }
 }
 
@@ -137,10 +140,13 @@ export function registerPointsRoutes(
   // ---------- 用户侧 ----------
   app.get('/enterprise/points/summary', async (c) => {
     const userId = userOf(c).userId;
-    const [points, awcoin] = await Promise.all([
+    const [points, integration] = await Promise.all([
       module.ledger.summary(userId),
-      module.awcoin.balance(userId),
+      module.integration.view(),
     ]);
+    const awcoin = integration.enabled
+      ? await module.awcoin.balance(userId)
+      : { value: null, source: 'disabled' };
     return json(c, {
       points,
       awcoin: { value: awcoin.value, source: awcoin.source },

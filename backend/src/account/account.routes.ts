@@ -33,8 +33,10 @@ export class AccountModule {
   readonly aipdd: AipddKeyService;
   /** 微信回调地址要按站点域名拼，路由层借它读后台站点设置。 */
   readonly prisma: Services['prisma'];
+  readonly services: Services;
 
   constructor(services: Services) {
+    this.services = services;
     this.prisma = services.prisma;
     this.settings = new AccountSettingsService(services.prisma);
     this.channels = new NotifyChannelService(services.prisma, this.settings);
@@ -45,7 +47,10 @@ export class AccountModule {
       services.points.ledger,
       services.gaps.terms,
     );
-    this.aipdd = new AipddKeyService(services.prisma);
+    this.aipdd = new AipddKeyService(
+      services.prisma,
+      services.aipddIntegration,
+    );
   }
 }
 
@@ -776,6 +781,21 @@ export function registerAccountBusinessRoutes(
       );
     }
     return json(c, await module.settings.maskedView(), '设置已保存');
+  });
+
+  // AIPDD 对接总开关：关闭后用户绑定入口与依赖 AIPDD 的功能全部隐藏。
+  app.get('/enterprise/admin/account/aipdd-integration', async (c) => {
+    requireAdmin(userOf(c));
+    return json(c, await module.services.aipddIntegration.view());
+  });
+  app.put('/enterprise/admin/account/aipdd-integration', async (c) => {
+    requireAdmin(userOf(c));
+    const body = z.object({ enabled: z.boolean() }).parse(await c.req.json());
+    return json(
+      c,
+      await module.services.aipddIntegration.save(userOf(c), body.enabled),
+      body.enabled ? 'AIPDD 对接已开启' : 'AIPDD 对接已关闭',
+    );
   });
 
   // 平台级 AIPDD APIKey（基础数据通道：省市字典 / 平台字典项）：加密入库、只回掩码

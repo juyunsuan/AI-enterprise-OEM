@@ -13,8 +13,8 @@ import type {
   AgentDocView,
   AgentEditView,
 } from '../kb/kb-agent-store.service';
-import { AipddAssetClient } from './aipdd-asset.client';
 import { DigitalAssetService } from './digital-asset.service';
+import { downloadMediaBytes } from './media-download';
 import { ContentModelSettingService } from './model-setting.service';
 import { protocolHeaders } from './model-catalog.service';
 import { extractLibraryText, libraryTypeOf } from './library-extract';
@@ -112,7 +112,6 @@ export class ContentAgentLibraryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: ContentModelSettingService,
-    private readonly client: AipddAssetClient,
     private readonly digitalAssets: DigitalAssetService,
     private readonly identity: IdentityService,
   ) {}
@@ -321,7 +320,7 @@ export class ContentAgentLibraryService {
       let note = '';
       if (!text) {
         try {
-          const bytes = await this.client.download(entry.url);
+          const bytes = await downloadMediaBytes(entry.url);
           if (bytes.length > SOURCE_BYTES_MAX) {
             throw new Error('文件超过 20MB，请先拆分');
           }

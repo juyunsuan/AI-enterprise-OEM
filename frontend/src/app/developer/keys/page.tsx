@@ -8,6 +8,7 @@ import { Notice, PageHero, Panel } from "@/components/ui/panel";
 import { useApiKeys, useApiKeyUsage, useApiKeyActions } from '@/query/identity';
 import type { EndpointResponse } from '@enterprise/contracts';
 import { fmtTime } from "@/lib/datetime";
+import { aipddDisabled, useCapabilities } from "@/lib/capabilities";
 import { AipddKeyPanel } from "./_components/aipdd-key-panel";
 
 type ApiKeyRow = NonNullable<EndpointResponse<'Identity_apiKeys'>['data']>[number];
@@ -26,13 +27,14 @@ const ACTION_LABELS: Record<string, string> = {
 
 /** 两套 Key 各管各的：本系统 ek_ Key 自助签发，AIPDD sk- Key 由 AIPDD 平台签发后绑定。 */
 const PANEL_NOTE =
-  "此处生成的 ek_ Key 用于调用 Enterprise 开放接口（/api/v1）与模型广场，与下方 AIPDD API Key（sk-）互不通用。明文以密文保存在服务端，仅本人在此页可随时复制；给单个 Key 设「积分额度」后，对外调用累计消耗超出该额度即被拒绝。";
+  "此处生成的 ek_ Key 用于调用 Enterprise 开放接口（/api/v1）与模型广场。明文以密文保存在服务端，仅本人在此页可随时复制；给单个 Key 设「积分额度」后，对外调用累计消耗超出该额度即被拒绝。";
 
 /** 积分展示：最多 4 位小数（与积分账本精度一致），去掉多余的 0。 */
 const fmtPoints = (value: number) => String(Number(Number(value || 0).toFixed(4)));
 
 export default function ApiKeysPage() {
   const { message, modal } = App.useApp();
+  const capabilities = useCapabilities();
   const query = useApiKeys();
   const rows = query.data || [];
   const loading = query.isPending;
@@ -116,7 +118,11 @@ export default function ApiKeysPage() {
     <ConfigProvider button={{ autoInsertSpace: false }}>
       <PageHero
         title="API Key 管理"
-        desc="两套 Key 分别管理：本系统 ek_ Key 用于调用开放接口（/api/v1），AIPDD API Key（sk-）绑定后解锁同步发布到 AIworkin 等上游能力。"
+        desc={
+          aipddDisabled(capabilities)
+            ? "本系统 ek_ Key 用于调用开放接口（/api/v1）；当前平台未启用 AIPDD 对接。"
+            : "本系统 ek_ Key 用于调用开放接口（/api/v1）；AIPDD API Key（sk-）仅在社交、业务、服务商城与撮合场景使用。"
+        }
       />
 
       <Panel
@@ -223,9 +229,11 @@ export default function ApiKeysPage() {
         </div>
       </Panel>
 
-      <div id="aipdd-key">
-        <AipddKeyPanel />
-      </div>
+      {aipddDisabled(capabilities) ? null : (
+        <div id="aipdd-key">
+          <AipddKeyPanel />
+        </div>
+      )}
 
       <Modal
         open={secret?.mode === "created"}

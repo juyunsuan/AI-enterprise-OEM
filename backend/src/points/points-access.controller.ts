@@ -13,6 +13,10 @@ export class PointsAccessController {
     return this.accessSetup.status(user, token, surface);
   }
 
+  capabilities(user: CurrentUser) {
+    return this.accessSetup.capabilities(user);
+  }
+
   list(
     user: CurrentUser,
     query: {

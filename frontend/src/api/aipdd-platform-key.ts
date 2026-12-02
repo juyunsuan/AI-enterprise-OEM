@@ -17,6 +17,23 @@ export interface AipddPlatformKeyStatus {
   updatedAt: string | null;
 }
 
+export interface AipddIntegrationStatus {
+  enabled: boolean;
+  platformReady: boolean;
+  updatedAt: string | null;
+}
+
+export const aipddIntegrationApi = {
+  view: (options?: HttpOptions) =>
+    call<AipddIntegrationStatus>(`${BASE}/aipdd-integration`, { ...options }),
+  save: (enabled: boolean, options?: HttpOptions) =>
+    call<AipddIntegrationStatus>(`${BASE}/aipdd-integration`, {
+      ...options,
+      method: "PUT",
+      body: { enabled },
+    }),
+};
+
 const statusSchema = apiEnvelope(z.unknown());
 
 async function call<T>(path: string, options: HttpOptions = {}): Promise<T> {

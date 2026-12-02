@@ -840,7 +840,7 @@ export const PAGE_META: Record<
   "/ai-social": {
     title: "商业社交",
     description:
-      "AIworkin 的 DSH 社交插件入口：打开聊天、我的分身、发现人脉、小组、招聘、站内私信与我的主页都在新窗口打开；社交数据与操作全部落在 AIworkin，不在本站保存。首次进入需先绑定 AIPDD API Key；平台管理员可在功能开关里关闭整个入口。",
+      "AIworkin 的 DSH 社交插件入口：打开聊天、我的分身、发现人脉、小组、招聘、站内私信与我的主页都在新窗口打开；社交数据与操作全部落在 AIworkin，不在本站保存。平台启用 AIPDD 对接后，首次进入需绑定 AIPDD API Key；平台关闭对接时入口整体隐藏。",
   },
   "/invite": {
     title: "我的邀请",
@@ -850,7 +850,7 @@ export const PAGE_META: Record<
   "/points": {
     title: "积分中心",
     description:
-      "本站积分与 AWcoin 双币展示：积分可微信充值、可赠送给其他账号，用于数字资产存储与 CRM / BI / OA / AI 客服等模块消费；流水与充值订单一屏可查。AWcoin 只读展示，永不互兑。",
+      "本站积分可微信充值、可赠送给其他账号，用于数字资产存储与 CRM / BI / OA / AI 客服等模块消费；流水与充值订单一屏可查。绑定 AIPDD Key 且平台启用对接时才展示 AWcoin 余额，永不互兑。",
   },
   "/okr": {
     title: "OKR计划",
@@ -875,7 +875,7 @@ export const PAGE_META: Record<
   "/agent": {
     title: "Agent",
     description:
-      "与模型对话直接产出图片/视频：生成结果自动存进本账号的 AIPDD 数字资产；「记忆」页签里既有 Agent 长期记忆，也有你在全站做过的操作留痕。模型与 Key 在「模型服务 → 模型设置」里配置。",
+      "与模型对话直接产出图片/视频：生成结果自动存进本账号的数字资产（本站 OSS）；「记忆」页签里既有 Agent 长期记忆，也有你在全站做过的操作留痕。模型与 Key 在「模型服务 → 模型设置」里配置。",
   },
   "/international-site": {
     title: "国际独立站",
@@ -995,12 +995,12 @@ export const PAGE_META: Record<
   "/developer/keys": {
     title: "API Key 管理",
     description:
-      "两套 Key 分别管理：本系统 ek_ Key 用于调用开放接口（/api/v1），生成 / 重置 / 吊销都在本页；AIPDD API Key（sk-）在同一页绑定，开通同步发布到 AIworkin、服务商数据同步、建联资源等上游能力——没有账号时按页内三步引导：去 www.aipdd.work 注册（填推荐码赠算力）→ 创建 Key → 回来绑定，Key 加密保存永不回显。所在省 / 市等基础数据由平台统一 Key 提供（平台管理后台 → 系统设置 → AIPDD 平台 Key），不绑定也能填表单。",
+      "两套 Key 分别管理：本系统 ek_ Key 用于调用开放接口（/api/v1），生成 / 重置 / 吊销都在本页；AIPDD API Key（sk-）仅用于商业社交、业务服务、服务商城与撮合，平台启用 AIPDD 时才会展示绑定入口，Key 加密保存永不回显。本站账号、工作台、数字资产、本地与自定义模型不绑定也全可用。所在省 / 市等基础数据由平台统一 Key 提供，不绑定用户 Key 也能填表单。",
   },
   "/content": {
     title: "内容创作工具",
     description:
-      "一屏工具卡片：文案、图片、视频、配音配乐、去水印与超分，末尾是「视频创作工具」（AIPDD Drama Agent，点卡片先看简介与网关配置——支持直接粘贴 AIPDD / AIworkin 的 API Key，那一页再去它的 GitHub Releases 下载）。生成结果自动存进本账号的 AIPDD 数字资产；模型与 Key 在「模型服务 → 模型设置」里配置。",
+      "一屏工具卡片：文案、图片、视频、配音配乐、去水印与超分，末尾是「视频创作工具」。生成结果自动存进本账号的数字资产（本站 OSS）；模型与 Key 在「模型服务 → 模型设置」里配置。",
   },
   "/content/canvas": {
     title: "AI 画布",
@@ -1020,7 +1020,7 @@ export const PAGE_META: Record<
   "/assets": {
     title: "数字资产管理",
     description:
-      "与 AIPDD 数字资产完全同步：按文件 / 图片 / 视频 / 音频查询、打标签，也可以直接上传资产（上传即登记到平台，本地不存副本）。",
+      "数字资产统一存本站 OSS：按文件 / 图片 / 视频 / 音频查询、打标签、共享与管理，不依赖 AIPDD Key；历史 AIPDD 资产保留只读兼容并可由后台迁移。",
   },
     "/model-plaza": {
     title: "模型广场",
@@ -1030,7 +1030,7 @@ export const PAGE_META: Record<
   "/model-settings": {
     title: "模型设置",
     description:
-      "Agent 与内容创作共用的模型配置：AIPDD 渠道直接用「API Key 管理」里的 sk- Key，也可接入其他 OpenAI 兼容网关与火山 AI MediaKit，并为每种类型选定默认模型。",
+      "Agent 与内容创作共用的模型配置：可接入本地模型、自定义 OpenAI 兼容网关与火山 AI MediaKit；AIPDD 渠道仅在平台启用对接、用户已绑定 Key 且平台允许该算力渠道时显示。每种类型可选定默认模型。",
   },
   "/developer/api-mcp-skill": {
     title: "API-MCP-Skill",

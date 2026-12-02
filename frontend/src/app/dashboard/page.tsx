@@ -41,6 +41,7 @@ import type { DashboardSectionKey } from "@/config/dashboard-sections";
 import { useBusinessQueries, useBusinessQuery } from "@/query/business";
 import { identityLabel } from "@/lib/identity";
 import { useSession } from "@/lib/session";
+import { aipddDisabled, useCapabilities } from "@/lib/capabilities";
 import { subjectLabel } from "@/lib/subject";
 import {
   EmptyState,
@@ -147,6 +148,7 @@ export default function DashboardPage() {
     "all",
     Boolean(me),
   );
+  const capabilities = useCapabilities();
   const aipddKeyQuery = useBusinessQuery(
     "dashboard", "aipdd-key", {},
     (signal) => aipddKeyApi.status({ signal }),
@@ -315,7 +317,8 @@ export default function DashboardPage() {
         : "—";
   const oaTodoCount = oaQuery.error ? "—" : oaQuery.data ? oaQuery.data.todoCount : "…";
   /** 未绑定 AIPDD Key 时才露出红色绑定入口；已绑定即消失（未取到状态时先露出，避免按钮闪烁）。 */
-  const showAipddBind = !aipddKeyQuery.data?.bound;
+  const showAipddBind =
+    !aipddDisabled(capabilities) && !aipddKeyQuery.data?.bound;
   const unreadCount = notificationsQuery.data?.count ?? 0;
   const unreadValue = notificationsQuery.error
     ? "—"

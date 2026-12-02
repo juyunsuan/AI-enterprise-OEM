@@ -13,7 +13,7 @@ import { ErrorCode } from '../common/error-code';
 import { Logger } from '../common/logger';
 import { CurrentUser } from '../auth/current-user';
 import { PrismaService } from '../prisma/prisma.service';
-import { AipddAssetClient, AIPDD_MEDIA_MAX_BYTES } from './aipdd-asset.client';
+import { downloadMediaBytes, MEDIA_DOWNLOAD_MAX_BYTES } from './media-download';
 import {
   ContentMediaService,
   type JobControl,
@@ -322,7 +322,6 @@ export class ContentJobService {
     private readonly settings: ContentModelSettingService,
     private readonly media: ContentMediaService,
     private readonly digitalAssets: DigitalAssetService,
-    private readonly client: AipddAssetClient,
   ) {}
 
   private toolOf(key: string) {
@@ -630,7 +629,7 @@ export class ContentJobService {
           output: {},
         };
       }
-      const bytes = await this.client.download(outcome.assetUrl);
+      const bytes = await downloadMediaBytes(outcome.assetUrl);
       const asset = await this.digitalAssets.registerDeliverable(row.userId, {
         bytes: Buffer.from(bytes),
         filename: `${source}-${row.media}-${row.id}.${extOf(row.media)}`,
@@ -1115,7 +1114,7 @@ export class ContentJobService {
     }
     const owned = await this.digitalAssets.readOwnedMedia(user, url);
     if (owned) return { ...owned, url };
-    const bytes = await this.client.download(url, AIPDD_MEDIA_MAX_BYTES);
+    const bytes = await downloadMediaBytes(url, MEDIA_DOWNLOAD_MAX_BYTES);
     return { bytes: Buffer.from(bytes), name: '', url };
   }
 

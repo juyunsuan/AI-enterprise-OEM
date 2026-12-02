@@ -18,7 +18,12 @@ const get = <R extends z.ZodType>(path: string, response: R) => ({
   response: envelope(response),
 });
 
-export const AI_SOCIAL_STATES = ["UNBOUND", "KEY_INACTIVE", "READY"] as const;
+export const AI_SOCIAL_STATES = [
+  "DISABLED",
+  "UNBOUND",
+  "KEY_INACTIVE",
+  "READY",
+] as const;
 export type AiSocialState = (typeof AI_SOCIAL_STATES)[number];
 
 export const aiSocialStateSchema = z.enum(AI_SOCIAL_STATES);

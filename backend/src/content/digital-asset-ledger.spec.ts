@@ -1,8 +1,6 @@
 import type { IdentityService } from '../identity/identity.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { StorageService } from '../storage/storage.service';
-import type { ContentModelSettingService } from './model-setting.service';
-import type { AipddAssetClient } from './aipdd-asset.client';
 import type { PublishReviewService } from '../moderation/publish-review.service';
 import { DigitalAssetService } from './digital-asset.service';
 import { stub } from '../../test/doubles';
@@ -101,8 +99,6 @@ function setup() {
   const facade = prisma as unknown as Record<string, unknown>;
   const service = new DigitalAssetService(
     stub<PrismaService>(prisma),
-    stub<ContentModelSettingService>(),
-    stub<AipddAssetClient>(),
     stub<IdentityService>(),
     stub<StorageService>(),
     stub<PublishReviewService>(),

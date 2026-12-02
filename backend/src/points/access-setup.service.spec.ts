@@ -1,10 +1,17 @@
+import type { AipddKeyService } from '../account/aipdd-key.service';
 import type { ContentModelSettingService } from '../content/model-setting.service';
+import type { OssSettingsService } from '../oss/oss-settings.service';
+import type { AipddIntegrationService } from '../platform/aipdd-integration.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { CurrentUser } from '../auth/current-user';
 import { AccessSetupService } from './access-setup.service';
 import { stub } from '../../test/doubles';
 
-function harness(rechargeCount: number, modelConfigured: boolean) {
+function harness(
+  rechargeCount: number,
+  modelConfigured: boolean,
+  enabled = true,
+) {
   const prisma = stub<PrismaService>({
     rechargeOrder: { count: async () => rechargeCount },
   });
@@ -20,7 +27,29 @@ function harness(rechargeCount: number, modelConfigured: boolean) {
       channels: [{ id: 1, available: true }],
     }),
   });
-  return new AccessSetupService(prisma, settings);
+  const integration = stub<AipddIntegrationService>({
+    view: async () => ({
+      enabled,
+      platformReady: enabled,
+      updatedAt: null,
+    }),
+  });
+  const keys = stub<AipddKeyService>({
+    hasActiveBinding: async () => false,
+  });
+  const oss = stub<OssSettingsService>({
+    status: async () => ({
+      configured: true,
+      source: 'env',
+      updatedAt: null,
+      bucket: '',
+      endpoint: '',
+      region: '',
+      dir: '',
+      accessKeyIdMasked: '',
+    }),
+  });
+  return new AccessSetupService(prisma, settings, integration, keys, oss);
 }
 
 const user = new CurrentUser('1', 'demo', 'user');
@@ -51,6 +80,15 @@ describe('AccessSetupService', () => {
     expect(status).toMatchObject({
       rechargeCompleted: false,
       modelConfigured: true,
+      completed: true,
+    });
+  });
+
+  it('AIPDD 关闭时首次使用门控不阻断本地工作台', async () => {
+    const status = await harness(0, false, false).status(user, '', 'USER');
+    expect(status).toMatchObject({
+      rechargeCompleted: false,
+      modelConfigured: false,
       completed: true,
     });
   });

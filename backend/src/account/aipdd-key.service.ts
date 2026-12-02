@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
-import { Prisma } from '../../generated/prisma';
+import type { Prisma } from '../../generated/prisma';
 import { PrismaService } from '../prisma/prisma.service';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
-import { httpRequest } from '../http/transport';
 import { AccountCrypto } from './account-crypto';
 import { SiteSettingsService } from '../platform/site-settings.service';
+import type { AipddIntegrationService } from '../platform/aipdd-integration.service';
 
 /** AIPDD 平台签发的 APIKey 形态（与 enterprise 原 apikey.service 口径一致）。 */
 const AIPDD_KEY_PATTERN = /^sk-[a-fA-F0-9]{48}$/;
@@ -30,80 +29,39 @@ function safeRegisterUrl(): string {
   return url.toString().replace(/\/$/, '');
 }
 
-type VerifyEnvelope = {
-  code?: number;
-  data?: {
-    userId?: string;
-    id?: string;
-    username?: string;
-    nickName?: string;
-    avatar?: string;
-  } | null;
-};
-
 /**
  * AIPDD APIKey 绑定（N:1）：多个本地用户可绑同一把上游 Key，按 SHA-256 指纹归并；
  * 密文落库（AES-256-GCM），任何接口永不回显原文。
- * `resolveToken()` 是全系统访问上游的唯一凭证入口（M3 会把各模块接到这里）。
+ * 绑定只做本地格式与指纹校验，不再请求外部 Java `/user/info`；
+ * Key 的真实有效性由后续算力/社交调用惰性验证。
+ * `resolveToken()` 是全系统访问上游的唯一凭证入口。
  */
 export class AipddKeyService {
   private readonly crypto = new AccountCrypto();
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly integration?: AipddIntegrationService,
+  ) {}
 
-  /** 验真：以 Bearer <key> 请求上游用户信息；开发态可 AIPDD_KEY_VERIFY=off 跳过。 */
-  private async verify(key: string): Promise<{
+  private async assertEnabled() {
+    if (this.integration && !(await this.integration.enabled())) {
+      throw new BusinessException(ErrorCode.FORBIDDEN, 'AIPDD 功能未启用');
+    }
+  }
+
+  /** 本地验真：格式已在上层校验，这里只生成稳定指纹，不访问外部服务。 */
+  private verify(key: string): {
     aipddUserId: string;
     profile: Prisma.InputJsonObject | null;
-  }> {
-    if (process.env.AIPDD_KEY_VERIFY === 'off') {
-      // 冒烟/离线开发：不请求上游，用指纹派生一个稳定的占位身份
-      const fakeId = createHash('sha256')
-        .update(key)
-        .digest('hex')
-        .slice(0, 12);
-      return { aipddUserId: `dev-${fakeId}`, profile: null };
-    }
-    const base = (
-      process.env.AIPDD_KEY_VERIFY_URL ||
-      `${process.env.JAVA_BASE_URL || 'https://api.aipdd.work'}/user/info`
-    ).replace(/\/$/, '');
-    let response;
-    try {
-      response = await httpRequest<VerifyEnvelope>(base, {
-        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
-        cache: 'no-store',
-        timeoutMs: Number(process.env.AIPDD_VERIFY_TIMEOUT_MS || 8000),
-        operation: 'aipdd:key-verify',
-      });
-    } catch {
-      throw new BusinessException(
-        ErrorCode.SERVICE_UNAVAILABLE,
-        'AIPDD 验真服务暂时不可用，请稍后重试',
-      );
-    }
-    const data = response.data?.data;
-    if (response.ok && response.data?.code === 0 && data) {
-      const userId = String(data.userId ?? data.id ?? '').trim();
-      if (userId) {
-        return {
-          aipddUserId: userId,
-          profile: {
-            username: data.username || '',
-            nickName: data.nickName || '',
-            avatar: data.avatar || '',
-          },
-        };
-      }
-    }
-    throw new BusinessException(
-      ErrorCode.BAD_REQUEST,
-      'AIPDD APIKey 验证失败：请检查 Key 是否有效',
-    );
+  } {
+    const fingerprint = this.crypto.fingerprint(key);
+    return { aipddUserId: `local-${fingerprint.slice(0, 12)}`, profile: null };
   }
 
   /** 绑定/追加：验真 → 指纹归并 → 加密落库 → 按 (用户, Key) 建绑定；不删除既有 Key。 */
   async bind(userId: string, plainKey: string) {
+    await this.assertEnabled();
     const key = plainKey.trim();
     if (!AIPDD_KEY_PATTERN.test(key)) {
       throw new BusinessException(
@@ -111,7 +69,7 @@ export class AipddKeyService {
         'AIPDD APIKey 格式不正确（应为 sk- 开头的 51 位字符）',
       );
     }
-    const identity = await this.verify(key);
+    const identity = this.verify(key);
     const fingerprint = this.crypto.fingerprint(key);
     const existing = await this.prisma.aipddKey.findUnique({
       where: { keyFingerprint: fingerprint },
@@ -256,6 +214,7 @@ export class AipddKeyService {
 
   /** 全部可用绑定（通知按 Key 所属账号聚合时使用；明文只在调用栈内存活）。 */
   async activeBindings(userId: string) {
+    if (this.integration && !(await this.integration.enabled())) return [];
     const items = await this.bindingsOf(userId);
     const out: Array<{
       keyId: number;
@@ -298,6 +257,7 @@ export class AipddKeyService {
    * 未绑定时抛业务错误，前端引导去「模型服务 → API Key 管理」页绑定。
    */
   async resolveToken(userId: string): Promise<string> {
+    await this.assertEnabled();
     const key = await this.primaryKeyOf(userId);
     if (!key) {
       const items = await this.bindingsOf(userId);
@@ -309,6 +269,22 @@ export class AipddKeyService {
       );
     }
     return this.crypto.decrypt(key.keyCipher);
+  }
+
+  /** 当前账号是否至少绑定了一把可用 Key（能力状态与门禁用，不解析明文）。 */
+  async hasActiveBinding(userId: string): Promise<boolean> {
+    const bindings = await this.prisma.userAipddBinding.findMany({
+      where: { userId },
+      select: { keyId: true },
+    });
+    if (!bindings.length) return false;
+    const active = await this.prisma.aipddKey.count({
+      where: {
+        id: { in: bindings.map((row) => row.keyId) },
+        status: 'ACTIVE',
+      },
+    });
+    return active > 0;
   }
 
   /** 主 Key 对应的 AIPDD 用户身份（模型配置贯通用：取最早绑定的可用 Key）。 */
@@ -361,7 +337,7 @@ export class AipddKeyService {
         'AIPDD APIKey 格式不正确（应为 sk- 开头的 51 位字符）',
       );
     }
-    const identity = await this.verify(key);
+    const identity = this.verify(key);
     const cipher = this.crypto.encrypt(key);
     await this.prisma.systemSetting.upsert({
       where: { key: AIPDD_PLATFORM_KEY_SETTINGS },
@@ -416,6 +392,7 @@ export class AipddKeyService {
    * 没绑 Key 的普通用户也能拿到参照数据；平台 Key 未配置时回落本人绑定的 Key。
    */
   async baseDataToken(userId: string): Promise<string> {
+    await this.assertEnabled();
     const platform = await this.resolvePlatformToken();
     if (platform) return platform;
     return this.resolveToken(userId);

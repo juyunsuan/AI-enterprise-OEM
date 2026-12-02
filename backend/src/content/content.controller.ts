@@ -498,25 +498,20 @@ export class ContentController {
     return ok(this.agent.cancel(user, id, runId));
   }
 
-  async digitalAssetList(
-    user: CurrentUser,
-    token: string | undefined,
-    query: Record<string, unknown>,
-  ) {
-    return ok(await this.digitalAssets.list(user, token, query));
+  async digitalAssetList(user: CurrentUser, query: Record<string, unknown>) {
+    return ok(await this.digitalAssets.list(user, query));
   }
 
-  async digitalAssetLabels(user: CurrentUser, token: string | undefined) {
-    return ok(await this.digitalAssets.labels(user, token));
+  async digitalAssetLabels(user: CurrentUser) {
+    return ok(await this.digitalAssets.labels(user));
   }
 
   async tagDigitalAsset(
     user: CurrentUser,
-    token: string | undefined,
     id: string,
     body: Record<string, unknown>,
   ) {
-    return ok(await this.digitalAssets.tag(user, token, id, body));
+    return ok(await this.digitalAssets.tag(user, id, body));
   }
 
   async uploadDigitalAsset(

@@ -27,6 +27,7 @@ import {
   TabStrip,
 } from "@/components/ui/panel";
 import { RawImg } from "@/components/ui/raw-img";
+import { useCapabilities } from "@/lib/capabilities";
 import {
   pointsApi,
   type AiUsageModuleRow,
@@ -142,6 +143,7 @@ type PayOrder = {
 };
 
 export default function PointsPage() {
+  const capabilities = useCapabilities();
   const { t } = useI18n();
   const { message } = App.useApp();
   const summaryQuery = useBusinessQuery("points", "summary", {}, (signal) =>
@@ -260,13 +262,16 @@ export default function PointsPage() {
   const arrears = summary?.points.status === "ARREARS";
   const awcoinValue = summary?.awcoin.value;
   /** 上游拿不到余额（未绑定 / 接口无返回）时整块不渲染，不显示「—」占位。 */
-  const awcoinVisible = awcoinValue !== null && awcoinValue !== undefined;
+  const awcoinVisible =
+    capabilities?.aipdd.awcoinVisible === true &&
+    awcoinValue !== null &&
+    awcoinValue !== undefined;
 
   return (
     <>
       <PageHero
         title="积分中心"
-        desc="本站积分与 AWcoin 双币展示：积分可充值、可赠送，用于数字资产存储与 CRM / BI / OA / AI 客服等模块消费；AWcoin 只读展示、永不互兑。"
+        desc="本站积分可充值、可赠送，用于数字资产存储与 CRM / BI / OA / AI 客服等模块消费；绑定 AIPDD Key 且平台开启对接时才展示 AWcoin。"
       />
 
       <Panel title="我的积分">

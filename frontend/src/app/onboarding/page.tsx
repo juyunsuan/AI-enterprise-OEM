@@ -16,9 +16,12 @@ import { pointsAccessApi } from "@/api/points-access";
 import { Notice, PageHero, Panel } from "@/components/ui/panel";
 import { useI18n } from "@/lib/i18n/i18n";
 import { useSession } from "@/lib/session";
+import { aipddDisabled, useCapabilities } from "@/lib/capabilities";
 
 export default function OnboardingPage() {
   const { t } = useI18n();
+  const capabilities = useCapabilities();
+  const aipddOff = aipddDisabled(capabilities);
   const { me } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -131,12 +134,18 @@ export default function OnboardingPage() {
               extra={status.modelConfigured ? <Tag color="success">{t("已完成")}</Tag> : <Tag>{t("未完成")}</Tag>}
             >
               <p className="muted">
-                {t("绑定 AIPDD API Key，或添加自定义 OpenAI 兼容渠道并测试通过，然后在「模型设置」中为文本类型选择一个可用模型。")}
+                {t(
+                  aipddOff
+                    ? "添加自定义 OpenAI 兼容渠道并测试通过，然后在「模型设置」中为文本类型选择一个可用模型。"
+                    : "绑定 AIPDD API Key，或添加自定义 OpenAI 兼容渠道并测试通过，然后在「模型设置」中为文本类型选择一个可用模型。",
+                )}
               </p>
               <Space wrap>
-                <Link href="/developer/keys">
-                  <Button>{t("绑定 API Key")}</Button>
-                </Link>
+                {aipddOff ? null : (
+                  <Link href="/developer/keys">
+                    <Button>{t("绑定 API Key")}</Button>
+                  </Link>
+                )}
                 <Link href="/model-settings">
                   <Button type={status.modelConfigured ? "default" : "primary"}>
                     {status.modelConfigured ? t("查看模型设置") : t("去配置模型")}

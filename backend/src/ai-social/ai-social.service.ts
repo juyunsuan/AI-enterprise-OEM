@@ -1,5 +1,6 @@
 import type { AiSocialEntry, AiSocialLink } from '@enterprise/contracts';
 import { PrismaService } from '../prisma/prisma.service';
+import { readAipddIntegration } from '../platform/aipdd-integration.service';
 import { aiSocialWebTarget, aiSocialWebUrl } from './ai-social.target';
 
 /**
@@ -50,12 +51,16 @@ export class AiSocialService {
   }
 
   async entry(userId: string): Promise<AiSocialEntry> {
+    const integration = await readAipddIntegration(this.prisma);
     const target = aiSocialWebTarget();
     const base = {
       webMode: target.mode,
       webUrl: target.base,
       links: [] as AiSocialLink[],
     };
+    if (!integration.enabled) {
+      return { ...base, keyBound: false, state: 'DISABLED' };
+    }
     const binding = await this.prisma.userAipddBinding.findMany({
       where: { userId },
       select: { keyId: true },

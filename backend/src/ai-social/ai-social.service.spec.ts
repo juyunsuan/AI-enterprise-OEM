@@ -7,6 +7,11 @@ function prismaOf(input: {
   active: number;
 }) {
   return stub<PrismaService>({
+    systemSetting: {
+      findUnique: jest.fn(async ({ where }: { where: { key: string } }) =>
+        where.key === 'aipdd_platform_key' ? { value: 'cipher' } : null,
+      ),
+    },
     userAipddBinding: {
       findMany: jest.fn().mockResolvedValue(input.bindings),
     },

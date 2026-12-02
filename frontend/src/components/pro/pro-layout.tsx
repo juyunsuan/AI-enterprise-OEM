@@ -69,6 +69,7 @@ import { navigationFor, type EnterpriseRoute } from "@/config/routes";
 import { governanceApi } from "@/api/governance";
 import { useSiteBrand } from "@/lib/site-brand";
 import { useI18n } from "@/lib/i18n/i18n";
+import { aipddDisabled, useCapabilities } from "@/lib/capabilities";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { PRODUCT_NAME } from "@/lib/brand";
 import { BUSINESS_IDENTITIES, identityLabel } from "@/lib/identity";
@@ -226,6 +227,28 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
   const [accessNonce, setAccessNonce] = useState(0);
   // 管理员在「站点设置」隐藏的用户侧菜单项（含首页与各分组）：站配置经 SiteBrandProvider 全局透出，保存后即时生效。
   const siteBrand = useSiteBrand();
+  const capabilities = useCapabilities();
+  const aipddOff = aipddDisabled(capabilities);
+  // AIPDD 关闭时，依赖它的业务/社交/撮合入口整体隐藏；直链由页面显示“功能未启用”。
+  const aipddHiddenPaths = aipddOff
+    ? [
+        "/marketing",
+        "/supply",
+        "/tax",
+        "/overseas",
+        "/flex",
+        "/logistics",
+        "/smart",
+        "/ip",
+        "/legal",
+        "/think-tank",
+        "/asset",
+        "/market",
+        "/service-market",
+        "/question-hall",
+        "/ai-social",
+      ]
+    : [];
   // 功能开关（§5.10）：登录后拉有效目录，closed 节点的 path 集合用于菜单过滤；身份切换重拉。
   const [closedMenuPaths, setClosedMenuPaths] = useState<string[]>([]);
   useEffect(() => {
@@ -253,8 +276,19 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
   const menuRoute = filterClosedMenu(
     withRouteIcons(navigationFor(me, siteBrand.hiddenMenuPaths || []), t),
     // 平台级开关（closedMenuPaths）与用户自定义显隐（hiddenMenuPaths）叠加：两者只收窄菜单，不放开。
-    new Set([...closedMenuPaths, ...hiddenMenuPaths]),
+    new Set([...closedMenuPaths, ...hiddenMenuPaths, ...aipddHiddenPaths]),
   );
+  const aipddGatePath =
+    !!pathname &&
+    aipddHiddenPaths.some(
+      (path) => pathname === path || pathname.startsWith(`${path}/`),
+    );
+  const aipddPathBlocked = aipddOff && aipddGatePath;
+  const aipddNeedsBind =
+    !aipddOff &&
+    !!capabilities &&
+    aipddGatePath &&
+    !capabilities.aipdd.business;
   const identityOptions = [
     ...BUSINESS_IDENTITIES,
     ...(isAdmin ? ["PLATFORM_ADMIN"] : []),
@@ -635,6 +669,23 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
               <div />
             </Spin>
           </div>
+        ) : aipddPathBlocked ? (
+          <Result
+            status="info"
+            title="功能未启用"
+            subTitle="平台管理员未启用 AIPDD 对接，当前入口不可用；本站其他功能不受影响。"
+          />
+        ) : aipddNeedsBind ? (
+          <Result
+            status="warning"
+            title="需要绑定 AIPDD API Key"
+            subTitle="商业社交、业务服务、服务商城与撮合使用你的 AIPDD API Key 作为身份与授权凭据。"
+            extra={
+              <Link href="/developer/keys#aipdd-key">
+                <Button type="primary">去绑定 API Key</Button>
+              </Link>
+            }
+          />
         ) : (
           <Fragment key={`${me.userId}:${identity}`}>{children}</Fragment>
         )}

@@ -18,16 +18,19 @@ process.env.EXTERNAL_CRED_KEY =
 const prismaOf = (disabledProviders: string[], channelProvider = 'custom') =>
   stub<PrismaService>({
     systemSetting: {
-      findUnique: async ({ where }: { where: { key: string } }) =>
-        where.key === 'content_channel_policy'
-          ? {
-              value: JSON.stringify({
-                allowCustom: true,
-                presetTypes: {},
-                disabledProviders,
-              }),
-            }
-          : null,
+      findUnique: async ({ where }: { where: { key: string } }) => {
+        if (where.key === 'content_channel_policy') {
+          return {
+            value: JSON.stringify({
+              allowCustom: true,
+              presetTypes: {},
+              disabledProviders,
+            }),
+          };
+        }
+        if (where.key === 'aipdd_platform_key') return { value: 'cipher' };
+        return null;
+      },
     },
     contentModelChannel: {
       findFirst: async () => ({

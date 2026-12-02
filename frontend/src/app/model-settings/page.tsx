@@ -21,6 +21,7 @@ import {
 } from "antd";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { aipddDisabled, useCapabilities } from "@/lib/capabilities";
 import {
   CONTENT_CHANNEL_PRESET_BASE_URLS,
   CONTENT_CHANNEL_PRESET_LABELS,
@@ -64,6 +65,8 @@ function filterModels(mediaType: string, models: ContentModel[]) {
 const MEDIAKIT_HINT = "提供生成式视频超分与字幕/文字擦除，只填 Key 即可";
 
 export default function ModelSettingsPage() {
+  const capabilities = useCapabilities();
+  const aipddOff = aipddDisabled(capabilities);
   const { message } = App.useApp();
   const [settings, setSettings] = useState<ContentSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -407,7 +410,8 @@ export default function ModelSettingsPage() {
   };
 
   const aipdd = settings?.aipdd;
-  const aipddSupported = isProviderSupported(settings?.policy, "aipdd");
+  const aipddSupported =
+    !aipddOff && isProviderSupported(settings?.policy, "aipdd");
   const localapiSupported = isProviderSupported(settings?.policy, "localapi");
   // 0 是 AIPDD、-1 是 LocalAPI，两者都是内置虚拟渠道，只有正数 id 才是用户自建渠道
   const customChannels = visibleChannels.filter((channel) => channel.id > 0);
@@ -422,7 +426,11 @@ export default function ModelSettingsPage() {
     <div>
       <PageHero
         title="模型设置"
-        desc="Agent 与内容创作共用的模型配置。AIPDD 渠道直接使用当前登录账号在「API Key 管理」里的同源 API Key；没有时先去生成一把，不需要为渠道单独配置。也可以接入其他 OpenAI 兼容网关与火山 AI MediaKit。每种类型选好默认模型后，对应功能才能提交任务"
+        desc={
+            aipddOff
+              ? "Agent 与内容创作共用的模型配置。当前平台未启用 AIPDD，可接入本地、自定义 OpenAI 兼容网关或火山 AI MediaKit。"
+              : "Agent 与内容创作共用的模型配置。AIPDD 渠道仅在已绑定 Key 且平台允许时显示；也可以接入其他 OpenAI 兼容网关与火山 AI MediaKit。"
+          }
         extra={
           <Button
             icon={<ReloadOutlined aria-hidden />}
@@ -443,7 +451,7 @@ export default function ModelSettingsPage() {
 
       {!loading && settings ? (
         <>
-          {!aipdd?.configured ? (
+          {!aipddOff && !aipdd?.configured ? (
             <Notice variant="info">
               当前登录账号还没有 API Key，AIPDD 渠道暂时不可用。
               <Link href="/developer/keys">
@@ -482,13 +490,13 @@ export default function ModelSettingsPage() {
                   ）或 LocalAPI；需要接入新的自建网关，请联系平台管理员开启。
                 </Notice>
               )}
-              {aipddSupported ? null : (
+              {!aipddOff && !aipddSupported ? (
                 <Notice variant="warn">
                   平台管理员已关闭 AIPDD 算力渠道，模型设置里暂时选不到
                   AIPDD；「API Key 管理」里的 AIPDD Key
                   仍可用于其它功能（如业务服务）。
                 </Notice>
-              )}
+              ) : null}
               {aipddSupported ? (
                 <div
                   style={{

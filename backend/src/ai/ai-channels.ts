@@ -57,6 +57,11 @@ export async function computeProviderSupported(
   prisma: PrismaService,
   provider: ContentChannelProvider,
 ): Promise<boolean> {
+  if (provider === 'aipdd') {
+    const { readAipddIntegration } =
+      await import('../platform/aipdd-integration.service');
+    if (!(await readAipddIntegration(prisma)).enabled) return false;
+  }
   const { readChannelPolicy } =
     await import('../content/channel-policy.service');
   return isProviderSupported(await readChannelPolicy(prisma), provider);

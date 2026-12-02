@@ -1,5 +1,8 @@
 "use client";
-import { aipddPlatformKeyApi } from "@/api/aipdd-platform-key";
+import {
+  aipddIntegrationApi,
+  aipddPlatformKeyApi,
+} from "@/api/aipdd-platform-key";
 import { ossSettingsApi } from "@/api/oss-settings";
 import { useSession } from "@/lib/session";
 import { queryKeys, useBusinessMutation, useBusinessQuery } from "./business";
@@ -38,7 +41,25 @@ export function useSaveAipddPlatformKey() {
   const scope = queryKeys.scope(me?.userId ?? "", me?.currentIdentity ?? "");
   return useBusinessMutation(
     (key: string) => aipddPlatformKeyApi.save(key),
-    [[...scope, "admin", "aipdd-platform-key"]],
+    [
+      [...scope, "admin", "aipdd-platform-key"],
+      [...scope, "admin", "aipdd-integration"],
+    ],
+  );
+}
+export const useAipddIntegration = () =>
+  useBusinessQuery("admin", "aipdd-integration", {}, (signal) =>
+    aipddIntegrationApi.view({ signal }),
+  );
+export function useSaveAipddIntegration() {
+  const { me } = useSession();
+  const scope = queryKeys.scope(me?.userId ?? "", me?.currentIdentity ?? "");
+  return useBusinessMutation(
+    (enabled: boolean) => aipddIntegrationApi.save(enabled),
+    [
+      [...scope, "admin", "aipdd-integration"],
+      [...scope, "admin", "aipdd-platform-key"],
+    ],
   );
 }
 export function useClearAipddPlatformKey() {
@@ -46,6 +67,9 @@ export function useClearAipddPlatformKey() {
   const scope = queryKeys.scope(me?.userId ?? "", me?.currentIdentity ?? "");
   return useBusinessMutation(
     () => aipddPlatformKeyApi.clear(),
-    [[...scope, "admin", "aipdd-platform-key"]],
+    [
+      [...scope, "admin", "aipdd-platform-key"],
+      [...scope, "admin", "aipdd-integration"],
+    ],
   );
 }

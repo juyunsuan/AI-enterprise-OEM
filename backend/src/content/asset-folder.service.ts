@@ -279,7 +279,7 @@ export class AssetFolderService {
     });
     if (grant) return true;
     // 服务市集购买授权：与主人内部授权分开存放，读取时合并。
-    const purchased = await this.prisma.serviceMarketDigitalAccess.findFirst({
+    const purchased = await this.prisma.serviceMarketDigitalAccess?.findFirst({
       where: {
         folderId,
         buyerUserId: userId,

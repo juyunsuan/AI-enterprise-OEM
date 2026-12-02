@@ -1,10 +1,6 @@
 import { UserLookupService } from './user-lookup.service';
-import { httpRequest } from '../http/transport';
-import { runInRequestContext } from '../common/request-context';
 import type { PrismaService } from '../prisma/prisma.service';
 import { stub } from '../../test/doubles';
-
-jest.mock('../http/transport', () => ({ httpRequest: jest.fn() }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -18,7 +14,7 @@ function deferred<T>() {
 
 function setup(enabled = 1, syncedAt: Date | null = null) {
   const row = {
-    userId: 'directory-unit',
+    userId: '1',
     username: 'local-name',
     displayName: 'Local Name',
     email: '',
@@ -28,207 +24,106 @@ function setup(enabled = 1, syncedAt: Date | null = null) {
     createdAt: new Date('2026-01-01T00:00:00Z'),
     syncedAt,
   };
+  const account = {
+    username: 'local-name',
+    email: 'local@example.com',
+    avatar: '/avatar.png',
+    role: 'user',
+    status: 'ACTIVE',
+  };
   const prisma = {
     userDirectory: {
       findUnique: jest.fn().mockResolvedValue(row),
       findMany: jest.fn().mockResolvedValue([row]),
       upsert: jest.fn().mockResolvedValue(row),
     },
+    account: { findUnique: jest.fn().mockResolvedValue(account) },
   };
   return {
     prisma,
     row,
+    account,
     users: new UserLookupService(stub<PrismaService>(prisma)),
   };
 }
 
-describe('directory synchronization and account status', () => {
-  const request = jest.mocked(httpRequest);
-  beforeEach(() => request.mockReset());
-  afterEach(() => jest.restoreAllMocks());
-
-  it('batches cold directory ids, preserves requested order and caches missing ids', async () => {
+describe('local user directory synchronization', () => {
+  it('batches cold directory ids, preserves order and caches missing ids', async () => {
     const { users, prisma, row } = setup();
-    const other = { ...row, userId: 'other-directory-unit', enabled: 0 };
+    const other = { ...row, userId: '9', enabled: 0 };
     prisma.userDirectory.findMany.mockResolvedValue([other, row]);
-    const ids = [row.userId, '', other.userId, row.userId, 'unknown-audit-id'];
+    const ids = [row.userId, '', other.userId, row.userId, 'unknown'];
     expect(await users.lookup(ids)).toMatchObject([
       { id: row.userId, enabled: true },
       { id: other.userId, enabled: false },
     ]);
     expect(prisma.userDirectory.findMany).toHaveBeenCalledTimes(1);
-    expect(prisma.userDirectory.findUnique).not.toHaveBeenCalled();
     expect(await users.lookup(ids)).toHaveLength(2);
     expect(prisma.userDirectory.findMany).toHaveBeenCalledTimes(1);
   });
 
-  it('allows the first verified account to load while its directory insert is pending', async () => {
-    const { users, prisma, row } = setup();
+  it('syncs local account profile and status without any remote request', async () => {
+    const { users, prisma, row, account } = setup();
     prisma.userDirectory.findUnique.mockResolvedValue(null);
-    const write = deferred<typeof row>();
-    prisma.userDirectory.upsert.mockReturnValue(write.promise);
-    request.mockResolvedValue({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      data: { code: 0, data: { displayName: 'Remote Name', enabled: true } },
-    });
-
-    await users.remember(row.userId, 'verified-name', 'verified-token');
-    expect(await users.requireActiveUser(row.userId)).toMatchObject({
-      username: 'verified-name',
-      displayName: 'Remote Name',
+    await users.remember(row.userId, 'input-name');
+    await expect(users.requireActiveUser(row.userId)).resolves.toMatchObject({
+      username: account.username,
+      email: account.email,
+      avatarUrl: account.avatar,
       enabled: true,
     });
-    expect(prisma.userDirectory.findUnique).toHaveBeenCalledTimes(1);
+    expect(prisma.account.findUnique).toHaveBeenCalledWith({
+      where: { id: 1 },
+      select: {
+        username: true,
+        email: true,
+        avatar: true,
+        role: true,
+        status: true,
+      },
+    });
     expect(prisma.userDirectory.upsert).toHaveBeenCalledTimes(1);
-    write.resolve(row);
   });
 
-  it('shares cold status checks and never admits an account before a remote disable result', async () => {
+  it('disables local users when the account status is not ACTIVE', async () => {
     const { users, prisma, row } = setup();
-    const remote = deferred<Awaited<ReturnType<typeof httpRequest>>>();
-    const started = deferred<void>();
-    request.mockImplementation(() => {
-      started.resolve();
-      return remote.promise;
+    prisma.account.findUnique.mockResolvedValue({
+      username: 'local-name',
+      email: '',
+      avatar: '',
+      role: 'user',
+      status: 'BANNED',
     });
-    const first = users.remember(row.userId, row.username, 'verified-token');
-    expect(users.remember(row.userId, row.username, 'verified-token')).toBe(
-      first,
-    );
-    let finished = false;
-    const active = users.requireActiveUser(row.userId).then(
-      () => {
-        finished = true;
-        return 'allowed';
-      },
-      (error: Error) => {
-        finished = true;
-        return error.message;
-      },
-    );
-    await started.promise;
-    expect(finished).toBe(false);
-    remote.resolve({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      data: { code: 0, data: { enabled: false } },
-    });
-    await first;
-    expect(await active).toBe('user disabled');
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(prisma.userDirectory.findUnique).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps bulk lookups behind the in-flight account status check', async () => {
-    const { users, row, prisma } = setup();
-    const remote = deferred<Awaited<ReturnType<typeof httpRequest>>>();
-    const started = deferred<void>();
-    request.mockImplementation(() => {
-      started.resolve();
-      return remote.promise;
-    });
-    const remembering = users.remember(
-      row.userId,
-      row.username,
-      'verified-token',
-    );
-    await started.promise;
-    let returned = false;
-    const lookup = users.lookup([row.userId]).then((value) => {
-      returned = true;
-      return value;
-    });
-    await Promise.resolve();
-    expect(returned).toBe(false);
-    remote.resolve({
-      ok: true,
-      status: 200,
-      headers: new Headers(),
-      data: { code: 0, data: { enabled: false } },
-    });
-    await remembering;
-    expect(await lookup).toMatchObject([{ id: row.userId, enabled: false }]);
-    expect(prisma.userDirectory.findMany).not.toHaveBeenCalled();
-  });
-
-  it.each(['fresh', 'unavailable', 'missing-enabled'])(
-    'preserves a disabled local account when remote state is %s',
-    async (state) => {
-      const { users, row } = setup(0, state === 'fresh' ? new Date() : null);
-      if (state === 'unavailable')
-        request.mockRejectedValue(new Error('offline'));
-      else
-        request.mockResolvedValue({
-          ok: true,
-          status: 200,
-          headers: new Headers(),
-          data: { code: 0, data: { displayName: 'Updated Name' } },
-        });
-      await users.remember(row.userId, row.username, 'verified-token');
-      await expect(users.requireActiveUser(row.userId)).rejects.toThrow(
-        'user disabled',
-      );
-      if (state === 'fresh') expect(request).not.toHaveBeenCalled();
-    },
-  );
-
-  it('keeps cached profile reads fast without skipping a stale status check', async () => {
-    const { users, row, prisma } = setup(1, new Date());
-    await users.remember(row.userId, row.username, 'verified-token');
-    await users.remember(row.userId, row.username, 'verified-token');
-    await expect(users.requireActiveUser(row.userId)).resolves.toMatchObject({
-      enabled: true,
-    });
-    expect(prisma.userDirectory.findUnique).toHaveBeenCalledTimes(1);
-    expect(prisma.userDirectory.upsert).not.toHaveBeenCalled();
-    expect(request).not.toHaveBeenCalled();
-  });
-
-  it('handles background persistence failures and retries on the next cold read', async () => {
-    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { users, prisma, row } = setup();
-    const write = deferred<typeof row>();
-    prisma.userDirectory.upsert.mockReturnValue(write.promise);
-    request.mockRejectedValue(new Error('offline'));
-    await users.remember(row.userId, 'changed-name', 'verified-token');
-    write.reject(new Error('database unavailable'));
-    await Promise.resolve();
-    await expect(users.requireActiveUser(row.userId)).resolves.toMatchObject({
-      enabled: true,
-    });
-    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60000);
-    prisma.userDirectory.upsert.mockResolvedValue(row);
-    await users.remember(row.userId, 'changed-name', 'verified-token');
-    expect(prisma.userDirectory.upsert).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not inherit a disconnected request signal for shared synchronization', async () => {
-    const { users, row } = setup();
-    const actual =
-      jest.requireActual<typeof import('../http/transport')>(
-        '../http/transport',
-      );
-    request.mockImplementation(actual.httpRequest);
-    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          code: 0,
-          data: { enabled: false },
-        }),
-      ),
-    );
-    const controller = new AbortController();
-    controller.abort();
-    await runInRequestContext(
-      () => users.remember(row.userId, row.username, 'verified-token'),
-      { signal: controller.signal },
-    );
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    await users.remember(row.userId, row.username);
     await expect(users.requireActiveUser(row.userId)).rejects.toThrow(
       'user disabled',
     );
+  });
+
+  it('shares an in-flight directory sync', async () => {
+    const { users, prisma, row } = setup();
+    const write = deferred<typeof row>();
+    prisma.userDirectory.upsert.mockReturnValue(write.promise);
+    const first = users.remember(row.userId, row.username);
+    expect(users.remember(row.userId, row.username)).toBe(first);
+    write.resolve(row);
+    await first;
+    expect(prisma.userDirectory.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries persistence on the next cold read after a write failure', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { users, prisma, row } = setup();
+    prisma.userDirectory.findUnique.mockResolvedValueOnce(null);
+    const write = deferred<typeof row>();
+    prisma.userDirectory.upsert
+      .mockReturnValueOnce(write.promise)
+      .mockResolvedValueOnce(row);
+    await users.remember(row.userId, 'changed-name');
+    write.reject(new Error('database unavailable'));
+    await Promise.resolve();
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    await users.remember(row.userId, 'changed-name');
+    expect(prisma.userDirectory.upsert).toHaveBeenCalledTimes(2);
   });
 });

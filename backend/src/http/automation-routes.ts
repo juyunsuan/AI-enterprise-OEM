@@ -13,7 +13,7 @@ import { streamSSE } from 'hono/streaming';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
 import { withoutRequestAbort } from '../common/request-context';
-import { upstreamToken, upstreamTokenOrNull } from '../common/upstream-token';
+import { upstreamTokenOrNull } from '../common/upstream-token';
 import { toCsv } from '../crm/crm.helpers';
 import type { GenerateSkillInput } from '../content/skill-generator.service';
 import { mimeOf } from '../content/aipdd-asset.client';
@@ -133,9 +133,7 @@ const UPSTREAM_TOKEN_OPERATIONS = new Set<string>([
   'Content_saveSettings',
   'Content_testChannel',
   'Content_models',
-  'Content_digitalAssets',
-  'Content_digitalAssetLabels',
-  'Content_tagDigitalAsset',
+
   // 资产 AI 理解 / 打标 / 找相似要取用户绑定的上游模型凭证
   'Content_extractDigitalAsset',
   'Content_autoTagDigitalAsset',
@@ -858,6 +856,8 @@ export function registerAutomationRoutes(
         i.token,
         i.query['surface'] === 'ADMIN' ? 'ADMIN' : 'USER',
       ),
+    AccessSetup_capabilities: async (i) =>
+      c.pointsAccessController.capabilities(i.user),
 
     // ---------- 内容创作：模型设置与数字资产（「模型服务 → 模型设置」） ----------
     Content_settings: async (i) =>
@@ -875,16 +875,11 @@ export function registerAutomationRoutes(
     Content_assets: async (i) =>
       c.contentController.listAssets(i.user, i.query),
     Content_digitalAssets: async (i) =>
-      c.contentController.digitalAssetList(i.user, i.token, i.query),
+      c.contentController.digitalAssetList(i.user, i.query),
     Content_digitalAssetLabels: async (i) =>
-      c.contentController.digitalAssetLabels(i.user, i.token),
+      c.contentController.digitalAssetLabels(i.user),
     Content_tagDigitalAsset: async (i) =>
-      c.contentController.tagDigitalAsset(
-        i.user,
-        i.token,
-        i.param['id'],
-        i.json,
-      ),
+      c.contentController.tagDigitalAsset(i.user, i.param['id'], i.json),
     Content_deleteDigitalAsset: async (i) =>
       c.contentController.removeDigitalAsset(i.user, i.param['id']),
     Content_extractDigitalAsset: async (i) =>
@@ -1792,11 +1787,11 @@ export function registerAutomationRoutes(
           json: hasBody ? validated(context, 'json') : {},
           // 只有真正用上游 Key 的端点才解析凭证：未绑定时其余端点照常可用（管理端本地查询不 403）
           token:
-            operationId === 'AccessSetup_status'
+            operationId === 'AccessSetup_status' ||
+            operationId === 'AccessSetup_capabilities' ||
+            UPSTREAM_TOKEN_OPERATIONS.has(operationId)
               ? await upstreamTokenOrNull(context)
-              : UPSTREAM_TOKEN_OPERATIONS.has(operationId)
-                ? await upstreamToken(context)
-                : '',
+              : '',
           ip: String(
             context.req.header('x-forwarded-for') ||
               context.req.header('x-real-ip') ||
@@ -2022,7 +2017,7 @@ function registerContentAgentStream(
     '/enterprise/content/agent/conversations/:id/messages',
     async (context: Context<ApiEnv>) => {
       const user = context.get('user')!;
-      const token = await upstreamToken(context);
+      const token = await upstreamTokenOrNull(context);
       const id = context.req.param('id')!;
       const body = await context.req
         .json<Record<string, unknown>>()
@@ -2086,7 +2081,7 @@ function registerContentUploads(app: OpenAPIHono<ApiEnv>, services: Services) {
     }
     const result = await services.controllers.contentController.upload(
       context.get('user')!,
-      await upstreamToken(context),
+      await upstreamTokenOrNull(context),
       file,
     );
     return context.json({ code: 0, message: 'ok', data: result });

@@ -1,10 +1,22 @@
 "use client";
 
-import { App, Button, Form, Input, Popconfirm, Space, Spin, Tag } from "antd";
+import {
+  App,
+  Button,
+  Form,
+  Input,
+  Popconfirm,
+  Space,
+  Spin,
+  Switch,
+  Tag,
+} from "antd";
 import { Notice, Panel } from "@/components/ui/panel";
 import {
+  useAipddIntegration,
   useAipddPlatformKey,
   useClearAipddPlatformKey,
+  useSaveAipddIntegration,
   useSaveAipddPlatformKey,
 } from "@/query/settings";
 import { fmtTime } from "@/lib/datetime";
@@ -27,6 +39,8 @@ type KeyForm = { key: string };
  */
 export function AipddPlatformKeyPanel() {
   const { message } = App.useApp();
+  const integrationQuery = useAipddIntegration();
+  const integrationMutation = useSaveAipddIntegration();
   const keyQuery = useAipddPlatformKey();
   const saveMutation = useSaveAipddPlatformKey();
   const clearMutation = useClearAipddPlatformKey();
@@ -41,6 +55,16 @@ export function AipddPlatformKeyPanel() {
       await saveMutation.mutateAsync(values.key.trim());
       form.resetFields();
       message.success("平台 AIPDD APIKey 已保存，基础数据调用立即生效");
+    } catch {
+      // 操作错误由统一 Mutation Hook 呈现。
+    }
+  };
+
+  const toggleIntegration = async (enabled: boolean) => {
+    try {
+      await integrationMutation.mutateAsync(enabled);
+      message.success(enabled ? "AIPDD 对接已开启" : "AIPDD 对接已关闭");
+      window.dispatchEvent(new Event("access-setup:changed"));
     } catch {
       // 操作错误由统一 Mutation Hook 呈现。
     }
@@ -62,9 +86,43 @@ export function AipddPlatformKeyPanel() {
       titleBadge={<span className="text-12 muted">基础数据通道</span>}
     >
       <Notice variant="info">
+        关闭总开关后，用户端 AIPDD 绑定入口、社交/业务/服务商城/撮合、AIPDD
+        模型和 AWcoin 均隐藏；本站账号、工作台、数字资产与本地模型继续可用。
+        开启前需要先配置平台 Key。
+      </Notice>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          margin: "16px 0",
+          padding: "12px 14px",
+          border: "1px solid var(--line, #f0f0f0)",
+          borderRadius: 10,
+        }}
+      >
+        <div>
+          <div style={{ fontWeight: 600 }}>AIPDD 对接总开关</div>
+          <div className="text-12 muted" style={{ marginTop: 4 }}>
+            当前：{integrationQuery.data?.enabled ? "已开启" : "已关闭"}
+            {integrationQuery.data?.platformReady ? "" : "；平台 Key 未配置，无法开启"}
+          </div>
+        </div>
+        <Switch
+          checked={Boolean(integrationQuery.data?.enabled)}
+          loading={integrationQuery.isPending || integrationMutation.isPending}
+          disabled={
+            !integrationQuery.data?.enabled &&
+            !integrationQuery.data?.platformReady
+          }
+          onChange={(checked) => void toggleIntegration(checked)}
+        />
+      </div>
+      <Notice variant="info">
         平台统一 Key，用于加载省市字典、平台字典项等基础数据（参照数据与用户身份无关）。
-        用户发布需求、同步上游、查看建联资源等动作仍使用各自在「模型服务 → API Key 管理」
-        绑定的 Key，不受此处影响。Key 加密保存、只回显掩码；更换需重新填写。
+        用户社交、业务、服务商城与撮合动作使用各自在「模型服务 → API Key 管理」绑定的
+        Key，不受此处影响。Key 加密保存、只回显掩码；更换需重新填写。
       </Notice>
       {loading ? (
         <Spin style={{ marginTop: 16 }} />
@@ -77,8 +135,8 @@ export function AipddPlatformKeyPanel() {
         <>
           {!data.configured ? (
             <Notice variant="warn">
-              尚未配置平台 Key：地区等基础数据目前回落本地内置省市字典，平台字典项需用户先绑定
-              AIPDD Key。请填写并保存本项（必填）。
+              尚未配置平台 Key：地区等基础数据目前回落本地内置省市字典。填写并保存本项后
+              可开启 AIPDD 对接；用户 Key 不再用于基础数据。
             </Notice>
           ) : null}
           <Space wrap style={{ margin: "16px 0" }}>

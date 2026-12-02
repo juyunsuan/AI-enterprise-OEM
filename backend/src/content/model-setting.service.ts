@@ -184,7 +184,9 @@ export class ContentModelSettingService {
   }
 
   async settings(user: CurrentUser, token?: string) {
-    const [rows, slotRows, policy] = await Promise.all([
+    const { readAipddIntegration } =
+      await import('../platform/aipdd-integration.service');
+    const [rows, slotRows, policy, integration] = await Promise.all([
       this.prisma.contentModelChannel.findMany({
         where: { userId: user.userId },
         orderBy: { id: 'asc' },
@@ -193,11 +195,13 @@ export class ContentModelSettingService {
         where: { userId: user.userId },
       }),
       this.channelPolicy.view(),
+      readAipddIntegration(this.prisma),
     ]);
     const localAipdd = rows.find((row) => row.provider === 'aipdd');
     // AIPDD 不读渠道本地 Key，只看当前用户绑定的 AIPDD APIKey（未绑定即未配置）
     const key = this.modelKeys.status(token);
-    const aipddSupported = isProviderSupported(policy, 'aipdd');
+    const aipddSupported =
+      integration.enabled && isProviderSupported(policy, 'aipdd');
     const localapiSupported = isProviderSupported(policy, 'localapi');
     const slots: ContentModelSlot[] = CONTENT_MEDIA_TYPES.map((mediaType) => {
       const row = slotRows.find((item) => item.mediaType === mediaType);
@@ -209,23 +213,27 @@ export class ContentModelSettingService {
     });
     return {
       channels: [
-        {
-          id: 0,
-          provider: 'aipdd' as const,
-          name: 'AIPDD',
-          baseUrl: aipddBaseUrl(),
-          keyMasked: key.keyMasked,
-          asrKeyMasked: '',
-          preset: 'aipdd',
-          enabled: aipddSupported,
-          verified: key.configured,
-          available: aipddSupported && key.configured,
-          unavailableReason: !aipddSupported
-            ? '平台管理员已关闭 AIPDD 算力渠道'
-            : key.configured
-              ? ''
-              : '当前账号还没有绑定 AIPDD API Key',
-        },
+        ...(integration.enabled
+          ? [
+              {
+                id: 0,
+                provider: 'aipdd' as const,
+                name: 'AIPDD',
+                baseUrl: aipddBaseUrl(),
+                keyMasked: key.keyMasked,
+                asrKeyMasked: '',
+                preset: 'aipdd',
+                enabled: aipddSupported,
+                verified: key.configured,
+                available: aipddSupported && key.configured,
+                unavailableReason: !aipddSupported
+                  ? '平台管理员已关闭 AIPDD 算力渠道'
+                  : key.configured
+                    ? ''
+                    : '当前账号还没有绑定 AIPDD API Key',
+              },
+            ]
+          : []),
         {
           id: LOCALAPI_CHANNEL_ID,
           provider: 'localapi' as const,
@@ -275,6 +283,10 @@ export class ContentModelSettingService {
     });
     const aipddKey = this.modelKeys.status(token);
     const policy = await this.channelPolicy.view();
+    const { readAipddIntegration } =
+      await import('../platform/aipdd-integration.service');
+    const integrationEnabled = (await readAipddIntegration(this.prisma))
+      .enabled;
     const byId = new Map(rows.map((row) => [row.id, row]));
     const rawSlots = Array.isArray(body.slots) ? body.slots : [];
     for (const item of rawSlots) {
@@ -286,7 +298,8 @@ export class ContentModelSettingService {
         throw new BusinessException(ErrorCode.BAD_REQUEST, '渠道编号无效');
       }
       if (
-        (channelId === 0 && !isProviderSupported(policy, 'aipdd')) ||
+        (channelId === 0 &&
+          (!integrationEnabled || !isProviderSupported(policy, 'aipdd'))) ||
         (channelId === LOCALAPI_CHANNEL_ID &&
           !isProviderSupported(policy, 'localapi'))
       ) {
@@ -746,12 +759,35 @@ export class ContentModelSettingService {
         false,
       );
     }
-    const target = await this.channelCredentials(
-      user,
-      picked.channelId,
-      token,
-      mediaType,
-    );
+    let target;
+    try {
+      target = await this.channelCredentials(
+        user,
+        picked.channelId,
+        token,
+        mediaType,
+      );
+    } catch (error) {
+      // AIPDD 关闭后，历史默认槽位仍可能指向渠道 0：能继承平台默认模型时自动回落，
+      // 避免用户必须先进模型设置改槽位才能继续生成。
+      if (picked.channelId !== 0) throw error;
+      const platform = await platformModelFor(
+        this.prisma,
+        user.userId,
+        mediaType,
+      ).catch(() => null);
+      if (!platform) throw error;
+      return {
+        ...(await this.channelCredentials(
+          user,
+          LOCALAPI_CHANNEL_ID,
+          token,
+          mediaType,
+        )),
+        model: platform.modelKey,
+        channelId: LOCALAPI_CHANNEL_ID,
+      };
+    }
     // Claude 原生协议只有文本/视觉能力，其余类型一律要求换渠道，避免用户拿到 404 猜原因
     if (
       target.protocol === 'anthropic' &&

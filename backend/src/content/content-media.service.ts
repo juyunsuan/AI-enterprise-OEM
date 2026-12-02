@@ -5,8 +5,7 @@ import { ErrorCode } from '../common/error-code';
 import { CurrentUser } from '../auth/current-user';
 import { httpRequest, TransportError } from '../http/transport';
 import { recordAiUsage } from '../ai/ai-gateway';
-import { ContentAssetService } from './asset-registry.service';
-import { AipddAssetClient } from './aipdd-asset.client';
+import { downloadMediaBytes } from './media-download';
 import { ContentModelSettingService } from './model-setting.service';
 import { protocolHeaders } from './model-catalog.service';
 import { MediaKitClient } from './mediakit.client';
@@ -178,40 +177,90 @@ const sleep = (ms: number, signal?: AbortSignal) =>
  * 内容创作与 Agent 的媒体生成：全部走模型网关（AIPDD 或自定义 OpenAI 兼容渠道），
  * 成功后自动把结果登记进 AIPDD 数字资产（登记失败只告警，不影响出片）。
  */
+export type LocalMediaAsset = { id: number; url: string };
+export type LocalMediaAssetSink = {
+  putLocal: (
+    userId: string,
+    input: {
+      bytes: Buffer;
+      filename: string;
+      labels?: string[];
+      dir?: string;
+      source?: string;
+    },
+  ) => Promise<LocalMediaAsset | null>;
+  registerUrl: (
+    userId: string,
+    input: { url: string; filename: string; kind: string; source?: string },
+  ) => Promise<LocalMediaAsset | null>;
+};
+
 export class ContentMediaService {
-  constructor(
-    private readonly settings: ContentModelSettingService,
-    private readonly assets: ContentAssetService,
-    private readonly client: AipddAssetClient,
-  ) {}
+  private localAssets: LocalMediaAssetSink | null = null;
+
+  constructor(private readonly settings: ContentModelSettingService) {}
+
+  setLocalAssetSink(sink: LocalMediaAssetSink | null) {
+    this.localAssets = sink;
+  }
 
   private baseOf(slot: GatewaySlot) {
     return String(slot.baseUrl || '').replace(/\/+$/, '');
   }
 
+  private async putLocalBytes(
+    userId: string,
+    bytes: Buffer,
+    filename: string,
+    kind: string,
+  ): Promise<LocalMediaAsset> {
+    const asset = await this.localAssets?.putLocal(userId, {
+      bytes,
+      filename,
+      labels: ['ai-generated', kind],
+      dir: 'outputs',
+      source: 'media',
+    });
+    if (!asset) {
+      throw new BusinessException(
+        ErrorCode.SERVICE_UNAVAILABLE,
+        '文件存储未配置，无法保存生成结果；请管理员在系统设置中配置 OSS',
+      );
+    }
+    return asset;
+  }
+
   /**
-   * 产物登记分流：老工具走 AIPDD 平台登记；画布 / 工作台的产物由任务层落本站 OSS 台账，
-   * 这里直接回「无需平台登记」，避免白取一次 Key、白落一条内容资产行。
+   * 产物登记：画布 / 工作台由任务层落 OSS；其余生成结果在此直接落本站 OSS 台账。
+   * 不访问 AIPDD 数字资产接口，也不要求用户绑定 AIPDD Key。
    */
-  private registerDeliverable(
+  private async registerDeliverable(
     control: JobControl | undefined,
     user: CurrentUser,
-    token: string | undefined,
-    input: Parameters<ContentAssetService['tryRegister']>[2],
+    input: { url: string; kind: string; name: string },
   ): Promise<{ ok: boolean; assetId: string; url: string; message: string }> {
     if (
       control?.source === 'canvas' ||
       control?.source === 'studio' ||
       control?.source === 'workbench'
     ) {
-      return Promise.resolve({
-        ok: true,
+      return { ok: true, assetId: '', url: input.url, message: '' };
+    }
+    const asset = await this.localAssets?.registerUrl(user.userId, {
+      url: input.url,
+      filename: input.name,
+      kind: input.kind,
+      source: 'tool',
+    });
+    if (!asset) {
+      return {
+        ok: false,
         assetId: '',
         url: input.url,
-        message: '',
-      });
+        message: '产物已生成，但文件存储未配置，暂未登记到数字资产',
+      };
     }
-    return this.assets.tryRegister(user, token, input);
+    return { ok: true, assetId: String(asset.id), url: asset.url, message: '' };
   }
 
   private authHeaders(slot: GatewaySlot) {
@@ -366,15 +415,15 @@ export class ContentMediaService {
     const node = unwrap(body);
     const direct = this.extractImage(node);
     let url = direct.url;
+    let localAsset: LocalMediaAsset | null = null;
     if (!url && direct.b64) {
-      const uploaded = await this.client.upload({
-        baseUrl: slot.baseUrl,
-        apiKey: slot.apiKey,
-        bytes: new Uint8Array(Buffer.from(direct.b64, 'base64')),
-        filename: 'image.png',
-        prefix: `assets/enterprise/${user.userId}/outputs`,
-      });
-      url = uploaded.url;
+      localAsset = await this.putLocalBytes(
+        user.userId,
+        Buffer.from(direct.b64, 'base64'),
+        `image-${Date.now()}.png`,
+        'image',
+      );
+      url = localAsset.url;
     }
     if (!url) {
       const taskId = readText(node.task_id || node.id).trim();
@@ -394,11 +443,19 @@ export class ContentMediaService {
         taskId,
       );
     }
-    const asset = await this.registerDeliverable(control, user, token, {
-      url,
-      kind: 'image',
-      name: `图片-${Date.now()}.png`,
-    });
+    const asset =
+      localAsset !== null
+        ? {
+            ok: true,
+            assetId: String(localAsset.id),
+            url,
+            message: '',
+          }
+        : await this.registerDeliverable(control, user, {
+            url,
+            kind: 'image',
+            name: `图片-${Date.now()}.png`,
+          });
     return {
       url,
       assetId: asset.assetId,
@@ -479,7 +536,7 @@ export class ContentMediaService {
         taskId,
       );
     }
-    const asset = await this.registerDeliverable(control, user, token, {
+    const asset = await this.registerDeliverable(control, user, {
       url,
       kind: 'video',
       name: `视频-${Date.now()}.mp4`,
@@ -504,7 +561,7 @@ export class ContentMediaService {
       videoUrl: input.videoUrl,
       resolution: input.resolution,
     });
-    const asset = await this.registerDeliverable(control, user, token, {
+    const asset = await this.registerDeliverable(control, user, {
       url,
       kind: 'video',
       name: `超清-${Date.now()}.mp4`,
@@ -669,7 +726,7 @@ export class ContentMediaService {
         taskId,
       );
     }
-    const asset = await this.registerDeliverable(control, user, token, {
+    const asset = await this.registerDeliverable(control, user, {
       url,
       kind: 'video',
       name: `视频-${Date.now()}.mp4`,
@@ -717,7 +774,7 @@ export class ContentMediaService {
     form.append('prompt', input.prompt);
     if (input.size) form.append('size', input.size);
     for (const [index, source] of sources.entries()) {
-      const bytes = await this.client.download(source);
+      const bytes = await downloadMediaBytes(source);
       const buffer = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(buffer).set(bytes);
       const filename = `reference-${index + 1}.png`;
@@ -755,15 +812,15 @@ export class ContentMediaService {
     const node = unwrap(JSON.parse(response.data) as unknown);
     const direct = this.extractImage(node);
     let url = direct.url;
+    let localAsset: LocalMediaAsset | null = null;
     if (!url && direct.b64) {
-      const uploaded = await this.client.upload({
-        baseUrl: slot.baseUrl,
-        apiKey: slot.apiKey,
-        bytes: new Uint8Array(Buffer.from(direct.b64, 'base64')),
-        filename: 'image.png',
-        prefix: `assets/enterprise/${user.userId}/outputs`,
-      });
-      url = uploaded.url;
+      localAsset = await this.putLocalBytes(
+        user.userId,
+        Buffer.from(direct.b64, 'base64'),
+        `image-edit-${Date.now()}.png`,
+        'image',
+      );
+      url = localAsset.url;
     }
     if (!url) {
       const taskId = readText(node.task_id || node.id).trim();
@@ -783,11 +840,14 @@ export class ContentMediaService {
         taskId,
       );
     }
-    const asset = await this.registerDeliverable(control, user, token, {
-      url,
-      kind: 'image',
-      name: `${input.namePrefix || '修图'}-${Date.now()}.png`,
-    });
+    const asset =
+      localAsset !== null
+        ? { ok: true, assetId: String(localAsset.id), url, message: '' }
+        : await this.registerDeliverable(control, user, {
+            url,
+            kind: 'image',
+            name: `${input.namePrefix || '修图'}-${Date.now()}.png`,
+          });
     return {
       url,
       assetId: asset.assetId,
@@ -845,26 +905,29 @@ export class ContentMediaService {
     }
     const contentType = response.headers.get('content-type') || '';
     let url = '';
+    let localAsset: LocalMediaAsset | null = null;
     if (contentType.includes('application/json')) {
       const text = new TextDecoder().decode(response.data);
       const node = unwrap(JSON.parse(text) as unknown);
       url = urlOf(node);
     }
     if (!url) {
-      const uploaded = await this.client.upload({
-        baseUrl: slot.baseUrl,
-        apiKey: slot.apiKey,
-        bytes: response.data,
-        filename: `speech.${format}`,
-        prefix: `assets/enterprise/${user.userId}/outputs`,
-      });
-      url = uploaded.url;
+      localAsset = await this.putLocalBytes(
+        user.userId,
+        Buffer.from(response.data),
+        `speech-${Date.now()}.${format}`,
+        'audio',
+      );
+      url = localAsset.url;
     }
-    const asset = await this.registerDeliverable(control, user, token, {
-      url,
-      kind: 'audio',
-      name: `配音-${Date.now()}.${format}`,
-    });
+    const asset =
+      localAsset !== null
+        ? { ok: true, assetId: String(localAsset.id), url, message: '' }
+        : await this.registerDeliverable(control, user, {
+            url,
+            kind: 'audio',
+            name: `配音-${Date.now()}.${format}`,
+          });
     return {
       url,
       assetId: asset.assetId,
@@ -900,7 +963,7 @@ export class ContentMediaService {
       return { text };
     }
     const base = this.baseOf(slot);
-    const bytes = await this.client.download(input.mediaUrl);
+    const bytes = await downloadMediaBytes(input.mediaUrl);
     const buffer = new ArrayBuffer(bytes.byteLength);
     new Uint8Array(buffer).set(bytes);
     const name = input.mediaUrl.split('/').pop() || 'media.mp4';
@@ -998,7 +1061,7 @@ export class ContentMediaService {
         taskId,
       );
     }
-    const asset = await this.registerDeliverable(control, user, token, {
+    const asset = await this.registerDeliverable(control, user, {
       url,
       kind: 'audio',
       name: `音乐-${Date.now()}.mp3`,

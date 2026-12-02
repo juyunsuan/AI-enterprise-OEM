@@ -16,6 +16,23 @@ export const accessSetupStatusSchema = z.object({
   completed: z.boolean(),
 });
 
+export const aipddCapabilitySchema = z.object({
+  enabled: z.boolean(),
+  platformReady: z.boolean(),
+  userKeyBound: z.boolean(),
+  social: z.boolean(),
+  business: z.boolean(),
+  marketplace: z.boolean(),
+  matching: z.boolean(),
+  computeVisible: z.boolean(),
+  awcoinVisible: z.boolean(),
+});
+
+export const platformCapabilitiesSchema = z.object({
+  aipdd: aipddCapabilitySchema,
+  storage: z.object({ configured: z.boolean() }),
+});
+
 export const pointDelegationSchema = z.object({
   id: z.number().int(),
   grantorUserId: z.string(),
@@ -40,6 +57,8 @@ export const createPointDelegationSchema = z.object({
 });
 
 export type AccessSetupStatus = z.infer<typeof accessSetupStatusSchema>;
+export type AipddCapability = z.infer<typeof aipddCapabilitySchema>;
+export type PlatformCapabilities = z.infer<typeof platformCapabilitiesSchema>;
 export type PointDelegation = z.infer<typeof pointDelegationSchema>;
 export type CreatePointDelegationInput = z.infer<
   typeof createPointDelegationSchema
@@ -55,6 +74,14 @@ export const accessSetupEndpoints = {
     }),
     body: z.undefined(),
     response: envelope(accessSetupStatusSchema),
+  },
+  AccessSetup_capabilities: {
+    method: "get" as const,
+    path: "/enterprise/access/capabilities",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(platformCapabilitiesSchema),
   },
 };
 

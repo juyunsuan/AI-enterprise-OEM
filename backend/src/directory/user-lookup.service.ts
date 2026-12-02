@@ -1,4 +1,3 @@
-import { httpRequest } from '../http/transport';
 import { Logger } from '../common/logger';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
@@ -16,30 +15,10 @@ export interface DirectoryUser {
   enabled: boolean;
   createdAt: string;
 }
-interface ApiEnvelope<T> {
-  code?: number;
-  message?: string;
-  data?: T;
-}
-/** 账号服务 /user/info 的返回（只取本系统用得到的字段）。 */
-type RemoteUserInfo = {
-  id?: string;
-  username?: string;
-  displayName?: string;
-  email?: string;
-  avatarUrl?: string;
-  role?: string;
-  enabled?: boolean;
-};
-/** 账号服务同步间隔：过期后允许再拉一次 /user/info（避免每请求都打远端）。 */
-const SYNC_TTL_MS = Number(
-  process.env.USER_DIRECTORY_SYNC_TTL_MS || 6 * 60 * 60 * 1000,
-);
 /**
  * 用户目录（本系统自建）：
- * 账号服务没有目录/批量查询接口，因此由每次带 token 的请求**即时登记**（`remember`），
- * 再用账号服务 `GET /user/info`（用调用者自己的 token）补全昵称/邮箱/头像。
- * 查询顺序：内存缓存 → 本库 `user_directory` → 本地演示账号种子（仅开发环境兜底）。
+ * 资料事实源为本地 `Account`，每次登录/请求由 `remember` 同步到 `user_directory`；
+ * 不再请求外部 Java `/user/info`。查询顺序：内存缓存 → 本库 `user_directory` → 演示账号种子。
  */
 export class UserLookupService {
   private readonly logger = new Logger(UserLookupService.name);
@@ -139,7 +118,6 @@ export class UserLookupService {
   remember(
     userId: string,
     username: string,
-    accessToken?: string,
     loadExisting?: () => Promise<UserDirectory | null>,
   ): Promise<void> {
     if (!userId) return Promise.resolve();
@@ -151,7 +129,7 @@ export class UserLookupService {
     const existing = loadExisting?.();
     // 多个请求共用核验；首个请求断开时仍需完成，不继承它的取消信号或统计。
     const work = runInRequestContext(
-      () => this.loadAndRemember(userId, username, accessToken, existing),
+      () => this.loadAndRemember(userId, username, existing),
       { requestId: currentRequest()?.requestId },
     ).finally(() => this.remembering.delete(userId));
     this.remembering.set(userId, work);
@@ -160,38 +138,46 @@ export class UserLookupService {
   private async loadAndRemember(
     userId: string,
     username: string,
-    accessToken?: string,
     existingRow?: Promise<UserDirectory | null>,
   ) {
     try {
       const existing = await (existingRow
         ? existingRow
         : this.prisma.userDirectory.findUnique({ where: { userId } }));
-      const fresh =
-        existing?.syncedAt &&
-        Date.now() - existing.syncedAt.getTime() < SYNC_TTL_MS;
-      const info =
-        accessToken && !fresh ? await this.fetchInfo(accessToken) : null;
-      // 昵称回退顺序：账号服务 → 已存目录 → 演示账号种子 → 用户名
-      // （本地演示账号不在账号服务里，不能让用户名把种子的中文名覆盖掉）
+      const accountId = Number(userId);
+      const account =
+        Number.isInteger(accountId) && accountId > 0
+          ? await this.prisma.account.findUnique({
+              where: { id: accountId },
+              select: {
+                username: true,
+                email: true,
+                avatar: true,
+                role: true,
+                status: true,
+              },
+            })
+          : null;
       const fallback = findSeedUser(userId);
+      const localName =
+        account?.username || username || existing?.username || '';
       const data = {
-        username: info?.username || username || existing?.username || '',
+        username: localName,
         displayName:
-          info?.displayName ||
           existing?.displayName ||
           fallback?.displayName ||
+          localName ||
           username ||
           '',
-        email: info?.email || existing?.email || fallback?.email || '',
-        avatarUrl: info?.avatarUrl || existing?.avatarUrl || '',
-        role: info?.role || existing?.role || '',
-        // 上游不可用或资料仍新鲜时保留本地禁用状态，不能默认重新启用。
-        enabled:
-          typeof info?.enabled === 'boolean'
-            ? Number(info.enabled)
-            : (existing?.enabled ?? 1),
-        ...(info ? { syncedAt: new Date() } : {}),
+        email: account?.email || existing?.email || fallback?.email || '',
+        avatarUrl: account?.avatar || existing?.avatarUrl || '',
+        role: account?.role || existing?.role || '',
+        enabled: account
+          ? account.status === 'ACTIVE'
+            ? 1
+            : 0
+          : (existing?.enabled ?? 1),
+        syncedAt: new Date(),
       };
       const directoryUser = toDirectoryUser({
         userId,
@@ -202,10 +188,8 @@ export class UserLookupService {
         enabled: data.enabled,
         createdAt: existing?.createdAt ?? new Date(),
       });
-      // 内容与目录行一致时不写库：避免每个缓存周期都产生一次 UPDATE（updatedAt 也是写）
       const unchanged =
         !!existing &&
-        !info &&
         existing.username === data.username &&
         existing.displayName === data.displayName &&
         existing.email === data.email &&
@@ -229,31 +213,6 @@ export class UserLookupService {
       this.logger.warn(
         `remember(${userId}) failed: ${error instanceof Error ? error.message : String(error)}`,
       );
-    }
-  }
-  private async fetchInfo(accessToken: string): Promise<RemoteUserInfo | null> {
-    const base = (
-      process.env.JAVA_BASE_URL || 'https://api.aipdd.work'
-    ).replace(/\/$/, '');
-    const timeout = Number(process.env.JAVA_REQUEST_TIMEOUT_MS || 5000);
-    try {
-      const response = await httpRequest<ApiEnvelope<RemoteUserInfo>>(
-        `${base}/user/info`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            Accept: 'application/json',
-          },
-          cache: 'no-store',
-          timeoutMs: timeout,
-          operation: 'java:user-info',
-        },
-      );
-      if (!response.ok) return null;
-      const payload = response.data;
-      return payload?.code === 0 && payload.data ? payload.data : null;
-    } catch {
-      return null;
     }
   }
   private async find(userId: string): Promise<DirectoryUser | null> {

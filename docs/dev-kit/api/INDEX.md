@@ -7,7 +7,7 @@
 
 | 业务域 | 说明 | 端点数 | 打开 |
 |---|---|---:|---|
-| `access` | access | 1 | `access.md` |
+| `access` | access | 2 | `access.md` |
 | `acquisition` | AI 获客 | 44 | `acquisition.md` |
 | `admin` | 平台管理后台 | 167 | `admin.md` |
 | `agent` | 智能体记忆 | 5 | `agent.md` |

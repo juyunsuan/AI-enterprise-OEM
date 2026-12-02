@@ -59,12 +59,10 @@ export class LowCodeAssetsService {
     const project = await this.projectOf(user, raw);
     const owner = ownerUser(project);
     // 台账按项目所有者圈定，平台 Key 仍用真实调用者（token 属于他，开发态兜底 Key 也按登录账号匹配）。
-    const page = await this.digitalAssets.list(
-      owner,
-      token,
-      { ...query, label: this.labelOf(project.id) },
-      user,
-    );
+    const page = await this.digitalAssets.list(owner, {
+      ...query,
+      label: this.labelOf(project.id),
+    });
     return {
       list: page.list.map((asset) => ({
         id: asset.id,

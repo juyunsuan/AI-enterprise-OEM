@@ -28,6 +28,7 @@ import {
   Translatable,
 } from "@/components/ui/panel";
 import { ToolCard, ToolCardGrid } from "@/components/ui/tool-card";
+import { aipddDisabled, useCapabilities } from "@/lib/capabilities";
 import { useSession } from "@/lib/session";
 
 /** 入口 key → 图标与文案；实际地址由后端按部署环境给出，前端不拼域名。 */
@@ -123,12 +124,29 @@ const DESC =
 
 export default function AiSocialPage() {
   const { me } = useSession();
+  const capabilities = useCapabilities();
+  const disabled = aipddDisabled(capabilities);
   const entry = useQuery({
     queryKey: ["ai-social-entry", me?.userId || ""],
     queryFn: () => aiSocialApi.entry(),
-    enabled: !!me,
+    enabled: !!me && !disabled,
   });
   const data = entry.data;
+
+  if (disabled || data?.state === "DISABLED") {
+    return (
+      <>
+        <PageHero title="商业社交" desc={DESC} />
+        <Panel title="商业社交">
+          <Result
+            status="info"
+            title="功能未启用"
+            subTitle="平台管理员未启用 AIPDD 对接，当前不展示商业社交。"
+          />
+        </Panel>
+      </>
+    );
+  }
 
   if (entry.error) {
     const closed =

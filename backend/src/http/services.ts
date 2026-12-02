@@ -499,6 +499,7 @@ import { workflowSource } from '../workflow/workflow.source';
 import type { WorkflowRuntime } from '../workflow/workflow.types';
 import { AccountCrypto } from '../account/account-crypto';
 import { AipddKeyService } from '../account/aipdd-key.service';
+import { AipddIntegrationService } from '../platform/aipdd-integration.service';
 import { FeatureToggleService } from '../feature/feature-toggle.service';
 import { AccessPolicyService } from '../feature/access-policy.service';
 import { SkillReviewService } from '../feature/skill-review.service';
@@ -717,7 +718,11 @@ export function createServices() {
   );
   const adminController = new AdminController(adminService);
   const aiworkinClient = new AiworkinClient();
-  const aipddKeyService = new AipddKeyService(prismaService);
+  const aipddIntegrationService = new AipddIntegrationService(prismaService);
+  const aipddKeyService = new AipddKeyService(
+    prismaService,
+    aipddIntegrationService,
+  );
   const marketMcpService = new MarketMcpService(aipddKeyService);
   // AI 社交：全部能力由 AIworkin 的 DSH 社交插件提供，本站只做 Key 准入与入口聚合。
   const aiSocialService = new AiSocialService(prismaService);
@@ -1285,8 +1290,6 @@ export function createServices() {
   const skillHubController = new SkillHubController(skillHubService);
   const contentMediaService = new ContentMediaService(
     contentModelSettingService,
-    contentAssetService,
-    aipddAssetClient,
   );
   // 跨境电商商品页优化：规划走文本槽位、出图走图片槽位，全部经本系统模型网关。
   const ecomPdpService = new EcomPdpService(
@@ -1337,12 +1340,11 @@ export function createServices() {
   );
   const contentDigitalAssetService = new DigitalAssetService(
     prismaService,
-    contentModelSettingService,
-    aipddAssetClient,
     identityService,
     storageService,
     publishReviewService,
   );
+  contentMediaService.setLocalAssetSink(contentDigitalAssetService);
   // 系统资产层：字节仍由门面落桶，这里补台账（入账才可计费/可治理），见 system-asset 目录注释。
   const systemAssetService = new SystemAssetService(
     storageService,
@@ -1375,7 +1377,6 @@ export function createServices() {
   const contentAgentLibraryService = new ContentAgentLibraryService(
     prismaService,
     contentModelSettingService,
-    aipddAssetClient,
     contentDigitalAssetService,
     identityService,
   );
@@ -1483,7 +1484,6 @@ export function createServices() {
     contentModelSettingService,
     contentMediaService,
     contentDigitalAssetService,
-    aipddAssetClient,
   );
   const canvasProjectService = new CanvasProjectService(
     prismaService,
@@ -2725,6 +2725,9 @@ export function createServices() {
   const accessSetupService = new AccessSetupService(
     prismaService,
     contentModelSettingService,
+    aipddIntegrationService,
+    aipddKeyService,
+    ossSettingsService,
   );
   const pointsAccessController = new PointsAccessController(
     accessSetupService,
@@ -4012,6 +4015,7 @@ export function createServices() {
     },
     // M6 供求广场：社交板复用企业板块同一上游通道（DemandService + AiworkinClient）。
     aiworkinClient,
+    aipddIntegration: aipddIntegrationService,
     demandService,
     users: userLookupService,
     identity: identityService,
