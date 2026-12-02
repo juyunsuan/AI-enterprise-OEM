@@ -19,7 +19,7 @@ function isBuildFaceClient(value: unknown): boolean {
  * workspace members concurrently without ordering them.
  */
 /** Workspace packages that ship runtime JavaScript directly and have no `lib/types` entry to bundle. */
-const RUNTIME_JS_PACKAGES = new Set<string>()
+const RUNTIME_JS_PACKAGES = new Set<string>(['packages/client/awbotdsh-supply'])
 
 export default defineConfig(({ env }) => {
   const client = isBuildFaceClient(env?.DSH_BUILD_FACE)
