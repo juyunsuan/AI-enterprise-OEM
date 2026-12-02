@@ -10,6 +10,18 @@ AWBotDSH 独立营销插件：不访问企业平台、不依赖本仓库后端�
 - **达人建联**：达人/创作者目录、平台/类目/粉丝数管理、AI 建联话术与建联记录
 - **Google 潜客线索挖掘**：通过宿主搜索能力检索公开网页，AI 整理候选潜客，挑选后沉淀为线索并进入评分/触达流程
 
+## Agent 工具
+
+插件同时向 Agent 注册了四个营销工具与一个技能：
+
+- `marketing_geo`：GEO 项目、问题、报告、立即采集、自动采集开关
+- `marketing_skill`：列出/运行营销技能
+- `marketing_distribute`：内容台账、平台文案、发布结果回写
+- `marketing_leads`：线索保存/评分/触达话术/跟进、Google 网页潜客搜索与批量导入
+- 技能 `awbotdsh-marketing`：说明推荐流程与半自动边界
+
+发布、发送仍由用户在自己的账号里确认；Agent 不自动操作平台。
+
 ## 独立运行
 
 - 数据保存在 `$DSH_HOME/awbotdsh-marketing/store.json`
