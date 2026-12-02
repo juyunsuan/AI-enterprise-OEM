@@ -18,10 +18,10 @@ function observation (input: Partial<GeoObservation> & { id: number; questionId:
   }
 }
 
-function database (): MarketingDatabase {
+function database () {
   return {
     version: 1,
-    counters: { projects: 1, questions: 2, batches: 1, observations: 3, topics: 0, runs: 0, items: 0 },
+    counters: { projects: 1, questions: 2, batches: 1, observations: 3, topics: 0, runs: 0, items: 0 } as never,
     projects: [{
       id: 1,
       brand: '星链传媒',
@@ -114,7 +114,7 @@ function database (): MarketingDatabase {
 
 describe('GEO metrics', () => {
   it('computes mention, listing, rank, sentiment, and citation metrics', () => {
-    const metrics = computeMetrics(database().observations)
+    const metrics = computeMetrics((database() as unknown as MarketingDatabase).observations)
     expect(metrics.total).toBe(3)
     expect(metrics.mentioned).toBe(2)
     expect(metrics.listed).toBe(2)
@@ -157,7 +157,7 @@ describe('GEO metrics', () => {
 
 describe('GEO report', () => {
   it('builds platform summaries, competitor gaps, and actions from a batch', () => {
-    const report = buildReport(database(), 1)
+    const report = buildReport(database() as unknown as MarketingDatabase, 1)
     expect(report.current?.periodLabel).toBe('2026-W49')
     expect(report.metrics?.total).toBe(3)
     expect(report.platforms.map(row => row.platform)).toEqual(['DeepSeek', '豆包'])

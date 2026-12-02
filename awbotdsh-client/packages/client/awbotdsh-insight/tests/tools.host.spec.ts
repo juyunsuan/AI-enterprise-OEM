@@ -51,7 +51,7 @@ describe('insight agent tools', () => {
     const service = stubService()
     const tool = insightTools(service).find(item => item.name === 'insight_overview')
     if (!tool) throw new Error('tool missing')
-    await tool.execute({ scope: 'trend', days: 30 }, { signal: new AbortController().signal })
+    await tool.execute({ scope: 'trend', days: 30 }, { signal: new AbortController().signal } as never)
     // oxlint-disable-next-line typescript/unbound-method -- vi mock property, not a class method
     expect(service.overview).toHaveBeenCalledWith('trend', 30)
   })
@@ -65,7 +65,7 @@ describe('insight agent tools', () => {
       purpose: 'hotspot',
       sourceIds: [1, 2, 2, 0, -1],
       frequency: 'daily',
-    }, { signal: new AbortController().signal })
+    }, { signal: new AbortController().signal } as never)
     // oxlint-disable-next-line typescript/unbound-method -- vi mock property, not a class method
     expect(service.saveSubscription).toHaveBeenCalledWith(expect.objectContaining({
       scope: 'hotspot',
@@ -78,7 +78,7 @@ describe('insight agent tools', () => {
     const service = stubService()
     const tool = insightTools(service).find(item => item.name === 'insight_list_hotspots')
     if (!tool) throw new Error('tool missing')
-    const value = await tool.execute({ days: 7, limit: 5 }, { signal: new AbortController().signal })
+    const value = await tool.execute({ days: 7, limit: 5 }, { signal: new AbortController().signal } as never)
     expect(value).toEqual({ total: 1, hotspots: [{ name: '热点', hotScore: 1 }] })
   })
 })

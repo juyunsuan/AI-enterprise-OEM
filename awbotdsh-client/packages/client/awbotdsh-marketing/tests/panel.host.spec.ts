@@ -219,7 +219,7 @@ async function flush (): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML = '<div id="app"></div><div id="modal-root"></div><div id="toast-root"></div>'
   const interval = window.setInterval
-  window.setInterval = (() => 0) as typeof window.setInterval
+  window.setInterval = (() => 0) as never
   ;(window as Window & { __restoreInterval?: () => void }).__restoreInterval = () => { window.setInterval = interval }
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     if (input.startsWith('/api/marketing/state')) return json(state)

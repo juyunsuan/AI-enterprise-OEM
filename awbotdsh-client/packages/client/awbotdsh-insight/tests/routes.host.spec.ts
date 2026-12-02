@@ -88,8 +88,8 @@ describe('insight routes', () => {
     const service = stubService()
     const saveSource = vi.fn(async () => ({ id: 1 }))
     const state = vi.fn(async () => ({ scope: 'trend' }))
-    service.saveSource = saveSource
-    service.state = state
+    service.saveSource = saveSource as never
+    service.state = state as never
     const api = routes(service).find(route => route.path === '/api/insight')
     if (!api) throw new Error('api route missing')
 

@@ -24,7 +24,7 @@ async function fixture() {
     setCredential: async (name: string, value: string) => { credentials.set(name, value) },
   })
   const channel = await social.createChannel({ name: 'Public' })
-  const content = await social.createChannel({ name: 'Private', visibility: 'PRIVATE' }).then(privateChannel => social.createContent({ channelId: privateChannel.id, title: 'Hidden', visibility: 'PUBLIC' }))
+  const content = await social.createChannel({ name: 'Private', visibility: 'PRIVATE' }).then((privateChannel: { id: string }) => social.createContent({ channelId: privateChannel.id, title: 'Hidden', visibility: 'PUBLIC' }))
   const visible = await social.createContent({ channelId: channel.id, title: 'Visible' })
   const runtime = {
     open: true,

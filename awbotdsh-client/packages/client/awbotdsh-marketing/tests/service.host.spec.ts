@@ -168,7 +168,7 @@ describe('marketing service', () => {
       const variants = await app.generateDistributionVariants(created.id, ['weibo', 'xiaohongshu']) as {
         variants: Record<string, { title: string }>
       }
-      expect(variants.variants.weibo.title).toBe('微博版')
+      expect(variants.variants.weibo!.title).toBe('微博版')
       await app.saveDistributionLog(created.id, {
         platformCode: 'weibo',
         status: 'SUCCESS',
