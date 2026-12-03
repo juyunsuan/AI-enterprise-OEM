@@ -25,6 +25,10 @@
     googleResults: null,
     googleLoading: false,
     googleMax: 10,
+    kolResults: null,
+    kolLoading: false,
+    kolQuery: '',
+    kolMax: 10,
     state: null,
     projectId: null,
     projectData: null,
@@ -104,6 +108,24 @@
 
   function reportError (prefix, error) {
     toast(prefix + ': ' + (error && error.message ? error.message : String(error)), 'error')
+  }
+
+  function downloadText (filename, content, type) {
+    var blob = new Blob([content], { type: type })
+    var url = URL.createObjectURL(blob)
+    var link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.click()
+    setTimeout(function () { URL.revokeObjectURL(url) }, 1000)
+  }
+
+  function csvCell (value) {
+    return '"' + String(value === null || value === undefined ? '' : value).replace(/"/g, '""') + '"'
+  }
+
+  function csvText (rows) {
+    return '\ufeff' + rows.map(function (row) { return row.map(csvCell).join(',') }).join('\n')
   }
 
   async function loadState () {
@@ -426,7 +448,9 @@
         ? t('report.baseline') + ': ' + report.baseline.periodLabel
         : t('report.firstBaseline')),
       h('div', { class: 'spacer' }),
-      h('button', { class: 'btn', disabled: !m || !m.total, onclick: function () { void copyReport() } }, t('report.copy'))
+      h('button', { class: 'btn', disabled: !m || !m.total, onclick: function () { void copyReport() } }, t('report.copy')),
+      h('button', { class: 'btn', onclick: function () { exportGeoReportJson() } }, t('report.exportJson')),
+      h('button', { class: 'btn', disabled: !(report.gaps || []).length, onclick: function () { exportGeoReportCsv() } }, t('report.exportCsv'))
     )
     if (!m || !m.total) {
       return h('div', null,
@@ -529,6 +553,23 @@
     lines.push('', '## 下一步动作清单', '| 优先级 | 动作 | 负责角色 | 建议时限 |', '| --- | --- | --- | --- |')
     ;(report.actions || []).forEach(function (row) { lines.push('| ' + row.priority + ' | ' + row.action + ' | ' + row.owner + ' | ' + row.due + ' |') })
     return lines.join('\n')
+  }
+
+  function exportGeoReportJson () {
+    if (!S.report) return
+    downloadText('geo-report.json', JSON.stringify(S.report, null, 2), 'application/json')
+  }
+
+  function exportGeoReportCsv () {
+    if (!S.report) return
+    var rows = [[
+      t('report.priority'), t('report.gapType'), t('report.question'), t('report.questionType'),
+      t('report.platforms'), t('report.detail'), t('report.suggestForm')
+    ]]
+    ;(S.report.gaps || []).forEach(function (gap) {
+      rows.push([gap.priority, gap.gapType, gap.text, gap.type, (gap.platforms || []).join(' / '), gap.detail, gap.suggestForm])
+    })
+    downloadText('geo-gaps.csv', csvText(rows), 'text/csv;charset=utf-8')
   }
 
   async function copyReport () {
@@ -2005,6 +2046,7 @@
         h('h3', null, platform.name + ' ', badge(label, tone)),
         h('p', { class: 'muted' }, variant ? variant.title : (content.title + ' · ' + t('dist.baseContent'))),
         h('div', { class: 'excerpt', style: 'max-height:120px' }, (variant ? variant.content : content.content).slice(0, 600)),
+        (content.images || []).length ? h('div', { class: 'muted', style: 'margin-top:4px' }, t('dist.imagesLabel') + '：', (content.images || []).map(function (image) { return image.url }).join(' ')) : null,
         h('div', { class: 'actions' },
           h('button', {
             class: 'btn small',
@@ -2015,6 +2057,7 @@
             onclick: async function () {
               try {
                 var text = (variant ? variant.title : content.title) + '\n\n' + (variant ? variant.content : content.content)
+                if ((content.images || []).length) text += '\n\n' + content.images.map(function (image) { return image.url }).join('\n')
                 await navigator.clipboard.writeText(text)
                 toast(t('dist.copied'), 'ok')
               } catch (error) { toast(t('report.copyFailed'), 'error') }
@@ -2150,7 +2193,7 @@
         h('h2', { text: feature.name }),
         h('p', { text: type === 'ACQ' ? t('growth.aiHint') : type === 'KOL' ? t('growth.kolHint') : t('growth.googleHint') })
       ),
-      type === 'GOOGLE' ? googleProspectPanel() : null,
+      type === 'GOOGLE' ? googleProspectPanel() : type === 'KOL' ? kolProspectPanel() : null,
       h('div', { class: 'stat-grid' },
         statCard(t('growth.total'), stat.total || 0),
         statCard(t('growth.hot'), stat.hot || 0),
@@ -2180,6 +2223,7 @@
         })), S.growthCategory, function (value) { S.growthCategory = value; render() }) : null,
         h('div', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: function () { openLeadImport(type) } }, '＋ ' + t('growth.import')),
+        h('button', { class: 'btn', onclick: function () { exportLeadsCsv(type, leads) } }, t('growth.export')),
         h('button', { class: 'btn primary', onclick: function () { openLeadForm(null, type) } }, '＋ ' + t('growth.add'))
       ),
       leads.length ? table([
@@ -2230,6 +2274,22 @@
       h('div', { class: 'label' }, label),
       h('div', { class: 'value' }, String(value))
     )
+  }
+
+  function exportLeadsCsv (type, leads) {
+    var rows = [[
+      t('growth.name'), t('growth.company'), t('growth.title'), t('growth.platform'), t('growth.category'),
+      t('growth.followers'), t('growth.contact'), t('growth.email'), t('growth.phone'), t('growth.score'),
+      t('growth.level'), t('growth.status'), t('growth.tags'), t('growth.notes'), t('growth.profileUrl'), t('growth.source')
+    ]]
+    ;(leads || []).forEach(function (lead) {
+      rows.push([
+        lead.name, lead.company, lead.title, lead.platform, lead.category, lead.followers,
+        lead.contact, lead.email, lead.phone, lead.score, lead.level, lead.status,
+        (lead.tags || []).join(' / '), lead.notes, lead.profileUrl, lead.source
+      ])
+    })
+    downloadText('leads-' + type + '.csv', csvText(rows), 'text/csv;charset=utf-8')
   }
 
   function openLeadForm (lead, type) {
@@ -2604,11 +2664,104 @@
     )
   }
 
-  async function importGoogleLeads (rows) {
-    if (!rows || !rows.length) return
+  function kolProspectPanel () {
+    return h('div', { class: 'panel' },
+      h('h3', { style: 'margin:0 0 6px' }, t('growth.kolQuery')),
+      h('p', { class: 'muted', style: 'margin:0 0 10px' }, t('growth.kolHint')),
+      h('div', { class: 'toolbar' },
+        h('input', {
+          type: 'search',
+          placeholder: t('growth.kolQueryPlaceholder'),
+          value: S.kolQuery,
+          style: 'flex:1;min-width:240px',
+          onchange: function (event) { S.kolQuery = event.target.value.trim() }
+        }),
+        h('input', {
+          type: 'number',
+          min: 1,
+          max: 20,
+          value: S.kolMax,
+          style: 'width:84px',
+          onchange: function (event) { S.kolMax = Math.max(1, Math.min(20, Number(event.target.value) || 10)) }
+        }),
+        h('button', {
+          class: 'btn primary',
+          disabled: S.kolLoading,
+          onclick: function () { void runKolProspect() }
+        }, S.kolLoading ? t('growth.kolSearching') : t('growth.kolSearch'))
+      ),
+      S.kolResults ? kolResultsView() : null
+    )
+  }
+
+  async function runKolProspect () {
+    if (!S.kolQuery.trim()) { toast(t('modal.required'), 'error'); return }
+    S.kolLoading = true
+    render()
     try {
-      var result = await api('lead/import', { type: 'GOOGLE', leads: rows })
-      await loadGrowth('GOOGLE')
+      S.kolResults = await api('kol/prospect', { query: S.kolQuery, maxResults: S.kolMax })
+    } catch (error) {
+      reportError(t('common.error'), error)
+      S.kolResults = null
+    } finally {
+      S.kolLoading = false
+      render()
+    }
+  }
+
+  function kolResultsView () {
+    var result = S.kolResults
+    var candidates = result.candidates || []
+    var sources = result.sources || []
+    return h('div', null,
+      result.warning ? h('div', { class: 'notice warn' }, t('growth.googleWarning', { message: result.warning })) : null,
+      candidates.length ? h('div', null,
+        h('div', { class: 'toolbar' },
+          h('h3', { style: 'margin:0' }, t('growth.kolCandidates')),
+          h('div', { class: 'spacer' }),
+          h('button', { class: 'btn primary', onclick: function () { void importGoogleLeads(candidates, 'KOL') } }, t('growth.importAll'))
+        ),
+        table([
+          { title: t('growth.name'), render: function (row) { return (row.name || '') + (row.platform ? ' · ' + row.platform : '') } },
+          { title: t('growth.category'), key: 'category' },
+          { title: t('growth.followers'), key: 'followers' },
+          { title: t('growth.contact'), key: 'contact' },
+          { title: t('growth.notes'), key: 'notes', class: 'cell-wrap' },
+          {
+            title: t('common.actions'),
+            render: function (row) {
+              return h('button', { class: 'btn small', onclick: function () { void importGoogleLeads([row], 'KOL') } }, t('growth.importOne'))
+            }
+          }
+        ], candidates)
+      ) : h('div', { class: 'notice' }, t('growth.noResults')),
+      sources.length ? h('div', null,
+        h('h3', { class: 'section-title' }, t('growth.sources')),
+        table([
+          { title: t('growth.name'), render: function (row) { return h('a', { href: safeHref(row.url), target: '_blank', rel: 'noreferrer' }, row.title || row.url) } },
+          { title: t('growth.notes'), key: 'snippet', class: 'cell-wrap' },
+          {
+            title: t('common.actions'),
+            render: function (row) {
+              return h('button', {
+                class: 'btn small',
+                onclick: function () {
+                  void importGoogleLeads([{ name: row.title || row.url, profileUrl: row.url, notes: row.snippet || '' }], 'KOL')
+                }
+              }, t('growth.importOne'))
+            }
+          }
+        ], sources)
+      ) : null
+    )
+  }
+
+  async function importGoogleLeads (rows, type) {
+    if (!rows || !rows.length) return
+    var target = type || 'GOOGLE'
+    try {
+      var result = await api('lead/import', { type: target, leads: rows })
+      await loadGrowth(target)
       toast(t('growth.imported', { created: result.created || 0, skipped: result.skipped || 0 }), 'ok')
       render()
     } catch (error) { reportError(t('common.error'), error) }

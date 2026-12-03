@@ -231,6 +231,12 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
             Number(body.maxResults || 10),
           ))
         }
+        if (action === 'kol/prospect') {
+          return reply(200, await service.kolProspect(
+            typeof body.query === 'string' ? body.query : '',
+            Number(body.maxResults || 10),
+          ))
+        }
         return reply(404, { error: '接口不存在' })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)

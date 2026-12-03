@@ -10,7 +10,8 @@ export const INSIGHT_SKILL_CONTENT = `# 智慧分析（本机独立运行）
 
 - \`insight_overview\`：先看现状（数据源、订阅、最近批次、热点/趋势摘要）。
 - \`insight_list_sources\` / \`insight_save_source\` / \`insight_remove_source\`：管理采集对象。
-- \`insight_list_subscriptions\` / \`insight_save_subscription\`：把数据源按目的组合，设置手动/每天/每周。
+- \`insight_list_subscriptions\` / \`insight_save_subscription\` / \`insight_remove_subscription\`：把数据源按目的组合，设置手动/每天/每周，或删除订阅。
+- \`insight_list_runs\`：查看最近批次的状态、抽取/新增/去重条数与失败原因。
 - \`insight_collect\`：立即采集；只跑公开页面，失败会给出原因。
 - \`insight_import_items\` / \`insight_import_url\`：没有采集通道时手动补数。
 - \`insight_list_hotspots\` / \`insight_get_hotspot\`：热点榜单与详情。

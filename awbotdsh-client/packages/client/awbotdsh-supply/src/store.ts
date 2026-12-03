@@ -89,10 +89,11 @@ export class SupplyStore {
 
   async setMeta(patch: StoreMeta): Promise<void> {
     await this.mutate(() => {
-      this.data.meta = { ...this.data.meta, ...patch }
-      for (const key of Object.keys(this.data.meta) as Array<keyof StoreMeta>) {
-        if (!this.data.meta[key]) delete this.data.meta[key]
-      }
+      const merged = { ...this.data.meta, ...patch }
+      const next: StoreMeta = {}
+      if (merged.maskedKey) next.maskedKey = merged.maskedKey
+      if (merged.verifiedAt) next.verifiedAt = merged.verifiedAt
+      this.data.meta = next
     })
   }
 
@@ -115,8 +116,9 @@ export class SupplyStore {
   async patchDemand(listingId: string, patch: Partial<Omit<DemandRecord, 'listingId'>>): Promise<void> {
     await this.mutate(() => {
       const index = this.data.demands.findIndex(item => item.listingId === listingId)
-      if (index < 0) return
-      this.data.demands[index] = { ...this.data.demands[index]!, ...patch, listingId }
+      const current = this.data.demands[index]
+      if (!current) return
+      this.data.demands[index] = { ...current, ...patch, listingId }
     })
   }
 

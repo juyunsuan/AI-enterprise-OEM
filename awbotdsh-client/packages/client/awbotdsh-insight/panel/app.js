@@ -604,8 +604,17 @@
     })
   }
 
+  function latestRunBySource () {
+    var map = {}
+    ;(S.state.runs || []).forEach(function (run) {
+      if (run.sourceId > 0 && !map[run.sourceId]) map[run.sourceId] = run
+    })
+    return map
+  }
+
   function sourcesTab () {
     var sources = S.state.sources || []
+    var lastRuns = latestRunBySource()
     return h('div', { class: 'panel' },
       h('div', { class: 'toolbar' },
         h('h3', { style: 'margin:0' }, t('sources.title')),
@@ -616,6 +625,11 @@
         { title: t('sources.kind'), render: function (row) { return kindLabel(row.kind) + ' · ' + purposeLabel(row.purpose) } },
         { title: t('sources.platform'), render: function (row) { return platformLabel(row.platform) + ' · ' + pageObjectLabel(row.pageObject) } },
         { title: t('sources.keyword') + ' / URL', render: function (row) { return h('div', { class: 'cell-wrap' }, row.keyword || t('common.none'), h('div', { class: 'muted' }, row.urlTemplate || row.siteUrl || t('sources.noUrl'))) } },
+        { title: t('sources.lastRun'), render: function (row) {
+          var run = lastRuns[row.id]
+          if (!run) return t('common.none')
+          return h('div', null, runBadge(run.status), h('div', { class: 'muted' }, formatTime(run.startedAt) + ' · +' + run.inserted))
+        } },
         { title: t('common.actions'), class: 'actions-cell', render: function (row) {
           return [
             h('button', { class: 'btn small', disabled: S.busy, onclick: function () { collectSource(row.id) } }, t('common.collect')),
@@ -793,6 +807,7 @@
         { title: t('subscriptions.sources'), render: function (row) { return row.sourceIds.map(function (id) { return sourceNames[id] || ('#' + id) }).join('、') } },
         { title: t('subscriptions.frequency'), render: function (row) { var list = S.state.meta.frequencies || []; var found = list.filter(function (item) { return item.key === row.frequency })[0]; return found ? found.label : row.frequency } },
         { title: t('subscriptions.lastRun'), render: function (row) { return formatTime(row.lastRunAt) } },
+        { title: t('subscriptions.nextRun'), render: function (row) { return nextRunLabel(row) } },
         { title: t('common.actions'), class: 'actions-cell', render: function (row) {
           return [
             h('button', { class: 'btn small', disabled: S.busy, onclick: function () { collectSubscription(row.id) } }, t('common.collect')),
@@ -817,6 +832,15 @@
       S.busy = false
       render()
     })
+  }
+
+  function nextRunLabel (row) {
+    if (row.frequency === 'manual' || row.status !== 'active') return t('common.none')
+    var last = Date.parse(row.lastRunAt || '')
+    if (!Number.isFinite(last)) return t('subscriptions.pending')
+    var interval = row.frequency === 'daily' ? 86_400_000 : 7 * 86_400_000
+    var next = last + interval
+    return next <= Date.now() ? t('subscriptions.pending') : formatTime(new Date(next).toISOString())
   }
 
   function toggleSubscription (row) {
@@ -1170,7 +1194,7 @@
     var agentPanel = h('div', { class: 'panel' },
       h('h3', null, t('settings.agent')),
       h('div', { class: 'notice' }, t('settings.agentHint')),
-      h('div', { class: 'muted' }, 'insight_overview · insight_list_sources · insight_save_source · insight_remove_source · insight_list_subscriptions · insight_save_subscription · insight_collect · insight_import_items · insight_import_url · insight_list_hotspots · insight_get_hotspot · insight_search_contents · insight_trend_metrics · insight_generate_report'),
+      h('div', { class: 'muted' }, 'insight_overview · insight_list_sources · insight_save_source · insight_remove_source · insight_list_subscriptions · insight_save_subscription · insight_remove_subscription · insight_list_runs · insight_collect · insight_import_items · insight_import_url · insight_list_hotspots · insight_get_hotspot · insight_search_contents · insight_trend_metrics · insight_generate_report'),
       h('div', { style: 'height:10px' }),
       h('div', null, badge('awbotdsh-insight', 'sky')))
     return h('div', { class: 'page' },

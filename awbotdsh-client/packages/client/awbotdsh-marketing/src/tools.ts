@@ -154,11 +154,11 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
     }),
     defineTool({
       name: 'marketing_leads',
-      description: '线索工作台：AI 获客/达人建联/Google 潜客共用。支持保存、评分、触达话术、跟进、网页潜客搜索与批量导入；发送由用户确认。',
+      description: '线索工作台：AI 获客/达人建联/Google 潜客共用。支持保存、评分、触达话术、跟进、网页潜客与达人搜索、批量导入；发送由用户确认。',
       parameters: {
         action: {
           type: 'string',
-          enum: ['list', 'save', 'delete', 'score', 'outreach', 'outreach_save', 'followup', 'followup_save', 'google_prospect', 'import'],
+          enum: ['list', 'save', 'delete', 'score', 'outreach', 'outreach_save', 'followup', 'followup_save', 'google_prospect', 'kol_prospect', 'import'],
           description: '操作，默认 list',
         },
         type: { type: 'string', enum: ['ACQ', 'KOL', 'GOOGLE'], description: '线索类型' },
@@ -225,6 +225,9 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
         if (action === 'google_prospect') {
           return json(await service.googleProspect(text(args, 'query'), num(args, 'maxResults') || 10))
         }
+        if (action === 'kol_prospect') {
+          return json(await service.kolProspect(text(args, 'query'), num(args, 'maxResults') || 10))
+        }
         if (action === 'import') {
           const parsed: unknown = JSON.parse(text(args, 'leadsJson') || '[]')
           if (!Array.isArray(parsed)) throw new Error('leadsJson 必须是数组')
@@ -247,6 +250,59 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
           notes: text(args, 'notes'),
           status: text(args, 'status') || 'NEW',
         }))
+      },
+    }),
+    defineTool({
+      name: 'marketing_nav',
+      description: '出海导航目录：查看/新增/删除分类与站点，导入导出的 JSON 目录。只改本机插件数据，不访问任何平台。',
+      parameters: {
+        action: { type: 'string', enum: ['list', 'save_category', 'delete_category', 'save_item', 'delete_item', 'import'], description: '操作，默认 list' },
+        id: { type: 'number', description: '分类或站点 id，0 表示新建' },
+        name: { type: 'string', description: 'save_category 的分类名称' },
+        parentId: { type: 'number', description: '父分类 id，0 或不传表示一级分类' },
+        categoryId: { type: 'number', description: 'save_item 所属分类 id' },
+        title: { type: 'string', description: '站点名称' },
+        url: { type: 'string', description: '站点地址（http/https）' },
+        description: { type: 'string', description: '站点说明' },
+        logoUrl: { type: 'string', description: '站点图标地址' },
+        sortOrder: { type: 'number', description: '排序，不传则自动追加' },
+        visible: { type: 'boolean', description: '是否显示，默认 true' },
+        dataJson: { type: 'string', description: 'import 的目录 JSON 字符串：{"categories":[],"items":[]}' },
+      },
+      output,
+      async execute (raw: unknown) {
+        const args = objectOf(raw)
+        const action = text(args, 'action') || 'list'
+        if (action === 'list') return json(service.navState())
+        if (action === 'save_category') {
+          const body: Record<string, unknown> = { name: text(args, 'name') }
+          if (num(args, 'id')) body.id = num(args, 'id')
+          body.parentId = num(args, 'parentId') || null
+          if (args.sortOrder !== undefined) body.sortOrder = num(args, 'sortOrder')
+          if (args.visible !== undefined) body.visible = args.visible === true
+          return json(await service.saveNavCategory(body))
+        }
+        if (action === 'delete_category') return json(await service.removeNavCategory(num(args, 'id')))
+        if (action === 'save_item') {
+          const body: Record<string, unknown> = {
+            categoryId: num(args, 'categoryId'),
+            title: text(args, 'title'),
+            url: text(args, 'url'),
+          }
+          if (num(args, 'id')) body.id = num(args, 'id')
+          if (text(args, 'description')) body.description = text(args, 'description')
+          if (text(args, 'logoUrl')) body.logoUrl = text(args, 'logoUrl')
+          if (args.sortOrder !== undefined) body.sortOrder = num(args, 'sortOrder')
+          if (args.visible !== undefined) body.visible = args.visible === true
+          return json(await service.saveNavItem(body))
+        }
+        if (action === 'delete_item') return json(await service.removeNavItem(num(args, 'id')))
+        if (action === 'import') {
+          const parsed: unknown = JSON.parse(text(args, 'dataJson') || '{}')
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('dataJson 必须是 {"categories":[],"items":[]} 形式的 JSON 对象')
+          return json(await service.importNav(parsed as Record<string, unknown>))
+        }
+        throw new Error('未知导航操作')
       },
     }),
   ]

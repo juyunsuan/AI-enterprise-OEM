@@ -9,7 +9,7 @@ export const AIWORKIN_DEFAULT_BASE_URL = 'https://api.aiworkin.com'
 
 /** 平台地址可私有部署；只接受 http/https，非法值直接报错，避免把 Key 发到意外主机。 */
 export function platformBaseUrl(): string {
-  const raw = String(process.env.AIWORKIN_BASE_URL || AIWORKIN_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
+  const raw = (process.env.AIWORKIN_BASE_URL || AIWORKIN_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
   let url: URL
   try {
     url = new URL(raw)
@@ -44,14 +44,14 @@ export function maskKey(key: string): string {
 /** 每次操作重新解析，Key 变更立即生效；未配置时抛出可识别的门槛错误。 */
 export async function resolveSupplyKey(ctx: Context): Promise<string> {
   const value = await resolveCredentialRef(ctx, credentialRef(AIPDD_KEY_REF)).catch(() => undefined)
-  const key = String(value || '').trim()
+  const key = (value || '').trim()
   if (!key) throw new SupplyKeyRequiredError()
   return key
 }
 
 export async function describeSupplyKey(ctx: Context): Promise<{ configured: boolean; masked: string }> {
   const value = await resolveCredentialRef(ctx, credentialRef(AIPDD_KEY_REF)).catch(() => undefined)
-  const key = String(value || '').trim()
+  const key = (value || '').trim()
   if (!key) return { configured: false, masked: '' }
   return { configured: true, masked: maskKey(key) }
 }

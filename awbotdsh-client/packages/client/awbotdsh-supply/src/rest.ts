@@ -11,12 +11,12 @@ const TIMEOUT_MS = 30_000
 
 function timeoutSignal (parent: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
-  if (!parent) return { signal: controller.signal, dispose: () => clearTimeout(timer) }
+  const timer = setTimeout(() => { controller.abort(new Error('timeout')) }, timeoutMs)
+  if (!parent) return { signal: controller.signal, dispose: () => { clearTimeout(timer) } }
   if (typeof AbortSignal.any === 'function') {
-    return { signal: AbortSignal.any([parent, controller.signal]), dispose: () => clearTimeout(timer) }
+    return { signal: AbortSignal.any([parent, controller.signal]), dispose: () => { clearTimeout(timer) } }
   }
-  const abort = (): void => controller.abort(parent.reason)
+  const abort = (): void => { controller.abort(parent.reason) }
   if (parent.aborted) abort()
   else parent.addEventListener('abort', abort, { once: true })
   return {

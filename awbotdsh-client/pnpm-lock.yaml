@@ -3146,6 +3146,9 @@ importers:
       '@aipdd/dsh-awbotdsh-small-world':
         specifier: workspace:*
         version: link:../../client/awbotdsh-small-world
+      '@aipdd/dsh-awbotdsh-supply':
+        specifier: workspace:*
+        version: link:../../client/awbotdsh-supply
       '@aipdd/dsh-awbotdsh-vectcut':
         specifier: workspace:*
         version: link:../../client/awbotdsh-vectcut

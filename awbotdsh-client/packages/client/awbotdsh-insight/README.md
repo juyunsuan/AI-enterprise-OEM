@@ -69,7 +69,7 @@ MIT
 
 #### What the model sees
 
-Fourteen `insight_*` tools expose the local workflow: inspect sources, subscriptions, runs and analysis; save sources and subscriptions; collect or import rows; list and inspect hotspots; search collected rows; read trend metrics; and generate a report. A runtime skill, `awbotdsh-insight`, teaches the same order (inspect → configure → collect/import → analyze → report) and the public-page/no-fabrication constraints. Tool results carry compact summaries and actionable errors; the report tool returns at most 12,000 characters and marks truncation.
+Sixteen `insight_*` tools expose the local workflow: inspect sources, subscriptions, runs and analysis; save or delete sources and subscriptions; collect or import rows; list and inspect hotspots; search collected rows; read trend metrics; and generate a report. A runtime skill, `awbotdsh-insight`, teaches the same order (inspect → configure → collect/import → analyze → report) and the public-page/no-fabrication constraints. Tool results carry compact summaries and actionable errors; the report tool returns at most 12,000 characters and marks truncation.
 
 #### Token effect
 

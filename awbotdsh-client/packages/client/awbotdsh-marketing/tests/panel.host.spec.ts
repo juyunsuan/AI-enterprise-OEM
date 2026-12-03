@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = {
@@ -240,7 +241,10 @@ afterEach(() => {
 
 describe('marketing panel', () => {
   it('renders the overview and switches into the GEO workspace', async () => {
-    const panelDir = join(process.cwd(), 'packages/client/awbotdsh-marketing/panel')
+    // 面板是浏览器脚本，测试按浏览器方式装载同一份源码；vitest 的模块 URL 不是 file 协议，因此按工作目录定位。
+    const panelDir = [resolve(process.cwd(), 'panel'), resolve(process.cwd(), 'packages/client/awbotdsh-marketing/panel')]
+      .find(candidate => existsSync(join(candidate, 'app.js')))
+    if (!panelDir) throw new Error('panel directory not found for the panel suite')
     const locales = await readFile(join(panelDir, 'locales.js'), 'utf8')
     const app = await readFile(join(panelDir, 'app.js'), 'utf8')
     window.eval(locales)
@@ -300,6 +304,12 @@ describe('marketing panel', () => {
     await flush()
     expect(document.body.textContent).toContain('测试线索')
     expect(document.body.textContent).toContain('待跟进')
+
+    const kolNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '达人建联')
+    if (!kolNav) throw new Error('kol nav is missing')
+    kolNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(document.body.textContent).toContain('达人搜索')
 
     const googleNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Google 潜客线索挖掘')
     if (!googleNav) throw new Error('google nav is missing')

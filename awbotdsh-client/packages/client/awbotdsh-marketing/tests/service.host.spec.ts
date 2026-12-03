@@ -19,7 +19,9 @@ function fakeContext (): Context {
         const prompt = JSON.stringify(options?.messages ?? '')
         const text = prompt.includes('潜客线索整理助手')
           ? '[{"name":"候选公司","company":"候选公司","profileUrl":"https://example.com","notes":"值得跟进"}]'
-          : '{"score":82,"reason":"有明确需求","opening":"你好，看到您在找代运营","risk":"","brand_mentioned":1,"rank_position":2,"sentiment":"正面","citation_genre":"官网","excerpt":"星链传媒","weibo":{"title":"微博版","content":"微博正文"},"xiaohongshu":{"title":"小红书版","content":"小红书正文"}}'
+          : prompt.includes('达人建联助理')
+            ? '[{"name":"候选达人","platform":"小红书","category":"美妆","followers":"10万","profileUrl":"https://example.com/kol","notes":"适合建联"}]'
+            : '{"score":82,"reason":"有明确需求","opening":"你好，看到您在找代运营","risk":"","brand_mentioned":1,"rank_position":2,"sentiment":"正面","citation_genre":"官网","excerpt":"星链传媒","weibo":{"title":"微博版","content":"微博正文"},"xiaohongshu":{"title":"小红书版","content":"小红书正文"}}'
         yield { type: 'text-delta', index: 0, text }
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
@@ -226,6 +228,9 @@ describe('marketing service', () => {
       expect(google.candidates).toHaveLength(1)
       const imported = await app.importLeads({ type: 'GOOGLE', leads: google.candidates }) as { created: number }
       expect(imported.created).toBe(1)
+      const kol = await app.kolProspect('小红书 美妆 达人', 5) as { candidates: Array<Record<string, string>> }
+      expect(kol.candidates[0]?.name).toBe('候选达人')
+      await app.importLeads({ type: 'KOL', leads: kol.candidates })
       await app.removeFollowUp(followUp.id)
     } finally {
       app.dispose()

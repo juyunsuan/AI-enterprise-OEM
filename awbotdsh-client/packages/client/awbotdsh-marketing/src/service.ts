@@ -11,12 +11,14 @@ import {
   LEAD_STATUSES,
   OUTREACH_CHANNELS,
   OUTREACH_STATUSES,
+  buildKolExtractPrompt,
   buildLeadExtractPrompt,
   buildOutreachPrompt,
   buildScorePrompt,
   leadDedupeKey,
   leadLevelOf,
   normalizeExtractedLeads,
+  normalizeKolCandidates,
   normalizeScore,
 } from './growth.ts'
 import {
@@ -1253,6 +1255,34 @@ export class MarketingService {
         signal: AbortSignal.timeout(90_000),
       })
       candidates = normalizeExtractedLeads(raw)
+    } catch (error) {
+      warning = error instanceof Error ? error.message : String(error)
+    }
+    return { query: text, answer: result.content || '', sources, candidates, warning }
+  }
+
+  async kolProspect(query: string, maxResults = 10): Promise<unknown> {
+    const text = query.trim()
+    if (!text) throw new Error('请填写达人搜索关键词或场景')
+    const result = await this.web.search({
+      query: text,
+      maxResults: Math.max(1, Math.min(20, Math.floor(maxResults || 10))),
+    }, AbortSignal.timeout(90_000))
+    const sources = result.sources.map(source => ({
+      title: source.title || '',
+      url: source.url,
+      snippet: source.snippet || source.summary || '',
+    }))
+    let candidates: Array<Record<string, string>> = []
+    let warning = ''
+    try {
+      const raw = await this.llm.json({
+        system: '你是达人建联助理，只输出 JSON，不编造事实。',
+        user: buildKolExtractPrompt(text, sources),
+        maxTokens: 4000,
+        signal: AbortSignal.timeout(90_000),
+      })
+      candidates = normalizeKolCandidates(raw)
     } catch (error) {
       warning = error instanceof Error ? error.message : String(error)
     }

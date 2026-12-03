@@ -58,6 +58,7 @@
   "references": [
     { "path": "./packages/client/awbotdsh-drama/tsconfig.client.json" },
     { "path": "./packages/client/awbotdsh-insight/tsconfig.client.json" },
+    { "path": "./packages/client/awbotdsh-supply/tsconfig.client.json" },
     { "path": "./packages/client/awbotdsh-marketing/tsconfig.client.json" },
     { "path": "./packages/client/awbotdsh-small-world/tsconfig.client.json" },
     { "path": "./packages/client/awbotdsh-market" },

@@ -110,6 +110,40 @@ export function buildLeadExtractPrompt(query: string, sources: Array<{ title: st
   ].join('\n')
 }
 
+export function buildKolExtractPrompt(query: string, sources: Array<{ title: string; url: string; snippet: string }>): string {
+  return [
+    '你是达人建联助理。下面是一组公开网页搜索结果，请筛出可能是达人、创作者、博主、KOL 或内容团队的结果。',
+    `建联意图：${query}`,
+    '结果：',
+    ...sources.map((item, index) => `${index + 1}. ${item.title}\n${item.url}\n${item.snippet}`),
+    '只输出 JSON 数组，每项：{"name":"达人/账号名称","platform":"平台或空串","category":"内容类目或空串","followers":"粉丝数描述或空串","profileUrl":"主页地址","contact":"公开联系方式或空串","notes":"为什么适合建联（≤120字）"}。',
+    '不要编造结果里没有的信息；不确定的字段留空。',
+  ].join('\n')
+}
+
+export function normalizeKolCandidates(raw: unknown): Array<Record<string, string>> {
+  if (!Array.isArray(raw)) throw new Error('模型返回的达人不是数组')
+  return raw.flatMap((item) => {
+    if (!item || typeof item !== 'object') return []
+    const row = item as Record<string, unknown>
+    const name = typeof row.name === 'string' ? row.name.trim() : ''
+    if (!name) return []
+    const value = (key: string): string => {
+      const rawValue = row[key]
+      return typeof rawValue === 'string' ? rawValue.trim() : ''
+    }
+    return [{
+      name: name.slice(0, 120),
+      platform: value('platform').slice(0, 40),
+      category: value('category').slice(0, 80),
+      followers: value('followers').slice(0, 60),
+      profileUrl: value('profileUrl').slice(0, 500),
+      contact: value('contact').slice(0, 200),
+      notes: value('notes').slice(0, 500),
+    }]
+  })
+}
+
 export function normalizeExtractedLeads(raw: unknown): Array<Record<string, string>> {
   if (!Array.isArray(raw)) throw new Error('模型返回的线索不是数组')
   return raw.flatMap((item) => {

@@ -225,6 +225,11 @@ export class InsightService {
     return this.subscriptionsOf(this.store.snapshot(), scope)
   }
 
+  /** 轻量查询：最近采集批次，供 Agent 排查失败与重复。 */
+  listRuns(scope: InsightScope, limit = 20): InsightRun[] {
+    return this.runsOf(this.store.snapshot(), scope, Math.min(200, Math.max(1, limit)))
+  }
+
   private runsOf(db: InsightDatabase, scope: InsightScope, limit = 60): InsightRun[] {
     return db.runs
       .filter(run => run.scope === scope)

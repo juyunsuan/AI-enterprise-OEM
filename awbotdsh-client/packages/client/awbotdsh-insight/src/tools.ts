@@ -120,6 +120,33 @@ export function insightTools(service: InsightService): ToolDefinition[] {
       execute: (args: Record<string, unknown>) => Promise.resolve(jsonValue(service.listSubscriptions(scopeOf(args.scope)))),
     }),
     defineTool({
+      name: 'insight_remove_subscription',
+      description: '删除采集订阅。中文：只删除排班与订阅本身，已采集的数据行保留；需要连数据源一起清理时改用 insight_remove_source。英文：Delete a subscription only; collected rows are kept.',
+      parameters: {
+        scope: { type: 'string' as const, enum: ['hotspot', 'trend'], required: true, description: '工具归属。' },
+        id: { type: 'number' as const, required: true, description: '订阅 id。' },
+      },
+      output,
+      execute: async (args: Record<string, unknown>) => jsonValue(await service.removeSubscription(
+        scopeOf(args.scope),
+        idOf(args.id) ?? 0,
+      )),
+    }),
+    defineTool({
+      name: 'insight_list_runs',
+      description: '列出最近的采集批次：状态、抽取/新增/去重条数与失败原因。'
+        + '中文：排查采集为什么没数据时先看这里。'
+        + '英文：List recent collection runs with status, row counts, dedup counts, and failure reasons.',
+      parameters: {
+        scope: { type: 'string' as const, enum: ['hotspot', 'trend'], description: '工具归属，默认 hotspot。' },
+        limit: { type: 'number' as const, description: '返回条数，默认 20，最多 200。' },
+      },
+      output,
+      execute: (args: Record<string, unknown>) => Promise.resolve(jsonValue(
+        service.listRuns(scopeOf(args.scope), Number(args.limit) || 20),
+      )),
+    }),
+    defineTool({
       name: 'insight_collect',
       description: '立即执行采集。中文：可指定数据源或订阅；未指定时采集本工具全部启用源头。使用宿主网页搜索/抓取与模型抽取，只处理公开页面；失败会返回可执行原因。英文：Run collection now through the host web tools and model extraction; returns per-source results and actionable errors.',
       parameters: {

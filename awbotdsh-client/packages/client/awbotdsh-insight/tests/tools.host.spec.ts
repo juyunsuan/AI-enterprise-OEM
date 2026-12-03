@@ -7,6 +7,8 @@ function stubService (): InsightService {
     overview: vi.fn(async () => ({ ok: true })),
     listSources: vi.fn(() => [{ id: 1 }]),
     listSubscriptions: vi.fn(() => []),
+    listRuns: vi.fn(() => []),
+    removeSubscription: vi.fn(async () => ({ removed: 1 })),
     saveSource: vi.fn(async (body: unknown) => body),
     removeSource: vi.fn(async () => ({ removed: 1 })),
     saveSubscription: vi.fn(async (body: unknown) => body),
@@ -40,10 +42,12 @@ function stubService (): InsightService {
 describe('insight agent tools', () => {
   it('registers the full tool surface', () => {
     const tools = insightTools(stubService())
-    expect(tools).toHaveLength(14)
+    expect(tools).toHaveLength(16)
     const names = tools.map(tool => tool.name)
     expect(names).toContain('insight_overview')
     expect(names).toContain('insight_collect')
+    expect(names).toContain('insight_list_runs')
+    expect(names).toContain('insight_remove_subscription')
     expect(names).toContain('insight_generate_report')
   })
 

@@ -27,13 +27,13 @@ function asRecord (value: unknown): Record<string, unknown> | undefined {
 
 function signalOf (parent: AbortSignal | undefined, timeoutMs: number): { signal: AbortSignal; dispose: () => void } {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs)
-  const dispose = (): void => clearTimeout(timer)
+  const timer = setTimeout(() => { controller.abort(new Error('timeout')) }, timeoutMs)
+  const dispose = (): void => { clearTimeout(timer) }
   if (!parent) return { signal: controller.signal, dispose }
   if (typeof AbortSignal.any === 'function') {
     return { signal: AbortSignal.any([parent, controller.signal]), dispose }
   }
-  const abort = (): void => controller.abort(parent.reason)
+  const abort = (): void => { controller.abort(parent.reason) }
   if (parent.aborted) abort()
   else parent.addEventListener('abort', abort, { once: true })
   return { signal: controller.signal, dispose: () => { clearTimeout(timer); parent.removeEventListener('abort', abort) } }
@@ -67,6 +67,15 @@ function unwrapRpc (message: Record<string, unknown>): Record<string, unknown> {
   return result ?? {}
 }
 
+/** JSON-RPC 批量响应里只认与本次请求 id 相同的那条。 */
+function pickById (parsed: unknown, id: number): unknown {
+  if (!Array.isArray(parsed)) return parsed
+  for (const item of parsed as unknown[]) {
+    if (Number(asRecord(item)?.id) === id) return item
+  }
+  return undefined
+}
+
 /** SSE 里可能先给初始化事件、再给目标响应；只认与本次请求 id 相同的那条。 */
 function readSse (raw: string, id: number): Record<string, unknown> | undefined {
   let found: Record<string, unknown> | undefined
@@ -76,12 +85,12 @@ function readSse (raw: string, id: number): Record<string, unknown> | undefined 
     const data = trimmed.slice(5).trim()
     if (!data || data === '[DONE]') continue
     try {
-      const parsed = JSON.parse(data) as unknown
-      const message = Array.isArray(parsed) ? parsed.find(item => Number(asRecord(item)?.id) === id) : parsed
-      const record = asRecord(message)
-      if (record && Number(record.id) === id) found = record
-    } catch {
+      const parsed: unknown = JSON.parse(data)
+      const record = asRecord(pickById(parsed, id))
+      if (record) found = record
+    } catch (error) {
       /* 忽略非 JSON 的心跳/注释帧 */
+      void error
     }
   }
   return found
@@ -100,7 +109,7 @@ function toolPayload (result: Record<string, unknown>): McpToolResult {
   }
   const content = Array.isArray(result.content) ? result.content : []
   const text = content
-    .map(item => {
+    .map((item) => {
       const row = asRecord(item)
       return row?.type === 'text' && typeof row.text === 'string' ? row.text : ''
     })
@@ -112,7 +121,7 @@ function toolPayload (result: Record<string, unknown>): McpToolResult {
 /** Streamable HTTP MCP：一次操作一条会话，结束后释放。 */
 export class SupplyMcp {
   private sessionId = ''
-  private protocolVersion = PROTOCOL_VERSIONS[0]
+  private protocolVersion: string = PROTOCOL_VERSIONS[0]
   private nextId = 1
   private initialized = false
 
@@ -164,8 +173,9 @@ export class SupplyMcp {
       const session = response.headers.get('mcp-session-id')
       if (session) this.sessionId = session
       await response.body?.cancel().catch(() => undefined)
-    } catch {
+    } catch (error) {
       /* 初始化通知失败不影响后续 tools/call；服务端会按无状态处理 */
+      void error
     } finally {
       controller.dispose()
     }
@@ -217,10 +227,7 @@ export class SupplyMcp {
       } catch {
         throw new SupplyPlatformError('AIworkin MCP 返回的不是合法 JSON')
       }
-      const message = Array.isArray(parsed)
-        ? parsed.find(item => Number(asRecord(item)?.id) === id)
-        : parsed
-      const record = asRecord(message)
+      const record = asRecord(pickById(parsed, id))
       if (!record) throw new SupplyPlatformError('AIworkin MCP 返回了无法识别的报文')
       return unwrapRpc(record)
     } catch (error) {
@@ -235,6 +242,6 @@ export class SupplyMcp {
 
 /** 用候选 Key 做一次只读调用，保存前真实验证；失败时不会写入凭据。 */
 export async function verifyAipddKey (apiKey: string, signal?: AbortSignal): Promise<void> {
-  const client = new SupplyMcp(apiKey, { signal })
+  const client = new SupplyMcp(apiKey, signal === undefined ? {} : { signal })
   await client.callTool('list_categories', { direction: 'DEMAND' })
 }

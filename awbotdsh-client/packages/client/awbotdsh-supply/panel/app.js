@@ -1,0 +1,990 @@
+(function () {
+  'use strict'
+
+  var LOCALES = window.SupplyLocales || { zh: {}, en: {} }
+  var IS_SETTINGS = window.location.pathname === '/supply/settings'
+  var app = document.getElementById('app')
+  var modalRoot = document.getElementById('modal-root')
+  var toastRoot = document.getElementById('toast-root')
+
+  var S = {
+    locale: 'zh',
+    status: null,
+    loading: true,
+    busy: false,
+    gateError: '',
+    tab: IS_SETTINGS ? 'settings' : 'market',
+    categories: { DEMAND: [], SUPPLY: [] },
+    market: { direction: 'SUPPLY', keyword: '', province: '', city: '', category: '', page: 1, pageSize: 12 },
+    marketData: null,
+    demand: { listingId: '', candidates: [], selected: {}, records: [] },
+    service: { mine: null },
+    conv: { matchRunId: '', items: null, active: null, detail: null, preview: null },
+    keyDraft: ''
+  }
+
+  function t (key, vars) {
+    var dict = LOCALES[S.locale] || {}
+    var fallback = LOCALES.zh || {}
+    var value = dict[key] || fallback[key] || key
+    if (vars) {
+      Object.keys(vars).forEach(function (name) {
+        value = value.split('{' + name + '}').join(String(vars[name]))
+      })
+    }
+    return value
+  }
+
+  function h (tag, attrs) {
+    var node = document.createElement(tag)
+    if (attrs) {
+      Object.keys(attrs).forEach(function (key) {
+        var value = attrs[key]
+        if (value === undefined || value === null || value === false) return
+        if (key === 'class') node.className = value
+        else if (key === 'text') node.textContent = String(value)
+        else if (key === 'value') node.value = value
+        else if (key === 'checked') node.checked = Boolean(value)
+        else if (key === 'disabled') node.disabled = Boolean(value)
+        else if (key === 'selected') node.selected = Boolean(value)
+        else if (key.indexOf('on') === 0 && typeof value === 'function') node.addEventListener(key.slice(2), value)
+        else node.setAttribute(key, String(value))
+      })
+    }
+    for (var i = 2; i < arguments.length; i += 1) append(node, arguments[i])
+    return node
+  }
+
+  function append (node, child) {
+    if (child === null || child === undefined || child === false) return
+    if (Array.isArray(child)) {
+      child.forEach(function (item) { append(node, item) })
+      return
+    }
+    if (child instanceof Node) node.appendChild(child)
+    else node.appendChild(document.createTextNode(String(child)))
+  }
+
+  function clear (node) { node.replaceChildren() }
+
+  function text (value) { return value === null || value === undefined ? '' : String(value) }
+
+  function pick (row, keys, fallback) {
+    if (row && typeof row === 'object') {
+      for (var i = 0; i < keys.length; i += 1) {
+        var value = row[keys[i]]
+        if (value !== undefined && value !== null && value !== '') return value
+      }
+    }
+    return fallback === undefined ? '' : fallback
+  }
+
+  function badge (label, tone) { return h('span', { class: 'badge ' + (tone || 'gray') }, label) }
+
+  function fmtDate (value) {
+    if (!value) return '—'
+    var date = new Date(value)
+    return Number.isNaN(date.getTime()) ? text(value) : date.toLocaleString()
+  }
+
+  function moneyLabel (mode) {
+    return t('money.' + (mode || 'NEGOTIABLE'))
+  }
+
+  function dirLabel (direction) {
+    return t('direction.' + (direction === 'SUPPLY' ? 'SUPPLY' : 'DEMAND'))
+  }
+
+  function api (action, options) {
+    return fetch('/api/supply/' + action, options).then(function (response) {
+      return response.json().catch(function () { return null }).then(function (data) {
+        if (!response.ok) {
+          var error = new Error((data && data.error) || ('HTTP ' + response.status))
+          error.code = data && data.code
+          error.status = response.status
+          throw error
+        }
+        return data
+      })
+    })
+  }
+
+  function apiGet (action, params) {
+    var search = new URLSearchParams()
+    Object.keys(params || {}).forEach(function (key) {
+      var value = params[key]
+      if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
+    })
+    var query = search.toString()
+    return api(action + (query ? '?' + query : ''))
+  }
+
+  function apiPost (action, body) {
+    return api(action, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body || {})
+    })
+  }
+
+  function toast (message, tone) {
+    var node = h('div', { class: 'toast ' + (tone || '') }, message)
+    toastRoot.appendChild(node)
+    setTimeout(function () { node.remove() }, tone === 'error' ? 6000 : 3200)
+  }
+
+  function fail (error) {
+    if (error && (error.code === 'AIPDD_KEY_REQUIRED' || error.code === 'AIPDD_KEY_INVALID')) {
+      S.status = S.status || { configured: false }
+      S.status.configured = false
+      S.gateError = error.message
+      S.loading = false
+      render()
+      return
+    }
+    toast(t('msg.requestFailed', { message: error && error.message ? error.message : String(error) }), 'error')
+  }
+
+  function formValues (form) {
+    var out = {}
+    Array.prototype.forEach.call(form.elements, function (element) {
+      if (!element.name || element.disabled) return
+      out[element.name] = typeof element.value === 'string' ? element.value.trim() : element.value
+    })
+    return out
+  }
+
+  function selectField (label, name, options, value, full, hint) {
+    var select = h('select', { name: name })
+    options.forEach(function (option) {
+      append(select, h('option', { value: option.value, selected: String(value) === String(option.value) }, option.label))
+    })
+    return h('div', { class: 'field' + (full ? ' full' : '') },
+      h('label', null, label), select,
+      hint ? h('span', { class: 'hint' }, hint) : null)
+  }
+
+  function inputField (label, name, placeholder, value, type, full, hint) {
+    return h('div', { class: 'field' + (full ? ' full' : '') },
+      h('label', null, label),
+      h('input', { name: name, type: type || 'text', placeholder: placeholder || '', value: value || '' }),
+      hint ? h('span', { class: 'hint' }, hint) : null)
+  }
+
+  function textareaField (label, name, placeholder, value, full) {
+    return h('div', { class: 'field' + (full ? ' full' : '') },
+      h('label', null, label),
+      h('textarea', { name: name, placeholder: placeholder || '' }, value || ''))
+  }
+
+  function categoryTree (data) {
+    if (!data) return []
+    var root = data.categories || (data.data && data.data.categories) || data.modules || []
+    return Array.isArray(root) ? root : []
+  }
+
+  function categoryOptions (direction) {
+    var tree = S.categories[direction] || []
+    var out = []
+    tree.forEach(function (parent) {
+      var children = Array.isArray(parent.children) ? parent.children : (Array.isArray(parent.category2Options) ? parent.category2Options : [])
+      var usable = children.filter(function (child) {
+        return child && child.id && child.enabled !== false && (child.level === undefined || child.level === 2)
+      })
+      if (usable.length) {
+        usable.forEach(function (child) {
+          out.push({ value: text(child.id), label: text(parent.name || parent.label) + ' / ' + text(child.name || child.label) })
+        })
+      } else if (parent.id) {
+        out.push({ value: text(parent.id), label: text(parent.name || parent.label) })
+      }
+    })
+    return out
+  }
+
+  async function ensureCategories (direction) {
+    if (S.categories[direction] && S.categories[direction].length) return
+    var data = await apiGet('categories', { direction: direction })
+    S.categories[direction] = categoryTree(data)
+  }
+
+  async function loadStatus () {
+    S.status = await apiGet('status')
+    return S.status
+  }
+
+  async function loadMarket () {
+    S.busy = true
+    render()
+    try {
+      S.marketData = await apiGet('market', S.market)
+    } catch (error) {
+      fail(error)
+    } finally {
+      S.busy = false
+      render()
+    }
+  }
+
+  function openModal (title, content, actions) {
+    clear(modalRoot)
+    var close = function () { clear(modalRoot) }
+    var box = h('div', { class: 'modal' }, h('h3', null, title), content)
+    if (actions && actions.length) {
+      box.appendChild(h('div', { class: 'modal-actions' }, actions))
+    }
+    var backdrop = h('div', {
+      class: 'modal-backdrop',
+      onclick: function (event) { if (event.target === backdrop) close() }
+    }, box)
+    modalRoot.appendChild(backdrop)
+    return close
+  }
+
+  function ask (message) {
+    return new Promise(function (resolve) {
+      var done = function (value) {
+        close()
+        resolve(value)
+      }
+      var close = openModal(t('common.confirm'), h('div', { class: 'pre' }, message), [
+        h('button', { class: 'btn ghost', onclick: function () { done(false) } }, t('common.cancel')),
+        h('button', { class: 'btn primary', onclick: function () { done(true) } }, t('common.confirm'))
+      ])
+    })
+  }
+
+  function kvRows (row, keys) {
+    return h('dl', { class: 'kv' },
+      keys.flatMap(function (item) {
+        var value = row ? row[item[0]] : ''
+        if (value === undefined || value === null || value === '' || typeof value === 'object') return []
+        return [h('dt', null, item[1]), h('dd', null, text(value))]
+      }))
+  }
+
+  function renderGate () {
+    var input = h('input', {
+      type: 'password',
+      placeholder: t('gate.placeholder'),
+      autocomplete: 'off',
+      value: S.keyDraft
+    })
+    input.addEventListener('input', function () { S.keyDraft = input.value })
+    var save = h('button', {
+      class: 'btn primary',
+      onclick: async function () {
+        if (S.busy) return
+        S.busy = true
+        S.gateError = ''
+        render()
+        try {
+          S.status = await apiPost('key', { key: input.value })
+          S.keyDraft = ''
+          toast(t('settings.saved'), 'ok')
+          await afterUnlock()
+        } catch (error) {
+          S.busy = false
+          S.gateError = error.message || t('common.error')
+          render()
+        }
+      }
+    }, S.busy ? t('gate.saving') : t('gate.save'))
+    var page = h('div', { class: 'gate' },
+      h('div', { class: 'gate-card' },
+        h('h2', null, t('gate.title')),
+        h('p', null, t('gate.desc')),
+        h('div', { class: 'gate-steps' },
+          h('div', { class: 'gate-step' }, h('b', null, '1'), t('gate.step1')),
+          h('div', { class: 'gate-step' }, h('b', null, '2'), t('gate.step2')),
+          h('div', { class: 'gate-step' }, h('b', null, '3'), t('gate.step3'))),
+        S.gateError ? h('div', { class: 'notice error' }, S.gateError) : null,
+        h('label', { class: 'muted' }, t('gate.key')),
+        h('div', { class: 'gate-form' }, input, save),
+        h('div', { class: 'gate-foot' },
+          h('div', null, t('gate.help')),
+          h('div', null, t('gate.security')),
+          h('div', { style: 'margin-top:8px' }, h('a', { class: 'link', href: 'https://www.aipdd.work', target: '_blank', rel: 'noreferrer noopener' }, t('gate.register'))))))
+    clear(app)
+    app.appendChild(page)
+  }
+
+  async function afterUnlock () {
+    S.loading = true
+    render()
+    try {
+      await ensureCategories('DEMAND')
+      await ensureCategories('SUPPLY')
+      if (IS_SETTINGS) {
+        S.loading = false
+        render()
+        return
+      }
+      S.loading = false
+      render()
+      await loadMarket()
+    } catch (error) {
+      S.loading = false
+      fail(error)
+    }
+  }
+
+  function renderTopbar () {
+    var nav = [
+      ['market', 'nav.market'],
+      ['demand', 'nav.demand'],
+      ['service', 'nav.service'],
+      ['conversations', 'nav.conversations'],
+      ['settings', 'nav.settings']
+    ]
+    return h('div', { class: 'topbar' },
+      h('div', { class: 'brand' },
+        h('div', { class: 'logo' }, '⇄'),
+        h('div', null, h('h1', null, t('title')), h('p', null, t('subtitle')))),
+      IS_SETTINGS ? null : h('div', { class: 'topnav' }, nav.map(function (item) {
+        return h('button', {
+          class: 'nav-btn' + (S.tab === item[0] ? ' active' : ''),
+          onclick: function () {
+            S.tab = item[0]
+            render()
+            if (item[0] === 'market' && !S.marketData) loadMarket()
+            if (item[0] === 'demand') loadRecords()
+            if (item[0] === 'service' && !S.service.mine) loadMine()
+            if (item[0] === 'conversations' && !S.conv.items) loadConversations()
+          }
+        }, t(item[1]))
+      })))
+  }
+
+  function render () {
+    if (S.loading) {
+      clear(app)
+      app.appendChild(h('div', { class: 'page' }, h('div', { class: 'empty' }, t('common.loading'))))
+      return
+    }
+    if (!S.status || !S.status.configured) {
+      renderGate()
+      return
+    }
+    clear(app)
+    var content = S.tab === 'settings' ? renderSettings()
+      : S.tab === 'demand' ? renderDemand()
+        : S.tab === 'service' ? renderService()
+          : S.tab === 'conversations' ? renderConversations()
+            : renderMarket()
+    app.appendChild(h('div', null, renderTopbar(), h('div', { class: 'page' }, content)))
+  }
+
+  function renderMarket () {
+    var direction = S.market.direction
+    var cats = [{ value: '', label: t('market.allCategories') }].concat(categoryOptions(direction).map(function (item) {
+      return { value: item.value, label: item.label }
+    }))
+    var filters = h('div', { class: 'toolbar' },
+      h('select', {
+        value: direction,
+        onchange: function (event) { S.market.direction = event.target.value; S.market.category = ''; loadMarket() }
+      },
+      h('option', { value: 'SUPPLY', selected: direction === 'SUPPLY' }, t('market.supply')),
+      h('option', { value: 'DEMAND', selected: direction === 'DEMAND' }, t('market.demand'))),
+      h('input', { placeholder: t('market.keyword'), value: S.market.keyword, style: 'max-width:220px' }),
+      h('input', { placeholder: t('market.province'), value: S.market.province, style: 'max-width:120px' }),
+      h('input', { placeholder: t('market.city'), value: S.market.city, style: 'max-width:120px' }),
+      h('select', { style: 'max-width:240px' }, cats.map(function (item) {
+        return h('option', { value: item.value, selected: S.market.category === item.value }, item.label)
+      })),
+      h('button', {
+        class: 'btn primary',
+        onclick: function (event) {
+          var bar = event.target.parentElement
+          S.market.keyword = bar.querySelectorAll('input')[0].value.trim()
+          S.market.province = bar.querySelectorAll('input')[1].value.trim()
+          S.market.city = bar.querySelectorAll('input')[2].value.trim()
+          S.market.category = bar.querySelector('select:nth-of-type(2)').value
+          S.market.page = 1
+          loadMarket()
+        }
+      }, t('common.search')),
+      h('button', {
+        class: 'btn ghost',
+        onclick: function () {
+          S.market.keyword = ''; S.market.province = ''; S.market.city = ''; S.market.category = ''; S.market.page = 1
+          loadMarket()
+        }
+      }, t('common.reset')),
+      h('span', { class: 'spacer' }),
+      h('span', { class: 'muted' }, S.marketData ? t('market.total', { total: S.marketData.total }) : ''))
+
+    var body
+    if (S.busy && !S.marketData) body = h('div', { class: 'empty' }, t('common.loading'))
+    else if (!S.marketData || !S.marketData.list || !S.marketData.list.length) body = h('div', { class: 'empty' }, t('market.empty'))
+    else {
+      body = h('div', { class: 'cards' }, S.marketData.list.map(function (row) {
+        var region = [pick(row, ['province']), pick(row, ['city'])].filter(Boolean).join(' · ')
+        return h('div', { class: 'card' },
+          h('div', null, badge(dirLabel(pick(row, ['direction'], direction)), row.direction === 'DEMAND' ? 'orange' : 'sky')),
+          h('h4', null, pick(row, ['title'], t('common.none'))),
+          h('div', { class: 'excerpt' }, pick(row, ['description', 'summary'], '')),
+          h('div', { class: 'card-foot' },
+            h('span', { class: 'region' }, region || t('common.none')),
+            h('button', {
+              class: 'btn small',
+              onclick: function () { showListing(pick(row, ['id'])) }
+            }, t('common.view'))))
+      }))
+    }
+    return h('div', null,
+      h('div', { class: 'hero' }, h('h2', null, t('market.title')), h('p', null, t('market.desc'))),
+      h('div', { class: 'panel' }, filters, body))
+  }
+
+  async function showListing (id) {
+    if (!id) return
+    try {
+      var result = await apiGet('market/detail', { id: id })
+      var row = (result && result.listing && result.listing.raw) || (result && result.raw) || (result && result.listing) || result
+      var keys = [
+        ['title', t('demand.titleField')], ['direction', t('market.direction')], ['status', t('demand.status')],
+        ['categoryKey', t('market.category')], ['province', t('market.province')], ['city', t('market.city')],
+        ['moneyMode', t('demand.moneyMode')], ['amountMin', t('demand.amountMin')], ['amountMax', t('demand.amountMax')],
+        ['unitLabel', t('demand.unit')], ['deadline', t('demand.deadline')], ['contactName', t('demand.contactName')]
+      ]
+      openModal(pick(row, ['title'], t('common.view')),
+        h('div', null,
+          kvRows(row, keys),
+          h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, t('demand.descField')),
+            h('div', { class: 'pre' }, pick(row, ['description', 'summary'], ''))),
+          h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, 'Raw'),
+            h('div', { class: 'pre' }, JSON.stringify(row, null, 2)))))
+    } catch (error) {
+      fail(error)
+    }
+  }
+
+  async function loadRecords () {
+    try {
+      var data = await apiGet('demand/records')
+      S.demand.records = (data && data.items) || []
+    } catch (error) {
+      fail(error)
+    } finally {
+      render()
+    }
+  }
+
+  function demandForm () {
+    var cats = categoryOptions('DEMAND').map(function (item) { return { value: item.value, label: item.label } })
+    var form = h('form', { onsubmit: function (event) { event.preventDefault(); createDemand(form) } },
+      h('div', { class: 'form-grid' },
+        inputField(t('demand.titleField'), 'title', '', '', 'text', false),
+        selectField(t('demand.category'), 'subcategoryId',
+          [{ value: '', label: t('common.none') }].concat(cats), '', false),
+        textareaField(t('demand.descField'), 'description', '', '', true),
+        textareaField(t('demand.outcome'), 'expectedOutcome', '', '', true),
+        textareaField(t('demand.deliverables'), 'deliverables', '', '', true),
+        selectField(t('demand.moneyMode'), 'moneyMode', [
+          { value: 'NEGOTIABLE', label: t('money.NEGOTIABLE') },
+          { value: 'FIXED', label: t('money.FIXED') },
+          { value: 'STARTING', label: t('money.STARTING') },
+          { value: 'RANGE', label: t('money.RANGE') }
+        ], 'NEGOTIABLE'),
+        inputField(t('demand.amountMin'), 'amountMin', '0', '', 'number'),
+        inputField(t('demand.amountMax'), 'amountMax', '0', '', 'number'),
+        inputField(t('demand.unit'), 'unitLabel', '元/次', '', 'text'),
+        inputField(t('demand.deadline'), 'deadline', '2026-12-31', '', 'text'),
+        selectField(t('demand.targetCount'), 'targetSupplierCount', [
+          { value: '3', label: '3' }, { value: '5', label: '5' }, { value: '10', label: '10' }
+        ], '5'),
+        selectField(t('demand.communicationMode'), 'communicationMode', [
+          { value: 'MANUAL', label: t('demand.manual') },
+          { value: 'AI_AGENT', label: t('demand.aiAgent') }
+        ], 'MANUAL'),
+        selectField(t('demand.geoMode'), 'geoMatchMode', [
+          { value: 'NONE', label: t('demand.geo.none') },
+          { value: 'REGION', label: t('demand.geo.region') },
+          { value: 'RADIUS', label: t('demand.geo.radius') }
+        ], 'NONE'),
+        inputField(t('demand.province'), 'province', '', '', 'text'),
+        inputField(t('demand.city'), 'city', '', '', 'text'),
+        inputField('经度', 'longitude', '', '', 'number'),
+        inputField('纬度', 'latitude', '', '', 'number'),
+        inputField('半径（公里）', 'radiusKm', '', '', 'number'),
+        inputField(t('demand.contactName'), 'contactName', '', '', 'text'),
+        inputField(t('demand.contactPhone'), 'contactPhone', '', '', 'tel'),
+        inputField(t('demand.contactWechat'), 'contactWechat', '', '', 'text'),
+        inputField(t('demand.contactEmail'), 'contactEmail', '', '', 'email')),
+      h('div', { class: 'form-actions' },
+        h('button', { class: 'btn primary', type: 'submit' }, t('demand.save')),
+        h('span', { class: 'muted' }, 'AWCOIN · 手机/微信/邮箱至少填一项')) )
+    return form
+  }
+
+  async function createDemand (form) {
+    if (S.busy) return
+    var values = formValues(form)
+    if (!values.subcategoryId) { toast('请选择需求类目', 'error'); return }
+    S.busy = true
+    try {
+      var created = await apiPost('demand/draft', values)
+      S.demand.listingId = created.listingId
+      S.demand.candidates = []
+      S.demand.selected = {}
+      toast(t('demand.saved'), 'ok')
+      await loadRecords()
+      await findSuppliers(created.listingId)
+    } catch (error) {
+      fail(error)
+    } finally {
+      S.busy = false
+      render()
+    }
+  }
+
+  async function findSuppliers (listingId) {
+    if (!listingId) return
+    S.busy = true
+    render()
+    try {
+      var result = await apiPost('demand/discover', { listingId: listingId })
+      S.demand.listingId = listingId
+      S.demand.candidates = (result && result.candidates) || []
+    } catch (error) {
+      fail(error)
+    } finally {
+      S.busy = false
+      render()
+    }
+  }
+
+  async function startMatch () {
+    var selected = Object.keys(S.demand.selected).filter(function (id) { return S.demand.selected[id] })
+    if (!selected.length) { toast(t('demand.needSelect'), 'error'); return }
+    if (!(await ask(t('demand.matchConfirm', { count: selected.length })))) return
+    S.busy = true
+    render()
+    try {
+      await apiPost('demand/start-match', { listingId: S.demand.listingId, selectedServiceListingIds: selected })
+      toast(t('demand.matched'), 'ok')
+      S.demand.candidates = []
+      S.demand.selected = {}
+      await loadRecords()
+    } catch (error) {
+      fail(error)
+    } finally {
+      S.busy = false
+      render()
+    }
+  }
+
+  async function showMatch (matchRunId) {
+    if (!matchRunId) return
+    try {
+      var data = await apiGet('match/status', { matchRunId: matchRunId })
+      var candidates = Array.isArray(data.candidates) ? data.candidates : []
+      var list = candidates.length
+        ? h('div', { class: 'list' }, candidates.map(function (item, index) {
+          return h('div', { class: 'row' },
+            h('div', { class: 'row-main' },
+              h('div', { class: 'row-title' }, (item.title || item.serviceListingId || ('#' + (index + 1)))),
+              h('div', { class: 'row-meta' }, [item.score !== null && item.score !== undefined ? ('score ' + item.score) : '', item.summary || ''].filter(Boolean).join(' · '))) )
+        }))
+        : h('div', { class: 'empty' }, t('demand.noCandidates'))
+      openModal(t('demand.openMatch'),
+        h('div', null,
+          kvRows(data, [['matchRunId', t('demand.matchId')], ['status', t('demand.status')], ['createdAt', t('settings.verified')]]),
+          h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, t('demand.candidates')), list),
+          h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, 'Raw'), h('div', { class: 'pre' }, JSON.stringify(data, null, 2)))))
+    } catch (error) {
+      fail(error)
+    }
+  }
+
+  function renderDemand () {
+    var records = S.demand.records
+    var candidates = S.demand.candidates
+    var candidateNode = candidates.length
+      ? h('div', { class: 'list' }, candidates.map(function (item) {
+        var id = item.serviceListingId
+        var checkbox = h('input', {
+          type: 'checkbox',
+          checked: Boolean(S.demand.selected[id]),
+          onchange: function (event) { S.demand.selected[id] = event.target.checked }
+        })
+        return h('div', { class: 'row' },
+          h('div', { class: 'row-main' },
+            h('div', { class: 'row-title' }, item.title || id),
+            h('div', { class: 'row-meta' }, item.summary || ''),
+            h('div', { class: 'row-meta' }, item.score !== null && item.score !== undefined ? ('score ' + item.score) : '')),
+          h('div', { class: 'row-actions' }, checkbox))
+      }))
+      : h('div', { class: 'empty' }, t('demand.noCandidates'))
+    var recordNode = records.length
+      ? h('div', { class: 'list' }, records.map(function (item) {
+        return h('div', { class: 'row' },
+          h('div', { class: 'row-main' },
+            h('div', { class: 'row-title' }, item.title || item.listingId),
+            h('div', { class: 'row-meta' }, item.listingId),
+            h('div', { class: 'row-meta' }, (item.matchRunId ? (t('demand.matchId') + '：' + item.matchRunId) : t('demand.status') + '：' + item.status))),
+          h('div', { class: 'row-actions' },
+            item.matchRunId ? h('button', { class: 'btn small', onclick: function () { showMatch(item.matchRunId) } }, t('demand.openMatch')) : null,
+            item.matchRunId ? h('button', {
+              class: 'btn small ghost',
+              onclick: function () {
+                S.conv.matchRunId = item.matchRunId
+                S.conv.items = null
+                S.tab = 'conversations'
+                render()
+                loadConversations()
+              }
+            }, t('demand.openConversations')) : null,
+            h('button', {
+              class: 'btn small ghost',
+              onclick: function () { findSuppliers(item.listingId) }
+            }, t('demand.candidates'))))
+      }))
+      : h('div', { class: 'empty' }, t('demand.noRecords'))
+    return h('div', null,
+      h('div', { class: 'hero' }, h('h2', null, t('demand.title')), h('p', null, t('demand.desc'))),
+      h('div', { class: 'split' },
+        h('div', null,
+          h('div', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', null, t('demand.form'))), demandForm()),
+          S.demand.listingId ? h('div', { class: 'panel' },
+            h('div', { class: 'panel-head' },
+              h('h3', null, t('demand.candidates')),
+              h('button', { class: 'btn small', onclick: function () { findSuppliers(S.demand.listingId) } }, t('common.refresh'))),
+            h('div', { class: 'muted', style: 'margin-bottom:8px' }, t('demand.candidatesHint')),
+            candidateNode,
+            h('div', { class: 'form-actions' },
+              h('button', { class: 'btn mint', disabled: S.busy, onclick: startMatch }, t('demand.startMatch')))) : null),
+        h('div', { class: 'panel' },
+          h('div', { class: 'panel-head' },
+            h('h3', null, t('demand.records')),
+            h('button', { class: 'btn small', onclick: loadRecords }, t('common.refresh'))),
+          recordNode)))
+  }
+
+  function serviceForm () {
+    var cats = categoryOptions('SUPPLY').map(function (item) { return { value: item.value, label: item.label } })
+    var form = h('form', { onsubmit: function (event) { event.preventDefault(); createService(form) } },
+      h('div', { class: 'form-grid' },
+        inputField(t('service.titleField'), 'title', '', '', 'text'),
+        selectField(t('service.category'), 'subcategoryId', [{ value: '', label: t('common.none') }].concat(cats), ''),
+        textareaField(t('service.descField'), 'description', '', '', true),
+        textareaField(t('service.price'), 'priceDescription', '例如：5 元/篇，发布当天结算', '', true),
+        selectField(t('service.area'), 'serviceAreaMode', [
+          { value: 'REMOTE', label: t('service.area.remote') },
+          { value: 'NATIONWIDE', label: t('service.area.nationwide') },
+          { value: 'REGION', label: t('service.area.region') },
+          { value: 'RADIUS', label: t('service.area.radius') }
+        ], 'REMOTE'),
+        selectField(t('service.delivery'), 'deliveryMode', [
+          { value: 'REMOTE', label: t('service.delivery.remote') },
+          { value: 'ONSITE', label: t('service.delivery.onsite') },
+          { value: 'HYBRID', label: t('service.delivery.hybrid') }
+        ], 'REMOTE'),
+        inputField(t('service.province'), 'province', '', '', 'text'),
+        inputField(t('service.city'), 'city', '', '', 'text'),
+        inputField('经度', 'longitude', '', '', 'number'),
+        inputField('纬度', 'latitude', '', '', 'number'),
+        inputField('半径（公里）', 'radiusKm', '', '', 'number'),
+        selectField(t('demand.moneyMode'), 'moneyMode', [
+          { value: 'NEGOTIABLE', label: t('money.NEGOTIABLE') },
+          { value: 'FIXED', label: t('money.FIXED') },
+          { value: 'STARTING', label: t('money.STARTING') },
+          { value: 'RANGE', label: t('money.RANGE') }
+        ], 'NEGOTIABLE'),
+        inputField(t('demand.amountMin'), 'amountMin', '0', '', 'number'),
+        inputField(t('demand.amountMax'), 'amountMax', '0', '', 'number'),
+        inputField(t('demand.unit'), 'unitLabel', '元/次', '', 'text'),
+        inputField(t('service.contactName'), 'contactName', '', '', 'text'),
+        inputField(t('service.contactPhone'), 'contactPhone', '', '', 'tel'),
+        inputField(t('service.contactWechat'), 'contactWechat', '', '', 'text'),
+        inputField(t('service.contactEmail'), 'contactEmail', '', '', 'email')),
+      h('div', { class: 'form-actions' },
+        h('button', { class: 'btn primary', type: 'submit' }, t('service.savePublish')),
+        h('span', { class: 'muted' }, 'AWCOIN · 发布后公开可见')))
+    return form
+  }
+
+  async function createService (form) {
+    if (S.busy) return
+    var values = formValues(form)
+    if (!values.subcategoryId) { toast('请选择服务类目', 'error'); return }
+    S.busy = true
+    try {
+      var created = await apiPost('supply/draft', values)
+      toast(t('service.draftSaved'), 'ok')
+      if (await ask(t('service.publishConfirm', { title: created.title || values.title }))) {
+        await apiPost('supply/publish', { listingId: created.listingId })
+        toast(t('service.published'), 'ok')
+      }
+      form.reset()
+      await loadMine()
+    } catch (error) {
+      fail(error)
+    } finally {
+      S.busy = false
+      render()
+    }
+  }
+
+  async function loadMine () {
+    try {
+      var data = await apiGet('supply/mine', {})
+      S.service.mine = (data && data.items) || []
+    } catch (error) {
+      fail(error)
+    } finally {
+      render()
+    }
+  }
+
+  function renderService () {
+    var mine = S.service.mine
+    var list = mine && mine.length
+      ? h('div', { class: 'list' }, mine.map(function (item) {
+        return h('div', { class: 'row' },
+          h('div', { class: 'row-main' },
+            h('div', { class: 'row-title' }, pick(item, ['title'], t('common.none'))),
+            h('div', { class: 'row-meta' }, pick(item, ['listingId', 'id'], '')),
+            h('div', { class: 'row-meta' }, [pick(item, ['status'], ''), pick(item, ['province']), pick(item, ['city'])].filter(Boolean).join(' · '))),
+          h('div', { class: 'row-actions' }, badge(pick(item, ['status'], ''), 'sky')))
+      }))
+      : h('div', { class: 'empty' }, S.service.mine ? t('service.noMine') : t('service.loadMine'))
+    return h('div', null,
+      h('div', { class: 'hero' }, h('h2', null, t('service.title')), h('p', null, t('service.desc'))),
+      h('div', { class: 'split' },
+        h('div', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h3', null, t('service.form'))), serviceForm()),
+        h('div', { class: 'panel' },
+          h('div', { class: 'panel-head' },
+            h('h3', null, t('service.mine')),
+            h('button', { class: 'btn small', onclick: loadMine }, t('common.refresh'))),
+          list)))
+  }
+
+  async function loadConversations () {
+    S.busy = true
+    render()
+    try {
+      var data = await apiGet('conversations', { matchRunId: S.conv.matchRunId })
+      S.conv.items = (data && data.items) || []
+    } catch (error) {
+      fail(error)
+    } finally {
+      S.busy = false
+      render()
+    }
+  }
+
+  function messageList (data) {
+    var rows = []
+    if (data && Array.isArray(data.messages)) rows = data.messages
+    else if (data && Array.isArray(data.items)) rows = data.items
+    else if (data && data.data && Array.isArray(data.data.messages)) rows = data.data.messages
+    if (!rows.length) return h('div', { class: 'empty' }, t('common.empty'))
+    return h('div', { class: 'messages' }, rows.map(function (item) {
+      var sender = pick(item, ['senderName', 'role', 'sender', 'authorName', 'from'], '')
+      var time = pick(item, ['createdAt', 'sentAt', 'time'], '')
+      var body = pick(item, ['content', 'body', 'text', 'message'], '')
+      return h('div', { class: 'message' },
+        h('div', { class: 'msg-head' }, h('span', null, sender || '—'), h('span', null, time ? fmtDate(time) : '')),
+        h('div', { class: 'msg-body' }, typeof body === 'string' ? body : JSON.stringify(body)))
+    }))
+  }
+
+  async function openConversation (id) {
+    if (!id) return
+    try {
+      var data = await apiGet('conversation', { id: id })
+      S.conv.active = id
+      S.conv.detail = data
+      S.conv.preview = null
+      renderConversationModal()
+    } catch (error) {
+      fail(error)
+    }
+  }
+
+  function renderConversationModal () {
+    var data = S.conv.detail || {}
+    var matchRunId = pick(data, ['matchRunId'], S.conv.matchRunId)
+    var area = h('textarea', { placeholder: t('conv.reply'), style: 'min-height:90px;margin-top:10px' })
+    var send = h('button', {
+      class: 'btn primary',
+      onclick: async function () {
+        var content = area.value.trim()
+        if (!content) { toast(t('conv.reply'), 'error'); return }
+        if (!(await ask(t('conv.confirm', { content: content })))) return
+        try {
+          await apiPost('conversation/reply', { conversationId: S.conv.active, content: content })
+          toast(t('conv.sent'), 'ok')
+          area.value = ''
+          await openConversation(S.conv.active)
+          await loadConversations()
+        } catch (error) {
+          fail(error)
+        }
+      }
+    }, t('conv.send'))
+    var previewBox = h('div', { style: 'margin-top:14px' },
+      h('div', { class: 'panel-head' },
+        h('h3', null, t('conv.preview')),
+        h('div', null,
+          matchRunId ? h('button', {
+            class: 'btn small',
+            onclick: async function () {
+              try {
+                S.conv.preview = await apiPost('communication/create', { matchRunId: matchRunId })
+                renderConversationModal()
+              } catch (error) { fail(error) }
+            }
+          }, t('conv.generatePreview')) : null,
+          matchRunId ? h('button', {
+            class: 'btn small ghost',
+            onclick: async function () {
+              try {
+                S.conv.preview = await apiGet('communication/preview', { matchRunId: matchRunId })
+                renderConversationModal()
+              } catch (error) { fail(error) }
+            }
+          }, t('common.refresh')) : null)),
+      S.conv.preview
+        ? h('div', null,
+          h('div', { class: 'pre' }, JSON.stringify(S.conv.preview, null, 2)),
+          h('div', { class: 'form-actions' },
+            h('button', {
+              class: 'btn mint',
+              onclick: async function () {
+                var version = Number(pick(S.conv.preview, ['previewVersion', 'version'], 0)) || 1
+                if (!(await ask(t('conv.previewConfirm', { version: version })))) return
+                try {
+                  await apiPost('communication/confirm', { matchRunId: matchRunId, previewVersion: version })
+                  toast(t('common.saved'), 'ok')
+                } catch (error) { fail(error) }
+              }
+            }, t('conv.confirmPreview'))))
+        : h('div', { class: 'muted' }, t('conv.noPreview')))
+    openModal(t('conv.title'), h('div', null,
+      kvRows(data, [['conversationId', 'ID'], ['matchRunId', t('demand.matchId')], ['listingTitle', t('demand.recordTitle')]]),
+      h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, t('conv.messages')), messageList(data)),
+      h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, t('conv.reply')), area),
+      h('div', { class: 'form-actions' }, send),
+      previewBox))
+  }
+
+  function renderConversations () {
+    var items = S.conv.items
+    var rows = items && items.length
+      ? h('div', { class: 'list' }, items.map(function (item) {
+        var id = pick(item, ['conversationId', 'id'], '')
+        var title = pick(item, ['listingTitle', 'title', 'subject', 'demandTitle'], id)
+        var matchRunId = pick(item, ['matchRunId'], '')
+        return h('div', { class: 'row' },
+          h('div', { class: 'row-main' },
+            h('div', { class: 'row-title' }, title),
+            h('div', { class: 'row-meta' }, [id, matchRunId ? t('demand.matchId') + '：' + matchRunId : '', fmtDate(pick(item, ['updatedAt', 'createdAt'], ''))].filter(Boolean).join(' · '))),
+          h('div', { class: 'row-actions' },
+            h('button', { class: 'btn small', onclick: function () { openConversation(id) } }, t('common.view'))))
+      }))
+      : h('div', { class: 'empty' }, S.conv.items ? t('conv.empty') : t('common.loading'))
+    var input = h('input', { placeholder: t('conv.matchFilter'), value: S.conv.matchRunId, style: 'min-width:260px' })
+    return h('div', null,
+      h('div', { class: 'hero' }, h('h2', null, t('conv.title')), h('p', null, t('conv.desc'))),
+      h('div', { class: 'panel' },
+        h('div', { class: 'toolbar' }, input,
+          h('button', {
+            class: 'btn primary',
+            onclick: function () { S.conv.matchRunId = input.value.trim(); loadConversations() }
+          }, t('conv.refresh')),
+          h('span', { class: 'spacer' }),
+          h('span', { class: 'muted' }, items ? String(items.length) : '')),
+        rows))
+  }
+
+  function renderSettings () {
+    var status = S.status || {}
+    var input = h('input', { type: 'password', placeholder: t('gate.placeholder'), autocomplete: 'off' })
+    var save = h('button', {
+      class: 'btn primary',
+      onclick: async function () {
+        try {
+          S.status = await apiPost('key', { key: input.value })
+          input.value = ''
+          toast(t('settings.saved'), 'ok')
+          await afterUnlock()
+        } catch (error) { fail(error) }
+      }
+    }, t('settings.replace'))
+    var test = h('button', {
+      class: 'btn',
+      onclick: async function () {
+        try {
+          S.status = await apiPost('key/test')
+          toast(t('settings.saved'), 'ok')
+          render()
+        } catch (error) { fail(error) }
+      }
+    }, t('settings.test'))
+    var remove = h('button', {
+      class: 'btn danger',
+      onclick: async function () {
+        if (!(await ask(t('settings.clearConfirm')))) return
+        try {
+          S.status = await apiPost('key/clear')
+          toast(t('settings.cleared'), 'ok')
+          render()
+        } catch (error) { fail(error) }
+      }
+    }, t('settings.clear'))
+    var panel = h('div', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h3', null, t('settings.title'))),
+      h('p', { class: 'muted' }, t('settings.desc')),
+      h('div', { class: 'stat-grid' },
+        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.masked')), h('div', { class: 'value' }, status.maskedKey || t('settings.notConfigured'))),
+        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.verified')), h('div', { class: 'value', style: 'font-size:14px' }, status.verifiedAt ? fmtDate(status.verifiedAt) : t('common.none'))),
+        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.baseUrl')), h('div', { class: 'value', style: 'font-size:13px;overflow-wrap:anywhere' }, status.baseUrl || t('common.none'))),
+        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.shared')), h('div', { class: 'value', style: 'font-size:14px' }, status.keySharedWith || 'AIPDD API Key'))),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field full' }, h('label', null, t('settings.replace')), input)),
+      h('div', { class: 'form-actions' }, save, test, remove),
+      h('div', { class: 'notice', style: 'margin-top:14px' }, t('settings.help')))
+    return h('div', null,
+      IS_SETTINGS ? null : h('div', { class: 'hero' }, h('h2', null, t('settings.title')), h('p', null, t('settings.desc'))),
+      panel)
+  }
+
+  async function init () {
+    try {
+      await loadStatus()
+      if (!S.status || !S.status.configured) {
+        S.loading = false
+        render()
+        return
+      }
+      await ensureCategories('DEMAND')
+      await ensureCategories('SUPPLY')
+      S.loading = false
+      render()
+      if (!IS_SETTINGS) loadMarket()
+    } catch (error) {
+      S.loading = false
+      S.status = { configured: false }
+      S.gateError = error.message || t('common.error')
+      render()
+    }
+  }
+
+  window.addEventListener('message', function (event) {
+    if (event.origin !== window.location.origin) return
+    if (!event.data || event.data.type !== 'awbotdsh-supply:locale') return
+    S.locale = event.data.locale === 'en' ? 'en' : 'zh'
+    if (!S.loading) render()
+  })
+
+  function announceReady () {
+    try { window.parent.postMessage({ type: 'awbotdsh-supply:ready' }, window.location.origin) } catch (error) { /* 独立打开时没有父窗口 */ }
+  }
+  window.addEventListener('load', announceReady)
+  if (document.readyState === 'complete') announceReady()
+  void init()
+})()

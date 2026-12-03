@@ -64,6 +64,7 @@
     "@aipdd/dsh-awbotdsh-knowledge": "workspace:*",
     "@aipdd/dsh-awbotdsh-link": "workspace:*",
     "@aipdd/dsh-awbotdsh-market": "workspace:*",
+    "@aipdd/dsh-awbotdsh-supply": "workspace:*",
     "@aipdd/dsh-awbotdsh-marketing": "workspace:*",
     "@aipdd/dsh-awbotdsh-persona": "workspace:*",
     "@aipdd/dsh-awbotdsh-small-world": "workspace:*",
