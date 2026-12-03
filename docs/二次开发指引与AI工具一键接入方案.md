@@ -1,9 +1,10 @@
 # 二次开发指引与 AI 工具一键接入方案
 
-> 分析对象：`aiworkin-enterprise`（AGPL-3.0-only；Hono 后端 + Next.js 前端 + `@enterprise/contracts` 契约 + 6 个小程序 + 桌面/移动客户端）
+> 分析对象：`aiworkin-enterprise`（AGPL-3.0-only；Hono 后端 + Next.js 前端 + `@enterprise/contracts` 契约 + 9+ 个小程序工程（清单以 `shared/mini-core` 同步面为准） + 桌面/移动客户端）
 > 编制时间：2026-11-19　|　方法：全量静态代码审阅 + 关键文件逐行核验 + 外部标准核实（AGENTS.md / Agent Skills）
 > 本文**只做方案，不含实现**；所有现状判断均标注文件路径与行号，可逐条回查。执行请按 [第十部分 分阶段路线图](#十分阶段执行路线图) 逐项落地。
-> 交叉引用：[技术架构现状分析与优化指引.md](技术架构现状分析与优化指引.md)（第十一章已有「开发指引」文字版）、[AI编程（后台自助改码）设计方案.md](AI编程（后台自助改码）设计方案.md)、[AWBotDSH迁移优化方案.md](AWBotDSH迁移优化方案.md)。
+> 交叉引用：[三端整体技术架构分析与优化方案.md](三端整体技术架构分析与优化方案.md)（2026-12 架构基线，取代已归档的《技术架构现状分析与优化指引》与《AWBotDSH迁移优化方案》）、[AI编程（后台自助改码）设计方案.md](AI编程（后台自助改码）设计方案.md)。
+> 2026-12-03 口径提醒：桌面客户端已更名 AWBotDSH 且源码入仓；AIPDD 已可选化（总开关 + 绑定/策略条件展示），本文引用的行号与数字为 2026-11-19 快照，回查时以当前代码为准。
 
 ---
 
@@ -53,7 +54,7 @@ Codex、Cursor、Claude Code、Copilot、Gemini CLI 在 2026 年已收敛到 **A
 → 结论：缺的是一个「面向 AI 的精简派生层」，按域分片，加 `--check` 进 CI；生成 + 校验的套路照抄 `api:docs` 与 `gen-prisma-schema.mjs` 即可。
 
 **事实 6｜开发原则的权威定义其实是可执行脚本，不是文字；而手写文档已经漂移。**
-`scripts/check-architecture.mjs`（105 行、10 组规则）才是真正的开发原则：禁裸 `fetch(`、契约层 AST 禁 `as`/外部 import、AI 出口必须同时有闸门+计量、字节出口唯一、ERP 跨域零直连、commerce-core 纯函数、两商城互不引用、mini-core 单一真源……由 `ci.yml:35` 强制。文字版散在三处：`docs/技术架构现状分析与优化指引.md` 第十一章（11.1 新增小程序标准动作 / 11.2 公共能力检查清单 / 11.3 必跑命令 / 11.4 三条红线）、`README.md:612-647` 构建测试章节、`docs/ub-mode/SKILL.md`，三者互不引用、没有根级入口串联。
+`scripts/check-architecture.mjs`（105 行、10 组规则）才是真正的开发原则：禁裸 `fetch(`、契约层 AST 禁 `as`/外部 import、AI 出口必须同时有闸门+计量、字节出口唯一、ERP 跨域零直连、commerce-core 纯函数、两商城互不引用、mini-core 单一真源……由 `ci.yml:35` 强制。文字版当时散在三处：《技术架构现状分析与优化指引》第十一章（11.1 新增小程序标准动作 / 11.2 公共能力检查清单 / 11.3 必跑命令 / 11.4 三条红线，2026-12-03 已删档并入《三端整体技术架构分析与优化方案》，git 历史可查）、`README.md:612-647` 构建测试章节、`docs/ub-mode/SKILL.md`，三者互不引用、没有根级入口串联。
 **漂移已经发生（实证）**：`README.md:25,366,405` 写「3044 个操作」，实测 `openapi.json` 为 **3032** 个 operation / 2577 paths；`README.md:617` 写「102 个套件 / 862 例」，实测 `backend/src`+`backend/test` 共 **225** 个 `*.spec.ts`；`README.md:417` 写「144 个迁移」而 `:631` 写「0001→0052」自相矛盾；8 语言 README 结构大体对齐但内容不同步（中文版独有 2 章、en 版 Automa 段落 29 处 vs 日文 3 处）。
 → 结论：**任何接口清单、错误码表、规则清单、统计数字都不得写进 Markdown 正文**，只能写指向生成物的指针与重生成命令。这是本方案的第一红线。
 
@@ -518,7 +519,7 @@ description: >                     # ≤1024 字符；触发词前置，说清�
 
 | skill | 内容来源 | 触发场景 | 关键步骤 |
 |---|---|---|---|
-| `enterprise-contract` | `技术架构现状分析与优化指引.md` 11.2 + `check-architecture.mjs:16-25` | 新增/修改 HTTP 接口、错误码 | ①写进 `endpoints.ts` ②类型由 schema 推导、禁 `as`、只 import zod/相对路径 ③前端用 `endpoint()` ④`pnpm api:docs && api:index && check:architecture` ⑤补越权用例 |
+| `enterprise-contract` | 《技术架构现状分析与优化指引》11.2（已删档，git 可查）+ `check-architecture.mjs:16-25` | 新增/修改 HTTP 接口、错误码 | ①写进 `endpoints.ts` ②类型由 schema 推导、禁 `as`、只 import zod/相对路径 ③前端用 `endpoint()` ④`pnpm api:docs && api:index && check:architecture` ⑤补越权用例 |
 | `enterprise-miniapp` | 同上 11.1 + `shared/mini-core/sync.mjs` | 新增小程序/新终端 | ①优先在现有终端加场景 ②确需新建则基于公共 core，禁复制 `request/session/auth/login` ③不新建 `*Member`/`*Order` 表族与 issuer ④注册公开路由时注明 issuer/租户键 ⑤`pnpm check:mini-core` |
 | `enterprise-review` | 11.4 三条红线 + `check-architecture.mjs` 全 10 组 | 提交前自检 / 代码评审 | ①令牌物理隔离（C 端令牌不进 `/enterprise/**`）②顾客态双条件 `siteId\|shopId + customerId` ③网络出口唯一 ④跑 `typecheck && lint && check:architecture` ⑤逐条报告未验证项 |
 
@@ -663,7 +664,7 @@ description: >                     # ≤1024 字符；触发词前置，说清�
 | **管理员专区** | `backend/src/help/help-knowledge.ts:9-23`、`help-knowledge.part2.ts:368-446`、`help.service.ts:12-29`、`backend/src/feature/feature-catalog.data.ts:399` |
 | **既有 skill 分发链路** | `scripts/pack-insight-skills.mjs:1-50`、`scripts/verify-insight-skills.mjs`、`frontend/public/downloads/`、`backend/src/insight/insight.service.ts:437-438`、`frontend/src/app/insight/_components/collection-tabs.tsx:213-223` |
 | **ub-mode 现状** | `docs/ub-mode/SKILL.md`（153 行）、`docs/ub-mode/README.md:3-20`、`docs/AI编程（后台自助改码）设计方案.md:173` |
-| **开发原则文字版** | `docs/技术架构现状分析与优化指引.md:472-508`、`README.md:612-647`、`awbot-app/AGENTS.md`（119 行样板）、`awbot-app/.agents/skills/{review,pr,audit,bug,vuln-check}/SKILL.md` |
+| **开发原则文字版** | 《技术架构现状分析与优化指引》472-508 行（已删档，git 可查）、`README.md:612-647`、`awbot-app/AGENTS.md`（119 行样板）、`awbot-app/.agents/skills/{review,pr,audit,bug,vuln-check}/SKILL.md` |
 | **一键模板（参考副本，`.gitignore` 忽略）** | `.scratch/crmeb-v8/CRMEB-v8.0/.crmeb/skills/project-standard-bootstrap/{SKILL.md,scripts/init-project-standard.mjs:37-50,references/ai-tool-adapters.md:9-37,assets/project-template/}` |
 | **外部代码说明现状** | `awbot-app/PROVENANCE.md`、`awbot-app/THIRD_PARTY_NOTICES.md:1-8,82-105,433-476`、`awbot-app/README.md:251,336-354`、`awbot-app/ASSETS.md`、`README.md:666,684-686`、`docs/商业授权说明.md:36-38`、`LICENSE` |
 | **CI 与脚本** | `package.json:6-48`、`ci.yml:32-74`、`scripts/{openapi.ts,gen-prisma-schema.mjs,pack-miniprogram.mjs,dev.mjs,install.mjs}`、`shared/mini-core/sync.mjs` |

@@ -4,7 +4,7 @@
 >
 > 原则：**不改造 AWBot 主体代码结构**，不改引擎、运行时、插件框架、聊天与模型框架；只新增伴生模块、注册入口与少量构建/清单配置。平台侧尽量复用 Bot 主机（Workbuddy Host）现有能力。
 >
-> 本文只做方案，不含实现。
+> 状态更新（2026-12-03）：**已实施**——设备端通道落在 `awbot-app/packages/awbot_link`（登录/配对/扫码免登录/心跳/进度/结果/登出），平台侧落在 `backend/src/bot-host/bot-host.public.ts` 的 `/api/public/awbot` 命名空间，模型 grant 随心跳同步。文中「BotBuddy 客户端」已迁移更名为 **AWBotDSH 主机**（`awbotdsh-client`，源码已入仓），Workbuddy Host 表名等持久化命名保留不改。
 
 ---
 

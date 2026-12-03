@@ -1,5 +1,7 @@
 # 借鉴 Ever Gauzy 的一体化企业管理升级方案（HRM / ERP / 项目任务 / 销售 + AI）
 
+> **2026-12-03 状态校准**：第十二章「AI 简历代投与优化」已于 2026-11-21 **下线**（`backend/src/recruit` 已删除，配套详设文档同步归档），该章正文仅作设计存档，不再作为交付口径；其余章节仍为已实施功能的事实基准。
+
 > 版本：v0.4（2026-11-07 附录 B 15 项全部补齐：权益配额、预约忙闲、邮件模板、页面感知助手、语音转写、报价 PDF 与发送跟踪、工时审计、商城三点、三方任务同步、条款留痕、入职引导、产品 changelog、主体切换、使用埋点；同批并入 `backend/src/gaps/` 与 `0031_enterprise_gaps`，后台增至 23 个板块）；v0.3（2026-11-07 实现完成：§2.3 更新为全量交付审计，新增 `/project`、`/erp`、`/developer/mechanisms`、营销技能库与 AI 简历代投）；v0.2（2026-11-07 增补 §2.3 落地状态审计）；v0.1 草案（2026-11-06）；含第十章知识库（借鉴 LLM Wiki，服务端化、不做桌面端）、第十一章营销技能库（借鉴 Marketing Skills，国内+海外双白名单并重、技能正文中文重写）、第十二章 AI 简历代投与优化（借鉴 career-ops，候选人侧闭环、与 HRM 双向，不做浏览器代填外部 ATS）；§5.9 技能包/插件安全审查（配置 APIKey 后 LLM/Agent 自动审查、「绝对安全」才可调用 + 六道行为红线 + 沙箱硬限制 + Agent 访问黑名单 + 业务红线写入协议）；§5.10 菜单/功能开关统一化（平台管理员可关闭全部菜单、关闭即拦后端）；§5.11 全栈安全加固（系统内容全部打安全补丁：纵深防御防漏洞被利用 + AI 调用链提示注入隔离 + 出口网关/IP 池隔离/退避熔断防外部封本系统 IP）；§5.12 Agent 调用积分规则（按使用量计费、token 等参考参数由平台管理员后台可配 BillingRule）；§12.9 人岗匹配共用 rubric 落地（talent-match 单一实现点，§5.1 雇主侧↔§12 候选人侧一次实现两侧复用）；实施改为**一期全量交付、按依赖拓扑排序（L0 底座→L1 知识库→L2 业务→L3 技能/代投→L4 工作台），不分多期发布**
 > 参考项目：[ever-gauzy](https://github.com/ever-co/ever-gauzy)（develop 分支源码已本地分析）；官网 https://gauzy.co
 > 原则：**只借鉴其功能架构与业务对象设计，不复制任何代码**；全部模块遵循本系统既有架构（Hono + Prisma/MySQL + Next.js/AntD + 契约优先 MCP）重写。
@@ -941,7 +943,7 @@ KbSpace（知识空间，一个隔离的 wiki 库）
 
 ---
 
-## 十二、AI 简历代投与简历优化（借鉴 career-ops，重写为招聘闭环的候选人侧）
+## 十二、AI 简历代投与简历优化（借鉴 career-ops，重写为招聘闭环的候选人侧）〔已下线 2026-11-21，仅存档〕
 
 > 参考项目：career-ops（`career-ops-main.zip`，MIT 协议，Node.js/Go 开源 AI 求职 Agent）。核心借鉴其**职位评估系统**（CV↔JD 单遍匹配打分 + 需求-证据矩阵 + 合法性分级 + 职级分层）、**简历优化**（按 JD 定制 + 反编造校验 + 反 AI-tells 语气 + ATS 友好度）与**投递治理**（永不自动提交、Knock-Out 预筛、存活扫描）。**只借鉴思路、遵循本系统架构重写**，不复制代码。
 
@@ -1029,7 +1031,7 @@ Agent 模式（数字分身/代理人「帮我看看有哪些合适岗位并投�
 
 **全部一次纳入、不分期**，按「先闭环主干、再扩展」的建设顺序：① 闭环主干（`RecruitProfile` + triage 快筛 + match 深评（单 JD 出矩阵）+ `ResumeVariant` 定制（反编造+反AI-tells+ATS 分）+ **本地 HiringPost 代投（人在环）** + 基础漏斗 `JobApplication`/`ApplicationEvent`）；② 扩展（上游 AIworkin 需求代投、patterns/calibrate 校准、reply-watch/followup、deep 多块评估、PDF 导出美化）。二者均一期交付、均为目录新增行/服务扩展，不改架构。
 
-> **实现规格**：P12 的可直接开发内容（Prisma 建表、`packages/contracts/src/recruit.ts` 契约、后端模块结构、中文评估/定制 rubric prompt、代投状态机、`verify-recruit-ai.mjs`）见 [`docs/P12-AI简历代投与优化详细设计.md`](./P12-AI简历代投与优化详细设计.md)。
+> **实现规格**：P12 的可直接开发内容（Prisma 建表、`packages/contracts/src/recruit.ts` 契约、后端模块结构、中文评估/定制 rubric prompt、代投状态机、`verify-recruit-ai.mjs`）原载《P12-AI简历代投与优化详细设计》，该稿已随 P12 下线于 2026-12-03 文档治理删除（git 历史可查）；`recruit` 契约与模块代码已同步移除。
 > **命名校准**：本节 §12.5 的 `recruit.*` 为 **MCP 域名**（从路径 `/enterprise/recruit/*` 派生）；契约操作键实名按本项目 `Domain_action` 约定为 `Recruit_xxx`（如 `Recruit_evaluatePost`）。人在环的硬约束落实为：`Recruit_createApplication` 只出 DRAFT，`Recruit_confirmApplication` 纳入 `MCP_FORBIDDEN_ACTIONS`（智能体不得代确认），只有界面「确认投递」可 DRAFT→Applied。
 
 ### 12.9 人岗匹配共用 rubric 落地（§5.1 雇主侧 ↔ §12 候选人侧，一次实现两侧复用）

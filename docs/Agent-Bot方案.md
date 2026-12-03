@@ -3,7 +3,7 @@
 > 版本：v3（2026-11-14 已落地）｜ 状态：平台侧、主机客户端与 Windows 安装包均已交付
 > **v4 边界修订（2026-11-14）**：客户端本地配置（模型渠道、技能、数字分身、工作区目录）**一律不上报、不展示、不校验**——平台只保留「主机在线/离线」「工作区候选」与「平台模型授权」三类信息。平台可向主机下发**模型渠道授权（B 方案）**：心跳时序把该渠道的真实密钥交给客户端，客户端当成一条「平台渠道」使用；撤销后客户端清空并切回自己的渠道。客户端新增 **Agent 插件**（声明式 HTTP/命令工具）与 **Chrome 插件桥接**（127.0.0.1 长轮询，Agent 可查标签页/读页面/点击/填表）。顶部导航新增手机端（AWBot）与 PC 端（AWBotDSH）两个下载入口，下载地址由管理员在「站点设置 → 手机端下载地址 / PC 端下载地址」维护，点击新窗口打开。
 > **v3 执行体修订（2026-11-14）**：本机 Agent（模型渠道 + 技能 + 数字分身 + 长期记忆 + 本地工具）直接内置在 BotBuddy 客户端，**平台与 Bot 里的 Agent 直接对接**；客户端不再连接 WorkBuddy / Codex，也不再托管任何 ACP 运行时。设备绑定（连接码/令牌）并入 Agent 菜单，本机状态全部存 SQLite。
-> 历史：v2 阶段 WorkBuddy / Codex 双运行时的验证过程归档在 `docs/WorkBuddy常驻握手接入方案.md` 与 `docs/双运行时接入与工作区选择方案.md`；其结论（端口随会话漂移、会话无法隔离、自托管运行时不继承登录态）正是本次改为「客户端内置 Agent」的直接原因，本文件不再保留任何 ACP 交付口径。
+> 历史：v2 阶段 WorkBuddy / Codex 双运行时的验证过程归档在《WorkBuddy常驻握手接入方案》与《双运行时接入与工作区选择方案》（两稿已于 2026-12-03 文档治理删除，git 历史可查）；其结论（端口随会话漂移、会话无法隔离、自托管运行时不继承登录态）正是本次改为「客户端内置 Agent」的直接原因，本文件不再保留任何 ACP 交付口径。
 > 融合来源：①《Agent-Bot · Bot 主机 · 需求文档》（平台侧范式与复用底座）；②本机 Agent 的模型客户端、工具层与工作区沙箱实现（随桌面端源码分发，见 [`awbotdsh-client/`](../awbotdsh-client/PROVENANCE.md)）
 >
 > 一句话目标：
@@ -545,7 +545,7 @@ Windows 出 nsis x64 安装包（`BotBuddy Setup 1.0.0.exe`，`oneClick:false` �
 - `packages/contracts/src/bot-host.ts`：主机/通道/指令/定时/运行记录/配对码 schema + `botHostEndpoints`（16 条，键名 `BotHost_*`，路径 `/enterprise/bot-hosts...`）；`endpoints.ts`、`index.ts` 汇总导出；令牌前缀 `bot_`、请求头 `x-bot-token`
 - `packages/contracts/src/agent.ts`、`automation.ts`：`AGENT_DOMAIN_LABELS.workbuddy` 与章节名统一为「Workbuddy 企业版」；已删除 `WB_COMMAND_KINDS`（含 `action`）与 `PENDING_CONFIRM`
 - `docs/api/openapi.json`：`pnpm api:docs` 重新生成（否则 `api:docs:check` 失败）
-- 文档：本文件由 `Agent-Bot与Workbuddy主机方案.md` 更名为 `Agent-Bot方案.md`；v2 的 ACP 验证过程归档在 `WorkBuddy常驻握手接入方案.md` 与 `双运行时接入与工作区选择方案.md`，不再作为交付口径
+- 文档：本文件由 `Agent-Bot与Workbuddy主机方案.md` 更名为 `Agent-Bot方案.md`；v2 的 ACP 验证过程归档稿（《WorkBuddy常驻握手接入方案》《双运行时接入与工作区选择方案》）已于 2026-12-03 文档治理删除（git 历史可查），不再作为交付口径
 
 **主机客户端（源码见本仓 `awbotdsh-client/`，安装包随 Release 提供）**
 - 产品名 **BotBuddy**（`build.productName`/`executableName`/`shortcutName`、托盘与窗口标题、`User-Agent: botbuddy/1.0.0`）
