@@ -13,6 +13,8 @@ export const AIPDD_KEY_REF = 'AIPDD_API_KEY'
 /** 与平台签发形态一致：sk- + 48 位十六进制。 */
 export const AIPDD_KEY_PATTERN = /^sk-[a-fA-F0-9]{48}$/
 export const AIWORKIN_DEFAULT_BASE_URL = 'https://api.aiworkin.com'
+/** 平台官网入口；接口主机不是用户认知里的「平台地址」，两个站点都在线。 */
+export const AIWORKIN_PLATFORM_SITES = 'https://www.aipdd.work / https://www.aiworkin.com'
 
 const VERIFY_TIMEOUT_MS = 20_000
 const MAX_BODY_BYTES = 200_000
@@ -26,6 +28,7 @@ export interface KeyStatus {
   source: string
   verifiedAt: string
   baseUrl: string
+  platformSites: string
   sharedWith: string
 }
 
@@ -144,6 +147,7 @@ export async function describeKey(ctx: Context): Promise<KeyStatus> {
     source: configured ? source : '',
     verifiedAt: configured ? (meta.verifiedAt || '') : '',
     baseUrl,
+    platformSites: AIWORKIN_PLATFORM_SITES,
     sharedWith: SHARED_WITH,
   }
 }

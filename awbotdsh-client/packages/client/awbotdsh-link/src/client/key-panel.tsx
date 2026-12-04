@@ -9,6 +9,7 @@ interface KeyStatus {
   source: string
   verifiedAt: string
   baseUrl: string
+  platformSites: string
   sharedWith: string
 }
 
@@ -110,6 +111,10 @@ export function KeyPanel (props: KeyPanelProps) {
         <div style={card}>
           <div style={label}>{t('api.baseUrl')}</div>
           <div style={{ ...value, fontSize: 13 }}>{status?.baseUrl || t('api.none')}</div>
+        </div>
+        <div style={card}>
+          <div style={label}>{t('api.platformSites')}</div>
+          <div style={{ ...value, fontSize: 13 }}>{status?.platformSites || t('api.none')}</div>
         </div>
       </div>
       <div style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' }}>

@@ -73,6 +73,7 @@ describe('aggregate AIPDD key', () => {
     expect(status.configured).toBe(false)
     expect(status.masked).toBe('')
     expect(status.baseUrl).toBe('https://api.aiworkin.com')
+    expect(status.platformSites).toBe('https://www.aipdd.work / https://www.aiworkin.com')
     expect(status.sharedWith).toContain('小世界')
     expect(fetchMock).not.toHaveBeenCalled()
   })

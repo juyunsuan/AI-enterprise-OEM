@@ -89,14 +89,14 @@ function dshHome(): string {
 
 function cleanBase(raw: unknown): string {
   const value = String(raw || '').trim().replace(/\/+$/, '')
-  if (!value) throw new Error('请填写平台地址')
+  if (!value) throw new Error('请填写接口地址')
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new Error('平台地址格式不正确')
+    throw new Error('接口地址格式不正确')
   }
-  if (!/^https?:$/.test(url.protocol)) throw new Error('平台地址只支持 http/https')
+  if (!/^https?:$/.test(url.protocol)) throw new Error('接口地址只支持 http/https')
   return value
 }
 
