@@ -131,6 +131,9 @@
     // Shared leaf: awbotdsh-mcp tests import the plugin's src subpath, and the
     // plugin re-exports the local MCP server through its own project reference.
     { "path": "./packages/client/awbotdsh-mcp" },
+    // Single-config Client plugin: its bundle entry lib/types/client/index.js only
+    // exists once an aggregate builds this project.
+    { "path": "./packages/client/awbotdsh-welcome" },
     { "path": "./packages/client/shortcuts/tsconfig.client.json" },
     { "path": "./packages/client/ui-shortcuts" },
     { "path": "./packages/client/ui-context-menu" },
