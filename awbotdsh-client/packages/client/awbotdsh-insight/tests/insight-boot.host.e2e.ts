@@ -5,7 +5,7 @@ import { LOADER_SMOKE_TEST_TIMEOUT_MS, runLoaderSmoke } from '@deepseek-ai/dsh-l
 
 it('mounts the insight plugin through the shipped headless Loader with the loopback web server', async () => {
   let report: { tools: string[], skills: string[], services: Record<string, boolean> } | undefined
-  const driver = resolve(import.meta.dirname, 'fixtures/insight-boot.driver.ts')
+  const driver = resolve(import.meta.dirname, 'fixtures/insight-boot.driver.host.ts')
   await runLoaderSmoke({
     label: 'insight REAL composition',
     tempDirPrefix: 'insight-boot-',

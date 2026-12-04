@@ -46,7 +46,7 @@ describe('pet host seams', () => {
   })
 
   it('translates a flat transcript into host messages and surfaces tool calls', async () => {
-    const captured: { messages: unknown[]; tools?: unknown[] }[] = []
+    const captured: { messages: unknown[]; tools: unknown[] | undefined }[] = []
     const llm: Service = {
       listConfigurableProviders: () => [{ provider: 'deepseek', displayName: 'DeepSeek' }],
       listModels: async () => [{ provider: 'deepseek', id: 'deepseek-chat' }],
@@ -69,10 +69,14 @@ describe('pet host seams', () => {
       ],
     })) events.push(event)
     expect(events.find((event) => event.type === 'tool_call')).toMatchObject({ id: 'call-1', name: 'world.status' })
-    const messages = captured[0].messages as { role: string; content: { type: string }[] }[]
+    const firstCall = captured[0]
+    if (firstCall === undefined) throw new Error('the adapter never called llm.stream')
+    const messages = firstCall.messages as { role: string; content: { type: string }[] }[]
     expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool'])
-    expect(messages[1].content.some((block) => block.type === 'tool-call')).toBe(true)
-    expect(captured[0].tools).toHaveLength(1)
+    const assistant = messages[1]
+    if (assistant === undefined) throw new Error('the assistant transcript row never reached the host messages')
+    expect(assistant.content.some((block) => block.type === 'tool-call')).toBe(true)
+    expect(firstCall.tools).toHaveLength(1)
   })
 
   it('sky client calls the platform MCP endpoint with the key and maps match status', async () => {
@@ -87,9 +91,11 @@ describe('pet host seams', () => {
       expect(pet.sky).toBe(true)
       const reply = await pet.skyClient?.poll('get_match_status', 'm1', {})
       expect(reply).toMatchObject({ state: 'DONE', progress: 100 })
-      expect(seen[0].url).toBe('http://platform.local/mcp')
-      expect(seen[0].init.headers.authorization).toBe('Bearer sk-test')
-      expect((JSON.parse(seen[0].init.body) as { params: { name: string } }).params.name).toBe('get_match_status')
+      const firstRequest = seen[0]
+      if (firstRequest === undefined) throw new Error('the sky client never issued a request')
+      expect(firstRequest.url).toBe('http://platform.local/mcp')
+      expect(firstRequest.init.headers.authorization).toBe('Bearer sk-test')
+      expect((JSON.parse(firstRequest.init.body) as { params: { name: string } }).params.name).toBe('get_match_status')
     } finally { globalThis.fetch = original }
   })
 

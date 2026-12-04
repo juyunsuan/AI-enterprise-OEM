@@ -30,7 +30,7 @@ async function put(id: string, content = 'abcdef'): Promise<{ shard: ManifestSha
   const shard = definition(id, Buffer.from(content))
   const path = store.pathOf(shard)
   await store.stage(path, Buffer.from(content))
-  store.upsert({ shard, status: 'active' })
+  store.upsert({ shard, path, status: 'active' })
   return { shard, path, bytes: Buffer.from(content) }
 }
 

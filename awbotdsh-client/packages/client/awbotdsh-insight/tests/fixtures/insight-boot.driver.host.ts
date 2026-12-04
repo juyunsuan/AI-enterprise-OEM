@@ -19,7 +19,7 @@ try {
   const skills = ctx.get('skills')
   const report = {
     tools: tools === undefined ? [] : tools.definitions().map(definition => definition.name),
-    skills: skills === undefined ? [] : (await skills.list()).map(skill => skill.name),
+    skills: skills === undefined ? [] : (await skills.list()).map((skill: { name: string }) => skill.name),
     services: Object.fromEntries(['webServer', 'credentials', 'llm', 'web', 'agentDefaultModel', 'tools', 'skills'].map(name => [name, ctx.get(name) !== undefined])),
   }
   await writeFile('insight-boot.json', `${JSON.stringify(report, null, 2)}\n`, 'utf8')

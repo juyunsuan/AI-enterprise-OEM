@@ -62,7 +62,7 @@ const ENTITIES: Record<string, string> = {
 }
 
 /** 只保留可见文本；采集只取摘要与展示值，不保存页面原文件。 */
-export function htmlToText(html: string, limit = COLLECTION_LIMITS.fetchBytes): string {
+export function htmlToText(html: string, limit: number = COLLECTION_LIMITS.fetchBytes): string {
   const withoutNoise = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')

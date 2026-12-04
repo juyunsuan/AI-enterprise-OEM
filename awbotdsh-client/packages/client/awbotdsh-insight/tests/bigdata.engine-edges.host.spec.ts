@@ -42,7 +42,7 @@ async function shard(id: string, dimValue: string, build: (db: DatabaseSync) => 
   const db = new DatabaseSync(path)
   build(db)
   db.close()
-  store.upsert({ shard: def, status: 'active' })
+  store.upsert({ shard: def, path, status: 'active' })
 }
 
 beforeEach(async () => {
@@ -68,10 +68,11 @@ afterEach(async () => {
 describe('engine edge coverage', () => {
   it('skips shards without data, unreadable sqlite files and caps scans', async () => {
     await shard('d/city/aa/r1', '广州', db => db.exec('CREATE TABLE other (x TEXT)'))
-    const broken = store.pathOf(definition('d/city/bb/r1', '广州'))
+    const brokenDef = definition('d/city/bb/r1', '广州')
+    const broken = store.pathOf(brokenDef)
     await store.ensureParent(broken)
     await writeFile(broken, 'not a database')
-    store.upsert({ shard: definition('d/city/bb/r1', '广州'), status: 'active' })
+    store.upsert({ shard: brokenDef, path: broken, status: 'active' })
     await shard('d/city/cc/r1', '广州', db => {
       db.exec('CREATE TABLE data (id INTEGER PRIMARY KEY, name TEXT, city TEXT, n INTEGER, prov_type TEXT, prov_ts INTEGER)')
       db.exec("INSERT INTO data VALUES (1, 'a', '广州', 5, 'p', 1), (2, 'b', '广州', 6, 'p', 2)")

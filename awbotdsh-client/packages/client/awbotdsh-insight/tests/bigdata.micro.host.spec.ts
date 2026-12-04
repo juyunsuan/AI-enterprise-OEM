@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Readable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { bytesOf, canonicalJson, decodeSignature, verifyEd25519 } from '../src/bigdata/p2p/crypto.ts'
@@ -177,9 +178,11 @@ describe('micro edge coverage', () => {
     const tools = bigdataTools(service as never)
     const datasets = tools.find(tool => tool.name === 'bigdata_datasets')
     if (!datasets) throw new Error('missing')
-    const value = await datasets.execute({} as never, {} as never)
+    const value = await datasets.execute({} as never, {} as never) as JsonValue
     const rendered = datasets.output.render({}, value)
-    expect(rendered[0]?.text).toContain('\\u003c')
+    const [block] = rendered
+    if (block?.type !== 'text') throw new Error('text block missing')
+    expect(block.text).toContain('\\u003c')
     const failed = await tools.find(tool => tool.name === 'bigdata_query')?.execute({ dataset: 'd' } as never, {} as never) as { error_code: string }
     expect(failed.error_code).toBe('BIGDATA_ERROR')
     const report = await tools.find(tool => tool.name === 'bigdata_report')?.execute({ dataset: 'd', payload: {}, provenance: {} } as never, {} as never) as { error_code: string }

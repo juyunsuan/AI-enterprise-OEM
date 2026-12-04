@@ -1,15 +1,15 @@
-import { createHash, generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPairSync, sign } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { Readable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { canonicalJson, merkleRoot, sha256Hex } from '../src/bigdata/p2p/crypto.ts'
+import { merkleRoot, sha256Hex } from '../src/bigdata/p2p/crypto.ts'
 import { registerBigdataMcp } from '../src/bigdata/mcp.ts'
 import { registerBigdataRoutes } from '../src/bigdata/routes.ts'
 import { BigDataService } from '../src/bigdata/service.ts'
@@ -229,7 +229,7 @@ describe('bigdata service surface', () => {
         dataset: 'demo', payload: { name: 'x' },
         provenance: { source_type: 'public_web', collection_method: 't', legal_confirm: true },
       })
-      expect(report.inbox.status).toBe('queued')
+      expect((report.inbox as { status: string }).status).toBe('queued')
       expect((await h.service.flushIngest()).skipped).toBeDefined()
       expect(await h.service.traces({ requester: 'x' })).toEqual([])
     } finally {
@@ -241,10 +241,10 @@ describe('bigdata service surface', () => {
     const h = await harness()
     try {
       const kept = await h.service.leave('keep')
-      expect(kept.status.enabled).toBe(false)
+      expect((kept.status as { enabled: boolean }).enabled).toBe(false)
       await expect(h.service.query({ dataset: 'demo', filters: {} })).rejects.toMatchObject({ code: 'P2P_NO_LICENSE' })
       const deleted = await h.service.leave('delete')
-      expect(deleted.status.holdings).toEqual([])
+      expect((deleted.status as { holdings: unknown[] }).holdings).toEqual([])
     } finally {
       await dispose(h)
     }

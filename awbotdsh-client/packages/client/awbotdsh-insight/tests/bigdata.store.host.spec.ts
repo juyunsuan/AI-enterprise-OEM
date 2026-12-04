@@ -17,7 +17,7 @@ let store: ShardStore
 
 const PIECE = 4
 
-function definitionOf(path: string, bytes: Buffer, dataset = 'enterprise'): ManifestShard {
+function definitionOf(bytes: Buffer, dataset = 'enterprise'): ManifestShard {
   const pieces: string[] = []
   for (let offset = 0; offset < bytes.length; offset += PIECE) pieces.push(sha256Hex(bytes.subarray(offset, offset + PIECE)))
   return {
@@ -46,7 +46,7 @@ async function propertyShard(): Promise<{ path: string, shard: ManifestShard }> 
   await store.ensureParent(path)
   const bytes = Buffer.from('0123456789ab')
   await writeFile(path, bytes)
-  return { path, shard: definitionOf(path, bytes) }
+  return { path, shard: definitionOf(bytes) }
 }
 
 beforeEach(async () => {

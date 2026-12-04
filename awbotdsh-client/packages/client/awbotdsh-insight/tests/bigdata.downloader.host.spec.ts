@@ -135,7 +135,7 @@ describe('downloader branches', () => {
   it('rejects whole-file drift and supersedes older revisions on success', async () => {
     const old = shardOf('d/city/gg/r1', 'oldoldol')
     const next = shardOf('d/city/gg/r2', 'newnewne', 2)
-    store.upsert({ shard: old.shard, status: 'active' })
+    store.upsert({ shard: old.shard, path: store.pathOf(old.shard), status: 'active' })
     const broken = { ...next.shard, shard_id: 'd/city/gg/r3', sqlite_sha256: 'ff'.repeat(32) }
     const dl = downloader({
       piece: async (_d: string, _k: string, _h: string, _r: number, index: number) => ({ body: next.bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),

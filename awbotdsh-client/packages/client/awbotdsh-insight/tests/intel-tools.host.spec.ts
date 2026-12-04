@@ -162,7 +162,7 @@ describe('intel agent tools', () => {
   it('escapes angle brackets and ampersands in feed payloads', async () => {
     const intel = stubIntel()
     const raw = await toolNamed(intel, 'insight_intel_feed').output.render({}, { q: '<&>' })
-    expect(raw[0]?.text).toContain('\\u003c\\u0026\\u003e')
+    expect(raw).toEqual([{ type: 'text', text: '{"q":"\\u003c\\u0026\\u003e"}' }])
   })
 
   it('returns the digest payload unchanged in kind', async () => {

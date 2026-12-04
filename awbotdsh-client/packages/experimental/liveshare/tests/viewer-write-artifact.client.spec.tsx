@@ -6,6 +6,7 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createFixtureFaces } from './viewer-fixture.client.ts'
 import type { FixtureWorld } from './viewer-fixture.client.ts'
 import { installViewerInputFixture, promptEcho } from './viewer-input-fixture.client.ts'
@@ -180,7 +181,9 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull()
     expect(screen.getAllByRole('button', { name: '在新对话中分支' }).length).toBeGreaterThan(0)
     const beforeDeniedSend = owner.prompts.length
-    const scope = inputFixture.context().get('sessions')?.scope('fx-alpha' as import('@deepseek-ai/dsh-session/types').SessionId)
+    // The client aggregate program types Context.sessions as the host SessionStore; read the booted ClientSessions off the untyped reflect store.
+    const sessions = inputFixture.context().reflect.get('sessions') as ISessions | undefined
+    const scope = sessions?.scope('fx-alpha' as import('@deepseek-ai/dsh-session/types').SessionId)
     if (scope === undefined) throw new Error('source scope is missing after downgrade')
     // Negative control: even the live input API cannot submit after Owner downgrade.
     await act(async () => {

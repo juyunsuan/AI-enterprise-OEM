@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -111,7 +111,7 @@ describe('engine remaining branches', () => {
     db.exec('CREATE TABLE data (id INTEGER PRIMARY KEY, name BLOB, big INTEGER, extra TEXT, prov_type TEXT, prov_ts INTEGER)')
     db.prepare('INSERT INTO data VALUES (?, ?, ?, ?, ?, ?)').run(1, new Uint8Array([1, 2]), 9007199254740993n, 'x', 'p', 1)
     db.close()
-    store.upsert({ shard: def, status: 'active' })
+    store.upsert({ shard: def, path, status: 'active' })
     const result = await engine.query({ dataset: 'd', filters: {}, limit: 5, scene: 's' })
     expect(result.data[0]?.name).toBeUndefined()
     const deltaPath = join(home, 'deltas', 'd', 'd1.sqlite')

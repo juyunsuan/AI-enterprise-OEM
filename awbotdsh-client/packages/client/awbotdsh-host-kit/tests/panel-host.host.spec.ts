@@ -44,7 +44,7 @@ function peer (kind = 'owner'): Peer {
 }
 
 function stream (...chunks: Array<string | Buffer>): IncomingMessage {
-  return Object.assign(Readable.from(chunks), { setEncoding () {} }) as IncomingMessage
+  return Object.assign(Readable.from(chunks), { method: 'GET', url: '/', headers: {} }) as IncomingMessage
 }
 
 const CSP = "default-src 'self'; frame-ancestors 'self'"

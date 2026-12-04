@@ -1,5 +1,6 @@
 /** Test-only access to the assembled viewer page's real input facade and quiescent boot disposal. */
 import type { Context } from '@deepseek-ai/cordis'
+import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
@@ -56,7 +57,9 @@ export function installViewerInputFixture(): ViewerInputFixture {
     },
     context,
     async send(sessionId, text, sendLabel) {
-      const scope = context().get('sessions')?.scope(sessionId as SessionId)
+      // The client aggregate program types Context.sessions as the host SessionStore; read the booted ClientSessions off the untyped reflect store.
+      const sessions = context().reflect.get('sessions') as ISessions | undefined
+      const scope = sessions?.scope(sessionId as SessionId)
       if (scope === undefined) throw new Error(`viewer input probe: no retained scope for ${sessionId}`)
       const input = context().get('conversation')?.input.for(scope)
       if (input === undefined) throw new Error('viewer input probe: input facade is unavailable')

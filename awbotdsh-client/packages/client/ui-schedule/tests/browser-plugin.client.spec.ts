@@ -9,7 +9,7 @@ import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-c
 import { apply, inject } from '../src/client/index.ts'
 import { apply as applyNode } from '../src/index.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ISessions, SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {
   ScheduleEditRequest, ScheduleEditResult, ScheduleId, ScheduleInputErrorCode, ScheduleRunRequest, ScheduleRunResult,
@@ -587,9 +587,11 @@ describe('ui-schedule browser half', () => {
       expect(openSession).not.toHaveBeenCalled()
       face.onOpenSession(COLD_SESSION)
       expect(openSession).toHaveBeenCalledWith(COLD_SESSION)
-      const available = ctx.sessions.list.getSnapshot()
+      // The client aggregate program types Context.sessions as the host SessionStore; read the provided fake off the untyped reflect store.
+      const sessionsService = ctx.reflect.get('sessions') as ISessions
+      const available = sessionsService.list.getSnapshot()
       const workspace = ctx.workspaces.list.getSnapshot()
-      const sessionRead = vi.spyOn(ctx.sessions.list, 'getSnapshot')
+      const sessionRead = vi.spyOn(sessionsService.list, 'getSnapshot')
       const workspaceRead = vi.spyOn(ctx.workspaces.list, 'getSnapshot')
       sessionRead.mockReturnValue({ ...available, phase: 'pending' })
       face.onOpenSession(COLD_SESSION)

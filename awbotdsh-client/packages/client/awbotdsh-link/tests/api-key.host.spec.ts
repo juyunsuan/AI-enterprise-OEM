@@ -17,7 +17,7 @@ import {
 const KEY = `sk-${'b'.repeat(48)}`
 
 interface Vault {
-  value?: string
+  value?: string | undefined
   setCalls: string[]
   unsetCalls: number
 }

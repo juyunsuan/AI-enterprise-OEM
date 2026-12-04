@@ -4,6 +4,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionFollowFrame } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { SessionPendingInteractionBase } from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '../src/client/index.ts'
@@ -23,7 +24,8 @@ it('reports a failed completion as an error reminder until it is read', async ({
     stream.push({ type: 'baseline', items: [record(1, 0, true)] })
   })
   const client = await start()
-  const sessions = client.ctx.sessions
+  // The client aggregate program types Context.sessions as the host SessionStore; read the provided ClientSessions off the untyped reflect store.
+  const sessions = client.ctx.reflect.get('sessions') as ISessions
   const status = () => client.ctx.uiSession.sessionStatus.getSnapshot().get(parentId)
   await sessions.refresh()
   await vi.waitFor(() => { expect(status()).toMatchObject({ completionUnread: true, completionFailed: true }) })
@@ -64,7 +66,7 @@ it('preserves unlisted child status through metadata updates and main view ackno
     } satisfies SessionFollowFrame)
   })
   const client = await start()
-  const sessions = client.ctx.sessions
+  const sessions = client.ctx.reflect.get('sessions') as ISessions
   const status = client.ctx.uiSession.sessionStatus
   await sessions.refresh()
   await sessions.refreshProjections(parentId)

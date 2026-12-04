@@ -96,7 +96,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const retainedIds = new Map<string, number>()
   const scope = vi.fn((id: string) => retainedIds.has(id) ? ctx : undefined)
   const sessionOf = vi.fn((owner: Context) => owner === ctx ? session : undefined)
-  const retain = vi.fn((target: string) => {
+  const retain = vi.fn((target: string, _options?: unknown) => {
     const resolved = binding(target)
     retainedIds.set(target, (retainedIds.get(target) ?? 0) + 1)
     let active = true
@@ -677,7 +677,7 @@ describe('ui-workspace apply', () => {
     // Fork goes through the navigation service, which leaves the child unselected.
     const forkSession = vi.spyOn(b.ctx.uiWorkspace, 'forkSession')
     const fork = sessionMenuActions(b.ctx)
-    using source = b.ctx.sessions.retain(sid('session'), { source: 'controllerOperation' })
+    using source = b.retain(sid('session'), { source: 'controllerOperation' })
     await source.ready
     b.retain.mockClear()
     fork.forkSession('session' as never)
@@ -729,7 +729,7 @@ describe('ui-workspace apply', () => {
       declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
       await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
       if (state !== 'absent') {
-        const source = b.ctx.sessions.retain(sid('source'), { source: 'controllerOperation' })
+        const source = b.retain(sid('source'), { source: 'controllerOperation' })
         onTestFinished(() => { source.release() })
         await source.ready
         b.history.set({ openState: state === 'closed' ? 'open' : state, subagent: null })
@@ -816,7 +816,7 @@ describe('ui-workspace apply', () => {
     onTestFinished(() => b.ctx.fiber.dispose())
     declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-    using source = b.ctx.sessions.retain(sid('source'), { source: 'controllerOperation' })
+    using source = b.retain(sid('source'), { source: 'controllerOperation' })
     await source.ready
     b.history.set({ openState: 'open', subagent: {
       address: { parentSessionId: sid('parent'), childSessionId: sid('source'), mode: 'one-shot' },
@@ -842,7 +842,7 @@ describe('ui-workspace apply', () => {
     onTestFinished(() => b.ctx.fiber.dispose())
     declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
     await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-    using source = b.ctx.sessions.retain(sid('source'), { source: 'controllerOperation' })
+    using source = b.retain(sid('source'), { source: 'controllerOperation' })
     await source.ready
     b.retain.mockClear()
     const error = kind === 'ordinary'

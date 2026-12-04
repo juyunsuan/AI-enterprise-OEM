@@ -399,6 +399,6 @@ describe('constants helpers', () => {
   it('resolves templates with encoded keywords', () => {
     expect(resolveUrlTemplate('https://s.example.com/q?kw={keyword}', ' 早C晚A '))
       .toBe('https://s.example.com/q?kw=%E6%97%A9C%E6%99%9AA')
-    expect(resolveUrlTemplate(' https://example.com/fixed ')).toBe('https://example.com/fixed')
+    expect(resolveUrlTemplate(' https://example.com/fixed ', '针织')).toBe('https://example.com/fixed')
   })
 })

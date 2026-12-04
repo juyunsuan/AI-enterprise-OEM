@@ -107,6 +107,7 @@ describe('insight analysis', () => {
       contents: [],
       products,
       reports: [],
+      favorites: [],
     } satisfies InsightDatabase, 'trend', 30, now)
     expect(analysis.colors.map(color => color.hex)).toContain('#aabbcc')
     expect(analyzeColors([product(1, { colors: ['黑色'] })], now, 30)[0]?.hex).toBe('#000000')
@@ -137,6 +138,7 @@ describe('insight analysis', () => {
       contents,
       products,
       reports: [],
+      favorites: [],
     } satisfies InsightDatabase, 'trend', 30, now)
     expect(analysis.quadrant[0]?.concept).toBe(elements[0]?.tag)
     expect(analysis.quadrant[0]?.contentCount).toBe(1)

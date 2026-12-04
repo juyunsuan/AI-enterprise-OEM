@@ -297,13 +297,17 @@ describe('collect text helpers', () => {
   it('normalizes epoch and textual dates without guessing', () => {
     expect(normalizeDate(1_700_000_000)).toBe('2023-11-14T22:13:20.000Z')
     expect(normalizeDate(1_700_000_000_000)).toBe('2023-11-14T22:13:20.000Z')
-    expect(normalizeDate(9_999_999_999_999)).toBe('')
+    // A value above 1e12 is read as epoch millis, so an implausible digit run still lands
+    // on a real date; only values outside the Date range fall back to empty.
+    expect(normalizeDate(9_999_999_999_999)).toBe('2286-11-20T17:46:39.999Z')
+    expect(normalizeDate(8_640_000_000_000_001)).toBe('')
     expect(normalizeDate(Number.NaN)).toBe('')
     expect(normalizeDate({ })).toBe('')
     expect(normalizeDate('   ')).toBe('')
     expect(normalizeDate('1700000000')).toBe('2023-11-14T22:13:20.000Z')
     expect(normalizeDate('1700000000000')).toBe('2023-11-14T22:13:20.000Z')
-    expect(normalizeDate('9999999999999')).toBe('')
+    expect(normalizeDate('9999999999999')).toBe('2286-11-20T17:46:39.999Z')
+    expect(normalizeDate('99999999999999999')).toBe('')
     expect(normalizeDate('2026-12-01 10:00')).toContain('2026-12-01T')
     expect(normalizeDate('2026-12-01T10:00:00Z')).toBe('2026-12-01T10:00:00.000Z')
     expect(normalizeDate('昨天')).toBe('')
@@ -534,7 +538,9 @@ describe('collectFromSearch', () => {
       { query: '早C晚A', purpose: 'hotspot' },
     )
     expect(rows).toHaveLength(4)
-    expect(rows[0]?.keywords).toEqual([])
+    const [head] = rows
+    if (head?.kind !== 'content') throw new Error('content row missing')
+    expect(head.keywords).toEqual([])
   })
 
   it('returns nothing for empty results or non-hotspot purposes', async () => {
@@ -650,7 +656,9 @@ describe('InsightCollector', () => {
     })
     const { collector, store } = makeCollector({ db })
     const result = await collector.collectNow({ scope: 'trend', subscriptionId: 1 })
-    expect(result.runs).toHaveLength(1)
+    // Both attached sources run: the fixture returns the same row for each url, so the
+    // second source contributes a dedupe skip instead of a second insert.
+    expect(result.runs.map(run => run.sourceName)).toEqual(['示例列表页', '另一页'])
     expect(result.inserted).toBe(1)
     expect(store.snapshot().subscriptions[0]?.lastRunAt).toBeTruthy()
     await expect(collector.collectNow({ scope: 'trend', subscriptionId: 99 })).rejects.toThrow('订阅 #99 不存在')
@@ -680,7 +688,9 @@ describe('InsightCollector', () => {
       db,
       fetch: async () => { fetched += 1; return htmlBody('<p>不应被抓取</p>') },
     })
-    const result = await collector.collectNow({ scope: 'trend' })
+    // An explicit sourceId reaches the paused branch; an unscoped run drops inactive
+    // sources before collecting and throws the empty-source error instead.
+    const result = await collector.collectNow({ scope: 'trend', sourceId: 1 })
     expect(fetched).toBe(0)
     expect(result.runs[0]).toMatchObject({ status: 'SKIPPED', error: '源头已暂停，未执行采集' })
     expect(result.failed).toBe(0)
@@ -884,7 +894,12 @@ describe('InsightCollector', () => {
   })
 
   it('imports a single url and reports every outcome', async () => {
-    const { collector, store } = makeCollector({ db: emptyDb() })
+    // The empty url is served a body too short to extract, so that call reaches the
+    // FAILED arm instead of re-answering with the shared fixture page.
+    const { collector, store } = makeCollector({
+      db: emptyDb(),
+      fetch: async request => htmlBody(request.url.endsWith('/empty') ? '<p>短</p>' : pageHtml),
+    })
     const first = await collector.importUrl({ scope: 'trend', url: 'https://example.com/page' })
     expect(first).toMatchObject({ sourceName: '手动导入', status: 'SUCCESS', inserted: 1, error: '' })
     expect(store.snapshot().products[0]).toMatchObject({ url: 'https://shop.example/item/1', sourceId: 0 })
@@ -1105,7 +1120,9 @@ describe('InsightCollector', () => {
     const store = new InsightStore(file)
     await store.init()
     const { collector } = makeCollector({ store })
-    const result = await collector.importText({ scope: 'trend', text: '[{"title":"遗留行","url":"https://shop.example/legacy"}]' })
+    // Attribution through sourceId is the only surface that renders a stored source's
+    // name; an unattributed import is labelled 手动导入 regardless of the source table.
+    const result = await collector.importText({ scope: 'trend', sourceId: 1, text: '[{"title":"遗留行","url":"https://shop.example/legacy"}]' })
     expect(result.sourceName).toBe('源头 #1')
     expect(result.inserted).toBe(1)
     collector.dispose()
