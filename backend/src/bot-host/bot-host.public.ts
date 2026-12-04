@@ -364,6 +364,15 @@ export function registerBotHostPublic(
     handle(c, (host, body) => hosts.progress(host, body)),
   );
 
+  /**
+   * 账号「模型设置」的可用渠道（含解密后的 Key 与模型清单）：
+   * AWBotDSH 连接后据此注册本机 DSH 模型供应商，营销插件 GEO 只从这份配置里选模型。
+   */
+  app.get(basePath + '/model-config', (c) => {
+    c.header('cache-control', 'no-store');
+    return handle(c, (host) => hosts.modelChannels(host));
+  });
+
   // 终结回执：按 commandCode 幂等。
   app.post(basePath + '/result', (c) =>
     handle(c, (host, body) => hosts.result(host, body)),

@@ -1,10 +1,10 @@
 export const INSIGHT_SKILL_NAME = 'awbotdsh-insight'
-export const INSIGHT_SKILL_DESCRIPTION = '独立的本机智慧分析工作流：配置采集源、抓取或导入公开数据、计算热点分层与趋势指标、生成快报'
-export const INSIGHT_SKILL_WHEN_TO_USE = '用户要分析内容热点、流行趋势、元素/色彩/价格带，或要求把公开页面数据整理成研判报告时使用。'
+export const INSIGHT_SKILL_DESCRIPTION = '独立的本机智慧分析工作流：配置采集源、抓取或导入公开数据、计算热点分层与趋势指标、生成快报；可选接入共享大数据分片、平台官方数据通道与电商情报'
+export const INSIGHT_SKILL_WHEN_TO_USE = '用户要分析内容热点、流行趋势、元素/色彩/价格带，或要求把公开页面数据整理成研判报告时使用；需要跨成员共享的企业/行业数据查询、平台营销数据（线索、SEO、BI、GEO），或从已采集内容做电商精选/日报/达人库时也使用。'
 
 export const INSIGHT_SKILL_CONTENT = `# 智慧分析（本机独立运行）
 
-所有数据保存在本机 DSH 数据目录，不连接企业平台。网页采集只使用宿主已配置的网页搜索/抓取能力与文本模型；不绕过登录、不采集私密内容、不编造缺失数字。
+运行口径是「本机为主 + 共享网络 + 官方兜底」：基础采集与分析都在本机 DSH 数据目录完成；共享大数据需要成员先履行分片存储与运营义务；需要新鲜度或敏感补全时走官方通道。网页采集只使用宿主已配置的网页搜索/抓取能力与文本模型；不绕过登录、不采集私密内容、不编造缺失数字。
 
 ## 工具分工
 
@@ -37,6 +37,27 @@ export const INSIGHT_SKILL_CONTENT = `# 智慧分析（本机独立运行）
 4. 采集：\`insight_collect(scope="trend")\`；或导入商品行：title,url,platform,shop,price,sales,reviews,elementTags,colors,listedAt。
 5. \`insight_trend_metrics\` 看元素/色彩/价格带/四象限。
 6. \`insight_generate_report(scope="trend")\`。
+
+## 共享大数据（P2P 分片）
+
+- 前提是权利与义务对等：用户自己完成分片的存储与运营（持有分片并通过完整性复核、做种监听在线、心跳新鲜）后，\`bigdata_*\` 工具才可用；否则返回 \`P2P_NO_LICENSE\` 类错误并给出可行动指引，**不降级**为本机编造结果。
+- 先 \`bigdata_datasets\` 看数据集、字段白名单与本机覆盖；再 \`bigdata_query({dataset, filters, limit, scene})\`。筛选键必须在数据集 \`filter_fields\` 内；行数据带 \`id/prov_type/prov_ts\`，不得改写 \`id\`。
+- \`bigdata_shard_status\` 排查持有/声明/下载队列/完整性；\`bigdata_network_stats\` 只看聚合规模。
+- 贡献数据用 \`bigdata_report\`：必须给 \`provenance\`（source_type、一句话 collection_method、source_urls、legal_confirm=true）；先入本机收件箱，回流开关默认关。
+- 不得实现或建议“暂停做种/仅空闲做种”；需要降负担时只下调 QPS、带宽或磁盘配额。
+
+## 平台官方数据（营销工具）
+
+- 这些工具走官方通道，需要本机配置 AIPDD API Key（与供需插件共用）：\`insight_acquisition_leads\`、\`insight_acquisition_dashboard\`、\`insight_seo_keywords\`、\`insight_seo_clusters\`、\`insight_seo_rank_history\`、\`insight_seo_competitors\`、\`insight_bi_datasets\`、\`insight_bi_ask\`、\`insight_content_library\`、\`insight_distribution_contents\`、\`insight_mkt_context\`、\`insight_geo_report\`。
+- 它们延迟加载：需要时再调用；缺 Key 返回 \`AIPDD_KEY_REQUIRED\`，权限不足返回平台错误码。平台数据不得伪造，缺失就如实说明。
+
+## 电商情报与共享数据层
+
+- 数据源是并列的：本机采集、手动导入/抓取、P2P 共享层都可以往同一份本机库写数据；分析只读本机库。共享层是可选来源，停用或不可达不影响其它功能。
+- 先采集/导入：在「热点分析 → 采集数据源」配置公开页面并采集，或手动导入/抓取公开链接；没有数据时不要编造榜单。
+- 共享是可选增强：\`bigdata_*\` 负责入网、贡献与查询。贡献走 \`bigdata_report\`（必须带 provenance）；查询前需完成分片存储与做种义务，未完成时如实说明并给可行动指引。
+- 分析工具：\`insight_intel_feed\`（精选/热点排序）、\`insight_intel_digest\`（日报）、\`insight_intel_creators\`（达人库）。热度 = 10×log10(1+赞+3×评+5×转) × 时间衰减。
+- 互动量不等于销量；没有粉丝数等字段时不补造，只用已有内容统计。
 
 ## 红线
 

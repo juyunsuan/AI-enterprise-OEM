@@ -33,14 +33,8 @@ export interface DemandRecord {
   updatedAt: string
 }
 
-export interface StoreMeta {
-  maskedKey?: string
-  verifiedAt?: string
-}
-
 export interface StoreData {
   version: 1
-  meta: StoreMeta
   demands: DemandRecord[]
   idempotency: Record<string, string>
 }
@@ -138,7 +132,7 @@ export interface SupplierCandidate {
 export interface PluginStatus {
   configured: boolean
   maskedKey: string
-  verifiedAt: string
+  source: string
   baseUrl: string
   keySharedWith: 'AIPDD API Key'
 }

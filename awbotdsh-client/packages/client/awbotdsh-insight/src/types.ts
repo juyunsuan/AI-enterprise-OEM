@@ -132,6 +132,13 @@ export interface InsightReport {
   createdAt: string
 }
 
+/** 电商情报的本地收藏；内容 id 为内容行 id，达人 id 为 `平台:作者`。 */
+export interface InsightFavorite {
+  kind: 'content' | 'creator'
+  id: string
+  createdAt: string
+}
+
 export interface InsightCounters {
   sources: number
   subscriptions: number
@@ -152,6 +159,7 @@ export interface InsightDatabase {
   contents: InsightContent[]
   products: InsightProduct[]
   reports: InsightReport[]
+  favorites: InsightFavorite[]
 }
 
 export interface InsightHotspotMember {

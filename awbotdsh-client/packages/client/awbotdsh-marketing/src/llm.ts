@@ -20,6 +20,13 @@ export interface ProviderOption {
   id: string
   name: string
   models: ModelOption[]
+  /** platform＝AWBotDSH 连接平台后同步的「模型设置」渠道；local＝本机自己加的非平台供应商。 */
+  source: 'platform' | 'local'
+}
+
+/** 平台同步的供应商 id：awbotdsh-platform（授权默认模型）与 awbotdsh-platform-<渠道>。 */
+export function isPlatformProviderId(id: string): boolean {
+  return id === 'awbotdsh-platform' || id.startsWith('awbotdsh-platform-')
 }
 
 export interface ModelCatalog {
@@ -61,7 +68,7 @@ export function createLlmRunner(ctx: Context, readSettings: () => MarketingSetti
         ? settings.parserSelection
         : defaultSelection()
     if (!picked) {
-      throw new Error('尚未配置文本模型：请到 DSH「设置 → 模型」选择默认模型，或在「营销工具 → GEO → 模型绑定」里绑定平台模型')
+      throw new Error('尚未配置文本模型：请先在平台「模型服务 → 模型设置」配置渠道，连接 AWBotDSH 后到「营销工具 → GEO → 模型绑定」同步平台模型并绑定')
     }
     return picked
   }
@@ -76,7 +83,12 @@ export function createLlmRunner(ctx: Context, readSettings: () => MarketingSetti
       } catch {
         models = []
       }
-      providers.push({ id: provider.id, name: provider.name || provider.id, models })
+      providers.push({
+        id: provider.id,
+        name: provider.name || provider.id,
+        models,
+        source: isPlatformProviderId(provider.id) ? 'platform' : 'local',
+      })
     }
     return { providers, defaultSelection: defaultSelection() }
   }

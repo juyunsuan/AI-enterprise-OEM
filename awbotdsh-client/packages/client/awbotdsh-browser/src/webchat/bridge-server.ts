@@ -4,7 +4,7 @@
  * 内置浏览器不走这里（直接 CDP），本文件只服务「本机 Chrome 里装同一份扩展」的情况。
  */
 
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
@@ -54,9 +54,6 @@ function writeJson(res: http.ServerResponse, status: number, body: unknown): voi
   const text = JSON.stringify(body == null ? {} : body)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
-    'access-control-allow-origin': '*',
-    'access-control-allow-headers': 'x-bridge-token, content-type',
-    'access-control-allow-methods': 'GET, POST, OPTIONS',
   })
   res.end(text)
 }
@@ -97,7 +94,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     token = randomBytes(18).toString('hex')
     try {
       mkdirSync(dirname(stateFile), { recursive: true })
-      writeFileSync(stateFile, JSON.stringify({ token, port }, null, 2))
+      writeFileSync(stateFile, JSON.stringify({ token, port }, null, 2), { mode: 0o600 })
     } catch (error) {
       options.logger?.('webchat bridge: 令牌落盘失败 ' + (error as Error).message)
     }
@@ -126,10 +123,23 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
   >()
 
-  function authorized(req: http.IncomingMessage, url: URL): boolean {
+  function authorized(req: http.IncomingMessage): boolean {
     const header = String(req.headers['x-bridge-token'] || '').trim()
-    const query = String(url.searchParams.get('token') || '').trim()
-    return Boolean(token) && (header === token || query === token)
+    if (!token || !header) return false
+    const provided = createHash('sha256').update(header).digest()
+    const expected = createHash('sha256').update(token).digest()
+    return timingSafeEqual(provided, expected)
+  }
+
+  /** 只给白名单扩展来源发放 CORS，其它页面即便探到端口也读不到响应体。 */
+  function corsFor(req: http.IncomingMessage, res: http.ServerResponse): void {
+    const origin = String(req.headers.origin || '')
+    res.setHeader('vary', 'origin')
+    if (!origin.startsWith('chrome-extension://')) return
+    if (!allowedIds.has(origin.slice('chrome-extension://'.length))) return
+    res.setHeader('access-control-allow-origin', origin)
+    res.setHeader('access-control-allow-headers', 'x-bridge-token, content-type')
+    res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS')
   }
 
   function status() {
@@ -145,6 +155,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
 
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
+    corsFor(req, res)
     if (req.method === 'OPTIONS') return writeJson(res, 204, {})
 
     if (req.method === 'GET' && url.pathname === '/bootstrap') {
@@ -154,7 +165,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
       return writeJson(res, 200, { ok: true, bridgeUrl: 'http://127.0.0.1:' + port, token })
     }
 
-    if (!authorized(req, url)) return writeJson(res, 401, { ok: false, error: '桥接令牌无效' })
+    if (!authorized(req)) return writeJson(res, 401, { ok: false, error: '桥接令牌无效' })
 
     if (req.method === 'GET' && url.pathname === '/pair') {
       return writeJson(res, 200, { ok: true, bridgeUrl: 'http://127.0.0.1:' + port, token })
@@ -234,7 +245,8 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
         })
         instance.listen(candidate, '127.0.0.1', () => {
           server = instance
-          port = candidate
+          const bound = instance.address()
+          port = typeof bound === 'object' && bound ? bound.port : candidate
           resolve({ ok: true, port })
         })
       })

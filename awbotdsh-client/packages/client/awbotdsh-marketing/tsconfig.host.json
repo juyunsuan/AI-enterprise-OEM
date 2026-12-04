@@ -12,6 +12,7 @@
     { "path": "../../core/agent-default-model" },
     { "path": "../../core/tools" },
     { "path": "../../host/webserver" },
+    { "path": "../awbotdsh-host-kit" },
     { "path": "../../llm/llm" },
     { "path": "../../skill/skill" },
     { "path": "../../web/web" }

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applySchema, restoreClientFromEnv } from './lib/schema-deploy.mjs';
 
 const backend = join(dirname(fileURLToPath(import.meta.url)), '../backend');
 const database = `aipdd_enterprise_identity_test_${process.pid}_${Date.now()}`;
@@ -28,7 +29,7 @@ let created = false;
 try {
   run('createdb', ['-h', '127.0.0.1', '-p', '5432', database]);
   created = true;
-  run('pnpm', ['exec', 'prisma', 'db', 'push', '--skip-generate']);
+  applySchema({ backendDir: backend, env, generate: true, log: line => console.log(line) });
   run('pnpm', ['exec', 'jest', '--config', './test/jest-unit.json', '--runInBand', '--runTestsByPath', 'src/identity/identity-snapshot.database.spec.ts']);
 } catch (error) {
   console.error(error.message);
@@ -43,4 +44,5 @@ try {
       process.exitCode = 1;
     }
   }
+  restoreClientFromEnv({ backendDir: backend, log: line => console.log(line) });
 }

@@ -11,6 +11,7 @@ import os from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { restoreClientFromEnv } from './lib/schema-deploy.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'backend/package.json'));
@@ -321,16 +322,18 @@ try {
     console.log('复用已完成压测的冻结构建');
   } else {
     console.log('冻结源码并编译两个版本（不修改正在运行的开发构建）');
+    // 压测库是 PostgreSQL：先派生 PG schema 并生成 PG 客户端，供两个构建快照复用。
+    command(process.execPath, [join(root, 'scripts/gen-prisma-schema.mjs')], { cwd: root });
+    command(process.execPath, [join(root, 'backend/node_modules/prisma/build/index.js'), 'generate', '--schema', join(root, 'backend/prisma/schema.postgres.prisma')], { cwd: join(root, 'backend') });
     report.builds.push(snapshot('nest', baseline), snapshot('hono', join(root, 'backend')));
   }
   report.gitHead = command('git', ['-C', root, 'rev-parse', 'HEAD']).trim();
   report.postgresVersion = command('psql', ['-h', '127.0.0.1', '-U', os.userInfo().username, '-d', 'postgres', '-Atc', 'SHOW server_version']).trim();
   mkdirSync(join(runtime, 'schema'));
-  cpSync(join(root, 'backend/prisma/schema.prisma'), join(runtime, 'schema/schema.prisma'));
-  cpSync(join(root, 'backend/prisma/migrations'), join(runtime, 'schema/migrations'), { recursive: true });
+  cpSync(join(root, 'backend/prisma/schema.postgres.prisma'), join(runtime, 'schema/schema.prisma'));
   command('createdb', ['-h', '127.0.0.1', '-U', os.userInfo().username, database]);
   created = true;
-  command(process.execPath, [join(root, 'backend/node_modules/prisma/build/index.js'), 'migrate', 'deploy', '--schema', join(runtime, 'schema/schema.prisma')]);
+  command(process.execPath, [join(root, 'backend/node_modules/prisma/build/index.js'), 'db', 'push', '--schema', join(runtime, 'schema/schema.prisma'), '--skip-generate']);
   isolatedClient(join(root, 'backend/generated/prisma'), join(runtime, 'setup-client'));
   const { PrismaClient } = require(join(runtime, 'setup-client'));
   prisma = new PrismaClient({ datasources: { db: { url: db.toString() } } });
@@ -442,5 +445,7 @@ try {
   report.mockCalls = mockCalls;
   report.finishedAt = new Date().toISOString();
   save();
+  // 压测用的是 PG 客户端，结束后按本机配置恢复，避免影响后续 MySQL 开发。
+  restoreClientFromEnv({ backendDir: join(root, 'backend'), log: line => console.log(line) });
   console.log(`测试${report.completed ? '完成' : '未完成'}；清理结果 ${JSON.stringify(cleanup)}；原始报告：${join(runtime, 'report.json')}`);
 }

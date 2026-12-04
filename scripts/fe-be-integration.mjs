@@ -4,7 +4,7 @@
  * 三条前提，第 0 节逐条实测（不满足就失败退出，别拿一半真话当结论）：
  * 1. 后端实例必须使用专用本机隔离库，并关闭 AIworkin 通道。本套件会真实写业务表；
  *    regression-instance.mjs 不创建隔离库，必须显式配置进程环境 DATABASE_URL，不能继承
- *    backend/.env 的远端 ae_test.public。通道开着时发布还可能写入真实平台。
+ *    backend/.env 的业务库（MySQL / PostgreSQL 均可）。通道开着时发布还可能写入真实平台。
  * 2. 前端服务的 BACKEND_URL 要与 BASE_URL 指同一个实例，否则「页面/BFF 请求」验的
  *    是一个实例、「直连接口」验的是另一个，两边结论不能互推。跑法：
  *      终端 A：node scripts/regression-instance.mjs                     # 前台，打印 BASE_URL

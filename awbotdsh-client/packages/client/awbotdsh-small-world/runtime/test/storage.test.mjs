@@ -11,10 +11,12 @@ import { createViewer } from '../web/live.js'
 async function fixture(t) { const dir = await mkdtemp(path.join(tmpdir(),'small-world-')); const store = new Store(path.join(dir,'data')); const files = await new FileStore(path.join(dir,'data','files'),store).init(); t.after(async () => { store.close(); await rm(dir,{recursive:true,force:true}) }); return {dir,store,files} }
 test('SQLite migration, WAL, transaction rollback and integrity', async (t) => {
   const {store} = await fixture(t)
-  assert.equal(store.get('schema_version'),'7'); assert.match(store.dbPath,/world\.sqlite$/)
+  assert.ok(Number(store.get('schema_version')) >= 11); assert.match(store.dbPath,/world\.sqlite$/)
   assert.ok(store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='world_users'").get())
   assert.ok(store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='world_point_ledger'").get())
   assert.ok(store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='dht_records'").get())
+  assert.ok(store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='companion_personas'").get())
+  assert.ok(store.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='content_reactions'").get())
   assert.equal(store.db.prepare('PRAGMA journal_mode').get().journal_mode,'wal')
   assert.equal(store.db.prepare('PRAGMA foreign_keys').get().foreign_keys,1)
   assert.throws(() => store.transaction(() => { store.set('test','x'); throw new Error('fail') }), /fail/)

@@ -12,6 +12,7 @@
       <div class="ad-nav-group">总览</div>
       <button class="ad-nav-item active" type="button" data-panel="overview">管理总览</button>
       <button class="ad-nav-item" type="button" data-panel="world">世界设置</button>
+      <button class="ad-nav-item" type="button" data-panel="sns">世界形态</button>
       <div class="ad-nav-group">社区</div>
       <button class="ad-nav-item" type="button" data-panel="content">内容管理</button>
       <button class="ad-nav-item" type="button" data-panel="members">成员与邀请</button>
@@ -27,6 +28,8 @@
       <button class="ad-nav-item" type="button" data-panel="dht">三千世界 / DHT</button>
       <button class="ad-nav-item" type="button" data-panel="aiworkin">AIworkin 连接</button>
       <button class="ad-nav-item" type="button" data-panel="live">直播网络</button>
+      <div class="ad-nav-group">灵宠</div>
+      <button class="ad-nav-item" type="button" data-panel="pet">灵宠</button>
       <div class="ad-nav-group">系统</div>
       <button class="ad-nav-item" type="button" data-panel="data">数据与责任</button>
       <button class="ad-nav-item" type="button" data-panel="result">操作结果</button>
@@ -69,6 +72,29 @@
           <label><input type="checkbox" name="liveArchiveOnEnd"> 直播结束归档聊天室</label>
           <button type="submit">保存设置</button></form></div>
         <div class="ad-card"><h2>访问密码</h2><p class="muted">未解锁不能浏览内容或注册；密码只存本地哈希。</p><form id="password-form"><label>新密码 <input name="password" type="password" minlength="8"></label><label>范围 <select name="scope"><option>VISITORS_ONLY</option><option>EVERYONE</option></select></label><label>提示 <input name="hint"></label><button type="submit">设置密码</button></form><button id="disable-password" class="secondary" type="button">关闭密码</button></div>
+      </section>
+
+      <section class="ad-panel" data-panel="sns">
+        <div class="ad-panel-head"><div><h2>世界形态</h2><p>个人空间或社区；预设只改默认呈现，不锁能力。</p></div></div>
+        <div class="ad-card"><h2>形态与版式</h2><form id="sns-preset-form">
+          <label>预设 <select name="preset"><option>SOLO</option><option>SNS</option><option>SHOP</option><option>STAGE</option></select></label>
+          <label>版式 <select name="template"><option>social</option><option>journal</option><option>portfolio</option><option>gallery</option><option>stage</option><option>card</option></select></label>
+          <label>密度 <select name="density"><option>comfortable</option><option>compact</option></select></label>
+          <label>宽度 <select name="width"><option>narrow</option><option>wide</option></select></label>
+          <label>排序 <select name="feedSort"><option>time</option><option>hot</option></select></label>
+          <label>第 7 类回应 <input name="reactionCustom" maxlength="12"></label>
+          <label><input type="checkbox" name="storiesEnabled"> 开启故事</label>
+          <div class="row"><label><input type="checkbox" name="theme_forest" checked> 松林</label><label><input type="checkbox" name="theme_ocean" checked> 海蓝</label><label><input type="checkbox" name="theme_sunset" checked> 暖橙</label><label><input type="checkbox" name="theme_midnight" checked> 暗夜</label></div>
+          <button type="submit">保存形态</button></form></div>
+        <div class="ad-card"><h2>可发现性</h2><form id="sns-discover-form">
+          <label><input type="checkbox" name="searchable"> 被三千世界搜索</label>
+          <label><input type="checkbox" name="dht"> 参与 DHT 索引</label>
+          <label><input type="checkbox" name="index"> 站内搜索索引</label>
+          <label><input type="checkbox" name="platformCard"> 允许平台收录世界名片</label>
+          <label><input type="checkbox" name="anonymous"> 允许未登录访客浏览公开内容</label>
+          <button type="submit">保存可发现性</button></form><p id="sns-shard" class="muted"></p><button id="sns-shard-build" class="secondary" type="button">重建索引分片清单</button></div>
+        <div class="ad-card"><h2>媒体归档</h2><p class="muted">把旧文件移到本地归档目录，元数据与播放保持不变。</p><p id="sns-archive" class="muted"></p><div class="row"><button id="sns-archive-run" type="button">归档旧文件</button><button id="sns-archive-restore" class="secondary" type="button">全部取出</button></div></div>
+        <div class="ad-card"><h2>举报</h2><div id="sns-reports" class="ad-list"></div></div>
       </section>
 
       <section class="ad-panel" data-panel="content">
@@ -119,7 +145,7 @@
 
       <section class="ad-panel" data-panel="search">
         <div class="ad-panel-head"><div><h2>Bot 搜索</h2><p>只有公开、未启用密码且主人开启的公开内容进入索引。</p></div></div>
-        <div class="ad-card"><form id="search-form"><label><input type="checkbox" name="enabled"> 开启 Bot 搜索</label><label>模式 <select name="level"><option>META</option><option>FULLTEXT</option></select></label><label><input type="checkbox" name="includeBlog"> 博客</label><label><input type="checkbox" name="includeAlbum"> 相册</label><label><input type="checkbox" name="includeMystery"> 秘境</label><button type="submit">保存</button></form><div class="ad-actions"><button id="search-rebuild" class="secondary" type="button">重建索引</button></div><pre id="search-result" class="muted"></pre></div>
+        <div class="ad-card"><form id="search-form"><label><input type="checkbox" name="enabled"> 开启 Bot 搜索</label><label>模式 <select name="level"><option>META</option><option>FULLTEXT</option></select></label><label><input type="checkbox" name="includeBlog"> 博客</label><label><input type="checkbox" name="includeAlbum"> 相册</label><label><input type="checkbox" name="includeMystery"> 秘境</label><label><input type="checkbox" name="includeAssets"> 云盘资产</label><button type="submit">保存</button></form><div class="ad-actions"><button id="search-rebuild" class="secondary" type="button">重建索引</button></div><pre id="search-result" class="muted"></pre></div>
       </section>
 
       <section class="ad-panel" data-panel="sensitive">
@@ -141,6 +167,37 @@
       <section class="ad-panel" data-panel="live">
         <div class="ad-panel-head"><div><h2>直播网络</h2><p>STUN/TURN 配置写入 keys 目录 0600 文件。</p></div></div>
         <div class="ad-card"><form id="live-form"><label>ICE Servers JSON <textarea name="ice" rows="5" placeholder='[{"urls":"stun:stun.example.com:3478"}]'></textarea></label><button type="submit">保存</button></form><pre id="live-result" class="muted"></pre></div>
+      </section>
+
+      <section class="ad-panel" data-panel="pet">
+        <div class="ad-panel-head"><div><h2>灵宠</h2><p>天生满配：能力来自这台机器，权限来自每次确认。没有等级与成长。</p></div></div>
+        <div class="ad-card"><h2>运行摘要</h2><pre id="pet-summary" class="muted"></pre></div>
+        <div class="ad-card"><h2>开关与配额</h2><form id="pet-settings-form">
+          <label><input type="checkbox" name="enabled"> 开启灵宠</label>
+          <label><input type="checkbox" name="killSwitch"> 收爪（中止全部需确认动作）</label>
+          <label><input type="checkbox" name="memberAccess"> 允许成员使用</label>
+          <label><input type="checkbox" name="autoOutbound"> 无人值守也允许对外（不建议）</label>
+          <label><input type="checkbox" name="visitEnabled"> 开启出访</label>
+          <label>每日出访次数 <input name="visitDailyQuota" type="number" min="0" max="200"></label>
+          <label>成员风险上限 <select name="memberRiskCap"><option>R0</option><option>R1</option><option>R2</option><option>R3</option></select></label>
+          <label>并发回合 <input name="maxConcurrent" type="number" min="1" max="10"></label>
+          <label>单回合步数 <input name="defaultSteps" type="number" min="1" max="40"></label>
+          <label>待审分钟 <input name="askTtlMinutes" type="number" min="1" max="60"></label>
+          <label>每日口粮 token（0 不限） <input name="dailyTokenBudget" type="number" min="0"></label>
+          <label>每千 token 积分 <input name="pointsPer1k" type="number" min="0"></label>
+          <button type="submit">保存</button></form></div>
+        <div class="ad-card"><h2>新增灵宠</h2><form id="pet-persona-form">
+          <label>名字 <input name="name" maxlength="32" required></label>
+          <label>职阶 <select name="role"><option>COMPANION</option><option>STEWARD</option><option>WATCHER</option><option>ENVOY</option><option>ARTISAN</option></select></label>
+          <label>性格 <select name="replyStyle"><option>WARM</option><option>COACH</option><option>TECH</option><option>PLAYFUL</option></select></label>
+          <label>语言 <select name="language"><option value="">跟随世界</option><option value="zh-CN">简体中文</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="ja">日本語</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select></label>
+          <button type="submit">创建（职阶只决定性格与话术）</button></form>
+          <div id="pet-personas" class="ad-list"></div></div>
+        <div class="ad-card"><h2>确认策略</h2><p class="muted">R3 永远逐次确认，不可永久放行。</p><div id="pet-policy"></div><div id="pet-grants" class="ad-list"></div></div>
+        <div class="ad-card"><h2>待审</h2><div id="pet-approvals-admin" class="ad-list"></div></div>
+        <div class="ad-card"><h2>出访</h2><div id="pet-visit" class="ad-list"></div></div>
+        <div class="ad-card"><h2>天影任务</h2><p class="muted">出境只记哈希与预览，不存正文。</p><div id="pet-dispatch" class="ad-list"></div><button id="pet-poll" class="secondary" type="button">立即轮询</button><button id="pet-sky-probe" class="secondary" type="button">测试天影连通</button></div>
+        <div class="ad-card"><h2>记忆</h2><form id="pet-memory-form"><label>内容 <input name="body" maxlength="4000" required></label><label>类型 <select name="kind"><option>FACT</option><option>PREFERENCE</option><option>PUBLIC_CARD</option></select></label><label><input type="checkbox" name="publicVisible"> 允许出境（仅名片）</label><button type="submit">记下</button></form><div id="pet-memory" class="ad-list"></div></div>
       </section>
 
       <section class="ad-panel" data-panel="data">

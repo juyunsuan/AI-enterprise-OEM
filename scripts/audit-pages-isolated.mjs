@@ -3,7 +3,10 @@ import { spawnSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { applySchema, restoreClientFromEnv } from './lib/schema-deploy.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
+const backend = resolve(root, 'backend');
 const database = `enterprise_page_audit_${Date.now()}_${process.pid}`;
 const url = new URL(`postgresql://127.0.0.1:5432/${database}?schema=public`);
 url.username = process.env.PGUSER || userInfo().username;
@@ -27,7 +30,7 @@ function run(program, args) {
 let created = false;
 try {
   run('createdb', ['-h', '127.0.0.1', database]); created = true;
-  run('pnpm', ['--filter', 'aiworkin-enterprise-api', 'exec', 'prisma', 'migrate', 'deploy']);
+  applySchema({ backendDir: backend, env, generate: true, log: line => console.log(line) });
   run('pnpm', ['--filter', 'aiworkin-enterprise-api', 'exec', 'tsx', 'prisma/seed.ts']);
   process.stdout.write(run('pnpm', ['--filter', 'aiworkin-enterprise-api', 'exec', 'tsx', 'test/page-role-audit.ts']));
   if (process.argv.includes('--browser')) {
@@ -36,4 +39,4 @@ try {
     if (child.status && child.status !== 130) throw new Error('浏览器隔离服务退出异常');
   }
 } catch (error) { console.error(error.message); process.exitCode = 1; }
-finally { if (created) { run('dropdb', ['-h', '127.0.0.1', database]); console.log('页面审计隔离库已清理'); } }
+finally { if (created) { run('dropdb', ['-h', '127.0.0.1', database]); console.log('页面审计隔离库已清理'); } restoreClientFromEnv({ backendDir: backend, log: line => console.log(line) }); }

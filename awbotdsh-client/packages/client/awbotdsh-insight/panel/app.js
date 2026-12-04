@@ -7,8 +7,10 @@
 
   var S = {
     locale: 'zh',
+    view: IS_SETTINGS ? 'tool' : 'home',
+    tool: IS_SETTINGS ? 'settings' : '',
     scope: 'hotspot',
-    tab: { hotspot: 'board', trend: 'board' },
+    tab: { hotspot: 'board', trend: 'board', bigdata: 'overview', intel: 'feed' },
     days: { hotspot: 7, trend: 30 },
     state: null,
     loading: true,
@@ -17,7 +19,27 @@
     items: null,
     itemQuery: '',
     itemSource: '',
-    settingsDraft: null
+    settingsDraft: null,
+    bdDatasets: null,
+    corpusStatus: null,
+    intelStatus: null,
+    intel: {
+      feed: null,
+      digest: null,
+      creators: null,
+      favorites: [],
+      loading: false,
+      error: '',
+      q: '',
+      tag: '',
+      sort: 'smart',
+      platform: '',
+      days: '',
+      minLikes: '',
+      favoritesOnly: false,
+      creatorPage: 1,
+      creatorSort: 'quality'
+    }
   }
 
   var TABS = {
@@ -41,6 +63,17 @@
       ['runs', 'tab.runs'],
       ['items', 'tab.items'],
       ['report', 'tab.report']
+    ],
+    bigdata: [
+      ['overview', 'tab.bdOverview'],
+      ['datasets', 'tab.bdDatasets'],
+      ['shards', 'tab.bdShards'],
+      ['network', 'tab.bdNetwork']
+    ],
+    intel: [
+      ['feed', 'tab.intelFeed'],
+      ['digest', 'tab.intelDigest'],
+      ['creators', 'tab.intelCreators']
     ]
   }
 
@@ -97,13 +130,20 @@
 
   function badge (text, tone) { return h('span', { class: 'badge ' + (tone || 'gray') }, text) }
 
+  function apiError (data, status) {
+    var error = new Error((data && data.error) || ('HTTP ' + status))
+    if (data && data.code) error.code = data.code
+    if (data && data.guidance) error.guidance = data.guidance
+    return error
+  }
+
   function api (action, body) {
     var options = body === undefined
       ? {}
       : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
     return fetch('/api/insight/' + action, options).then(function (response) {
       return response.json().catch(function () { return null }).then(function (data) {
-        if (!response.ok) throw new Error((data && data.error) || ('HTTP ' + response.status))
+        if (!response.ok) throw apiError(data, response.status)
         return data
       })
     })
@@ -118,7 +158,7 @@
     var query = search.toString()
     return fetch('/api/insight/' + action + (query ? '?' + query : '')).then(function (response) {
       return response.json().catch(function () { return null }).then(function (data) {
-        if (!response.ok) throw new Error((data && data.error) || ('HTTP ' + response.status))
+        if (!response.ok) throw apiError(data, response.status)
         return data
       })
     })
@@ -249,30 +289,598 @@
   }
 
   function header () {
-    var nav = []
-    if (!IS_SETTINGS) {
-      nav.push(h('button', { class: 'nav-btn ' + (S.scope === 'hotspot' ? 'active' : ''), onclick: function () { switchScope('hotspot') } }, t('nav.hotspot')))
-      nav.push(h('button', { class: 'nav-btn ' + (S.scope === 'trend' ? 'active' : ''), onclick: function () { switchScope('trend') } }, t('nav.trend')))
-      nav.push(h('button', { class: 'nav-btn', onclick: function () { window.location.assign('/insight/settings') } }, t('nav.settings')))
-      nav.push(h('button', { class: 'btn small', disabled: S.busy, onclick: function () { loadState(false) } }, t('common.refresh')))
-    } else {
-      nav.push(h('button', { class: 'nav-btn', onclick: function () { window.location.assign('/insight') } }, t('nav.hotspot')))
-    }
     return h('div', { class: 'topbar' },
       h('div', { class: 'brand' },
         h('div', { class: 'logo', 'aria-hidden': 'true' }, 'AI'),
         h('div', null,
           h('h1', null, t('title')),
-          h('p', null, IS_SETTINGS ? t('settings.title') : t('subtitle')))),
-      h('div', { class: 'topnav' }, nav))
+          h('p', null, S.tool === 'settings' ? t('settings.title') : t('subtitle')))),
+      h('div', { class: 'topnav' },
+        S.view === 'tool' && !IS_SETTINGS
+          ? h('button', { class: 'btn small', onclick: backToHome }, '← ' + t('home.back'))
+          : null,
+        h('button', { class: 'btn small', disabled: S.busy, onclick: function () { loadState(false) } }, t('common.refresh'))))
   }
 
-  function switchScope (scope) {
-    if (S.scope === scope) return
-    S.scope = scope
-    S.items = null
-    S.error = ''
+  function openTool (tool) {
+    S.view = 'tool'
+    S.tool = tool
+    if (tool === 'settings') {
+      loadState(false)
+      return
+    }
+    if (S.scope !== tool) {
+      S.scope = tool
+      S.items = null
+      S.error = ''
+    }
     loadState(false)
+  }
+
+  function backToHome () {
+    S.view = 'home'
+    S.tool = ''
+    if (IS_SETTINGS) window.history.replaceState({}, '', '/insight')
+    render()
+  }
+
+  /* ------------------------------------------------------ 大数据（P2P 分片） */
+
+  function bdFormatBytes (value) {
+    var bytes = Number(value) || 0
+    if (bytes >= 1024 * 1024 * 1024) return (bytes / 1024 / 1024 / 1024).toFixed(1) + ' GB'
+    if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB'
+    if (bytes >= 1024) return (bytes / 1024).toFixed(0) + ' KB'
+    return bytes + ' B'
+  }
+
+  function bdFactLabel (key) {
+    return t('bigdata.fact.' + key)
+  }
+
+  function bdAction (action, body) {
+    if (S.busy) return
+    S.busy = true
+    S.error = ''
+    render()
+    api('bigdata/' + action, body).then(function () {
+      S.busy = false
+      S.bdDatasets = null
+      render()
+      return loadState(true)
+    }).catch(function (error) {
+      S.busy = false
+      S.error = t('error.load', { message: error && error.message ? error.message : String(error) })
+      render()
+    })
+  }
+
+  function corpusAction (action, scope) {
+    if (S.busy) return
+    S.busy = true
+    S.error = ''
+    render()
+    api('corpus/' + action, { scope: scope }).then(function (result) {
+      S.busy = false
+      S.corpusStatus = result.status
+      toast(result.message, 'ok')
+      render()
+    }).catch(function (error) {
+      S.busy = false
+      S.error = t('error.load', { message: error && error.message ? error.message : String(error) })
+      render()
+    })
+  }
+
+  function corpusPanel () {
+    var data = S.corpusStatus || {}
+    var local = data.local || {}
+    var contributed = data.contributed || {}
+    var shared = data.sharedImported || {}
+    var inbox = data.inbox || {}
+    var rows = [
+      { key: t('corpus.local'), value: (local.contents || 0) + ' / ' + (local.products || 0) },
+      { key: t('corpus.contributed'), value: (contributed.contents || 0) + ' / ' + (contributed.products || 0) },
+      { key: t('corpus.sharedImported'), value: (shared.contents || 0) + ' / ' + (shared.products || 0) },
+      { key: t('corpus.inbox'), value: (inbox.queued || 0) + ' / ' + (inbox.sent || 0) + ' / ' + (inbox.failed || 0) },
+      { key: t('corpus.lastSync'), value: data.lastSyncAt ? formatTime(data.lastSyncAt) : t('common.none') }
+    ]
+    return h('div', { class: 'panel' },
+      h('h3', null, t('corpus.title')),
+      h('div', { class: 'notice' }, data.message || t('corpus.hint')),
+      data.enabled ? h('div', { class: 'toolbar' },
+        h('button', { class: 'btn primary', disabled: S.busy, onclick: function () { corpusAction('contribute', 'hotspot') } }, t('corpus.contributeContent')),
+        h('button', { class: 'btn', disabled: S.busy, onclick: function () { corpusAction('contribute', 'trend') } }, t('corpus.contributeProduct')),
+        h('button', { class: 'btn', disabled: S.busy, onclick: function () { corpusAction('sync', 'hotspot') } }, t('corpus.syncContent')),
+        h('button', { class: 'btn', disabled: S.busy, onclick: function () { corpusAction('sync', 'trend') } }, t('corpus.syncProduct'))) : null,
+      table([{ title: t('corpus.item'), key: 'key' }, { title: t('common.none'), key: 'value' }], rows, t('corpus.none')))
+  }
+
+  function bdEnableIpv6 () {
+    if (S.busy) return
+    if (!window.confirm(t('bigdata.ipv6EnableConfirm'))) return
+    S.busy = true
+    S.error = ''
+    render()
+    fetch('/api/link/env/ipv6-enable', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}'
+    }).then(function (response) {
+      return response.json().catch(function () { return null }).then(function (data) {
+        if (!response.ok) throw new Error((data && data.error) || ('HTTP ' + response.status))
+        return data
+      })
+    }).then(function () {
+      S.busy = false
+      render()
+      return loadState(true)
+    }).catch(function (error) {
+      S.busy = false
+      S.error = t('error.load', { message: error && error.message ? error.message : String(error) })
+      render()
+    })
+  }
+
+  function bdIpv6Card (ipv6) {
+    if (!ipv6) return null
+    var steps = (ipv6.steps || []).slice(0, 6).map(function (step) {
+      var title = step && step.title ? (typeof step.title === 'string' ? step.title : (step.title.zh || step.title.en || '')) : ''
+      var detail = step && step.detail ? (typeof step.detail === 'string' ? step.detail : (step.detail.zh || step.detail.en || '')) : ''
+      return h('li', null, title + (detail ? '：' + detail : ''))
+    })
+    return h('div', { class: 'panel' },
+      h('h3', null, t('bigdata.ipv6')),
+      ipv6.ready
+        ? h('div', { class: 'notice' }, t('bigdata.ipv6Ready') + (ipv6.preferredAddress ? ' · ' + ipv6.preferredAddress : ''))
+        : h('div', null,
+            h('div', { class: 'notice warn' }, t('bigdata.ipv6Blocked') + (ipv6.message && ipv6.message.zh ? ' ' + ipv6.message.zh : '')),
+            steps.length ? h('div', null, h('p', { class: 'muted' }, t('bigdata.ipv6Steps')), h('ul', { class: 'muted' }, steps)) : null,
+            h('div', { class: 'toolbar', style: 'margin-top:12px' },
+              h('button', { class: 'btn primary', disabled: S.busy, onclick: bdEnableIpv6 }, t('bigdata.ipv6Enable')),
+              h('button', { class: 'btn', disabled: S.busy, onclick: function () { loadState(true) } }, t('bigdata.ipv6Recheck')))))
+  }
+
+  function bigdataTab () {
+    var tab = S.tab.bigdata
+    if (tab === 'datasets') return bdDatasetsTab()
+    if (tab === 'shards') return bdShardsTab()
+    if (tab === 'network') return bdNetworkTab()
+    return bdOverviewTab()
+  }
+
+  function bdOverviewTab () {
+    var data = S.state || {}
+    var contribution = data.contribution || {}
+    var ipv6 = data.ipv6 || null
+    var ipv6Blocked = !!(ipv6 && ipv6.ready === false)
+    var facts = (contribution.facts || []).map(function (fact) {
+      return h('span', { class: 'pill' }, (fact.satisfied ? '✓ ' : '✗ ') + bdFactLabel(fact.key) + ' · ' + (fact.detail || ''))
+    })
+    var actions = h('div', { class: 'toolbar' },
+      h('button', { class: 'btn primary', disabled: S.busy || data.enabled || ipv6Blocked, onclick: function () { bdAction('join') } }, t('bigdata.join')),
+      h('button', { class: 'btn', disabled: S.busy || !data.enabled || ipv6Blocked, onclick: function () { bdAction('sync') } }, t('bigdata.sync')),
+      h('button', { class: 'btn', disabled: S.busy || !data.enabled, onclick: function () { bdAction('leave', { mode: 'keep' }) } }, t('bigdata.leaveKeep')),
+      h('button', { class: 'btn danger', disabled: S.busy || !data.enabled, onclick: function () {
+        if (window.confirm(t('bigdata.leaveConfirm'))) bdAction('leave', { mode: 'delete' })
+      } }, t('bigdata.leaveDelete')))
+    var rows = [
+      { key: t('bigdata.status'), value: data.enabled ? t('bigdata.enabled') : t('bigdata.disabled') },
+      { key: t('bigdata.token'), value: contribution.token_verdict + (contribution.token_seconds_left ? ' · ' + contribution.token_seconds_left + 's' : '') },
+      { key: t('bigdata.holdings'), value: (contribution.shards_held || 0) + ' / ' + (contribution.shards_verified || 0) + ' · ' + bdFormatBytes(contribution.held_bytes || 0) },
+      { key: t('bigdata.listen'), value: (data.listen && data.listen.ok ? '✓ ' : '✗ ') + ':' + ((data.listen && data.listen.port) || '') },
+      { key: t('bigdata.registry'), value: String(data.registry_version || 0) },
+      { key: t('bigdata.inbox'), value: (function () {
+        var stats = data.ingestion || {}
+        return (stats.queued || 0) + ' / ' + (stats.sent || 0) + ' / ' + (stats.failed || 0)
+      })() }
+    ]
+    var contribute = h('label', { class: 'row' },
+      h('input', { type: 'checkbox', checked: data.contribute_back === true, onchange: function (event) {
+        bdAction('settings', { contributeBack: event.target.checked })
+      } }),
+      ' ' + t('bigdata.contribute'))
+    return h('div', null,
+      bdIpv6Card(ipv6),
+      corpusPanel(),
+      h('div', { class: 'panel' },
+        h('div', { class: 'tabs' }, facts.length ? facts : h('span', { class: 'empty' }, t('bigdata.none'))),
+        contribution.guidance_zh ? h('div', { class: 'notice warn' }, contribution.guidance_zh) : null,
+        actions),
+      h('div', { class: 'panel' },
+        h('h3', null, t('bigdata.facts')),
+        table([{ title: t('bigdata.status'), key: 'key' }, { title: t('common.none'), key: 'value' }], rows, t('bigdata.none'))),
+      h('div', { class: 'panel' },
+        h('h3', null, t('bigdata.pairing')),
+        h('p', { class: 'muted' }, data.pairing_key || t('bigdata.none')),
+        contribute,
+        h('div', { class: 'toolbar' }, h('button', { class: 'btn', disabled: S.busy, onclick: function () { bdAction('flush') } }, t('bigdata.flush'))))
+    )
+  }
+
+  function bdDatasetsTab () {
+    if (!S.bdDatasets) {
+      S.bdDatasets = { loading: true }
+      apiGet('bigdata/datasets').then(function (data) {
+        S.bdDatasets = data
+        render()
+      }).catch(function (error) {
+        S.bdDatasets = { error: error && error.message ? error.message : String(error) }
+        render()
+      })
+    }
+    if (S.bdDatasets.loading) return h('div', { class: 'panel' }, t('common.loading'))
+    if (S.bdDatasets.error) return h('div', { class: 'panel' }, S.bdDatasets.error)
+    var datasets = S.bdDatasets.datasets || []
+    return h('div', { class: 'panel' },
+      table([
+        { title: t('bigdata.dataset'), render: function (row) { return row.label + ' (' + row.dataset + ')' } },
+        { title: t('bigdata.shards'), render: function (row) { return row.local_shards + ' / ' + row.manifest_shards } },
+        { title: t('bigdata.bytes'), render: function (row) { return bdFormatBytes(row.local_bytes) } },
+        { title: t('bigdata.filters'), render: function (row) { return (row.filter_fields || []).map(function (field) { return field.label || field.key }).join('、') } },
+        { title: t('bigdata.verified'), render: function (row) { return row.manifest_verified ? '✓' : t('bigdata.none') } }
+      ], datasets, t('bigdata.none')))
+  }
+
+  function bdShardsTab () {
+    var data = S.state || {}
+    var holdings = (data.holdings || []).map(function (row) {
+      return { shard_id: row.shard_id, dataset: row.dataset, revision: 'r' + row.revision, bytes: bdFormatBytes(row.bytes), status: row.status, declared: row.declared ? '✓' : '' }
+    })
+    var queue = (data.queue || []).map(function (row) {
+      return { shard_id: row.shard_id, state: row.state, attempts: row.attempts, error: row.last_error || '' }
+    })
+    return h('div', null,
+      h('div', { class: 'panel' },
+        h('h3', null, t('bigdata.holdings')),
+        table([
+          { title: t('bigdata.dataset'), key: 'dataset' },
+          { title: 'shard', key: 'shard_id' },
+          { title: t('bigdata.revision'), key: 'revision' },
+          { title: t('bigdata.bytes'), key: 'bytes' },
+          { title: t('bigdata.state'), key: 'status' },
+          { title: t('bigdata.declared'), key: 'declared' }
+        ], holdings, t('bigdata.none'))),
+      h('div', { class: 'panel' },
+        h('h3', null, t('bigdata.queue')),
+        table([
+          { title: 'shard', key: 'shard_id' },
+          { title: t('bigdata.state'), key: 'state' },
+          { title: t('bigdata.attempts'), key: 'attempts' },
+          { title: t('bigdata.error'), key: 'error' }
+        ], queue, t('bigdata.none'))))
+  }
+
+  function bdNetworkTab () {
+    var data = S.state || {}
+    var stats = data.stats || {}
+    var sync = data.last_sync || {}
+    var rows = [
+      { key: t('bigdata.registry'), value: String(data.registry_version || 0) },
+      { key: t('bigdata.served'), value: String(stats.served_q || 0) },
+      { key: t('bigdata.sent'), value: bdFormatBytes(stats.sent_bytes || 0) },
+      { key: t('bigdata.received'), value: bdFormatBytes(stats.recv_bytes || 0) },
+      { key: t('bigdata.online'), value: (stats.online_s || 0) + 's' },
+      { key: t('bigdata.lastSync'), value: sync.at ? sync.at + (sync.error ? ' · ' + sync.error : '') : t('bigdata.none') }
+    ]
+    var datasets = (data.datasets || []).map(function (row) {
+      return { dataset: row.label + ' (' + row.dataset + ')', shards: row.shards, bytes: bdFormatBytes(row.bytes), delta: row.delta_seq }
+    })
+    return h('div', null,
+      h('div', { class: 'panel' }, table([{ title: t('bigdata.status'), key: 'key' }, { title: t('common.none'), key: 'value' }], rows, t('bigdata.none'))),
+      h('div', { class: 'panel' },
+        h('h3', null, t('bigdata.datasets')),
+        table([
+          { title: t('bigdata.dataset'), key: 'dataset' },
+          { title: t('bigdata.shards'), key: 'shards' },
+          { title: t('bigdata.bytes'), key: 'bytes' },
+          { title: t('bigdata.delta'), key: 'delta' }
+        ], datasets, t('bigdata.none'))))
+  }
+
+  /* ------------------------------------------------------ 电商情报（INTEL） */
+
+  function intelNum (value) {
+    if (value === null || value === undefined) return t('common.none')
+    var num = Number(value)
+    if (!Number.isFinite(num)) return t('common.none')
+    if (num >= 10000) return (num / 10000).toFixed(1) + (S.locale === 'en' ? 'w' : '万')
+    return num.toLocaleString()
+  }
+
+  function intelFavorited (kind, id) {
+    var list = S.intel.favorites || []
+    return list.some(function (item) { return item.kind === kind && item.id === String(id) })
+  }
+
+  function intelToggleFavorite (kind, id) {
+    var next = !intelFavorited(kind, id)
+    api('intel/favorite', { kind: kind, id: String(id), favorite: next }).then(function (favorites) {
+      S.intel.favorites = favorites || []
+      S.intel.feed = null
+      S.intel.creators = null
+      render()
+    }).catch(reportError)
+  }
+
+  function intelEmpty () {
+    var shared = !!(S.corpusStatus && S.corpusStatus.enabled)
+    return h('div', { class: 'panel' },
+      h('h3', null, t('intel.emptyTitle')),
+      h('div', { class: 'notice warn' }, t('intel.emptyHint')),
+      h('div', { class: 'toolbar' },
+        h('button', { class: 'btn primary', onclick: goIntelCollect }, t('intel.goCollect')),
+        h('button', { class: 'btn', onclick: goIntelImport }, t('intel.goImport')),
+        shared ? h('button', { class: 'btn', disabled: S.busy, onclick: function () { void syncIntelCorpus() } }, t('intel.syncShared')) : null))
+  }
+
+  function goIntelCollect () {
+    S.view = 'tool'
+    S.tool = 'hotspot'
+    S.scope = 'hotspot'
+    S.tab.hotspot = 'sources'
+    S.items = null
+    void loadState(false)
+  }
+
+  function goIntelImport () {
+    S.view = 'tool'
+    S.tool = 'hotspot'
+    S.scope = 'hotspot'
+    S.tab.hotspot = 'items'
+    S.items = null
+    void loadState(false)
+  }
+
+  function syncIntelCorpus () {
+    if (S.busy) return
+    S.busy = true
+    S.error = ''
+    render()
+    api('corpus/sync', { scope: 'hotspot' }).then(function (result) {
+      S.busy = false
+      toast(result.message, 'ok')
+      S.intel.feed = null
+      S.intel.digest = null
+      S.intel.creators = null
+      void loadState(true)
+    }).catch(function (error) {
+      S.busy = false
+      S.error = t('error.load', { message: error && error.message ? error.message : String(error) })
+      render()
+    })
+  }
+
+  function ensureIntelTab (tab) {
+    if (tab === 'feed' && !S.intel.feed) return loadIntelFeed()
+    if (tab === 'digest' && !S.intel.digest) return loadIntelDigest()
+    if (tab === 'creators' && !S.intel.creators) return loadIntelCreators()
+    return Promise.resolve()
+  }
+
+  function intelBegin () {
+    S.intel.loading = true
+    S.intel.error = ''
+    render()
+  }
+
+  function intelFail (error) {
+    S.intel.loading = false
+    var message = error && error.message ? error.message : String(error)
+    S.intel.error = error && error.guidance ? message + ' ' + error.guidance : message
+    render()
+  }
+
+  function loadIntelFeed () {
+    if (S.intel.loading) return Promise.resolve()
+    intelBegin()
+    return apiGet('intel/feed', {
+      q: S.intel.q,
+      sort: S.intel.sort,
+      platform: S.intel.platform,
+      tag: S.intel.tag,
+      days: S.intel.days,
+      minLikes: S.intel.minLikes,
+      favoritesOnly: S.intel.favoritesOnly ? '1' : '',
+      limit: 50
+    }).then(function (data) { S.intel.feed = data; S.intel.loading = false; render() })
+      .catch(intelFail)
+  }
+
+  function loadIntelDigest () {
+    if (S.intel.loading) return Promise.resolve()
+    intelBegin()
+    return apiGet('intel/digest')
+      .then(function (data) { S.intel.digest = data; S.intel.loading = false; render() })
+      .catch(intelFail)
+  }
+
+  function loadIntelCreators () {
+    if (S.intel.loading) return Promise.resolve()
+    intelBegin()
+    return apiGet('intel/creators', {
+      q: S.intel.q,
+      platform: S.intel.platform,
+      sort: S.intel.creatorSort,
+      favoritesOnly: S.intel.favoritesOnly ? '1' : '',
+      page: S.intel.creatorPage,
+      pageSize: 20
+    }).then(function (data) { S.intel.creators = data; S.intel.loading = false; render() })
+      .catch(intelFail)
+  }
+
+  function intelTab () {
+    if (S.intel.loading) return h('div', { class: 'panel' }, t('common.loading'))
+    if (S.intel.error) {
+      return h('div', { class: 'panel' },
+        h('div', { class: 'notice error' }, S.intel.error),
+        h('div', { class: 'toolbar' },
+          h('button', { class: 'btn', onclick: function () { void ensureIntelTab(S.tab.intel) } }, t('common.retry'))))
+    }
+    var status = S.intelStatus || {}
+    if (!status.contents) return intelEmpty()
+    if (S.tab.intel === 'digest') return intelDigestTab()
+    if (S.tab.intel === 'creators') return intelCreatorsTab()
+    return intelFeedTab()
+  }
+
+  function intelOption (value, label, current) {
+    return h('option', { value: value, selected: current === value }, label)
+  }
+
+  function intelFeedToolbar () {
+    return h('div', { class: 'panel' },
+      h('div', { class: 'toolbar' },
+        h('input', { type: 'search', value: S.intel.q, placeholder: t('intel.searchPlaceholder'), onchange: function (event) { S.intel.q = event.target.value } }),
+        h('input', { type: 'search', value: S.intel.tag, placeholder: t('intel.tagPlaceholder'), onchange: function (event) { S.intel.tag = event.target.value } }),
+        h('select', { onchange: function (event) { S.intel.sort = event.target.value } },
+          intelOption('smart', t('intel.sortSmart'), S.intel.sort),
+          intelOption('heat', t('intel.sortHeat'), S.intel.sort),
+          intelOption('published', t('intel.sortPublished'), S.intel.sort),
+          intelOption('recent', t('intel.sortRecent'), S.intel.sort)),
+        h('select', { onchange: function (event) { S.intel.platform = event.target.value } },
+          intelOption('', t('intel.allPlatforms'), S.intel.platform),
+          intelOption('抖音', '抖音', S.intel.platform),
+          intelOption('小红书', '小红书', S.intel.platform),
+          intelOption('快手', '快手', S.intel.platform),
+          intelOption('TikTok', 'TikTok', S.intel.platform)),
+        h('select', { onchange: function (event) { S.intel.days = event.target.value } },
+          intelOption('', t('intel.anyTime'), S.intel.days),
+          intelOption('1', t('intel.day1'), S.intel.days),
+          intelOption('7', t('intel.day7'), S.intel.days),
+          intelOption('30', t('intel.day30'), S.intel.days)),
+        h('select', { onchange: function (event) { S.intel.minLikes = event.target.value } },
+          intelOption('', t('intel.anyLikes'), S.intel.minLikes),
+          intelOption('1000', t('intel.likes1k'), S.intel.minLikes),
+          intelOption('10000', t('intel.likes10k'), S.intel.minLikes),
+          intelOption('100000', t('intel.likes100k'), S.intel.minLikes)),
+        h('label', { class: 'row' },
+          h('input', { type: 'checkbox', checked: S.intel.favoritesOnly, onchange: function (event) { S.intel.favoritesOnly = event.target.checked } }),
+          ' ' + t('intel.favoritesOnly')),
+        h('button', { class: 'btn primary', onclick: function () { S.intel.feed = null; void loadIntelFeed() } }, t('intel.query'))),
+      h('div', { class: 'muted' }, t('intel.feedHint')),
+      h('div', { class: 'tabs' }, (function () {
+        var sources = ((S.intelStatus && S.intelStatus.sources) || []).map(function (item) {
+          return h('span', { class: 'pill' }, item.name + ' · ' + item.count)
+        })
+        sources.unshift(h('span', { class: 'muted' }, t('intel.sources')))
+        return sources
+      })()))
+  }
+
+  function intelInteraction (row) {
+    return t('intel.likeCommentShare', {
+      likes: intelNum(row.likes),
+      comments: intelNum(row.comments),
+      shares: intelNum(row.shares)
+    })
+  }
+
+  function intelContentColumns () {
+    return [
+      { title: t('intel.colTitle'), render: function (row) { return h('a', { href: safeHref(row.url), target: '_blank', rel: 'noreferrer' }, row.title || t('common.none')) } },
+      { title: t('intel.colIndustry'), render: function (row) { return (row.tags || []).slice(0, 2).join('、') || (row.keywords || []).slice(0, 2).join('、') } },
+      { title: t('intel.colPlatform'), key: 'platform' },
+      { title: t('intel.colAuthor'), key: 'author' },
+      { title: t('intel.colInteraction'), render: intelInteraction },
+      { title: t('intel.colScore'), render: function (row) { return String(row.score) } },
+      { title: t('intel.colPublished'), render: function (row) { return formatTime(row.publishedAt) } },
+      { title: t('intel.colCollected'), render: function (row) { return formatTime(row.collectedAt) } }
+    ]
+  }
+
+  function intelFeedTab () {
+    var result = S.intel.feed
+    var items = (result && result.items) || []
+    var columns = intelContentColumns()
+    columns.push({
+      title: t('common.actions'),
+      render: function (row) {
+        var on = intelFavorited('content', row.id)
+        return h('button', {
+          class: 'btn small' + (on ? ' primary' : ''),
+          onclick: function () { intelToggleFavorite('content', row.id) }
+        }, on ? t('intel.favorited') : t('intel.favorite'))
+      }
+    })
+    return h('div', null,
+      intelFeedToolbar(),
+      result ? h('div', { class: 'muted' }, t('intel.totalLine', { total: result.total || 0 })) : null,
+      h('div', { class: 'panel' }, table(columns, items, t('intel.empty'))))
+  }
+
+  function intelDigestTab () {
+    var digest = S.intel.digest
+    if (!digest) return h('div', { class: 'panel' }, t('common.loading'))
+    var summary = digest.summary || []
+    return h('div', null,
+      h('div', { class: 'panel' },
+        h('h3', null, t('intel.digest')),
+        h('p', { class: 'muted' }, [digest.date || '', digest.fallback ? t('intel.fallback') : ''].filter(Boolean).join(' · ')),
+        h('ul', null, summary.map(function (line) { return h('li', null, line) }))),
+      h('div', { class: 'panel' },
+        h('h3', null, t('intel.digestTop')),
+        table(intelContentColumns(), digest.topContents || [], t('intel.empty'))),
+      h('div', { class: 'panel' },
+        h('h3', null, t('intel.distribution')),
+        (digest.platforms || []).length ? h('div', { class: 'tabs' }, digest.platforms.map(function (item) { return h('span', { class: 'pill' }, item.platform + ' · ' + item.count) })) : null,
+        (digest.tags || []).length ? h('div', { class: 'tabs' }, digest.tags.map(function (item) { return h('span', { class: 'pill' }, '#' + item.tag + ' · ' + item.count) })) : null),
+      h('div', { class: 'panel' },
+        h('h3', null, t('intel.topCreators')),
+        table([
+          { title: t('intel.creator'), key: 'author' },
+          { title: t('intel.colPlatform'), key: 'platform' },
+          { title: t('intel.works'), render: function (row) { return row.contentCount + ' / ' + row.highCount } },
+          { title: t('intel.maxLikes'), render: function (row) { return intelNum(row.maxLikes) } }
+        ], digest.topCreators || [], t('intel.empty'))),
+      digest.note ? h('div', { class: 'muted' }, digest.note) : null)
+  }
+
+  function intelCreatorsTab () {
+    var result = S.intel.creators
+    var items = (result && result.items) || []
+    var columns = [
+      { title: t('intel.creator'), render: function (row) { return row.sampleUrl ? h('a', { href: safeHref(row.sampleUrl), target: '_blank', rel: 'noreferrer' }, row.author || t('common.none')) : (row.author || t('common.none')) } },
+      { title: t('intel.colPlatform'), key: 'platform' },
+      { title: t('intel.colIndustry'), render: function (row) { return (row.tags || []).join('、') } },
+      { title: t('intel.contentCount'), render: function (row) { return intelNum(row.contentCount) } },
+      { title: t('intel.highCount'), render: function (row) { return intelNum(row.highCount) } },
+      { title: t('intel.maxLikes'), render: function (row) { return intelNum(row.maxLikes) } },
+      { title: t('intel.latest'), render: function (row) { return formatTime(row.latestPublishedAt) } },
+      { title: t('common.actions'), render: function (row) {
+        var on = intelFavorited('creator', row.id)
+        return h('button', {
+          class: 'btn small' + (on ? ' primary' : ''),
+          onclick: function () { intelToggleFavorite('creator', row.id) }
+        }, on ? t('intel.favorited') : t('intel.favorite'))
+      } }
+    ]
+    return h('div', null,
+      h('div', { class: 'panel' },
+        h('div', { class: 'toolbar' },
+          h('input', { type: 'search', value: S.intel.q, placeholder: t('intel.creatorSearch'), onchange: function (event) { S.intel.q = event.target.value } }),
+          h('select', { onchange: function (event) { S.intel.platform = event.target.value } },
+            intelOption('', t('intel.allPlatforms'), S.intel.platform),
+            intelOption('抖音', '抖音', S.intel.platform),
+            intelOption('小红书', '小红书', S.intel.platform),
+            intelOption('快手', '快手', S.intel.platform),
+            intelOption('TikTok', 'TikTok', S.intel.platform)),
+          h('select', { onchange: function (event) { S.intel.creatorSort = event.target.value } },
+            intelOption('quality', t('intel.sortQuality'), S.intel.creatorSort),
+            intelOption('recent', t('intel.sortRecentCreator'), S.intel.creatorSort),
+            intelOption('interaction', t('intel.sortInteraction'), S.intel.creatorSort)),
+          h('label', { class: 'row' },
+            h('input', { type: 'checkbox', checked: S.intel.favoritesOnly, onchange: function (event) { S.intel.favoritesOnly = event.target.checked } }),
+            ' ' + t('intel.favoritesOnly')),
+          h('button', { class: 'btn primary', onclick: function () { S.intel.creators = null; S.intel.creatorPage = 1; void loadIntelCreators() } }, t('intel.query'))),
+        h('div', { class: 'muted' }, t('intel.creatorHint'))),
+      result ? h('div', { class: 'muted' }, t('intel.totalLine', { total: result.total || 0 })) : null,
+      h('div', { class: 'panel' },
+        table(columns, items, t('intel.empty')),
+        h('div', { class: 'toolbar' },
+          h('button', { class: 'btn', disabled: (S.intel.creatorPage || 1) <= 1, onclick: function () { S.intel.creatorPage = Math.max(1, (S.intel.creatorPage || 1) - 1); S.intel.creators = null; void loadIntelCreators() } }, t('intel.prev')),
+          h('span', { class: 'muted' }, t('intel.page', { page: S.intel.creatorPage || 1 })),
+          h('button', { class: 'btn', disabled: !(result && result.hasMore), onclick: function () { S.intel.creatorPage = (S.intel.creatorPage || 1) + 1; S.intel.creators = null; void loadIntelCreators() } }, t('intel.next')))))
   }
 
   function boot () {
@@ -285,14 +893,48 @@
       S.loading = true
       render()
     }
-    return apiGet('state', { scope: S.scope, days: S.days[S.scope] }).then(function (state) {
+    var request
+    if (S.scope === 'bigdata') {
+      request = Promise.all([
+        apiGet('bigdata/state').then(function (state) {
+          return fetch('/api/link/env/ipv6-gate', { cache: 'no-store' })
+            .then(function (response) { return response.ok ? response.json() : null })
+            .catch(function () { return null })
+            .then(function (gate) {
+              if (gate && gate.reason) state.ipv6 = gate
+              return state
+            })
+        }),
+        apiGet('corpus/status').catch(function () { return null })
+      ]).then(function (results) {
+        S.corpusStatus = results[1]
+        return results[0]
+      })
+    } else if (S.scope === 'intel') {
+      request = Promise.all([apiGet('intel/status'), apiGet('intel/favorites'), apiGet('corpus/status').catch(function () { return null })]).then(function (results) {
+        S.intelStatus = results[0]
+        S.intel.favorites = results[1] || []
+        S.corpusStatus = results[2]
+        return { intel: true }
+      })
+    } else {
+      request = Promise.all([
+        apiGet('state', { scope: S.scope, days: S.days[S.scope] }),
+        apiGet('corpus/status').catch(function () { return null })
+      ]).then(function (results) {
+        S.corpusStatus = results[1]
+        return results[0]
+      })
+    }
+    return request.then(function (state) {
       S.state = state
       S.error = ''
       S.loading = false
-      if (!IS_SETTINGS && S.tab[S.scope] === 'items') {
+      if (S.view === 'tool' && S.tool !== 'settings' && S.tab[S.scope] === 'items') {
         return loadItems(true).then(function () { render() })
       }
       render()
+      if (S.scope === 'intel') return ensureIntelTab(S.tab.intel)
     }).catch(function (error) {
       S.error = t('error.load', { message: error && error.message ? error.message : String(error) })
       S.loading = false
@@ -316,11 +958,36 @@
     })
   }
 
+  function homePage () {
+    if (S.loading) return h('div', { class: 'page' }, h('div', { class: 'panel' }, t('common.loading')))
+    var bigdataOff = !!S.corpusStatus && !S.corpusStatus.enabled
+    var tools = [
+      { tag: 'HOTSPOT', title: t('nav.hotspot'), desc: t('hotspot.desc'), id: 'hotspot' },
+      { tag: 'TREND', title: t('nav.trend'), desc: t('trend.desc'), id: 'trend' },
+      { tag: 'INTEL', title: t('nav.intel'), desc: t('intel.desc'), id: 'intel' },
+      { tag: 'BIG DATA', title: t('nav.bigdata'), desc: t('bigdata.desc') + (bigdataOff ? t('bigdata.offHint') : ''), id: 'bigdata' },
+      { tag: 'SETTINGS', title: t('nav.settings'), desc: t('home.settingsDesc'), id: 'settings' }
+    ]
+    return h('div', { class: 'page' },
+      hero(t('title'), t('subtitle'), [], null),
+      S.error ? h('div', { class: 'notice error' }, S.error) : null,
+      h('h3', { class: 'section-title' }, t('home.tools')),
+      h('div', { class: 'feature-grid' }, tools.map(function (tool) {
+        return h('article', { class: 'feature-card', key: tool.id },
+          h('div', { class: 'tagline' }, tool.tag),
+          h('h3', null, tool.title),
+          h('p', null, tool.desc),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn primary', onclick: function () { openTool(tool.id) } }, t('home.open'))))
+      })))
+  }
+
   function render () {
     document.title = t('title')
     clear(app)
     app.appendChild(header())
-    if (IS_SETTINGS) app.appendChild(settingsPage())
+    if (S.view === 'home') app.appendChild(homePage())
+    else if (S.tool === 'settings') app.appendChild(settingsPage())
     else app.appendChild(page())
   }
 
@@ -342,6 +1009,11 @@
 
   function openTab (tab) {
     S.tab[S.scope] = tab
+    if (S.scope === 'intel') {
+      render()
+      void ensureIntelTab(tab)
+      return
+    }
     if (tab === 'items' && !S.items) {
       loadItems(false)
       return
@@ -350,6 +1022,36 @@
   }
 
   function heroForScope () {
+    if (S.scope === 'intel') {
+      var status = S.intelStatus || {}
+      var intelPills = [
+        (status.contents || 0) + ' ' + t('board.contents'),
+        (status.creators || 0) + ' ' + t('intel.creatorCount'),
+        (status.activeSources || 0) + ' ' + t('board.activeSources')
+      ]
+      if (status.lastRunAt) intelPills.push(t('intel.lastCollected', { time: formatTime(status.lastRunAt) }))
+      intelPills.push(t('intel.localContents', { count: status.localContents || 0 }))
+      if (status.sharedContents) intelPills.push(t('intel.sharedContents', { count: status.sharedContents }))
+      var sharedReady = !!(S.corpusStatus && S.corpusStatus.enabled)
+      return hero(t('intel.title'), t('intel.desc'), intelPills, [
+        h('button', { class: 'btn primary', onclick: goIntelCollect }, t('intel.goCollect')),
+        sharedReady ? h('button', { class: 'btn', disabled: S.busy, onclick: function () { void syncIntelCorpus() } }, t('intel.syncShared')) : null,
+        h('button', { class: 'btn ghost', disabled: S.busy, onclick: function () {
+          S.intel.feed = null; S.intel.digest = null; S.intel.creators = null
+          void loadState(true)
+        } }, t('common.refresh'))
+      ])
+    }
+    if (S.scope === 'bigdata') {
+      var bd = S.state || {}
+      var contribution = bd.contribution || {}
+      var disk = bd.disk || {}
+      return hero(t('bigdata.title'), t('bigdata.desc'), [
+        contribution.joined ? t('bigdata.joined') : t('bigdata.notJoined'),
+        (contribution.shards_verified || 0) + ' ' + t('bigdata.verifiedShards'),
+        bdFormatBytes(disk.used || 0) + ' / ' + bdFormatBytes(disk.limit || 0)
+      ], null)
+    }
     var isHotspot = S.scope === 'hotspot'
     var counts = S.state.counts || {}
     var pills = [
@@ -360,12 +1062,15 @@
     var actions = [
       h('button', { class: 'btn primary', disabled: S.busy, onclick: collectNow }, S.busy ? t('common.loading') : t('common.collect')),
       h('button', { class: 'btn', disabled: S.busy, onclick: openImport }, t('items.import')),
-      h('button', { class: 'btn ghost', disabled: S.busy, onclick: openImportUrl }, t('items.importUrl'))
+      h('button', { class: 'btn ghost', disabled: S.busy, onclick: openImportUrl }, t('items.importUrl')),
+      h('button', { class: 'btn ghost', onclick: function () { openTool('bigdata') } }, t('corpus.open'))
     ]
     return hero(isHotspot ? t('hotspot.title') : t('trend.title'), isHotspot ? t('hotspot.desc') : t('trend.desc'), pills, actions)
   }
 
   function tabContent () {
+    if (S.scope === 'intel') return intelTab()
+    if (S.scope === 'bigdata') return bigdataTab()
     var tab = S.tab[S.scope]
     if (tab === 'board') return boardTab()
     if (tab === 'list' && S.scope === 'hotspot') return hotspotListTab()
@@ -1194,7 +1899,7 @@
     var agentPanel = h('div', { class: 'panel' },
       h('h3', null, t('settings.agent')),
       h('div', { class: 'notice' }, t('settings.agentHint')),
-      h('div', { class: 'muted' }, 'insight_overview · insight_list_sources · insight_save_source · insight_remove_source · insight_list_subscriptions · insight_save_subscription · insight_remove_subscription · insight_list_runs · insight_collect · insight_import_items · insight_import_url · insight_list_hotspots · insight_get_hotspot · insight_search_contents · insight_trend_metrics · insight_generate_report'),
+      h('div', { class: 'muted' }, 'insight_overview · insight_list_sources · insight_save_source · insight_remove_source · insight_list_subscriptions · insight_save_subscription · insight_remove_subscription · insight_list_runs · insight_collect · insight_import_items · insight_import_url · insight_list_hotspots · insight_get_hotspot · insight_search_contents · insight_trend_metrics · insight_generate_report · insight_intel_feed · insight_intel_digest · insight_intel_creators'),
       h('div', { style: 'height:10px' }),
       h('div', null, badge('awbotdsh-insight', 'sky')))
     return h('div', { class: 'page' },
@@ -1220,7 +1925,7 @@
   // __APPEND_END__
 
   window.addEventListener('message', function (event) {
-    if (event.origin !== window.location.origin) return
+    if (event.origin !== window.location.origin || event.source !== window.parent) return
     var data = event.data
     if (!data || typeof data !== 'object') return
     if (data.type === 'awbotdsh-insight:locale') {

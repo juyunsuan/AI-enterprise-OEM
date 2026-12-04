@@ -11,7 +11,7 @@ export async function probeAipdd(ctx: Context): Promise<MediaStatus> {
       return {
         available: false,
         backend: 'AWBotDSH AIPDD 多模态',
-        detail: 'AIPDD 多模态插件已安装，但还没有绑定 AIPDD_API_KEY：请到「设置 → 模型 → AIPDD」或 API Key 管理里配置。',
+        detail: 'AIPDD 多模态插件已安装，但还没有配置 AIPDD_API_KEY：请到「通用设置 → API 聚合设置」（或 设置 → 模型 → AIPDD）配置。',
       }
     }
     return {

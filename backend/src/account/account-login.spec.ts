@@ -102,6 +102,9 @@ const prismaOf = (overrides: Record<string, unknown> = {}) =>
     auditLog: { create: jest.fn(async () => ({})) },
     userDirectory: { upsert: jest.fn(async () => ({})) },
     subAccount: { findUnique: jest.fn(async () => null) },
+    apiKey: {
+      create: jest.fn(async () => ({ id: 7, masked: 'ek_ab12****wxyz' })),
+    },
     ...overrides,
   });
 
@@ -518,6 +521,36 @@ describe('注册协议与隐私政策：未同意不建号', () => {
       }),
       update: expect.objectContaining({ ip: '10.0.0.8' }),
     });
+  });
+});
+
+describe('注册即签发 API Key', () => {
+  it('账号创建成功后自动落一把 ek_ Key（指纹 + 密文 + 掩码）', async () => {
+    const captured: { data?: Record<string, unknown> } = {};
+    const createKey = jest.fn(
+      async (args: { data: Record<string, unknown> }) => {
+        captured.data = args.data;
+        return { id: 7, masked: 'ek_ab12****wxyz' };
+      },
+    );
+    const prisma = prismaOf({ apiKey: { create: createKey } });
+    const account = makeAccount({ prisma });
+    await account.register({
+      mode: 'USERNAME',
+      username: 'carol',
+      password: 'abc12345',
+    });
+    expect(createKey).toHaveBeenCalledTimes(1);
+    const data = captured.data as {
+      userId: string;
+      keyHash: string;
+      keyCipher: string;
+      masked: string;
+    };
+    expect(data.userId).toBe('1');
+    expect(data.keyHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(data.keyCipher).toContain(':');
+    expect(data.masked).toMatch(/^ek_.+\*{4}.+$/);
   });
 });
 

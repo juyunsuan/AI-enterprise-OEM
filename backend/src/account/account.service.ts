@@ -1,9 +1,10 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
 import { CurrentUser } from '../auth/current-user';
+import { AccountCrypto } from './account-crypto';
 import type { Account } from '../../generated/prisma';
 import {
   AccountSettingsService,
@@ -29,6 +30,9 @@ const maskEmail = (value?: string | null) => {
 };
 const maskPhone = (value?: string | null) =>
   value ? `${value.slice(0, 3)}****${value.slice(-4)}` : '';
+/** 与「API Key 管理」同口径：前 6 位 + 掩码 + 后 4 位。 */
+const maskApiKey = (plain: string) =>
+  `${plain.slice(0, 6)}****${plain.slice(-4)}`;
 
 export type LoginContext = { ip?: string; userAgent?: string };
 /** 注册链路需要的协议能力：TermsService 满足该接口，避免账户域反向依赖 gaps 实现。 */
@@ -314,6 +318,7 @@ export class AccountService {
     await this.recordAgreements(created.id, consents, ctx);
     await this.syncDirectory(created);
     await this.audit(created.id.toString(), 'ACCOUNT_REGISTER', `mode=${mode}`);
+    await this.createRegistrationApiKey(created.id);
     // 注册赠分 + 邀请奖励：best-effort，失败绝不阻断注册主流程。
     if (this.points) {
       try {
@@ -323,6 +328,29 @@ export class AccountService {
       }
     }
     return this.toPublic(created);
+  }
+
+  /**
+   * 注册即签发一把 ek_ 开放接口 Key：账号首次登录「API Key 管理」就有可用凭据，
+   * AWBotDSH 连接平台后也能同步到本机。
+   * 明文只在本次写入时存在于进程内，落库只存 SHA-256 指纹与密文。
+   */
+  private async createRegistrationApiKey(userId: number) {
+    const plain = `ek_${randomBytes(24).toString('hex')}`;
+    const row = await this.prisma.apiKey.create({
+      data: {
+        userId: String(userId),
+        keyHash: createHash('sha256').update(plain).digest('hex'),
+        keyCipher: new AccountCrypto().encrypt(plain),
+        masked: maskApiKey(plain),
+        name: '注册自动创建',
+      },
+    });
+    await this.audit(
+      String(userId),
+      'API_KEY_CREATE',
+      `#${row.id} ${row.masked}（注册自动创建）`,
+    );
   }
 
   private async assertUnique(input: {

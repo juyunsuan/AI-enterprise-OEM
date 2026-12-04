@@ -35,10 +35,10 @@ export async function apply(ctx: Context): Promise<void> {
       startupTimer = undefined
       void refreshBackendTools().catch((error) => {
         if (disposed) return
-        ctx.logger?.warn?.(`视频/短剧：当前系统 Agent 工具注册失败：${error instanceof Error ? error.message : String(error)}；可在设置里点「重新注册」或调用 drama_backend(refresh-tools)`)
+        ctx.logger?.warn?.(`音视频：当前系统 Agent 工具注册失败：${error instanceof Error ? error.message : String(error)}；可在设置里点「重新注册」或调用 drama_backend(refresh-tools)`)
       })
     }, 200)
     if (typeof startupTimer.unref === 'function') startupTimer.unref()
   }
-  ctx.logger?.info('视频/短剧已启用：核心工具 + 当前系统工具页')
+  ctx.logger?.info('音视频已启用：核心工具 + 当前系统工具页')
 }

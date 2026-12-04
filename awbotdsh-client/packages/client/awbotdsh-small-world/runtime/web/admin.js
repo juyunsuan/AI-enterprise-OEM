@@ -2,6 +2,7 @@ const state = { mysteryId: null }
 const ADMIN_PANELS = {
   overview: ['管理总览', '成员、内容、社区与分布式索引'],
   world: ['世界设置', '可见性、注册模式、默认语言和功能开关'],
+  sns: ['世界形态', '个人空间 / 社区 / 店铺 / 直播，以及版式与可发现性'],
   content: ['内容管理', '发布、删除博客/页面/相册/视频'],
   members: ['成员与邀请', '成员、注册模式和一次性邀请码'],
   chat: ['聊天室', '创建、归档、关闭、移出成员和绑定直播'],
@@ -14,6 +15,7 @@ const ADMIN_PANELS = {
   dht: ['三千世界 / DHT', '签名索引、bootstrap、五类列表策展与副本修复'],
   aiworkin: ['AIworkin 连接', '仅 loopback 控制接口；公网后台只显示连接状态'],
   live: ['直播网络', 'STUN/TURN 配置写入 keys 目录 0600 文件'],
+  pet: ['灵宠', '天生满配，权限来自每次确认'],
   data: ['数据与责任', '导出和删除只在本机 loopback 控制接口执行'],
   result: ['操作结果', '所有写操作的最新返回'],
 }
@@ -110,6 +112,7 @@ async function loadSummary() {
   search.includeBlog.checked = summary.search.includeBlog
   search.includeAlbum.checked = summary.search.includeAlbum
   search.includeMystery.checked = summary.search.includeMystery
+  search.includeAssets.checked = summary.search.includeAssets
   document.getElementById('world-id').textContent = `世界 ID：${summary.worldId || ''}`
   if (!localStorage.getItem('sw-lang') && summary.settings.defaultLanguage && window.SW_I18N) {
     window.SW_I18N.apply(summary.settings.defaultLanguage, { persist: false })
@@ -144,7 +147,7 @@ async function loadUsers() {
   const box = document.getElementById('user-list'); clear('user-list')
   for (const user of list) {
     const action = user.role === 'OWNER' ? h('span', { class: 'muted' }, '主人') : h('button', { class: 'secondary', type: 'button', onclick: async () => { try { await request('/api/admin/users/status', 'POST', { userId: user.id, status: user.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' }); await loadUsers() } catch (error) { show(error.message) } } }, user.status === 'ACTIVE' ? '停用' : '启用')
-    box.append(line(h('span', {}, `${user.displayName || user.username} · ${user.role} · ${user.status} · ${user.id}`), action))
+    box.append(line(h('span', {}, `${user.displayName || user.username} · ${user.role} · ${user.status} · ${user.id}${user.aiworkinUserId ? ` · AIworkin ${user.aiworkinDisplayName || `${user.aiworkinUserId.slice(0, 8)}…`}` : ''}`), action))
   }
 }
 async function loadInvites() {
@@ -213,15 +216,204 @@ async function loadSensitive() {
   if (hits.list.length) box.append(h('h4', {}, '最近命中'), ...hits.list.slice(0, 10).map((hit) => h('p', { class: 'muted' }, `${hit.target_type} · ${hit.action} · ${new Date(hit.created_at).toLocaleString()}`)))
 }
 
+const PET_RISK = { R0: '免确认', R1: '首问一次', R2: '逐次可放行', R3: '必须逐次' }
+
+async function loadPetAdmin() {
+  let data
+  try { data = await request('/api/admin/pet/summary') } catch (error) {
+    const box = document.getElementById('pet-summary'); if (box) box.textContent = error.message
+    return
+  }
+  const summary = document.getElementById('pet-summary')
+  if (summary) summary.textContent = JSON.stringify(data.summary, null, 2)
+  const form = document.getElementById('pet-settings-form')
+  if (form) {
+    const s = data.settings
+    form.elements.enabled.checked = !!s.enabled
+    form.elements.killSwitch.checked = !!s.killSwitch
+    form.elements.memberAccess.checked = !!s.memberAccess
+    form.elements.autoOutbound.checked = !!s.autoOutbound
+    form.elements.memberRiskCap.value = s.memberRiskCap
+    form.elements.maxConcurrent.value = s.maxConcurrent
+    form.elements.defaultSteps.value = s.defaultSteps
+    form.elements.askTtlMinutes.value = s.askTtlMinutes
+    form.elements.dailyTokenBudget.value = s.dailyTokenBudget
+    form.elements.pointsPer1k.value = s.pointsPer1k
+    if (form.elements.visitEnabled) form.elements.visitEnabled.checked = !!s.visitEnabled
+    if (form.elements.visitDailyQuota) form.elements.visitDailyQuota.value = s.visitDailyQuota
+  }
+  const personas = document.getElementById('pet-personas')
+  if (personas) {
+    clear('pet-personas')
+    const list = data.status.personas || []
+    if (!list.length) personas.append(h('p', { class: 'muted' }, '还没有灵宠，先在下面创建一只。'))
+    for (const persona of list) {
+      personas.append(line(
+        h('strong', {}, `${persona.name}${persona.isDefault ? ' · 默认' : ''}`),
+        h('span', { class: 'muted' }, `${persona.role} · ${persona.replyStyle} · ${persona.language || '跟随世界'} · 最多 ${persona.maxSteps} 步`),
+        h('button', { type: 'button', class: 'secondary', onclick: async () => { try { show(await request(`/api/admin/pet/personas/${persona.id}`, 'DELETE')); await loadPetAdmin() } catch (error) { show(error.message) } } }, '送走'),
+      ))
+    }
+  }
+  const policy = document.getElementById('pet-policy')
+  if (policy) {
+    clear('pet-policy')
+    const p = data.policy
+    policy.append(h('p', {}, `成员上限 ${p.memberRiskCap} · 收爪 ${p.killSwitch ? '开' : '关'} · 无人值守对外 ${p.autoOutbound ? '开' : '关'}`))
+    policy.append(h('p', { class: 'muted' }, `内置规则 ${p.catalog.length} 条；R3 不可永久放行${p.exclusions.length ? `；已排除：${p.exclusions.join('、')}` : ''}`))
+    for (const level of ['R0', 'R1', 'R2', 'R3']) {
+      const items = p.catalog.filter((entry) => entry.risk === level).map((entry) => entry.tool)
+      policy.append(h('p', { class: 'muted' }, `${level} ${PET_RISK[level]}：${items.length ? items.join('  ') : '—'}`))
+    }
+  }
+  const perPersona = data.status.personas?.[0]?.id
+  const grants = document.getElementById('pet-grants')
+  if (grants) {
+    clear('pet-grants')
+    try {
+      const { list } = await request(`/api/admin/pet/grants?personaId=${encodeURIComponent(perPersona || '')}`)
+      if (!list.length) grants.append(h('p', { class: 'muted' }, '暂无放行。'))
+      for (const grant of list) grants.append(line(h('span', {}, `${grant.tool} · ${PET_RISK[grant.risk] || grant.risk}`), h('span', { class: 'muted' }, `${grant.decision} / ${grant.scope}`)))
+    } catch (error) { grants.append(h('p', { class: 'muted' }, error.message)) }
+  }
+  const approvals = document.getElementById('pet-approvals-admin')
+  if (approvals) {
+    clear('pet-approvals-admin')
+    try {
+      const { list } = await request('/api/admin/pet/approvals')
+      if (!list.length) approvals.append(h('p', { class: 'muted' }, '暂无待审。'))
+      for (const approval of list) {
+        approvals.append(h('div', { class: 'ad-card' },
+          h('strong', {}, `${approval.tool} · ${PET_RISK[approval.risk] || approval.risk}`),
+          h('p', {}, approval.summary),
+          approval.disclosure ? h('pre', { class: 'muted' }, approval.disclosure) : null,
+          line(
+            h('button', { type: 'button', onclick: async () => { try { show(await request(`/api/pet/approvals/${approval.id}`, 'POST', { decision: 'APPROVE' })); await loadPetAdmin() } catch (error) { show(error.message) } } }, approval.risk === 'R3' ? '只批这一次' : '同意'),
+            approval.grantable ? h('button', { type: 'button', onclick: async () => { try { show(await request(`/api/pet/approvals/${approval.id}`, 'POST', { decision: 'ALLOW_ALWAYS' })); await loadPetAdmin() } catch (error) { show(error.message) } } }, '以后这类都同意') : null,
+            h('button', { type: 'button', class: 'secondary', onclick: async () => { try { show(await request(`/api/pet/approvals/${approval.id}`, 'POST', { decision: 'DENY' })); await loadPetAdmin() } catch (error) { show(error.message) } } }, '拒绝'),
+          ),
+        ))
+      }
+    } catch (error) { approvals.append(h('p', { class: 'muted' }, error.message)) }
+  }
+  const visitBox = document.getElementById('pet-visit')
+  if (visitBox) {
+    clear('pet-visit')
+    try {
+      const visit = await request('/api/admin/pet/visit')
+      if (!visit.bots.length) visitBox.append(h('p', { class: 'muted' }, '还没有出访分身。'))
+      for (const bot of visit.bots) visitBox.append(line(
+        h('strong', {}, bot.name),
+        h('span', { class: 'muted' }, bot.visibility + ' · ' + (bot.installed ? '已被安装' : '本机')),
+        h('button', { type: 'button', class: 'secondary', onclick: async () => { try { show(await request('/api/admin/pet/visit/revoke', 'POST', { botId: bot.id })); await loadPetAdmin() } catch (error) { show(error.message) } } }, '撤回'),
+      ))
+      for (const action of visit.actions.filter((item) => item.status === 'PENDING')) visitBox.append(h('div', { class: 'ad-card' },
+        h('strong', {}, action.action + ' · ' + action.botId),
+        h('p', { class: 'muted' }, action.target || ''),
+        line(
+          h('button', { type: 'button', onclick: async () => { try { show(await request('/api/admin/pet/visit/decide', 'POST', { actionId: action.id, approve: true })); await loadPetAdmin() } catch (error) { show(error.message) } } }, '批准'),
+          h('button', { type: 'button', class: 'secondary', onclick: async () => { try { show(await request('/api/admin/pet/visit/decide', 'POST', { actionId: action.id, approve: false })); await loadPetAdmin() } catch (error) { show(error.message) } } }, '拒绝'),
+        ),
+      ))
+    } catch (error) { visitBox.append(h('p', { class: 'muted' }, error.message)) }
+  }
+  const dispatchBox = document.getElementById('pet-dispatch')
+  if (dispatchBox) {
+    clear('pet-dispatch')
+    try {
+      const { list } = await request('/api/admin/pet/dispatch')
+      if (!list.length) dispatchBox.append(h('p', { class: 'muted' }, '还没有天影任务。'))
+      for (const item of list.slice(0, 20)) dispatchBox.append(line(
+        h('span', {}, item.endpoint),
+        h('span', { class: 'muted' }, item.state + ' · ' + item.progress + '%' + (item.remoteId ? ' · ' + item.remoteId : '')),
+        h('span', { class: 'muted' }, item.preview.slice(0, 80)),
+      ))
+    } catch (error) { dispatchBox.append(h('p', { class: 'muted' }, error.message)) }
+  }
+  const probeButton = document.getElementById('pet-sky-probe')
+  if (probeButton) probeButton.onclick = async () => { try { const result = await request('/api/admin/pet/sky-probe', 'POST', {}); show(result.bound ? (result.ok ? '天影连通正常' : '天影未连通：' + result.error) : '天影未绑定：需要配置平台凭据') } catch (error) { show(error.message) } }
+  const pollButton = document.getElementById('pet-poll')
+  if (pollButton) pollButton.onclick = async () => { try { show(await request('/api/admin/pet/dispatch/poll', 'POST', {})); await loadPetAdmin() } catch (error) { show(error.message) } }
+  const memory = document.getElementById('pet-memory')
+  if (memory) {
+    clear('pet-memory')
+    try {
+      const { list } = await request(`/api/admin/pet/memory?personaId=${encodeURIComponent(perPersona || '')}`)
+      if (!list.length) memory.append(h('p', { class: 'muted' }, '还没有记忆。'))
+      for (const item of list.slice(0, 20)) memory.append(line(h('span', {}, `[${item.kind}] ${item.body.slice(0, 80)}`), h('button', { type: 'button', class: 'secondary', onclick: async () => { try { show(await request('/api/admin/pet/memory/forget', 'POST', { id: item.id })); await loadPetAdmin() } catch (error) { show(error.message) } } }, '忘掉')))
+    } catch (error) { memory.append(h('p', { class: 'muted' }, error.message)) }
+  }
+}
+
+
+async function loadSnsAdmin() {
+  let meta = null
+  try { meta = (await request('/api/world/meta')).meta } catch (error) { return }
+  const form = document.getElementById('sns-preset-form')
+  if (form) {
+    form.elements.preset.value = meta.preset
+    form.elements.template.value = meta.template
+    form.elements.density.value = meta.density
+    form.elements.width.value = meta.width
+    form.elements.feedSort.value = meta.feedSort
+    form.elements.reactionCustom.value = meta.reactionCustom
+    form.elements.storiesEnabled.checked = meta.storiesEnabled
+    for (const theme of ['forest', 'ocean', 'sunset', 'midnight']) if (form.elements['theme_' + theme]) form.elements['theme_' + theme].checked = (meta.themeSet || []).includes(theme)
+  }
+  const discover = document.getElementById('sns-discover-form')
+  if (discover) {
+    discover.elements.searchable.checked = meta.searchable
+    discover.elements.dht.checked = meta.discover.dht
+    discover.elements.index.checked = meta.discover.index
+    discover.elements.platformCard.checked = meta.discover.platformCard
+    discover.elements.anonymous.checked = meta.discover.anonymous
+  }
+  const archive = document.getElementById('sns-archive')
+  if (archive) { try { const state = await request('/api/admin/sns/archive'); archive.textContent = state ? ('已归档 ' + state.archived.n + ' 个（' + Math.round(state.archived.bytes / 1048576) + ' MB）· 活跃 ' + state.active.n + ' 个 · 阈值 ' + state.afterDays + ' 天') : '未初始化' } catch (error) { archive.textContent = error.message } }
+  const archiveRun = document.getElementById('sns-archive-run')
+  if (archiveRun) archiveRun.onclick = async () => { try { show(await request('/api/admin/sns/archive', 'POST', {})); await loadSnsAdmin() } catch (error) { show(error.message) } }
+  const archiveRestore = document.getElementById('sns-archive-restore')
+  if (archiveRestore) archiveRestore.onclick = async () => { try { show(await request('/api/admin/sns/archive/restore', 'POST', {})); await loadSnsAdmin() } catch (error) { show(error.message) } }
+  const shard = document.getElementById('sns-shard')
+  if (shard) { try { const { state, verify } = await request('/api/admin/sns/shard-manifest'); shard.textContent = state ? ('分片 v' + state.version + ' · ' + state.bucketCount + ' 桶 · ' + (verify && verify.ok ? '校验通过' : '校验失败')) : '尚未生成分片清单' } catch (error) { shard.textContent = error.message } }
+  const shardBuild = document.getElementById('sns-shard-build')
+  if (shardBuild) shardBuild.onclick = async () => { try { show(await request('/api/admin/sns/shard-manifest', 'POST', {})); await loadSnsAdmin() } catch (error) { show(error.message) } }
+  const reports = document.getElementById('sns-reports')
+  if (reports) {
+    clear('sns-reports')
+    try {
+      const { list } = await request('/api/admin/sns/reports')
+      if (!list.length) reports.append(h('p', { class: 'muted' }, '暂无举报。'))
+      for (const report of list.slice(0, 30)) reports.append(line(
+        h('span', {}, report.reason || '（未填写）'),
+        h('span', { class: 'muted' }, report.status + ' · ' + new Date(report.created_at).toLocaleString()),
+        report.status === 'OPEN' ? h('button', { type: 'button', class: 'secondary', onclick: async () => { try { show(await request('/api/admin/sns/reports/resolve', 'POST', { id: report.id, status: 'RESOLVED' })); await loadSnsAdmin() } catch (error) { show(error.message) } } }, '已处理') : null,
+      ))
+    } catch (error) { reports.append(h('p', { class: 'muted' }, error.message)) }
+  }
+}
+
 async function start() {
   let session
   try { session = await request('/api/auth/session') } catch (error) { document.getElementById('admin-state').textContent = error.message; return }
   if (!session.user || session.user.role !== 'OWNER') { document.getElementById('admin-state').textContent = '请先用主人账号登录，再打开此页。'; return }
   document.getElementById('admin-state').textContent = `${session.user.displayName || session.user.username} · OWNER`
   await loadSummary()
-  await Promise.all([loadContents(), loadUsers(), loadInvites(), loadRooms(), loadMystery(), loadPoints(), loadTokens(), loadReader(), loadSensitive(), loadDht(), loadAiworkin(), loadLive()])
+  await Promise.all([loadContents(), loadUsers(), loadInvites(), loadRooms(), loadMystery(), loadPoints(), loadTokens(), loadReader(), loadSensitive(), loadDht(), loadAiworkin(), loadLive(), loadPetAdmin(), loadSnsAdmin()])
   showPanel((location.hash || '#overview').slice(1))
   install(document.getElementById('world-form'), '/api/admin/world-settings', 'POST', loadSummary)
+  const presetForm = document.getElementById('sns-preset-form')
+  if (presetForm) presetForm.onsubmit = async (event) => {
+    event.preventDefault()
+    const data = formData(presetForm)
+    const themeSet = ['forest', 'ocean', 'sunset', 'midnight'].filter((theme) => data['theme_' + theme])
+    try { show(await request('/api/admin/sns/preset', 'POST', { preset: data.preset, template: data.template, density: data.density, width: data.width, feedSort: data.feedSort, reactionCustom: data.reactionCustom, storiesEnabled: data.storiesEnabled, themeSet })); await loadSnsAdmin() } catch (error) { show(error.message) }
+  }
+  const discoverForm = document.getElementById('sns-discover-form')
+  if (discoverForm) discoverForm.onsubmit = async (event) => {
+    event.preventDefault()
+    try { show(await request('/api/admin/sns/discoverability', 'POST', formData(discoverForm))); await loadSnsAdmin() } catch (error) { show(error.message) }
+  }
   install(document.getElementById('content-form'), '/api/admin/contents', 'POST', loadContents)
   install(document.getElementById('member-form'), '/api/admin/users', 'POST', loadUsers)
   install(document.getElementById('invite-form'), '/api/admin/invites', 'POST', loadInvites)
@@ -236,6 +428,9 @@ async function start() {
   install(document.getElementById('reader-form'), '/api/admin/reader/subscriptions', 'POST', loadReader)
   install(document.getElementById('search-form'), '/api/admin/search-settings', 'POST', loadSummary)
   install(document.getElementById('sensitive-form'), '/api/admin/sensitive-rules', 'POST', loadSensitive)
+  install(document.getElementById('pet-settings-form'), '/api/admin/pet/settings', 'POST', loadPetAdmin)
+  install(document.getElementById('pet-persona-form'), '/api/admin/pet/personas', 'POST', loadPetAdmin)
+  install(document.getElementById('pet-memory-form'), '/api/admin/pet/memory', 'POST', loadPetAdmin)
   const group = document.getElementById('group-form'); const activity = document.getElementById('activity-form')
   group.onsubmit = async (event) => { event.preventDefault(); if (!state.mysteryId) return show('请先创建秘境'); try { show(await request('/api/admin/mystery/groups', 'POST', { ...formData(group), mysteryId: state.mysteryId })); group.reset(); await loadMystery() } catch (error) { show(error.message) } }
   activity.onsubmit = async (event) => { event.preventDefault(); if (!state.mysteryId) return show('请先创建秘境'); try { show(await request('/api/admin/mystery/activities', 'POST', { ...formData(activity), mysteryId: state.mysteryId })); activity.reset(); await loadMystery() } catch (error) { show(error.message) } }

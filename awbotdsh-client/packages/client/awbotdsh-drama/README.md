@@ -1,6 +1,6 @@
-# 视频/短剧（AWBotDSH 默认插件）
+# 音视频（AWBotDSH 默认插件）
 
-AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「视频/短剧」，把小说做成：
+AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频」，把小说做成：
 
 **小说 → 设定集 → 分集 → 故事 → 剧本/分镜 → 人物卡/场景 → 首帧 → 视频 → 配音/字幕 → 成片**
 
@@ -15,13 +15,13 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「视频/短
 
 ## 界面语言
 
-- 复用宿主的「设置 → 语言」，不另加语言开关。侧栏「视频/短剧」、设置项、工作台、画布、工具页和操作提示均提供中文 / English；宿主选用其他语言时，本插件界面回退英文。
+- 复用宿主的「设置 → 语言」，不另加语言开关。侧栏「音视频」、设置项、工作台、画布、工具页和操作提示均提供中文 / English；宿主选用其他语言时，本插件界面回退英文。
 - 切换语言只改变界面文案，不翻译用户的小说、故事、剧本或提示词；未保存的输入内容、焦点和选区保持不变。
 - 嵌入的原生 AIPDD 页面仍使用其自身的语言能力，由被嵌入页面负责。
 
 ## 模型
 
-- 文本：走宿主 `ctx.llm`。默认跟随 Harness 的默认模型；也可以在「设置 → 视频/短剧」里固定 provider/model。
+- 文本：走宿主 `ctx.llm`。默认跟随 Harness 的默认模型；也可以在「设置 → 音视频」里固定 provider/model。
 - 媒体：通过 Host 服务 `ctx.aipddMedia.api` 复用 AIPDD 网关客户端与 `AIPDD_API_KEY`；图片生成/编辑、`/videos`、`/audio/speech` 都由 AIPDD 多模态插件负责。没有 Key 时媒体阶段会明确提示配置位置，不伪造产物。
 - 成片增强：通过 `ctx.aipddMedia.volc` 复用 MediaKit 客户端与 `VOLCENGINE_MEDIAKIT_API_KEY` / `VOLCENGINE_API_KEY`；`drama_media(kind='enhance', engine='auto')` 有 MediaKit 凭据时走云端，否则用本机 ffmpeg 放大并轻度锐化。`engine='local'` 强制本机，`engine='volc'` 强制 MediaKit；MediaKit 是独立付费能力，调用前需用户确认。
 - OSS：可选火山 TOS，使用其 S3 兼容虚拟主机端点（`bucket.tos-s3-<region>.volces.com`，SigV4）。AK/SK 只存 DSH 凭据服务（`VOLC_TOS_ACCESS_KEY_ID` / `VOLC_TOS_SECRET_ACCESS_KEY` / `VOLC_TOS_SESSION_TOKEN`），不写 `settings.json`、不回显。
@@ -60,7 +60,7 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「视频/短
 
 ## 完整工具页：接当前 AIPDD 后端
 
-「设置 → 视频/短剧 → 当前系统工具页」按**本机源码 / uv 启动**落地（开发态口径）：
+「设置 → 音视频 → 当前系统工具页」按**本机源码 / uv 启动**落地（开发态口径）：
 
 - 源码目录自动探测（含 `src/novelvideo` 的仓库，可用 `backendRepo` 指定）；启动优先 `<repo>/.venv/Scripts/novelvideo.exe api --port`，没有 venv 时退回 `uv run novelvideo api --port`，日志写 `$DSH_HOME/awbotdsh-drama/logs/backend.log`。
 - 项目页「工具」tab 直接 iframe 当前系统的 `/projects/<id>/tools`，插件项目通过 `drama_backend(map)` 绑定到当前系统项目（默认前缀 `dsh_`）。
@@ -116,7 +116,7 @@ pnpm exec vitest run packages/client/awbotdsh-drama/tests
 pnpm --filter @aipdd/dsh-awbotdsh-drama smoke
 ```
 
-插件是 AWBotDSH 默认插件：已登记到 `DEFAULT_PROFILE_PLUGINS`、`@deepseek-ai/dsh-web-app` 依赖与 AIPDD 插件市场目录。新建的 `web` / `desktop` profile 会自动带上「视频/短剧」，无需手动安装。
+插件是 AWBotDSH 默认插件：已登记到 `DEFAULT_PROFILE_PLUGINS`、`@deepseek-ai/dsh-web-app` 依赖与 AIPDD 插件市场目录。新建的 `web` / `desktop` profile 会自动带上「音视频」，无需手动安装。
 
 ## 边界
 

@@ -12,6 +12,7 @@
 **/.env.development
 **/*.log
 **/generated/prisma
+backend/prisma/migrations-pg-archive
 .git
 .github
 api.log

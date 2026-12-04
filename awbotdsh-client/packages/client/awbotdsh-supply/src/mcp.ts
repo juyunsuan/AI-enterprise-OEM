@@ -241,7 +241,3 @@ export class SupplyMcp {
 }
 
 /** 用候选 Key 做一次只读调用，保存前真实验证；失败时不会写入凭据。 */
-export async function verifyAipddKey (apiKey: string, signal?: AbortSignal): Promise<void> {
-  const client = new SupplyMcp(apiKey, signal === undefined ? {} : { signal })
-  await client.callTool('list_categories', { direction: 'DEMAND' })
-}

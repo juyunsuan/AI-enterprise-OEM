@@ -1,0 +1,192 @@
+/**
+ * AIPDD / AIworkin API Key 的唯一读写入口：与供需服务、AIPDD 多模态、
+ * 模型 provider `aipdd`、小世界 AIworkin 连接共用同一个凭据名。
+ */
+import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, join } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
+
+/** 平台各消费方共用的凭据名。 */
+export const AIPDD_KEY_REF = 'AIPDD_API_KEY'
+/** 与平台签发形态一致：sk- + 48 位十六进制。 */
+export const AIPDD_KEY_PATTERN = /^sk-[a-fA-F0-9]{48}$/
+export const AIWORKIN_DEFAULT_BASE_URL = 'https://api.aiworkin.com'
+
+const VERIFY_TIMEOUT_MS = 20_000
+const MAX_BODY_BYTES = 200_000
+const SHARED_WITH = '供需服务、AIPDD 多模态、模型 → AIPDD、小世界 AIworkin 连接'
+const KEY_REFS = ['AIPDD_API_KEY', 'DEEPSEEK_API_KEY', 'AWBOTDSH_PLATFORM_KEY'] as const
+
+/** 聚合设置页展示的状态；密钥明文永不进入返回值。 */
+export interface KeyStatus {
+  configured: boolean
+  masked: string
+  source: string
+  verifiedAt: string
+  baseUrl: string
+  sharedWith: string
+}
+
+/** 本页验证成功后记录的展示用元数据。 */
+export interface KeyMeta {
+  masked?: string
+  verifiedAt?: string
+}
+
+function dshHome(): string {
+  return process.env.DSH_HOME || join(homedir(), '.dsh')
+}
+
+export function keyMetaFile(): string {
+  return join(dshHome(), 'awbotdsh-link', 'api-key.json')
+}
+
+export async function readKeyMeta(): Promise<KeyMeta> {
+  try {
+    const raw: unknown = JSON.parse(await readFile(keyMetaFile(), 'utf8'))
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+    const record = raw as Record<string, unknown>
+    return {
+      ...(typeof record.masked === 'string' ? { masked: record.masked } : {}),
+      ...(typeof record.verifiedAt === 'string' ? { verifiedAt: record.verifiedAt } : {}),
+    }
+  } catch {
+    return {}
+  }
+}
+
+async function writeKeyMeta(meta: KeyMeta): Promise<void> {
+  const file = keyMetaFile()
+  const payload: KeyMeta = {}
+  if (meta.masked) payload.masked = meta.masked
+  if (meta.verifiedAt) payload.verifiedAt = meta.verifiedAt
+  await mkdir(dirname(file), { recursive: true })
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`
+  await writeFile(temp, JSON.stringify(payload, null, 2), { mode: 0o600 })
+  await rename(temp, file)
+  await chmod(file, 0o600).catch(() => undefined)
+}
+
+/** 平台地址可私有部署；只接受 http/https，非法值直接报错。 */
+export function platformBaseUrl(): string {
+  const raw = (process.env.AIWORKIN_BASE_URL || AIWORKIN_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new Error('AIWORKIN_BASE_URL 不是合法地址')
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('AIWORKIN_BASE_URL 只支持 http/https')
+  return raw
+}
+
+export function validateKeyFormat(value: unknown): string {
+  const key = typeof value === 'string' ? value.trim() : ''
+  if (!key) throw new Error('请填写 AIPDD API Key')
+  if (!AIPDD_KEY_PATTERN.test(key)) throw new Error('AIPDD API Key 格式不正确（应为 sk- 开头的 51 位字符）')
+  return key
+}
+
+export function maskKey(key: string): string {
+  const clean = key.trim()
+  return clean.length <= 7 ? 'sk-****' : `${clean.slice(0, 3)}****${clean.slice(-4)}`
+}
+
+/** 用公开市场只读接口验真；401/403 视为 Key 无效，固定主机、不跟随跳转。 */
+export async function verifyAipddKey(key: string): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(`${platformBaseUrl()}/market/listings?direction=DEMAND&page=1&pageSize=1`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${key}` },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS),
+    })
+  } catch {
+    throw new Error('AIworkin 平台不可达，无法验证 AIPDD API Key')
+  }
+  if (response.status === 401 || response.status === 403) throw new Error('AIPDD API Key 无效或已被平台拒绝')
+  if (response.status >= 300 && response.status < 400) throw new Error('AIworkin 返回跳转，已拒绝跟随')
+  if (!response.ok) throw new Error(`AIworkin 返回 HTTP ${response.status}`)
+  const body = await response.arrayBuffer()
+  if (body.byteLength > MAX_BODY_BYTES) throw new Error('AIworkin 返回内容超过大小上限')
+}
+
+export async function describeKey(ctx: Context): Promise<KeyStatus> {
+  const credentials = ctx.get('credentials')
+  let configured = false
+  let source = ''
+  let masked = ''
+  if (credentials !== undefined) {
+    try {
+      const info = await credentials.describe(credentialRef(AIPDD_KEY_REF))
+      configured = info.configured
+      source = typeof info.source === 'string' ? info.source : ''
+      if (configured) {
+        const value = await resolveCredentialRef(ctx, credentialRef(AIPDD_KEY_REF))
+        masked = value ? maskKey(value) : (typeof info.masked === 'string' ? info.masked : '')
+      }
+    } catch {
+      configured = false
+    }
+  }
+  const meta = await readKeyMeta()
+  let baseUrl = ''
+  try {
+    baseUrl = platformBaseUrl()
+  } catch {
+    baseUrl = ''
+  }
+  return {
+    configured,
+    masked: configured ? (masked || meta.masked || '') : '',
+    source: configured ? source : '',
+    verifiedAt: configured ? (meta.verifiedAt || '') : '',
+    baseUrl,
+    sharedWith: SHARED_WITH,
+  }
+}
+
+/** 先真实验证再写入凭据，避免把不可用的 Key 存成“已配置”。 */
+export async function saveKey(ctx: Context, value: unknown): Promise<KeyStatus> {
+  const credentials = ctx.get('credentials')
+  if (credentials === undefined) throw new Error('凭据服务不可用，无法保存 AIPDD API Key')
+  const key = validateKeyFormat(value)
+  await verifyAipddKey(key)
+  await credentials.set(credentialRef(AIPDD_KEY_REF), key)
+  await writeKeyMeta({ masked: maskKey(key), verifiedAt: new Date().toISOString() }).catch(() => undefined)
+  return describeKey(ctx)
+}
+
+export async function testKey(ctx: Context): Promise<KeyStatus> {
+  const value = await resolveCredentialRef(ctx, credentialRef(AIPDD_KEY_REF))
+  const key = (value || '').trim()
+  if (!key) throw new Error('尚未配置 AIPDD API Key：请先在「通用设置 → API 聚合设置」填写')
+  await verifyAipddKey(key)
+  await writeKeyMeta({ masked: maskKey(key), verifiedAt: new Date().toISOString() }).catch(() => undefined)
+  return describeKey(ctx)
+}
+
+export async function clearKey(ctx: Context): Promise<KeyStatus> {
+  const credentials = ctx.get('credentials')
+  if (credentials === undefined) throw new Error('凭据服务不可用，无法清除 AIPDD API Key')
+  await credentials.unset(credentialRef(AIPDD_KEY_REF))
+  await writeKeyMeta({}).catch(() => undefined)
+  return describeKey(ctx)
+}
+
+/** 首次引导判定：任一密钥已配置即不再拦截。 */
+export async function anyKeyConfigured(ctx: Context): Promise<boolean> {
+  const credentials = ctx.get('credentials')
+  if (credentials === undefined) return false
+  for (const ref of KEY_REFS) {
+    try {
+      const info = await credentials.describe(credentialRef(ref))
+      if (info.configured) return true
+    } catch {
+      /* 该引用不可读时继续检查其它提供商 */
+    }
+  }
+  return false
+}

@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { DemandRecord, StoreData, StoreMeta } from './types.ts'
+import type { DemandRecord, StoreData } from './types.ts'
 
 export function dshHome(): string {
   return process.env.DSH_HOME || join(homedir(), '.dsh')
@@ -16,7 +16,7 @@ export function storeFile(): string {
 }
 
 function emptyStore(): StoreData {
-  return { version: 1, meta: {}, demands: [], idempotency: {} }
+  return { version: 1, demands: [], idempotency: {} }
 }
 
 function recordOf(value: unknown): DemandRecord | null {
@@ -39,13 +39,6 @@ function normalize(raw: unknown): StoreData {
   const store = emptyStore()
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return store
   const input = raw as Record<string, unknown>
-  const meta = input.meta && typeof input.meta === 'object' && !Array.isArray(input.meta)
-    ? input.meta as Record<string, unknown>
-    : {}
-  store.meta = {
-    ...(typeof meta.maskedKey === 'string' ? { maskedKey: meta.maskedKey } : {}),
-    ...(typeof meta.verifiedAt === 'string' ? { verifiedAt: meta.verifiedAt } : {}),
-  }
   const demands = Array.isArray(input.demands) ? input.demands : []
   const seen = new Set<string>()
   for (const item of demands) {
@@ -81,20 +74,6 @@ export class SupplyStore {
 
   snapshot(): StoreData {
     return structuredClone(this.data)
-  }
-
-  meta(): StoreMeta {
-    return { ...this.data.meta }
-  }
-
-  async setMeta(patch: StoreMeta): Promise<void> {
-    await this.mutate(() => {
-      const merged = { ...this.data.meta, ...patch }
-      const next: StoreMeta = {}
-      if (merged.maskedKey) next.maskedKey = merged.maskedKey
-      if (merged.verifiedAt) next.verifiedAt = merged.verifiedAt
-      this.data.meta = next
-    })
   }
 
   demands(): DemandRecord[] {

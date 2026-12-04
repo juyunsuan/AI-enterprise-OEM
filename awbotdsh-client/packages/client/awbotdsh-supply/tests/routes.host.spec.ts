@@ -4,7 +4,6 @@ import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { SupplyKeyRequiredError } from '../src/errors.ts'
-import { validateKeyFormat } from '../src/key.ts'
 import { registerRoutes } from '../src/routes.ts'
 import { SupplyService } from '../src/service.ts'
 
@@ -53,9 +52,8 @@ function reply (): { res: ServerResponse; status: () => number; text: () => stri
 
 function stubService (): SupplyService {
   return Object.assign(Object.create(SupplyService.prototype), {
-    status: vi.fn(async () => ({ configured: false, maskedKey: '', verifiedAt: '', baseUrl: 'https://api.aiworkin.com' })),
+    status: vi.fn(async () => ({ configured: false, maskedKey: '', source: '', baseUrl: 'https://api.aiworkin.com' })),
     market: vi.fn(async () => { throw new SupplyKeyRequiredError() }),
-    saveKey: vi.fn(async (value: unknown) => { validateKeyFormat(value); return { configured: true } }),
     records: vi.fn(() => []),
   }) as SupplyService
 }
@@ -113,19 +111,11 @@ describe('supply routes', () => {
     expect(JSON.parse(res.text())).toMatchObject({ code: 'AIPDD_KEY_REQUIRED' })
   })
 
-  it('surfaces the key format error instead of storing it', async () => {
-    const service = stubService()
-    const api = pick(routes(service), '/api/supply')
+  it('no longer accepts key writes on the supply API', async () => {
+    const api = pick(routes(stubService()), '/api/supply')
     const res = reply()
-    await api.handler(request('POST', '/api/supply/key', { key: 'sk-short' }), res.res, peer())
-    expect(res.status()).toBe(400)
-    expect(JSON.parse(res.text())).toMatchObject({ code: 'AIPDD_KEY_FORMAT' })
-    // oxlint-disable-next-line typescript/unbound-method -- vi mock property, not a class method
-    expect(service.saveKey).toHaveBeenCalledWith('sk-short')
-
-    const ok = reply()
-    await api.handler(request('POST', '/api/supply/key', { key: `sk-${'c'.repeat(48)}` }), ok.res, peer())
-    expect(ok.status()).toBe(200)
+    await api.handler(request('POST', '/api/supply/key', { key: `sk-${'c'.repeat(48)}` }), res.res, peer())
+    expect(res.status()).toBe(404)
   })
 
   it('keeps the local record list readable before any key is filled in', async () => {

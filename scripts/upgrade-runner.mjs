@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { applySchema } from './lib/schema-deploy.mjs';
 
 const jobDir = process.argv[2];
 if (!jobDir) {
@@ -438,19 +439,13 @@ async function buildProject() {
 }
 
 async function migrateDatabase() {
-  const target = databaseTarget();
-  if (target.dialect === 'postgresql') {
-    await run('node', ['scripts/gen-prisma-schema.mjs'], { timeoutMs: 5 * 60_000 });
-    await run(pnpm, ['--filter', 'aiworkin-enterprise-api', 'exec', 'prisma', 'db', 'push', '--schema', 'prisma/schema.postgres.prisma', '--skip-generate'], {
-      shell: true,
-      timeoutMs: 20 * 60_000,
-    });
-  } else {
-    await run(pnpm, ['--filter', 'aiworkin-enterprise-api', 'exec', 'prisma', 'migrate', 'deploy'], {
-      shell: true,
-      timeoutMs: 20 * 60_000,
-    });
-  }
+  // 与安装/部署共用同一方言策略：MySQL 迁移历史，PostgreSQL 派生 schema + db push。
+  applySchema({
+    backendDir: resolve(installDir, 'backend'),
+    env: process.env,
+    generate: false,
+    log: line => log(line),
+  });
 }
 
 function listenersOnPort(port) {

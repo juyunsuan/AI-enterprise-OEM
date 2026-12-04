@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-small-world",
   "description": "AWBotDSH 小世界桌面导航与宿主适配",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -19,8 +19,8 @@
   "dsh": {
     "id": "awbotdsh-small-world",
     "name": "小世界",
-    "version": "0.2.0",
-    "permissions": "在本机保存小世界数据；通过宿主所有者接口执行配对、开放、备份、恢复和 IPv6 诊断；不保存平台私钥。",
+    "version": "0.3.0",
+    "permissions": "在本机保存小世界与灵宠数据；灵宠经宿主模型网关回复，按 R0–R3 风险级逐次请求确认，动键鼠、对外发送、删除、付费与名片出境必须逐次批准；天影线仅携带当次批准的出境内容（只存哈希与预览）；不保存平台私钥或模型 Key。",
     "client": {
       "inject": [
         "@deepseek-ai/dsh-client-locale",
@@ -42,11 +42,11 @@
   },
   "license": "MIT",
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-host-webserver": "^1.8.0"
+    "@deepseek-ai/cordis": "workspace:~"
   },
   "dependencies": {
-    "koffi": "3.1.1"
+    "koffi": "3.1.1",
+    "@deepseek-ai/dsh-credentials": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -57,6 +57,7 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-primitives": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
+    "@deepseek-ai/dsh-p2p-core": "workspace:*",
     "react": "^18.2.0"
   },
   "files": [

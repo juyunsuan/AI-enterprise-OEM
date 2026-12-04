@@ -217,6 +217,24 @@ async function flush (): Promise<void> {
   for (let index = 0; index < 20; index += 1) await new Promise(resolve => setTimeout(resolve, 0))
 }
 
+async function backToOverview (): Promise<void> {
+  const back = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '← 返回')
+  if (!back) return
+  back.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await flush()
+}
+
+async function openTool (name: string): Promise<void> {
+  await backToOverview()
+  const card = Array.from(document.querySelectorAll('article.feature-card'))
+    .find(node => node.querySelector('h3')?.textContent === name)
+  if (!card) throw new Error(`tool card is missing: ${name}`)
+  const open = card.querySelector('button')
+  if (!open) throw new Error(`tool card action is missing: ${name}`)
+  open.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await flush()
+}
+
 beforeEach(() => {
   document.body.innerHTML = '<div id="app"></div><div id="modal-root"></div><div id="toast-root"></div>'
   const interval = window.setInterval
@@ -255,10 +273,7 @@ describe('marketing panel', () => {
     expect(document.body.textContent).toContain('GEO-AI引擎优化')
     expect(document.body.textContent).toContain('独立启动')
 
-    const geoNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'GEO-AI引擎优化')
-    if (!geoNav) throw new Error('GEO nav is missing')
-    geoNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
+    await openTool('GEO-AI引擎优化')
 
     expect(document.body.textContent).toContain('星链传媒')
     expect(document.body.textContent).toContain('可见度报告')
@@ -277,44 +292,26 @@ describe('marketing panel', () => {
     expect(document.body.textContent).toContain('GEO 模型绑定')
     expect(document.body.textContent).toContain('监控平台绑定')
 
-    const skillsNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '营销技能库')
-    if (!skillsNav) throw new Error('skills nav is missing')
-    skillsNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
+    await openTool('营销技能库')
     expect(document.body.textContent).toContain('长文 / 博客创作')
     expect(document.body.textContent).toContain('内容资产')
 
-    const navNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '出海导航')
-    if (!navNav) throw new Error('nav nav is missing')
-    navNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
+    await openTool('出海导航')
     expect(document.body.textContent).toContain('Cloudflare')
     expect(document.body.textContent).toContain('网络与基础设施')
 
-    const distNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '多平台内容分发')
-    if (!distNav) throw new Error('distribution nav is missing')
-    distNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
+    await openTool('多平台内容分发')
     expect(document.body.textContent).toContain('测试内容')
     expect(document.body.textContent).toContain('微博')
 
-    const acqNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'AI 获客')
-    if (!acqNav) throw new Error('acquisition nav is missing')
-    acqNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
+    await openTool('AI 获客')
     expect(document.body.textContent).toContain('测试线索')
     expect(document.body.textContent).toContain('待跟进')
 
-    const kolNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '达人建联')
-    if (!kolNav) throw new Error('kol nav is missing')
-    kolNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
+    await openTool('达人建联')
     expect(document.body.textContent).toContain('达人搜索')
 
-    const googleNav = Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Google 潜客线索挖掘')
-    if (!googleNav) throw new Error('google nav is missing')
-    googleNav.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
+    await openTool('Google 潜客线索挖掘')
     expect(document.body.textContent).toContain('搜索关键词')
   })
 })

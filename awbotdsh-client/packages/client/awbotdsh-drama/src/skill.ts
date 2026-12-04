@@ -1,8 +1,8 @@
 export const DRAMA_SKILL_NAME = 'aipdd-drama'
-export const DRAMA_SKILL_DESCRIPTION = 'AWBotDSH 视频/短剧工作流：小说 → 设定集 → 分集 → 故事 → 剧本/分镜 → 人物与场景 → 提示词 → 导出。'
+export const DRAMA_SKILL_DESCRIPTION = 'AWBotDSH 音视频工作流：小说 → 设定集 → 分集 → 故事 → 剧本/分镜 → 人物与场景 → 提示词 → 导出。'
 export const DRAMA_SKILL_WHEN = '用户要把小说、故事或点子做成短剧/漫剧，需要分集、剧本、分镜或项目进度时使用。'
 
-export const DRAMA_SKILL_CONTENT = String.raw`# AWBotDSH 视频/短剧（Agent 主入口）
+export const DRAMA_SKILL_CONTENT = String.raw`# AWBotDSH 音视频（Agent 主入口）
 
 这个插件的核心是给 Agent 一组可调用工具，画布只是同一套项目状态的视图。Agent 应直接调用工具完成整条链路，不要只把用户引导到页面。
 
@@ -11,7 +11,7 @@ export const DRAMA_SKILL_CONTENT = String.raw`# AWBotDSH 视频/短剧（Agent �
 - 文本：走 DSH 模型网关（ctx.llm）。
 - 图片 / 视频 / 语音：走 AWBotDSH AIPDD 多模态插件（dsh-awbotdsh-aipdd）网关。
 - 所有图片、视频、配音、字幕、成片都下载/写入本地项目目录；项目里只存本地相对路径。
-- 媒体接口需要 AIPDD_API_KEY；没有配置时先提示用户到「设置 → 模型 → AIPDD」绑定，不要伪造产物。
+- 媒体接口需要 AIPDD_API_KEY；没有配置时先提示用户到「通用设置 → API 聚合设置」（或 设置 → 模型 → AIPDD）配置，不要伪造产物。
 - 完整工具页：可选接入当前 AIPDD Python 后端（本机源码 / uv 启动），接入后系统内的 110 个 aipdd_drama_* 工具会直接成为 Agent 工具；本地剪辑走默认插件 AIPDD-VectCut。
 
 ## 先看状态
@@ -48,7 +48,7 @@ drama_media(kind=enhance)：成片画质增强，需要已有 finalFile。默认
 
 ## 当前系统完整工具（aipdd_drama_*）
 
-开启「设置 → 视频/短剧 → 启用当前系统工具页」后，插件会拉起当前系统的 stdio MCP server，把系统里的 110 个 aipdd_drama_* 工具（图片/视频/音频/文案/发布/分析等）注册成同名 Agent 工具，Agent 可直接调用，不需要用户去页面点。
+开启「设置 → 音视频 → 启用当前系统工具页」后，插件会拉起当前系统的 stdio MCP server，把系统里的 110 个 aipdd_drama_* 工具（图片/视频/音频/文案/发布/分析等）注册成同名 Agent 工具，Agent 可直接调用，不需要用户去页面点。
 
 - 这些工具要求当前后端在运行：先 drama_backend(status) 看 running 与 agentTools.registered，必要时 drama_backend(start)。
 - 参数与返回值和原系统一致；返回 {"ok": false, "error": ...} 时按 error 原文说明，并按 self_heal 提示修正参数重试。

@@ -55,7 +55,12 @@ export function registerRoutes(ctx: Context, session: SmallWorldSession): void {
         }
         send(res, 200, { result: await session.invoke(body.action, body) })
       } catch (error) {
-        send(res, 400, { error: error instanceof Error ? error.message : '小世界操作失败' })
+        const shaped = error as { message?: string; code?: string; steps?: unknown }
+        send(res, 400, {
+          error: shaped?.message || '小世界操作失败',
+          ...(shaped?.code ? { code: shaped.code } : {}),
+          ...(Array.isArray(shaped?.steps) ? { steps: shaped.steps } : {}),
+        })
       }
     },
   }

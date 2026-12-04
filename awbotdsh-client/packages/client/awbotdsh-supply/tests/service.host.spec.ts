@@ -9,7 +9,6 @@ const KEY = `sk-${'b'.repeat(48)}`
 
 let root = ''
 let stored: string | undefined
-let setCalls: string[]
 let fetchCalls: Array<{ url: string; authorization: string; body: string }>
 
 function makeCtx (): Context {
@@ -17,8 +16,6 @@ function makeCtx (): Context {
   ctx.provide('credentials', {
     resolve: async () => (stored === undefined ? undefined : { value: stored }),
     describe: async () => ({ configured: stored !== undefined, source: 'test', writable: true, masked: '' }),
-    set: async (_ref: string, value: string) => { setCalls.push(value); stored = value },
-    unset: async () => { stored = undefined },
   } as never)
   return ctx
 }
@@ -69,7 +66,6 @@ beforeEach(async () => {
   process.env.DSH_HOME = root
   delete process.env.AIWORKIN_BASE_URL
   stored = undefined
-  setCalls = []
   service = await SupplyService.create(makeCtx())
 })
 
@@ -84,7 +80,7 @@ describe('aipdd key gate', () => {
   it('reports an unconfigured client without touching the network', async () => {
     stubFetch('off')
     const status = await service.status()
-    expect(status).toMatchObject({ configured: false, maskedKey: '', baseUrl: 'https://api.aiworkin.com' })
+    expect(status).toMatchObject({ configured: false, maskedKey: '', source: '', baseUrl: 'https://api.aiworkin.com' })
     expect(fetchCalls).toHaveLength(0)
   })
 
@@ -97,26 +93,13 @@ describe('aipdd key gate', () => {
     expect(fetchCalls).toHaveLength(0)
   })
 
-  it('never stores a key the platform rejects', async () => {
-    stubFetch('unauthorized')
-    await expect(service.saveKey(KEY)).rejects.toMatchObject({ code: 'AIPDD_KEY_INVALID' })
-    expect(setCalls).toHaveLength(0)
-    expect(await service.status()).toMatchObject({ configured: false })
-  })
-
-  it('rejects a malformed key before any request', async () => {
+  it('reports the shared key masked with its source and never echoes it', async () => {
+    stored = KEY
     stubFetch('off')
-    await expect(service.saveKey('sk-nope')).rejects.toMatchObject({ code: 'AIPDD_KEY_FORMAT' })
-    expect(fetchCalls).toHaveLength(0)
-    expect(setCalls).toHaveLength(0)
-  })
-
-  it('stores a verified key and only ever echoes it masked', async () => {
-    stubFetch('ok')
-    const status = await service.saveKey(KEY)
-    expect(status).toMatchObject({ configured: true, maskedKey: 'sk-****bbbb' })
-    expect(status.verifiedAt).toMatch(/^\d{4}-/)
+    const status = await service.status()
+    expect(status).toMatchObject({ configured: true, maskedKey: 'sk-****bbbb', source: 'test' })
     expect(JSON.stringify(status)).not.toContain(KEY)
+    expect(fetchCalls).toHaveLength(0)
   })
 })
 
@@ -155,9 +138,4 @@ describe('platform channels', () => {
     expect(fetchCalls.at(-1)?.body).toContain(`"idempotencyKey":"${key}"`)
   })
 
-  it('clearing the key closes the gate again', async () => {
-    const status = await service.clearKey()
-    expect(status).toMatchObject({ configured: false, maskedKey: '' })
-    await expect(service.market({ direction: 'SUPPLY' })).rejects.toMatchObject({ code: 'AIPDD_KEY_REQUIRED' })
-  })
 })

@@ -1,5 +1,5 @@
 /**
- * AWBotDSH 平台账号（Host 半）：登录、6 位连接码配对与主机状态。
+ * AWBotDSH 平台账号（Host 半）：登录、6 位连接码配对、主机状态与环境监测。
  *
  * 协议与桌面客户端一致：
  *   POST /api/public/awbotdsh/login      账号密码 → 30 天会话令牌
@@ -8,15 +8,52 @@
  * 密码只在登录时使用一次，不落盘；会话令牌与主机令牌存本机 0600 文件。
  * 心跳负责两件事：同步平台下发的模型授权（写入 llm-pi-ai provider）与轮询 RPA 任务；
  * 平台 Agent 指令的执行桥接尚未接入，领到后按失败回执。
+ * 环境监测（/api/link/env/*）检查本机运行时、随包音视频后端、渲染服务与凭据是否存在，
+ * 不在本页返回密钥值；安装/升级由宿主所有者在设置页显式触发。
  */
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { anyKeyConfigured, clearKey, describeKey, saveKey, testKey } from './api-key.ts'
+import { EnvironmentMonitor } from './env-monitor.js'
+import type { PortReport } from './env-ports.js'
+import { prependInstalledTools } from './env-probe.js'
+import { envCheckTools } from './env-tools.js'
+import type { EnvReport, Ipv6Check, Ipv6Gate } from './env-types.js'
 
 export const name = 'awbotdsh-link'
 export const inject = ['webServer', 'settings', 'credentials']
+
+/** Read-only environment reports shared with other Host plugins through Cordis. */
+export interface AWBotDSHEnvironmentService {
+  scan(force?: boolean): Promise<EnvReport>
+  ipv6(force?: boolean): Promise<Ipv6Check>
+  ipv6Gate(force?: boolean): Promise<Ipv6Gate>
+  ports(): Promise<PortReport>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    awbotdshEnv: AWBotDSHEnvironmentService
+    awbotdshPlatformModel: PlatformModelService
+  }
+}
+
+/** 平台「模型设置」渠道同步到本机 DSH 模型配置后的状态。 */
+export interface PlatformModelSyncStatus {
+  paired: boolean
+  syncedAt: string
+  providers: Array<{ id: string; key: string; name: string; models: string[] }>
+  error: string
+}
+
+/** 供营销插件等本机插件按需催同步 / 读状态。 */
+export interface PlatformModelService {
+  sync(force?: boolean): Promise<PlatformModelSyncStatus>
+  status(): PlatformModelSyncStatus
+}
 
 type ServerProfile = {
   baseUrl: string
@@ -115,6 +152,68 @@ async function ensurePlatformProvider(store: LinkStore, grant?: any): Promise<vo
       /* 凭据服务不可用时由用户在模型页手填 */
     }
   }
+}
+
+/** 平台「模型设置」渠道注册到 DSH 后的供应商前缀；营销插件也按它识别平台模型。 */
+const PLATFORM_MODEL_PROVIDER_PREFIX = 'awbotdsh-platform'
+const MODEL_SYNC_MIN_INTERVAL_MS = 5 * 60_000
+
+function modelProvidersFile(): string {
+  return join(dshHome(), 'awbotdsh-link', 'model-providers.json')
+}
+
+function platformProviderId(channelKey: string): string {
+  return `${PLATFORM_MODEL_PROVIDER_PREFIX}-${channelKey}`
+}
+
+function platformCredentialRef(channelKey: string): string {
+  return `AWBOTDSH_PLATFORM_${channelKey.replace(/[^A-Za-z0-9]/g, '_').toUpperCase()}_KEY`
+}
+
+type PlatformModelChannel = {
+  key: string
+  provider: string
+  name: string
+  preset: string
+  baseUrl: string
+  protocol: 'openai' | 'anthropic'
+  apiKey: string
+  models: string[]
+}
+
+async function readModelProviderManifest(): Promise<PlatformModelSyncStatus> {
+  try {
+    const raw = JSON.parse(await readFile(modelProvidersFile(), 'utf8'))
+    const providers = Array.isArray(raw?.providers) ? raw.providers : []
+    return {
+      paired: false,
+      syncedAt: typeof raw?.syncedAt === 'string' ? raw.syncedAt : '',
+      providers: providers.flatMap((row: any) => {
+        const id = String(row?.id || '').trim()
+        const key = String(row?.key || '').trim()
+        if (!id || !key) return []
+        return [{
+          id,
+          key,
+          name: String(row?.name || key),
+          models: Array.isArray(row?.models) ? row.models.map((item: unknown) => String(item || '')) : [],
+        }]
+      }),
+      error: '',
+    }
+  } catch {
+    return { paired: false, syncedAt: '', providers: [], error: '' }
+  }
+}
+
+async function writeModelProviderManifest(payload: {
+  syncedAt: string
+  providers: PlatformModelSyncStatus['providers']
+}): Promise<void> {
+  const file = modelProvidersFile()
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, JSON.stringify(payload, null, 2), { mode: 0o600 })
+  await chmod(file, 0o600).catch(() => undefined)
 }
 
 type PlatformCommand = {
@@ -357,6 +456,7 @@ class LinkStore {
     this.state.pairedAt = new Date().toISOString()
     this.persistProfile()
     await this.persist()
+    void this.syncModelChannels(true)
     return this.status()
   }
 
@@ -384,6 +484,7 @@ class LinkStore {
     this.persistProfile()
     await this.persist()
     await ensurePlatformProvider(this)
+    void this.syncModelChannels(true)
     if (this.state.token) void this.startHeartbeat()
     return this.status()
   }
@@ -396,7 +497,10 @@ class LinkStore {
     const control = rootCtx?.get?.('dshRemoteControl')
     if (control && typeof control.activateServer === 'function') await control.activateServer(base)
     this.stopHeartbeat()
-    if (this.state.token) void this.startHeartbeat()
+    if (this.state.token) {
+      void this.syncModelChannels(true)
+      void this.startHeartbeat()
+    }
     return this.status()
   }
 
@@ -409,16 +513,133 @@ class LinkStore {
       this.state.servers = next
     }
     const first = Object.values(this.state.servers)[0]
+    await this.clearModelChannels()
     if (first) {
       this.activateProfile(first.baseUrl)
       const control = rootCtx?.get?.('dshRemoteControl')
       if (control && typeof control.activateServer === 'function') await control.activateServer(first.baseUrl)
+      void this.syncModelChannels(true)
     } else {
       this.state = emptyState()
       this.stopHeartbeat()
     }
     await this.persist()
     return this.status()
+  }
+
+  private modelSync: PlatformModelSyncStatus = { paired: false, syncedAt: '', providers: [], error: '' }
+  private lastModelSyncAt = 0
+
+  private async botCall(pathname: string): Promise<any> {
+    const base = this.state.baseUrl
+    if (!base) throw new Error('还没有填写平台地址')
+    const res = await fetch(`${base}${pathname}`, {
+      headers: { accept: 'application/json', 'x-bot-token': this.state.token },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(45_000),
+    })
+    const data = await res.json().catch(() => null)
+    if (res.status === 401) {
+      throw new Error('主机令牌已失效，请重新配对')
+    }
+    if (!res.ok || !data || data.ok !== true) {
+      throw new Error((data && data.message) || `平台返回 HTTP ${res.status}`)
+    }
+    return data
+  }
+
+  /**
+   * 把平台「模型设置」里的可用渠道注册成本机 DSH 模型供应商：
+   * Key 只写本机凭据库，DSH 模型配置里只留凭据引用；渠道被删除 / 停用后
+   * 同时撤掉对应的供应商与凭据。营销插件 GEO 从这个模型目录里选模型。
+   */
+  async syncModelChannels(force = false): Promise<PlatformModelSyncStatus> {
+    if (!this.state.token) {
+      this.modelSync = { paired: false, syncedAt: '', providers: [], error: '' }
+      return this.modelSync
+    }
+    if (!force && Date.now() - this.lastModelSyncAt < MODEL_SYNC_MIN_INTERVAL_MS) {
+      return this.modelSync
+    }
+    this.lastModelSyncAt = Date.now()
+    try {
+      if (!pluginCtx) throw new Error('本地模型配置服务未就绪')
+      const data = await this.botCall('/api/public/awbotdsh/model-config')
+      const raw: unknown[] = Array.isArray(data.channels) ? data.channels : []
+      const previous = await readModelProviderManifest()
+      const next: PlatformModelSyncStatus['providers'] = []
+      const ops: Array<{ op: 'set' | 'unset'; path: string[]; value?: unknown }> = []
+      for (const item of raw) {
+        const channel = item as Partial<PlatformModelChannel>
+        const key = String(channel?.key || '').trim()
+        const baseUrl = String(channel?.baseUrl || '').trim()
+        const apiKey = String(channel?.apiKey || '').trim()
+        const models = Array.isArray(channel?.models)
+          ? channel.models.map(model => String(model || '').trim()).filter(Boolean).slice(0, 200)
+          : []
+        if (!key || !baseUrl || !apiKey || !models.length) continue
+        const ref = platformCredentialRef(key)
+        try {
+          await pluginCtx.credentials.set(credentialRef(ref), apiKey)
+        } catch {
+          continue
+        }
+        const id = platformProviderId(key)
+        ops.push({
+          op: 'set',
+          path: ['providers', id],
+          value: {
+            displayName: `平台 · ${String(channel.name || key)}`,
+            apiKeyEnv: ref,
+            api: channel.protocol === 'anthropic' ? 'anthropic-messages' : 'openai-completions',
+            baseURL: baseUrl,
+            models: models.map(model => ({ id: model, name: model })),
+          },
+        })
+        next.push({ id, key, name: String(channel.name || key), models })
+      }
+      const nextIds = new Set(next.map(row => row.id))
+      for (const old of previous.providers) {
+        if (!nextIds.has(old.id)) ops.push({ op: 'unset', path: ['providers', old.id] })
+      }
+      if (ops.length) await pluginCtx.settings.mutate('llm-pi-ai', ops)
+      const staleRefs = previous.providers
+        .filter(row => !nextIds.has(row.id))
+        .map(row => platformCredentialRef(row.key))
+      for (const ref of staleRefs) {
+        await pluginCtx.credentials.unset(credentialRef(ref)).catch(() => undefined)
+      }
+      const syncedAt = new Date().toISOString()
+      await writeModelProviderManifest({ syncedAt, providers: next })
+      this.modelSync = { paired: true, syncedAt, providers: next, error: '' }
+    } catch (error: any) {
+      this.modelSync = {
+        ...this.modelSync,
+        paired: true,
+        error: String(error?.message || error || '同步失败'),
+      }
+      pluginCtx?.logger?.warn?.(`平台模型配置同步失败：${this.modelSync.error}`)
+    }
+    return this.modelSync
+  }
+
+  modelSyncStatus(): PlatformModelSyncStatus {
+    return structuredClone(this.modelSync)
+  }
+
+  /** 解绑 / 退出：撤掉本机已注册的平台模型供应商与凭据。 */
+  async clearModelChannels(): Promise<void> {
+    const previous = await readModelProviderManifest()
+    if (pluginCtx && previous.providers.length) {
+      const ops = previous.providers.map(row => ({ op: 'unset' as const, path: ['providers', row.id] }))
+      await pluginCtx.settings.mutate('llm-pi-ai', ops).catch(() => undefined)
+      for (const row of previous.providers) {
+        await pluginCtx.credentials.unset(credentialRef(platformCredentialRef(row.key))).catch(() => undefined)
+      }
+    }
+    await writeModelProviderManifest({ syncedAt: '', providers: [] }).catch(() => undefined)
+    this.modelSync = { paired: false, syncedAt: '', providers: [], error: '' }
+    this.lastModelSyncAt = 0
   }
 
   private heartbeatTimer: any = null
@@ -429,6 +650,7 @@ class LinkStore {
   }
   async heartbeat(): Promise<void> {
     if (!this.state.token) return
+    void this.syncModelChannels(false)
     try {
       const data = await this.call('/api/public/awbotdsh/heartbeat', {
         method: 'POST',
@@ -446,6 +668,8 @@ class LinkStore {
           await writeFile(join(dshHome(), 'awbotdsh-link', 'model.json'), JSON.stringify(grant, null, 2), { mode: 0o600 })
           await ensurePlatformProvider(this, grant)
         }
+        // 平台模型设置变化时（授权指纹变了）立即重同步全部渠道
+        if (data.grantUnchanged === false) void this.syncModelChannels(true)
       }
       const commands = Array.isArray(data.commands) ? data.commands : []
       if (commands.length) this.enqueue(commands as PlatformCommand[])
@@ -793,6 +1017,7 @@ class LinkStore {
   async logout() {
     this.cancel([...this.active.keys(), ...this.queue.map(row => row.commandCode)])
     this.stopHeartbeat()
+    await this.clearModelChannels()
     this.state = emptyState()
     await this.persist()
     return this.status()
@@ -819,7 +1044,11 @@ async function readBody(req: any): Promise<Record<string, any>> {
 }
 
 function sendJson(res: any, status: number, body: unknown) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
   res.end(JSON.stringify(body))
 }
 
@@ -827,17 +1056,39 @@ export async function apply(ctx: any): Promise<void> {
   rootCtx = ctx
   const store = new LinkStore()
   await store.init()
+  prependInstalledTools()
+  const envMonitor = new EnvironmentMonitor(ctx)
+  ctx.effect(() => ctx.provide('awbotdshEnv', {
+    scan: (force = false) => envMonitor.scan(force),
+    ipv6: (force = false) => envMonitor.ipv6(force),
+    ipv6Gate: (force = false) => envMonitor.ipv6Gate(force),
+    ports: () => envMonitor.ports(),
+  }))
+  // 本机其它插件（营销工具 GEO 等）按需催同步平台「模型设置」渠道。
+  ctx.effect(() => ctx.provide('awbotdshPlatformModel', {
+    sync: (force = true) => store.syncModelChannels(force !== false),
+    status: () => store.modelSyncStatus(),
+  }))
   ctx.inject(['settings', 'credentials'], (child: any) => { pluginCtx = child })
+  ctx.inject(['tools'], (child: any) => {
+    for (const definition of envCheckTools(envMonitor)) {
+      child.effect(() => child.tools.register(definition))
+    }
+  })
   if (store.status().paired) void store.startHeartbeat()
 
   ctx.inject(['webServer'], (child: any) => {
     child.webServer.register({
       kind: 'prefix',
       path: '/api/link',
-      handler: async (req: any, res: any) => {
+      auth: 'required',
+      handler: async (req: any, res: any, peer?: any) => {
         try {
           const url = new URL(req.url || '/', 'http://local')
           const action = url.pathname.slice('/api/link/'.length)
+          if ((action.startsWith('env/') || action.startsWith('key-')) && peer?.principal?.kind !== 'owner') {
+            return sendJson(res, 403, { error: '仅宿主所有者可访问该接口' })
+          }
           const data = req.method === 'POST' ? await readBody(req) : {}
           let result: any
           if (action === 'status') result = store.status()
@@ -851,6 +1102,21 @@ export async function apply(ctx: any): Promise<void> {
           else if (action === 'qr') result = await store.createQr()
           else if (action === 'phones') result = await store.phones()
           else if (action === 'phone-send') result = await store.sendPhone(data.hostId, data.text)
+          else if (action === 'env/state') result = await envMonitor.scan(false)
+          else if (action === 'env/scan') result = await envMonitor.scan(true)
+          else if (action === 'env/ports') result = await envMonitor.ports()
+          else if (action === 'env/ipv6') result = await envMonitor.ipv6(url.searchParams.get('fresh') === '1')
+          else if (action === 'env/ipv6-gate') result = await envMonitor.ipv6Gate(url.searchParams.get('fresh') === '1')
+          else if (action === 'env/ipv6-enable') result = await envMonitor.enableIpv6()
+          else if (action === 'key-status') result = await describeKey(ctx)
+          else if (action === 'key-save') result = await saveKey(ctx, data.key)
+          else if (action === 'key-test') result = await testKey(ctx)
+          else if (action === 'key-clear') result = await clearKey(ctx)
+          else if (action === 'env/install') {
+            const id = String(data.id || '').trim()
+            if (!id) throw new Error('缺少安装项 id')
+            result = { ok: true, ...(await envMonitor.install(id, AbortSignal.timeout(15 * 60_000))) }
+          }
           else return sendJson(res, 404, { error: '接口不存在' })
           return sendJson(res, 200, result)
         } catch (error: any) {
@@ -858,6 +1124,21 @@ export async function apply(ctx: any): Promise<void> {
         }
       },
     })
+    child.effect(() => child.webServer.register({
+      kind: 'exact',
+      path: '/api/awbotdsh/welcome',
+      auth: 'required',
+      handler: async (_req: any, res: any, peer?: any) => {
+        if (peer?.principal?.kind !== 'owner') return sendJson(res, 403, { ok: false })
+        let keyConfigured = false
+        try {
+          keyConfigured = await anyKeyConfigured(ctx)
+        } catch {
+          /* 查询失败按未配置返回，前端会继续重试 */
+        }
+        return sendJson(res, 200, { ok: true, keyConfigured })
+      },
+    }))
   })
   // “+”菜单 → 指令：手机任务。选中后输入 /AWBot <指令>，由 Host 半转发给手机，
   // 手机执行完再把结果作为这条命令的输出带回 PC。

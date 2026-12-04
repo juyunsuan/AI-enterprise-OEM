@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/mcp/mcp-server/README.md
+/:
+  en: 7a9b7848b92247f3
+  zh: bf87b1f5db8b0a51
+/deepseek-ai-dsh-mcp-server:
+  en: 2665a5f4ad92b67a
+  zh: a6b797276d02de5e
+/deepseek-ai-dsh-mcp-server/summary:
+  en: da65512fd0eb9fc2
+  zh: b9e2b7cba3dd79ee
+/deepseek-ai-dsh-mcp-server/table-of-contents:
+  en: cafef0f8c9ff3c00
+  zh: 470f18ebb13f86d7
+/deepseek-ai-dsh-mcp-server/use-this-package:
+  en: a7e76fc13134beb3
+  zh: 2a4de0ffa7c1ef0b
+/deepseek-ai-dsh-mcp-server/use-this-package/consent:
+  en: 8392810c1475d54f
+  zh: 6d69ba433f6ac1fd
+/deepseek-ai-dsh-mcp-server/configuration:
+  en: 98cdb3d8cf8feb66
+  zh: e874bc0f9ad59435
+/deepseek-ai-dsh-mcp-server/understand-the-implementation:
+  en: 7b1e0fc9bfe8c124
+  zh: 4de99d4ab441590c
+/deepseek-ai-dsh-mcp-server/further-exploration:
+  en: 022e9982f564bc02
+  zh: 1e2ed1da3bf6d241
+/deepseek-ai-dsh-mcp-server/known-limitations-and-deferred-work:
+  en: 8794636d78621658
+  zh: 672737d26c30365a
+/deepseek-ai-dsh-mcp-server/known-limitations-and-deferred-work/dev-note:
+  en: cf37bd7adf22b8e5
+  zh: 9f93650c5b90bf12

@@ -133,7 +133,7 @@ export class DramaBackendManager {
       hasApiKey: Boolean(key),
       logFile: config.logFile,
       detail: !config.enabled
-        ? '当前系统工具页未启用：到「设置 → 视频/短剧 → 当前系统工具页」开启。'
+        ? '当前系统工具页未启用：到「设置 → 音视频 → 当前系统工具页」开启。'
         : !repoExists
           ? '没有找到当前系统源码目录：请填写仓库路径（包含 src/novelvideo）。'
           : !running
@@ -294,7 +294,7 @@ export class DramaBackendManager {
       throw new Error(`当前系统返回的不是 JSON（HTTP ${response.status}）：${text.slice(0, 300)}`)
     }
     if (response.status === 401 || response.status === 403) {
-      throw new Error('当前系统要求登录：请在「设置 → 视频/短剧 → 当前系统工具页」填写 API Key，或直接在工具页里登录')
+      throw new Error('当前系统要求登录：请在「设置 → 音视频 → 当前系统工具页」填写 API Key，或直接在工具页里登录')
     }
     if (!response.ok || data?.ok === false) {
       const detail = typeof data?.detail === 'string'

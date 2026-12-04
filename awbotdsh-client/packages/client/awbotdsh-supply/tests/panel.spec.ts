@@ -11,8 +11,8 @@ const localesSrc = readFileSync(resolve(panelDir, 'locales.js'), 'utf8')
 const appSrc = readFileSync(resolve(panelDir, 'app.js'), 'utf8')
 
 const KEY = `sk-${'d'.repeat(48)}`
-const STATUS_UNSET = { configured: false, maskedKey: '', verifiedAt: '', baseUrl: 'https://api.aiworkin.com' }
-const STATUS_SET = { configured: true, maskedKey: 'sk-****dddd', verifiedAt: '2026-12-03T00:00:00.000Z', baseUrl: 'https://api.aiworkin.com' }
+const STATUS_UNSET = { configured: false, maskedKey: '', source: '', baseUrl: 'https://api.aiworkin.com' }
+const STATUS_SET = { configured: true, maskedKey: 'sk-****dddd', source: 'file', baseUrl: 'https://api.aiworkin.com' }
 const MARKET = { list: [{ id: 'listing-1', direction: 'DEMAND', title: '本地探店需求', description: '需要 3 位达人', province: '重庆市', city: '渝中区', status: 'ONLINE' }], total: 1, page: 1, pageSize: 12 }
 
 let requests: Array<{ url: string; method: string; body: unknown }>
@@ -26,8 +26,7 @@ function stubPlatform (status: Record<string, unknown>): void {
     const payload = url.includes('/api/supply/status') ? status
       : url.includes('/api/supply/market') ? MARKET
         : url.includes('/api/supply/categories') ? { items: [] }
-          : url.includes('/api/supply/key') ? STATUS_SET
-            : {}
+          : {}
     return { ok: true, status: 200, json: async () => payload }
   })
 }
@@ -40,7 +39,20 @@ async function boot (): Promise<void> {
 }
 
 const appText = (): string => document.getElementById('app')?.textContent ?? ''
-const navButtons = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>('.nav-btn')]
+const toolCards = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.feature-card')]
+const toolTitles = (): Array<string | null | undefined> => toolCards().map(node => node.querySelector('h3')?.textContent)
+const openTool = (name: string): void => {
+  const card = toolCards().find(node => node.querySelector('h3')?.textContent === name)
+  if (!card) throw new Error(`tool card missing: ${name}`)
+  const action = card.querySelector('button')
+  if (!action) throw new Error(`tool card action missing: ${name}`)
+  action.click()
+}
+const backToTools = (): void => {
+  const back = [...document.querySelectorAll('button')].find(node => node.textContent === '← 返回工具')
+  if (!back) throw new Error('back button missing')
+  back.click()
+}
 
 beforeEach(() => {
   vi.unstubAllGlobals()
@@ -51,38 +63,45 @@ afterEach(() => {
 })
 
 describe('supply panel', () => {
-  it('blocks the workbench until the AIPDD key is filled in', async () => {
+  it('blocks the workbench and points at the aggregate settings until the key exists', async () => {
     stubPlatform(STATUS_UNSET)
     await boot()
     await vi.waitFor(() => { expect(appText()).toContain('AIPDD') })
-    expect(document.querySelector('input[type="password"]')).not.toBeNull()
+    expect(document.querySelector('input[type="password"]')).toBeNull()
+    expect(appText()).toContain('API 聚合设置')
     expect(requests.filter(item => item.url.includes('/market'))).toHaveLength(0)
     expect(appText()).not.toContain('本地探店需求')
   })
 
-  it('posts the typed key to the host and never to the platform', async () => {
+  it('only rechecks the shared key and never writes one from this panel', async () => {
     stubPlatform(STATUS_UNSET)
     await boot()
-    await vi.waitFor(() => { expect(document.querySelector('input[type="password"]')).not.toBeNull() })
-    const input = document.querySelector('input[type="password"]') as HTMLInputElement
-    input.value = KEY
-    const save = [...document.querySelectorAll('button')].find(node => node.textContent?.includes('保存'))
-    if (!save) throw new Error('save button missing')
-    save.click()
-    await vi.waitFor(() => { expect(requests.some(item => item.method === 'POST' && item.url.endsWith('/api/supply/key'))).toBe(true) })
-    expect(requests.find(item => item.url.endsWith('/api/supply/key'))?.body).toEqual({ key: KEY })
+    await vi.waitFor(() => { expect(appText()).toContain('API 聚合设置') })
+    const recheck = [...document.querySelectorAll('button')].find(node => node.textContent?.includes('重新检测'))
+    if (!recheck) throw new Error('recheck button missing')
+    recheck.click()
+    await vi.waitFor(() => {
+      expect(requests.filter(item => item.url.includes('/api/supply/status')).length).toBeGreaterThanOrEqual(2)
+    })
+    expect(requests.some(item => item.method === 'POST')).toBe(false)
     expect(requests.every(item => !item.url.startsWith('http'))).toBe(true)
   })
 
-  it('renders the market once the key is configured and keeps it masked', async () => {
+  it('renders tool cards once the key is configured and keeps it masked', async () => {
     stubPlatform(STATUS_SET)
     await boot()
-    await vi.waitFor(() => { expect(appText()).toContain('本地探店需求') })
+    await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
     expect(appText()).not.toContain(KEY)
+    expect(toolTitles()).toEqual(['市场', '我的需求', '我的服务', '会话', '设置'])
+    expect(requests.filter(item => item.url.includes('/market'))).toHaveLength(0)
+    openTool('市场')
+    await vi.waitFor(() => { expect(appText()).toContain('本地探店需求') })
     expect(requests.find(item => item.url.includes('/api/supply/market'))?.url).toContain('direction=SUPPLY')
-    expect(navButtons().map(node => node.textContent)).toEqual(['市场', '我的需求', '我的服务', '会话', '设置'])
-    navButtons()[4]?.click()
+    backToTools()
+    await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
+    openTool('设置')
     await vi.waitFor(() => { expect(appText()).toContain('sk-****dddd') })
+    expect(appText()).toContain('API 聚合设置')
     expect(appText()).not.toContain(KEY)
   })
 })

@@ -2,6 +2,7 @@ import React, { useEffect, useSyncExternalStore, useState } from 'react'
 import { IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { de, en, es, fr, ja, pt, ru, zh, type KnowledgeKey } from './locales.js'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import { applyPersonaClient } from './persona-client.js'
 
 export const name = '@aipdd/dsh-awbotdsh-knowledge'
 export const inject = ['slots', 'locale', 'layout', 'uiSession']
@@ -203,4 +204,5 @@ export function apply(ctx: any) {
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({ name: 'shell.overlay', id: 'kb-quick', order: 65, locale: 'awbotdshKnowledge' }, Quick))
   ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'awbotdsh-knowledge', order: 35, label: () => ctx.locale.bind('awbotdshKnowledge')('panel'), locale: 'awbotdshKnowledge' }, OnlineSettings))
   ctx.slots.inject('settings.section.icon', () => ctx.slots.register({ name: 'settings.section.icon', id: 'awbotdsh-knowledge' }, ({ size }: { size?: number }) => React.createElement(IconLayersOutlineRegular, { size })))
+  applyPersonaClient(ctx)
 }

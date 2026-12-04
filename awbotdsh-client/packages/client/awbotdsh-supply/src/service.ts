@@ -1,16 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { SupplyError, SupplyKeyRequiredError } from './errors.ts'
-import {
-  clearSupplyKey,
-  describeSupplyKey,
-  maskKey,
-  platformBaseUrl,
-  resolveSupplyKey,
-  saveSupplyKey,
-  validateKeyFormat,
-} from './key.ts'
-import { SupplyMcp, verifyAipddKey } from './mcp.ts'
+import { describeSupplyKey, platformBaseUrl, resolveSupplyKey } from './key.ts'
+import { SupplyMcp } from './mcp.ts'
 import { marketDetail, marketListings } from './rest.ts'
 import { SupplyStore } from './store.ts'
 import {
@@ -81,36 +73,13 @@ export class SupplyService {
     } catch {
       baseUrl = ''
     }
-    const meta = this.store.meta()
     return {
       configured: key.configured,
-      maskedKey: key.masked || meta.maskedKey || '',
-      verifiedAt: meta.verifiedAt || '',
+      maskedKey: key.masked,
+      source: key.source,
       baseUrl,
       keySharedWith: 'AIPDD API Key',
     }
-  }
-
-  /** 先真实验证再写入凭据，避免把不可用的 Key 存成“已配置”。 */
-  async saveKey (value: unknown): Promise<PluginStatus> {
-    const key = validateKeyFormat(value)
-    await verifyAipddKey(key)
-    await saveSupplyKey(this.ctx, key)
-    await this.store.setMeta({ maskedKey: maskKey(key), verifiedAt: new Date().toISOString() })
-    return this.status()
-  }
-
-  async testKey (): Promise<PluginStatus> {
-    const key = await resolveSupplyKey(this.ctx)
-    await verifyAipddKey(key)
-    await this.store.setMeta({ maskedKey: maskKey(key), verifiedAt: new Date().toISOString() })
-    return this.status()
-  }
-
-  async clearKey (): Promise<PluginStatus> {
-    await clearSupplyKey(this.ctx)
-    await this.store.setMeta({ maskedKey: '', verifiedAt: '' })
-    return this.status()
   }
 
   async categories (direction: unknown): Promise<unknown> {
@@ -327,11 +296,7 @@ export class SupplyService {
   ): Promise<{ data: Record<string, unknown>; text: string }> {
     const key = await resolveSupplyKey(this.ctx)
     const client = new SupplyMcp(key)
-    const result = await client.callTool(tool, args, write)
-    if (!this.store.meta().verifiedAt) {
-      await this.store.setMeta({ maskedKey: maskKey(key), verifiedAt: new Date().toISOString() }).catch(() => undefined)
-    }
-    return result
+    return client.callTool(tool, args, write)
   }
 }
 

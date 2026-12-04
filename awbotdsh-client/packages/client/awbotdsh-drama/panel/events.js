@@ -252,6 +252,7 @@
   })
 
   setInterval(function () {
+    if (document.hidden) return
     if (!state.data) return
     if (state.drag || state.pan) return
     var active = (state.data.jobs || []).some(function (job) { return job.status === 'running' })

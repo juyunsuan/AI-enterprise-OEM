@@ -11,7 +11,10 @@ const previousHome = process.env.DSH_HOME
 function fakeContext (): Context {
   const ctx = new Context()
   ctx.provide('llm', {
-    listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],
+    listProviders: () => [
+      { id: 'awbotdsh-platform-1', name: '平台 · DeepSeek' },
+      { id: 'deepseek', name: 'DeepSeek' },
+    ],
     listModels: async () => [{ provider: 'deepseek', id: 'deepseek-chat', name: 'DeepSeek Chat' }],
     prepareCall: async () => ({
       config: { provider: 'deepseek', model: 'deepseek-chat' },
@@ -237,20 +240,31 @@ describe('marketing service', () => {
     }
   })
 
-  it('turns host model bindings into usable GEO platforms', async () => {
+  it('turns platform-synced model bindings into usable GEO platforms', async () => {
     const { service: app } = await service()
     try {
       await app.updateSettings({
-        modelBindings: { DeepSeek: { provider: 'deepseek', model: 'deepseek-chat' } },
-        parserSelection: { provider: 'deepseek', model: 'deepseek-chat' },
+        modelBindings: { DeepSeek: { provider: 'awbotdsh-platform-1', model: 'deepseek-chat' } },
+        parserSelection: { provider: 'awbotdsh-platform-1', model: 'deepseek-chat' },
       })
       const state = await app.state() as { meta: { availablePlatforms: string[] }; settings: { modelBindings: Record<string, unknown> } }
       expect(state.meta.availablePlatforms).toContain('DeepSeek')
-      expect(state.settings.modelBindings.DeepSeek).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+      expect(state.settings.modelBindings.DeepSeek).toEqual({ provider: 'awbotdsh-platform-1', model: 'deepseek-chat' })
       const project = await app.createProject({ brand: '星链传媒', platforms: ['DeepSeek'] }) as { id: number }
       const auto = await app.autoStatus(project.id) as { usablePlatforms: string[]; plannedPerRun: number }
       expect(auto.usablePlatforms).toEqual(['DeepSeek'])
       expect(auto.plannedPerRun).toBe(0)
+    } finally {
+      app.dispose()
+    }
+  })
+
+  it('rejects GEO bindings that are not from the platform model configuration', async () => {
+    const { service: app } = await service()
+    try {
+      await expect(app.updateSettings({
+        modelBindings: { DeepSeek: { provider: 'deepseek', model: 'deepseek-chat' } },
+      })).rejects.toThrow('平台模型配置')
     } finally {
       app.dispose()
     }

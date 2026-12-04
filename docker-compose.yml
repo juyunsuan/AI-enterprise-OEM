@@ -32,6 +32,8 @@ services:
     environment:
       ENTERPRISE_ENV: development
       NODE_ENV: development
+      # 演示编排固定内置 MySQL；改用 PostgreSQL 时请用 pnpm setup 或直接覆盖这两个变量。
+      DB_PROVIDER: mysql
       DATABASE_URL: mysql://${MYSQL_USER:-enterprise}:${MYSQL_PASSWORD:-enterprise}@mysql:3306/${MYSQL_DATABASE:-enterprise}
       HOST: 0.0.0.0
       PORT: 1690
@@ -51,7 +53,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-Startup-2026}
       AUTH_COOKIE_SECURE: "false"
       DEV_AUTO_LOGIN: "false"
-    command: sh -c 'pnpm --filter aiworkin-enterprise-api exec prisma migrate deploy && pnpm --filter aiworkin-enterprise-api start'
+    command: sh -c 'pnpm --filter aiworkin-enterprise-api prisma:migrate:deploy && pnpm --filter aiworkin-enterprise-api start'
     ports:
       - "1690:1690"
 

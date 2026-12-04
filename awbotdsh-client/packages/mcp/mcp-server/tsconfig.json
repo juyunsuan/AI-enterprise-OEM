@@ -1,0 +1,23 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.tsbuildinfo"
+  },
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../../core/agent" },
+    { "path": "../../core/tools" },
+    { "path": "../../attachment/attachment" },
+    { "path": "../../host/webserver" },
+    { "path": "../../preset/agent-preset-registry" },
+    { "path": "../../util/home-paths" },
+    { "path": "../../llm/llm" },
+    { "path": "../../core/session" },
+    { "path": "../../core/system-prompt" },
+    { "path": "../../interaction/user-questions" },
+    { "path": "../../util/brand" },
+    { "path": "../../util/values" }
+  ]
+}

@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { applySchema, restoreClientFromEnv } from "./lib/schema-deploy.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const backend = join(root, "backend");
@@ -47,7 +48,7 @@ try {
   run("createdb", ["-h", "127.0.0.1", "-p", "5432", database]);
   created = true;
   console.log(`GEO 故障测试隔离库已创建：${database}`);
-  run("pnpm", ["exec", "prisma", "db", "push", "--skip-generate"]);
+  applySchema({ backendDir: backend, env, generate: true, log: line => console.log(line) });
   run("pnpm", [
     "exec",
     "jest",
@@ -70,4 +71,5 @@ try {
       process.exitCode = 1;
     }
   }
+  restoreClientFromEnv({ backendDir: backend, log: line => console.log(line) });
 }

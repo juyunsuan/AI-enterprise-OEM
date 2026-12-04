@@ -32,10 +32,15 @@ import { CurrentUser } from '../auth/current-user';
 import { text } from '../common/api';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
-import { aipddApiKey, loadChannelCredentials } from '../ai/ai-channels';
+import {
+  aipddApiKey,
+  computeProviderSupported,
+  loadChannelCredentials,
+} from '../ai/ai-channels';
 import { LOCALAPI_CHANNEL_ID } from '../model-plaza/localapi';
 import { platformModelFor } from '../model-plaza/platform-defaults.service';
 import { ContentCrypto } from '../content/content-crypto';
+import { ContentModelCatalogService } from '../content/model-catalog.service';
 import { aipddBaseUrl } from '../content/content-shared';
 import { parseId } from '../common/parse-id';
 import {
@@ -1767,6 +1772,109 @@ export class BotHostService {
       // 渠道被删/停用/Key 解不开：授权视为不可用，客户端回落本地配置。
       return null;
     }
+  }
+
+  /**
+   * 「模型设置」可用渠道下发给已配对主机：账号启用的自定义 / 火山渠道，
+   * 加上 AIPDD（0）与本站模型广场（-1）两个内置渠道；每个渠道带解密后的 Key
+   * 与可用模型清单，客户端据此注册成本机 DSH 模型供应商。
+   * 单条渠道不可用（未配 Key / 上游不可达 / 被平台关闭）只跳过，不影响其它渠道。
+   */
+  async modelChannels(host: { userId: string }) {
+    const [rows, slots] = await Promise.all([
+      this.prisma.contentModelChannel.findMany({
+        where: { userId: host.userId, enabled: true },
+        orderBy: { id: 'asc' },
+      }),
+      this.prisma.contentModelSlot.findMany({ where: { userId: host.userId } }),
+    ]);
+    const candidates = [
+      {
+        id: 0,
+        name: this.channelLabel(0),
+        provider: 'aipdd' as const,
+        preset: '',
+      },
+      {
+        id: LOCALAPI_CHANNEL_ID,
+        name: this.channelLabel(LOCALAPI_CHANNEL_ID),
+        provider: 'localapi' as const,
+        preset: '',
+      },
+      ...rows
+        .filter((row) => row.provider !== 'mediakit')
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          provider:
+            row.provider === 'volcengine'
+              ? ('volcengine' as const)
+              : ('custom' as const),
+          preset: row.preset || '',
+        })),
+    ];
+    const catalog = new ContentModelCatalogService();
+    const channels = await Promise.all(
+      candidates.map(async (candidate) => {
+        try {
+          if (
+            !(await computeProviderSupported(this.prisma, candidate.provider))
+          ) {
+            return null;
+          }
+          const creds = await loadChannelCredentials({
+            prisma: this.prisma,
+            userId: host.userId,
+            channelId: candidate.id,
+          });
+          if (!creds.apiKey) return null;
+          let models: string[] = [];
+          if (candidate.id === LOCALAPI_CHANNEL_ID) {
+            const plaza = await this.prisma.modelCatalog.findMany({
+              where: { enabled: true },
+              select: { modelKey: true },
+            });
+            models = plaza.map((row) => row.modelKey);
+          } else {
+            models = await catalog
+              .list(creds.baseUrl, creds.apiKey, creds.protocol)
+              .then((listed) => listed.models.map((model) => model.id))
+              .catch(() => []);
+          }
+          for (const slot of slots) {
+            if (slot.channelId === candidate.id && slot.model) {
+              models.push(slot.model);
+            }
+          }
+          models = [...new Set(models.filter(Boolean))].slice(0, 200);
+          if (!models.length) return null;
+          return {
+            key:
+              candidate.id === 0
+                ? 'aipdd'
+                : candidate.id === LOCALAPI_CHANNEL_ID
+                  ? 'localapi'
+                  : String(candidate.id),
+            id: candidate.id,
+            provider: creds.provider,
+            name: candidate.name,
+            preset: creds.preset || candidate.preset,
+            baseUrl: creds.baseUrl,
+            protocol: creds.protocol,
+            apiKey: creds.apiKey,
+            models,
+          };
+        } catch {
+          // 渠道被删 / 停用 / Key 解不开 / 上游不可达：跳过该渠道，不阻塞其它渠道同步
+          return null;
+        }
+      }),
+    );
+    return {
+      channels: channels.filter(
+        (row): row is NonNullable<typeof row> => row !== null,
+      ),
+    };
   }
 
   /** 流式进度：累积片段并回带取消标记，客户端据此中断本机执行。 */

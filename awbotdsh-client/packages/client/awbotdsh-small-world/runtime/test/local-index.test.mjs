@@ -48,3 +48,22 @@ test('search disabled returns empty results', async (t) => {
   f.index.rebuild(f.owner.id)
   assert.equal(f.index.search('local').list.length, 0)
 })
+test('drive assets enter the index with their share entry', async (t) => {
+  const f = await fixture(t)
+  const at = Date.now()
+  f.index.assetSource = () => [{ docId: 'asset:item-1', kind: 'asset', title: '分布式搜索白皮书', summary: '技术文档 · 搜索', body: '签名倒排索引', entry: '/s/token-abc', updatedAt: at }]
+  f.index.updateSettings(f.owner.id, { enabled: true, level: 'META' })
+  assert.equal(f.index.rebuild(f.owner.id).indexed, 2)
+  const result = f.index.search('白皮书')
+  assert.equal(result.list.length, 1)
+  assert.equal(result.list[0].kind, 'asset')
+  assert.equal(result.list[0].entryUrl, 'http://[::1]:17630/s/token-abc')
+  const worldId = f.store.get('world_id')
+  const doc = f.index.dhtDoc(createHash('sha256').update(`${worldId}:asset:asset:item-1`).digest('hex'))
+  assert.equal(doc.entry, '/s/token-abc')
+  assert.equal(doc.signature, f.index.signature({ worldId, docId: 'asset:item-1', kind: 'asset', worldName: doc.world_name, title: doc.title, summary: doc.summary, updatedAt: doc.updated_at, entry: '/s/token-abc' }))
+
+  f.index.updateSettings(f.owner.id, { includeAssets: false })
+  assert.equal(f.index.rebuild(f.owner.id).indexed, 1)
+  assert.equal(f.index.search('白皮书').list.length, 0)
+})

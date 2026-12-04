@@ -10,13 +10,13 @@ import { LocalPoints } from '../lib/local-points.js'
 import { LocalSocial } from '../lib/local-social.js'
 import { LocalAccess } from '../lib/local-access.js'
 
-async function fixture(t) {
+async function fixture(t, notifier = null) {
   const dir = await mkdtemp(path.join(tmpdir(), 'small-social-'))
   const store = new Store(path.join(dir, 'data'))
   const auth = new LocalAuth(store)
   const content = new LocalContent(store, auth)
   const points = new LocalPoints(store, auth)
-  const social = new LocalSocial(store, auth, content, points)
+  const social = new LocalSocial(store, auth, content, points, notifier)
   const access = new LocalAccess(store, auth)
   t.after(async () => { store.close(); await rm(dir, { recursive: true, force: true }) })
   const owner = auth.setupOwner({ username: 'owner', password: 'owner-pass-123', displayName: 'Owner' })
@@ -92,4 +92,75 @@ test('sensitive rules mask or block local social content', async (t) => {
   assert.equal(f.social.applySensitive('a bad word'), 'a *** word')
   f.social.addSensitiveRule(f.owner.id, { pattern: 'blocked', action: 'BLOCK' })
   assert.throws(() => f.social.applySensitive('blocked'), /不允许/)
+})
+
+test('AIworkin notifications target owners and bound members only', async (t) => {
+  const events = []
+  const f = await fixture(t, (event) => { events.push(event) })
+  const bound = f.auth.register({ username: 'bound', password: 'bound-pass-123', displayName: 'Bound' })
+  f.auth.bindAiworkin(bound.id, { userId: '4f1c0f6c-6d63-4d2b-9b4a-1a1c2d3e4f50', username: 'Bound', displayName: 'Bound', proof: 'proof-bound', proofExpiresAt: Date.now() + 60_000 })
+  const unbound = f.auth.register({ username: 'unbound', password: 'unbound-pass-123', displayName: 'Unbound' })
+  const viewer = { id: f.member.id, role: 'MEMBER', username: 'member', display_name: 'Member' }
+
+  f.social.follow(viewer, f.owner.id)
+  assert.deepEqual(events.at(-1), {
+    eventType: 'FOLLOW', eventId: `follow:${f.member.id}:${f.owner.id}`, actorName: 'Member', path: '/', targetType: 'OWNER',
+  })
+
+  const boundId = '4f1c0f6c-6d63-4d2b-9b4a-1a1c2d3e4f50'
+  f.social.follow(viewer, bound.id)
+  assert.deepEqual(events.at(-1), {
+    eventType: 'FOLLOW', eventId: `follow:${f.member.id}:${bound.id}`, actorName: 'Member', path: '/', targetType: 'MEMBER', targetUserId: boundId, targetMemberId: bound.id, targetProof: 'proof-bound',
+  })
+
+  const beforeUnbound = events.length
+  f.social.follow(viewer, unbound.id)
+  assert.equal(events.length, beforeUnbound)
+
+  const boundViewer = { id: bound.id, role: 'MEMBER', username: 'bound', display_name: 'Bound' }
+  const ownerThread = f.social.openDirect(boundViewer, f.owner.id)
+  f.social.sendDirect(boundViewer, ownerThread.id, 'private body')
+  const ownerDirect = events.at(-1)
+  assert.equal(ownerDirect.eventType, 'DIRECT_MESSAGE')
+  assert.equal(ownerDirect.targetType, 'OWNER')
+  assert.equal(ownerDirect.actorName, 'Bound')
+  assert.equal(ownerDirect.path, `/#chat-direct-${ownerThread.id}`)
+  assert.ok(!JSON.stringify(ownerDirect).includes('private body'))
+
+  const bound2 = f.auth.register({ username: 'bound2', password: 'bound2-pass-123', displayName: 'Bound2' })
+  f.auth.bindAiworkin(bound2.id, { userId: '5f1c0f6c-6d63-4d2b-9b4a-1a1c2d3e4f51', username: 'Bound2', displayName: 'Bound2', proof: 'proof-bound2', proofExpiresAt: Date.now() + 60_000 })
+  const memberThread = f.social.openDirect(boundViewer, bound2.id)
+  f.social.sendDirect(boundViewer, memberThread.id, 'peer body')
+  const memberDirect = events.at(-1)
+  assert.equal(memberDirect.eventType, 'DIRECT_MESSAGE')
+  assert.equal(memberDirect.targetType, 'MEMBER')
+  assert.equal(memberDirect.targetUserId, '5f1c0f6c-6d63-4d2b-9b4a-1a1c2d3e4f51')
+  assert.equal(memberDirect.targetMemberId, bound2.id)
+  assert.equal(memberDirect.targetProof, 'proof-bound2')
+  assert.equal(memberDirect.path, `/#chat-direct-${memberThread.id}`)
+  assert.ok(!JSON.stringify(memberDirect).includes('peer body'))
+
+  const beforeUnboundDirect = events.length
+  const quietThread = f.social.openDirect(boundViewer, unbound.id)
+  f.social.sendDirect(boundViewer, quietThread.id, 'quiet body')
+  assert.equal(events.length, beforeUnboundDirect)
+})
+
+test('local binding stores the proof returned by the platform but never exposes it', async (t) => {
+  const f = await fixture(t)
+  const account = '4f1c0f6c-6d63-4d2b-9b4a-1a1c2d3e4f50'
+  const user = f.auth.register({ username: 'proof-bound', password: 'proof-pass-123', displayName: 'Proof Bound' })
+  const publicUser = f.auth.bindAiworkin(user.id, {
+    userId: account,
+    username: 'proof-bound',
+    displayName: 'Proof Bound',
+    bindProof: 'header.payload.signature',
+    proofExpiresAt: Date.now() + 60_000,
+  })
+  assert.equal(publicUser.aiworkinUserId, account)
+  assert.equal(publicUser.aiworkinDisplayName, 'Proof Bound')
+  assert.equal('aiworkinBindProof' in publicUser, false)
+  const row = f.auth.userById(user.id)
+  assert.equal(row.aiworkin_bind_proof, 'header.payload.signature')
+  assert.equal(row.aiworkin_proof_expires_at > Date.now(), true)
 })

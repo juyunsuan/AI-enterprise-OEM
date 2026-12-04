@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { createHash, createPublicKey, verify as verifyBytes } from 'node:crypto'
 import { Store } from '../lib/storage.js'
 import { LocalAuth } from '../lib/local-auth.js'
 import { LocalContent } from '../lib/local-content.js'
@@ -31,7 +32,27 @@ async function node(t, title) {
   base = `http://[::1]:${port}`
   t.after(() => { server.closeAllConnections?.(); server.close() })
   t.after(async () => { store.close(); await rm(dir, { recursive: true, force: true }) })
-  return { dir, store, auth, content, social, index, dht, owner, base, runtime }
+  return { dir, store, auth, content, social, index, dht, owner, base, runtime, server }
+}
+
+const sha = (value) => createHash('sha256').update(String(value)).digest('hex')
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
+  if (value && typeof value === 'object') {
+    const record = value
+    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value ?? null)
+}
+function verifyRecord(signature, payload) {
+  const [algorithm, publicKey, signed] = String(signature || '').split(':')
+  if (algorithm !== 'ed25519' || !publicKey || !signed) return false
+  return verifyBytes(
+    null,
+    Buffer.from(canonical(payload)),
+    createPublicKey({ key: Buffer.from(publicKey, 'base64url'), format: 'der', type: 'spki' }),
+    Buffer.from(signed, 'base64url'),
+  )
 }
 
 test('quota is split between directory and search records', async (t) => {
@@ -75,6 +96,184 @@ test('two nodes gossip signed world indexes, lists and search', async (t) => {
   assert.ok(a.dht.catalogShard(root.shards[0].key).entries.length >= 1)
   const repaired = await b.dht.repair()
   assert.equal(Array.isArray(repaired.peers), true)
+})
+
+test('search records verify with the platform client payloads', async (t) => {
+  const a = await node(t, 'Signed')
+  a.content.create(a.owner.id, { kind: 'blog', title: 'Signed post', body: 'signed body', visibility: 'PUBLIC' })
+  a.index.updateSettings(a.owner.id, { enabled: true, level: 'FULLTEXT' })
+  await a.dht.publishWorld()
+  a.index.rebuild(a.owner.id)
+  await a.dht.publishSearch()
+
+  const tokenHash = sha('signed')
+  const head = a.index.dhtHead(tokenHash)
+  assert.equal(
+    verifyRecord(head.signature, {
+      tokenHash,
+      bucketCount: Number(head.bucket_count) || 1,
+      postingCount: Number(head.posting_count) || 0,
+      version: Number(head.version) || 0,
+    }),
+    true,
+  )
+
+  const shard = a.index.dhtShard(tokenHash, 0)
+  const postings = JSON.parse(shard.postings)
+  assert.equal(
+    verifyRecord(shard.signature, {
+      tokenHash,
+      bucket: 0,
+      postings,
+      version: Number(shard.version) || 0,
+    }),
+    true,
+  )
+
+  const docHash = sha(`${postings[0].worldId}:${postings[0].kind}:${postings[0].docId}`)
+  const doc = a.index.dhtDoc(docHash)
+  assert.equal(
+    verifyRecord(doc.signature, {
+      worldId: doc.world_id,
+      docId: doc.doc_id,
+      kind: doc.kind,
+      worldName: doc.world_name || '',
+      title: doc.title || '',
+      summary: doc.summary || '',
+      updatedAt: Number(doc.updated_at) || 0,
+    }),
+    true,
+  )
+
+  const provider = a.index.dhtProvider(sha(a.store.get('world_id')))
+  const endpoint = JSON.parse(provider.providers).find((value) => /^https?:\/\//i.test(value))
+  assert.equal(
+    verifyRecord(provider.signature, {
+      worldId: a.store.get('world_id'),
+      version: Number(provider.seq) || 0,
+      endpoint,
+    }),
+    true,
+  )
+})
+
+test('a replica node serves search shards after the owner stops', async (t) => {
+  const a = await node(t, 'Origin')
+  const b = await node(t, 'Replica')
+  a.store.setSetting('dht_bootstrap', JSON.stringify([b.base]))
+  b.store.setSetting('dht_bootstrap', JSON.stringify([a.base]))
+  await a.dht.refreshPeers()
+  await b.dht.refreshPeers()
+
+  a.content.create(a.owner.id, { kind: 'blog', title: 'Replica post', body: 'replica body', visibility: 'PUBLIC' })
+  a.index.updateSettings(a.owner.id, { enabled: true, level: 'FULLTEXT' })
+  await a.dht.publishWorld()
+  a.index.rebuild(a.owner.id)
+  await a.dht.publishSearch()
+
+  assert.equal(b.index.settings().enabled, false)
+  assert.equal(b.dht.hasReplicas(), true)
+
+  const tokenHash = sha('replica')
+  const headResponse = await fetch(`${b.base}/dht/search/head?tokenHash=${tokenHash}`)
+  assert.equal(headResponse.status, 200)
+  const head = await headResponse.json()
+  assert.equal(
+    verifyRecord(head.signature, {
+      tokenHash,
+      bucketCount: Number(head.bucket_count) || 1,
+      postingCount: Number(head.posting_count) || 0,
+      version: Number(head.version) || 0,
+    }),
+    true,
+  )
+
+  const shard = await (
+    await fetch(`${b.base}/dht/search/shard?tokenHash=${tokenHash}&bucket=0`)
+  ).json()
+  assert.equal(
+    verifyRecord(shard.signature, {
+      tokenHash,
+      bucket: 0,
+      postings: shard.postings,
+      version: Number(shard.version) || 0,
+    }),
+    true,
+  )
+  const posting = shard.postings.find((row) => row.worldId === a.store.get('world_id'))
+  assert.ok(posting)
+
+  const docHash = sha(`${posting.worldId}:${posting.kind}:${posting.docId}`)
+  const doc = await (
+    await fetch(`${b.base}/dht/search/doc?docHash=${docHash}`)
+  ).json()
+  assert.equal(
+    verifyRecord(doc.signature, {
+      worldId: doc.world_id,
+      docId: doc.doc_id,
+      kind: doc.kind,
+      worldName: doc.world_name || '',
+      title: doc.title || '',
+      summary: doc.summary || '',
+      updatedAt: Number(doc.updated_at) || 0,
+    }),
+    true,
+  )
+
+  const provider = await (
+    await fetch(`${b.base}/dht/provider?worldHash=${sha(posting.worldId)}`)
+  ).json()
+  const endpoint = JSON.parse(provider.providers).find((value) => /^https?:\/\//i.test(value))
+  assert.equal(
+    verifyRecord(provider.signature, {
+      worldId: posting.worldId,
+      version: Number(provider.seq) || 0,
+      endpoint,
+    }),
+    true,
+  )
+
+  a.server.closeAllConnections?.()
+  a.server.close()
+  const again = await (
+    await fetch(`${b.base}/dht/search/head?tokenHash=${tokenHash}`)
+  ).json()
+  assert.equal(again.posting_count, head.posting_count)
+})
+
+test('replicated asset docs keep their signed share entry', async (t) => {
+  const a = await node(t, 'AssetOrigin')
+  const b = await node(t, 'AssetReplica')
+  a.store.setSetting('dht_bootstrap', JSON.stringify([b.base]))
+  b.store.setSetting('dht_bootstrap', JSON.stringify([a.base]))
+  await a.dht.refreshPeers()
+  await b.dht.refreshPeers()
+  a.index.assetSource = () => [{ docId: 'asset:item-9', kind: 'asset', title: 'Asset whitepaper', summary: 'drive share entry', body: 'piece manifest', entry: '/s/token-xyz', updatedAt: Date.now() }]
+  a.index.updateSettings(a.owner.id, { enabled: true, level: 'FULLTEXT' })
+  await a.dht.publishWorld()
+  a.index.rebuild(a.owner.id)
+  await a.dht.publishSearch()
+
+  const tokenHash = sha('whitepaper')
+  const shard = await (await fetch(`${b.base}/dht/search/shard?tokenHash=${tokenHash}&bucket=0`)).json()
+  const posting = shard.postings.find((row) => row.kind === 'asset')
+  assert.ok(posting)
+  const docHash = sha(`${posting.worldId}:${posting.kind}:${posting.docId}`)
+  const doc = await (await fetch(`${b.base}/dht/search/doc?docHash=${docHash}`)).json()
+  assert.equal(doc.entry, '/s/token-xyz')
+  assert.equal(
+    verifyRecord(doc.signature, {
+      worldId: doc.world_id,
+      docId: doc.doc_id,
+      kind: doc.kind,
+      worldName: doc.world_name || '',
+      title: doc.title || '',
+      summary: doc.summary || '',
+      updatedAt: Number(doc.updated_at) || 0,
+      entry: doc.entry,
+    }),
+    true,
+  )
 })
 
 test('tampered gossip is rejected and exports import cleanly', async (t) => {

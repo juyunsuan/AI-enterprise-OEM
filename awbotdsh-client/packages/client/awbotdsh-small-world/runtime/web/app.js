@@ -1,4 +1,4 @@
-const state = { session: { user: null, csrf: null, ownerConfigured: false, locked: false }, world: null, room: null, mystery: null, group: null, poll: null, direct: null, directPoll: null, liveTimer: null, livePc: null }
+const state = { session: { user: null, csrf: null, ownerConfigured: false, locked: false }, world: null, room: null, mystery: null, group: null, poll: null, direct: null, directPoll: null, liveTimer: null, livePc: null, pet: { status: null, threadId: null, es: null, bound: false }, feed: { items: [], before: null, meta: null } }
 const $ = (id) => document.getElementById(id)
 const THEMES = { forest: '松林', ocean: '海蓝', sunset: '暖橙', midnight: '暗夜' }
 const PAGE_META = {
@@ -8,12 +8,19 @@ const PAGE_META = {
   files: ['文件资产', '当前可见内容下的文件'],
   mystery: ['秘境', '小组、活动与本地成员'],
   chat: ['聊天', '聊天室与 1v1 私聊'],
+  ai: ['AI 助手', '本地上下文 + AIworkin 推理'],
+  'world-events': ['世界动态', '平台公告与世界级事件'],
+  'joint-events': ['联合活动', '跨世界公开活动与本地票据'],
+  'private-channels': ['私有频道', '邀请制频道与本地订阅'],
   worlds: ['三千世界', '只读分布式索引'],
   points: ['积分', '本地社区积分'],
   rss: ['RSS', '本世界 Feed'],
   profile: ['资料卡', '按本地关系展示'],
   footprints: ['足迹', '本地成员足迹'],
   account: ['本地账号', '登录、注册与退出'],
+  pet: ['灵宠', '它替你做事，每一类动作都要你点头'],
+  feed: ['动态', '本世界的内容、转发与故事'],
+  reels: ['短视频', '竖屏观看，按发布时间排列'],
 }
 function applyTheme(name) {
   const theme = THEMES[name] ? name : 'forest'
@@ -80,6 +87,17 @@ function renderAuth() {
   $('login-form').hidden = !!state.session.user || !state.session.ownerConfigured
   $('register-form').hidden = !!state.session.user || !state.session.ownerConfigured
   $('register-notice').hidden = !!state.session.user || !state.session.ownerConfigured
+  $('bind-form').hidden = !state.session.user
+  const bindStatus = $('bind-status'); const bindRemove = $('bind-remove')
+  if (state.session.user?.aiworkinUserId) {
+    bindStatus.hidden = false
+    bindStatus.textContent = `已绑定 AIworkin：${state.session.user.aiworkinDisplayName || state.session.user.aiworkinUserId}`
+    bindRemove.hidden = false
+  } else {
+    bindStatus.hidden = true
+    bindStatus.textContent = ''
+    bindRemove.hidden = true
+  }
   $('admin-link').hidden = state.session.user?.role !== 'OWNER'
   $('account-toggle').textContent = state.session.user ? (state.session.user.displayName || state.session.user.username) : '登录'
   if (!state.session.ownerConfigured) { stateText.textContent = '本世界尚未初始化，请在本机 AWBotDSH 后台创建主人。'; return }
@@ -140,7 +158,7 @@ function renderHomeGuest() {
   avatar.textContent = 'SW'; name.textContent = '我的详情'; meta.textContent = '登录后查看你的本地身份、关系与贡献'; clear(tags); clear(actions); clear(guest); clear(stats)
   tags.append(tag('访客'))
   actions.append(h('button', { type: 'button', onclick: () => showPage('account') }, '登录 / 注册'))
-  guest.append(h('div', { class: 'sw-empty-state' }, h('strong', {}, '这是你的独立小世界'), h('p', {}, '账号、内容、关系和聊天都只保存在主人本地设备，与 AIworkin 成员零关联。'), h('button', { type: 'button', onclick: () => showPage('account') }, '开始使用')))
+  guest.append(h('div', { class: 'sw-empty-state' }, h('strong', {}, '这是你的独立小世界'), h('p', {}, '账号、内容、关系和聊天都只保存在主人本地设备，与 AIworkin 的成员映射也只存本机。'), h('button', { type: 'button', onclick: () => showPage('account') }, '开始使用')))
 }
 async function renderHome() {
   const user = state.session.user
@@ -492,12 +510,552 @@ async function loadFootprints() {
   target.append(muted('每天可以留下一条足迹。'))
 }
 
+const PET_META = {
+  IDLE: '空闲', BUSY: '忙', WAITING: '等你点头', HUNGRY: '饿了', CLAWED: '收爪', OFF: '未叫醒',
+}
+const PET_RISK_LABEL = { R0: '免确认', R1: '首问一次', R2: '逐次确认', R3: '必须逐次' }
+
+function petBubble(message) {
+  const role = message.role === 'USER' ? 'user' : message.role === 'ASSISTANT' ? 'pet' : 'note'
+  const body = message.body || (message.role === 'ASSISTANT' ? '…' : '')
+  const node = h('div', { class: `pet-bubble pet-${role}` }, h('p', {}, body || '（无内容）'))
+  if (message.card?.kind === 'quota') node.append(h('small', { class: 'muted' }, `口粮不足：${message.card.code || ''}`))
+  return node
+}
+
+function petEventFeed(message) {
+  const target = $('pet-messages')
+  if (!target) return
+  let node = target.querySelector(`[data-message="${message.id}"]`)
+  if (!node) {
+    node = petBubble(message)
+    node.dataset.message = message.id
+    target.append(node)
+  } else {
+    node.replaceWith(petBubble(message))
+    node = target.querySelector(`[data-message="${message.id}"]`)
+  }
+  target.scrollTop = target.scrollHeight
+}
+
+function renderPetApprovals(list = []) {
+  const target = $('pet-approvals'); clear(target)
+  for (const approval of list) {
+    const box = h('section', { class: 'sw-card pet-approval' },
+      h('div', { class: 'sw-card-head' }, h('h2', {}, `${approval.tool} · ${PET_RISK_LABEL[approval.risk] || approval.risk}`), h('span', { class: 'muted' }, approval.lane)),
+      h('p', {}, approval.summary),
+      approval.disclosure ? h('pre', { class: 'pet-disclosure' }, approval.disclosure) : null,
+      h('div', { class: 'sw-row' },
+        h('button', { type: 'button', onclick: () => decidePet(approval.id, 'APPROVE') }, approval.risk === 'R3' ? '只批这一次' : '同意'),
+        approval.grantable ? h('button', { type: 'button', onclick: () => decidePet(approval.id, 'ALLOW_ALWAYS') }, '以后这类都同意') : null,
+        h('button', { type: 'button', class: 'secondary', onclick: () => decidePet(approval.id, 'DENY') }, '拒绝'),
+      ),
+    )
+    target.append(box)
+  }
+}
+
+async function decidePet(id, decision) {
+  try { await post(`/api/pet/approvals/${id}`, { decision }); const { list } = await api('/api/pet/approvals'); renderPetApprovals(list) } catch (error) { show(error.message) }
+}
+
+function renderPetStatus(status) {
+  state.pet.status = status
+  const target = $('pet-status'); clear(target)
+  const home = $('home-pet'); if (home) clear(home)
+  const card = h('div', { class: 'pet-head' },
+    h('div', { class: 'pet-face', 'aria-hidden': 'true' }, '●'),
+    h('div', {},
+      h('h2', {}, status.defaultPersona ? status.defaultPersona.name : '灵宠'),
+      h('p', { class: 'muted' }, `状态：${PET_META[status.state] || status.state} · 口粮 ${status.quota.budget ? `${status.quota.used}/${status.quota.budget}` : '不限'}`),
+    ),
+  )
+  target.append(card)
+  if (status.state === 'OFF') {
+    const canWake = state.session.user?.role === 'OWNER'
+    target.append(muted(canWake ? '灵宠还没被叫醒。叫醒后它天生就会做很多事，但每次动手都要你点头。' : '主人还没叫醒灵宠。'))
+    if (canWake) target.append(h('button', { type: 'button', onclick: wakePet }, '叫醒它'))
+    if (home) home.append(muted('灵宠还没被叫醒'))
+    return
+  }
+  const chips = h('div', { class: 'sw-chips' })
+  chips.append(h('span', { class: 'sw-chip' }, `待审 ${status.counters.pending}`))
+  chips.append(h('span', { class: 'sw-chip' }, `天影 ${status.counters.dispatch}`))
+  chips.append(h('span', { class: 'sw-chip' }, `能力：聊天 ${status.capabilities.chat ? '✓' : '✗'} · 看电脑 ${status.capabilities.computerUse ? '✓' : '✗'}`))
+  if (status.killSwitch) chips.append(h('span', { class: 'sw-chip' }, '收爪中'))
+  target.append(chips)
+  $('pet-quota').textContent = status.quota.budget ? `口粮 ${status.quota.used}/${status.quota.budget}` : '口粮不限'
+  const float = $('pet-float')
+  if (float) { float.hidden = status.state === 'OFF'; float.dataset.state = status.state; float.title = `灵宠 · ${PET_META[status.state] || status.state}` }
+  if (home) {
+    home.append(h('p', {}, `${status.defaultPersona?.name || '灵宠'} · ${PET_META[status.state] || status.state}`))
+    home.append(muted(status.capabilities.chat ? '点「进入」和它说话。' : '模型网关未接入，先去客户端配置模型。'))
+  }
+}
+
+async function wakePet() {
+  try {
+    await post('/api/admin/pet/settings', { enabled: true })
+    let personas = (await api('/api/pet/personas')).list
+    if (!personas.length) await post('/api/admin/pet/personas', { name: '小灵', role: 'COMPANION' })
+    await loadPet({ born: true })
+    show('灵宠醒了')
+  } catch (error) { show(error.message) }
+}
+
+async function loadPet(options = {}) {
+  let status
+  try { status = await api('/api/pet/status') } catch (error) {
+    const home = $('home-pet'); if (home) { clear(home); home.append(muted(error.message.includes('PET_DISABLED') ? '灵宠还没被叫醒' : error.message)) }
+    const target = $('pet-status'); if (target) { clear(target); target.append(muted(error.message.includes('PET_DISABLED') ? '灵宠还没被叫醒' : error.message)) }
+    return
+  }
+  renderPetStatus(status)
+  if (options.born) { const card = $('pet-status-card'); if (card) { card.classList.remove('pet-born'); void card.offsetWidth; card.classList.add('pet-born') } }
+  if (status.state === 'OFF' || !state.session.user) { $('pet-chat').hidden = true; renderPetApprovals([]); return }
+  try {
+    let personas = (await api('/api/pet/personas')).list
+    if (!personas.length && state.session.user.role === 'OWNER') { await post('/api/admin/pet/personas', { name: '小灵' }); personas = (await api('/api/pet/personas')).list }
+    const thread = await post('/api/pet/threads', { personaId: personas[0]?.id })
+    state.pet.threadId = thread.id
+    $('pet-chat').hidden = false
+    const { list } = await api(`/api/pet/threads/${thread.id}/messages`)
+    clear($('pet-messages'))
+    for (const message of list) petEventFeed(message)
+    const approvals = await api('/api/pet/approvals')
+    renderPetApprovals(approvals.list)
+    connectPetStream(thread.id)
+    if (!status.capabilities.chat) $('pet-hint').textContent = '宿主模型网关未接入：先在客户端配置模型，它才能回话。'
+    else $('pet-hint').textContent = '它天生就能做很多事，但动电脑、对外发送、删除、花钱都要你点头。'
+  } catch (error) {
+    $('pet-chat').hidden = true
+    $('pet-status').append(muted(error.message))
+  }
+}
+
+function connectPetStream(threadId) {
+  if (state.pet.es) { state.pet.es.close(); state.pet.es = null }
+  const source = new EventSource(`/api/pet/threads/${threadId}/stream`)
+  state.pet.es = source
+  source.addEventListener('message', (event) => { try { petEventFeed(JSON.parse(event.data)) } catch {} })
+  source.addEventListener('approval', () => { api('/api/pet/approvals').then(({ list }) => renderPetApprovals(list)).catch(() => {}) })
+  source.addEventListener('done', () => { api('/api/pet/approvals').then(({ list }) => renderPetApprovals(list)).catch(() => {}) })
+  source.onerror = () => { source.close(); state.pet.es = null }
+}
+
+async function loadAi() {
+  const status = $('ai-status'); if (!status) return
+  const models = $('ai-models'); const sessions = $('ai-sessions')
+  clear(models); clear(sessions)
+  const send = $('ai-send'); const weekly = $('ai-weekly')
+  const user = state.session.user
+  weekly.hidden = user?.role !== 'OWNER'
+  const ownerCard = $('ai-owner-card')
+  if (ownerCard) ownerCard.hidden = user?.role !== 'OWNER'
+  if (!user) { status.textContent = '登录后可绑定 AIworkin 并使用 AI。'; send.disabled = true; return }
+  if (!user.aiworkinUserId) { status.textContent = '请先在账号页绑定 AIworkin 身份。'; send.disabled = true; return }
+  status.textContent = `已绑定 ${user.aiworkinDisplayName || user.aiworkinUserId}`
+  send.disabled = false
+  const catalog = await api('/api/ai/models').catch((error) => { status.textContent = error.message; return null })
+  if (catalog?.models?.length) {
+    for (const model of catalog.models.slice(0, 6)) models.append(h('span', { class: 'sw-tag' }, `${model.displayName || model.id}${model.tier ? ` · ${model.tier}` : ''}`))
+  }
+  const page = await api('/api/ai/sessions').catch(() => ({ list: [] }))
+  if (!page.list?.length) { sessions.append(muted('还没有本地 AI 会话。')); return }
+  for (const session of page.list.slice(0, 20)) {
+    sessions.append(h('div', { class: 'row' },
+      h('span', {}, `${session.title || '未命名会话'} · ${session.task}`),
+      h('button', { class: 'secondary', type: 'button', onclick: async () => {
+        try {
+          const detail = await api(`/api/ai/sessions/${encodeURIComponent(session.id)}`)
+          $('ai-result').textContent = detail.messages.map((item) => `${item.role === 'assistant' ? 'AI' : '我'}：${item.body}`).join('\n\n')
+          $('ai-usage').textContent = ''
+        } catch (error) { show(error.message) }
+      } }, '查看'),
+      h('button', { class: 'secondary', type: 'button', onclick: async () => {
+        try { await del(`/api/ai/sessions/${encodeURIComponent(session.id)}`); await loadAi() } catch (error) { show(error.message) }
+      } }, '删除')))
+  }
+}
+
+$('ai-send').onclick = async () => {
+  const message = $('ai-input').value.trim()
+  if (!message) return
+  const scopes = {
+    worldPublic: $('ai-scope-world').checked,
+    myPosts: $('ai-scope-posts').checked,
+    chats: $('ai-scope-chats').checked,
+    rooms: $('ai-scope-rooms').checked,
+  }
+  if ((scopes.chats || scopes.rooms) && !confirm('私聊和聊天室包含他人发言，将发送给模型服务。确认继续？')) return
+  $('ai-send').disabled = true
+  $('ai-result').textContent = '生成中…'
+  $('ai-usage').textContent = ''
+  try {
+    const result = await post('/api/ai/chat', { task: $('ai-task').value, message, scopes })
+    $('ai-result').textContent = result.text || '（没有返回内容）'
+    $('ai-usage').textContent = `消耗 ${result.usage?.chargedAwcoin ?? 0} AWcoin · 上下文 ${result.context?.items || 0} 段 / ${result.context?.chars || 0} 字`
+    $('ai-input').value = ''
+    await loadAi()
+  } catch (error) {
+    $('ai-result').textContent = error.message
+  } finally {
+    $('ai-send').disabled = false
+  }
+}
+
+$('ai-weekly').onclick = async () => {
+  $('ai-weekly').disabled = true
+  $('ai-result').textContent = '正在汇总公开更新…'
+  $('ai-usage').textContent = ''
+  try {
+    const result = await post('/api/admin/ai/weekly', { style: 'brief' })
+    const issue = result.issue || {}
+    $('ai-result').textContent = `${issue.title || '世界周刊'}\n\n${(issue.sections || []).map((section) => `## ${section.heading}\n${section.body}`).join('\n\n')}\n\n亮点：${(issue.highlights || []).join('；')}`
+    $('ai-usage').textContent = `消耗 ${result.usage?.chargedAwcoin ?? 0} AWcoin`
+  } catch (error) {
+    $('ai-result').textContent = error.message
+  } finally {
+    $('ai-weekly').disabled = false
+  }
+}
+
+
+const REACTIONS = [['like', '赞'], ['love', '爱'], ['haha', '笑'], ['wow', '哇'], ['sad', '难过'], ['care', '关心'], ['custom', '抱抱']]
+
+async function loadWorldMeta() {
+  try {
+    const data = await api('/api/world/meta')
+    const meta = data.meta
+    state.feed.meta = meta
+    const root = document.documentElement
+    root.dataset.preset = meta.preset
+    root.dataset.template = meta.template
+    root.dataset.density = meta.density
+    root.dataset.width = meta.width
+    const select = $('theme-select')
+    if (select && Array.isArray(meta.themeSet) && meta.themeSet.length) {
+      const allowed = new Set(meta.themeSet)
+      for (const option of [...select.options]) option.hidden = !allowed.has(option.value)
+      if (select.options[select.selectedIndex] && select.options[select.selectedIndex].hidden) applyTheme(meta.themeSet[0])
+    }
+    const bar = $('stories-bar')
+    if (bar) bar.hidden = !meta.storiesEnabled
+    document.title = data.name ? data.name + ' · 小世界' : document.title
+    const nameEl = $('world-name'); if (nameEl && data.name) nameEl.textContent = data.name
+  } catch {}
+}
+
+function feedTime(ts) {
+  const diff = Date.now() - ts
+  if (diff < 60000) return '刚刚'
+  if (diff < 3600000) return Math.floor(diff / 60000) + ' 分钟前'
+  if (diff < 86400000) return Math.floor(diff / 3600000) + ' 小时前'
+  return new Date(ts).toLocaleDateString()
+}
+
+function reactionLabels() {
+  const custom = state.feed.meta && state.feed.meta.reactionCustom ? state.feed.meta.reactionCustom : '抱抱'
+  return REACTIONS.map(([kind, label]) => [kind, kind === 'custom' ? custom : label])
+}
+
+function renderFeedItem(item) {
+  const head = h('div', { class: 'sw-feed-head' }, h('strong', {}, item.author || '主人'), h('span', { class: 'muted' }, feedTime(item.createdAt)))
+  const body = h('div', { class: 'sw-feed-body' })
+  if (item.type === 'share') {
+    body.append(h('p', {}, item.body || '转发了一条内容'))
+    body.append(h('span', { class: 'sw-feed-ref' }, '引用：' + (item.ref ? item.ref.title || '原内容' : '原内容')))
+  } else {
+    body.append(h('h3', {}, (item.content && item.content.title) || '（无标题）'))
+    body.append(h('p', {}, (item.content && item.content.excerpt) || ''))
+    if (item.content && (item.content.kind === 'gallery' || item.content.kind === 'video')) body.append(h('span', { class: 'sw-chip' }, item.content.kind === 'video' ? '视频' : '相册'))
+  }
+  const counts = item.counts || {}
+  const actions = h('div', { class: 'sw-feed-actions' })
+  if (item.type === 'post') {
+    for (const [kind, label] of reactionLabels()) {
+      actions.append(h('button', { type: 'button', class: item.mine && item.mine.reaction === kind ? 'active' : 'secondary', onclick: async (event) => { try { const r = await post('/api/contents/' + item.id + '/reaction', { kind: item.mine && item.mine.reaction === kind ? null : kind }); item.mine = { ...(item.mine || {}), reaction: r.mine }; item.counts = { ...(item.counts || {}), reactions: r.total }; item.reactions = r.counts; refreshFeedItem(event.target.closest('.sw-feed-card'), item) } catch (error) { show(error.message) } } }, label))
+    }
+  }
+  actions.append(h('button', { type: 'button', class: 'secondary', onclick: async () => { const text = prompt('说点什么再转发？（可留空）') || ''; try { await post('/api/contents/' + item.id + '/share', { body: text }); show('已转发'); await loadFeed(true) } catch (error) { show(error.message) } } }, '转发'))
+  if (item.type === 'post') actions.append(h('button', { type: 'button', class: item.mine && item.mine.saved ? 'active' : 'secondary', onclick: async (event) => { try { const r = item.mine && item.mine.saved ? await del('/api/contents/' + item.id + '/save') : await post('/api/contents/' + item.id + '/save', {}); item.mine = { ...(item.mine || {}), saved: r.saved }; refreshFeedItem(event.target.closest('.sw-feed-card'), item) } catch (error) { show(error.message) } } }, item.mine && item.mine.saved ? '已收藏' : '收藏'))
+  actions.append(h('button', { type: 'button', class: 'secondary', onclick: async () => { if (!confirm('隐藏这条 7 天？')) return; try { await post('/api/contents/' + item.id + '/hide', { days: 7 }); await loadFeed(true) } catch (error) { show(error.message) } } }, '隐藏'))
+  actions.append(h('button', { type: 'button', class: 'secondary', onclick: async () => { const reason = prompt('举报原因') || ''; try { await post('/api/contents/' + item.id + '/report', { reason }); show('已提交') } catch (error) { show(error.message) } } }, '举报'))
+  const card = h('article', { class: 'sw-card sw-feed-card', 'data-id': item.id, 'data-type': item.type })
+  card.append(head, body, h('p', { class: 'muted sw-feed-counts' }, '回应 ' + (counts.reactions || 0) + ' · 评论 ' + (counts.comments || 0) + ' · 转发 ' + (counts.shares || 0)), actions)
+  return card
+}
+
+function refreshFeedItem(card, item) {
+  if (!card) return
+  const counts = card.querySelector('.sw-feed-counts')
+  if (counts) counts.textContent = '回应 ' + (item.counts?.reactions || 0) + ' · 评论 ' + (item.counts?.comments || 0) + ' · 转发 ' + (item.counts?.shares || 0)
+  const buttons = card.querySelectorAll('.sw-feed-actions button')
+  let index = 0
+  for (const [kind] of reactionLabels()) {
+    const button = buttons[index++]
+    if (!button) break
+    button.className = item.mine && item.mine.reaction === kind ? 'active' : 'secondary'
+  }
+}
+
+async function loadFeed(reset = false) {
+  const target = $('feed-list')
+  if (!target) return
+  if (reset) { state.feed.items = []; state.feed.before = null; clear(target) }
+  const query = state.feed.before ? '?before=' + encodeURIComponent(state.feed.before) : ''
+  const data = await api('/api/feed' + query)
+  for (const item of data.items) { state.feed.items.push(item); target.append(renderFeedItem(item)) }
+  state.feed.before = data.nextBefore
+  const more = $('feed-more'); if (more) more.hidden = !data.nextBefore
+  if (!state.feed.items.length) target.append(muted('还没有动态，去发第一条吧。'))
+}
+
+async function loadStories() {
+  const bar = $('stories-bar')
+  if (!bar || bar.hidden) return
+  try {
+    const { list } = await api('/api/stories')
+    const target = $('story-list'); clear(target)
+    for (const story of list) target.append(h('div', { class: 'sw-story' }, h('div', { class: 'sw-story-ring' }), h('span', { class: 'muted' }, story.caption || '故事')))
+    await fillStoryMedia()
+  } catch {}
+}
+
+
+async function loadReels() {
+  const target = $('reel-list')
+  if (!target) return
+  try {
+    const { items } = await api('/api/reels')
+    clear(target)
+    if (!items.length) { target.append(muted('还没有短视频，发布视频内容后会出现在这里。')); return }
+    for (const item of items) {
+      const card = h('article', { class: 'sw-card sw-reel' })
+      card.append(h('video', { src: '/api/files/' + encodeURIComponent(item.fileId), controls: 'controls', playsinline: 'playsinline', preload: 'metadata' }))
+      card.append(h('h3', {}, item.title || '短视频'))
+      card.append(h('p', { class: 'muted' }, (item.excerpt || '') + ' · ' + feedTime(item.createdAt)))
+      target.append(card)
+    }
+  } catch (error) { show(error.message) }
+}
+
+async function fillStoryMedia() {
+  const select = $('story-media')
+  if (!select) return
+  try {
+    const { list } = await api('/api/files')
+    const images = list.filter((file) => String(file.mime || '').startsWith('image/')).slice(0, 30)
+    for (const file of images) select.append(new Option(file.id.slice(0, 8), file.id))
+  } catch {}
+}
+
+$('ai-import').onclick = async () => {
+  $('ai-import').disabled = true
+  $('ai-result').textContent = '正在从 AIworkin 导入文章…'
+  try {
+    const result = await post('/api/admin/ai/import-articles', {})
+    $('ai-result').textContent = `已导入 ${result.imported || 0} 篇，跳过 ${result.skipped || 0} 篇。`
+    $('ai-usage').textContent = ''
+    await loadContents()
+  } catch (error) {
+    $('ai-result').textContent = error.message
+  } finally {
+    $('ai-import').disabled = false
+  }
+}
+
+async function runAiContent(task) {
+  const source = $('ai-content-input').value.trim()
+  if (!source) { $('ai-result').textContent = '请先粘贴内容。'; return }
+  const buttons = [$('ai-polish'), $('ai-summary'), $('ai-title')]
+  for (const button of buttons) button.disabled = true
+  $('ai-result').textContent = '处理中…'
+  $('ai-usage').textContent = ''
+  try {
+    const result = await post('/api/admin/ai/content', { task, text: source })
+    $('ai-result').textContent = result.text || '（没有返回内容）'
+    $('ai-usage').textContent = `消耗 ${result.usage?.chargedAwcoin ?? 0} AWcoin`
+  } catch (error) {
+    $('ai-result').textContent = error.message
+  } finally {
+    for (const button of buttons) button.disabled = false
+  }
+}
+$('ai-polish').onclick = () => void runAiContent('POLISH')
+$('ai-summary').onclick = () => void runAiContent('SUMMARY')
+$('ai-title').onclick = () => void runAiContent('TITLE')
+
+async function loadWorldEvents() {
+  const status = $('world-events-status'); const list = $('world-events-list')
+  if (!status || !list) return
+  clear(list)
+  if (!state.session.user) { status.textContent = '登录后查看世界动态。'; return }
+  try {
+    const sync = await post('/api/world-events/sync', {})
+    status.textContent = `新增 ${sync.added || 0} 条`
+  } catch (error) {
+    status.textContent = error.message
+  }
+  const data = await api('/api/world-events').catch(() => ({ list: [], unread: 0 }))
+  if (!data.list?.length) { list.append(muted('暂无世界动态。')); return }
+  for (const event of data.list.slice(0, 50)) {
+    list.append(h('div', { class: 'row' },
+      h('span', {}, `${event.read ? '' : '● '}${event.title}${event.summary ? ` · ${event.summary}` : ''}`),
+      h('button', { class: 'secondary', type: 'button', onclick: async () => {
+        if (event.url) window.open(event.url, '_blank', 'noopener')
+        await post(`/api/world-events/${encodeURIComponent(event.id)}/read`, {})
+        await loadWorldEvents()
+      } }, event.read ? '打开' : '查看')))
+  }
+}
+$('world-events-sync').onclick = () => void loadWorldEvents()
+
+async function loadJointEvents() {
+  const status = $('joint-status'); const list = $('joint-list')
+  if (!status || !list) return
+  const user = state.session.user
+  $('joint-owner-card').hidden = user?.role !== 'OWNER'
+  $('joint-verify-card').hidden = user?.role !== 'OWNER'
+  clear(list)
+  if (!user) { status.textContent = '登录后查看联合活动。'; return }
+  try {
+    const sync = await post('/api/joint-events/sync', {})
+    status.textContent = `已同步 ${sync.count || 0} 个活动`
+  } catch (error) {
+    status.textContent = error.message
+  }
+  const data = await api('/api/joint-events')
+  if (!data.list?.length) { list.append(muted('暂无联合活动。')); return }
+  for (const event of data.list) {
+    const start = new Date(event.startAt).toLocaleString()
+    const row = h('div', { class: 'row' }, h('span', {}, `${event.title} · ${start}${event.joined ? ' · 已报名' : ''}`))
+    if (event.joined) {
+      row.append(h('button', { class: 'secondary', type: 'button', onclick: async () => {
+        try {
+          const ticket = await api(`/api/joint-events/${encodeURIComponent(event.id)}/ticket`)
+          $('joint-ticket').textContent = ticket ? JSON.stringify(ticket, null, 2) : '票据不存在'
+        } catch (error) { show(error.message) }
+      } }, '查看票据'))
+    } else {
+      row.append(h('button', { type: 'button', onclick: async () => {
+        try {
+          const ticket = await post(`/api/joint-events/${encodeURIComponent(event.id)}/join`, {})
+          $('joint-ticket').textContent = JSON.stringify(ticket, null, 2)
+          await loadJointEvents()
+        } catch (error) { show(error.message) }
+      } }, '报名'))
+    }
+    list.append(row)
+  }
+}
+$('joint-sync').onclick = () => void loadJointEvents()
+$('joint-create').onclick = async () => {
+  const startAt = new Date($('joint-start').value).getTime()
+  const endValue = $('joint-end').value
+  try {
+    await post('/api/joint-events', {
+      title: $('joint-title').value.trim(),
+      summary: $('joint-summary').value.trim(),
+      startAt,
+      endAt: endValue ? new Date(endValue).getTime() : null,
+      capacity: Number($('joint-capacity').value) || 0,
+      entryUrl: $('joint-entry').value.trim() || null,
+    })
+    await loadJointEvents()
+  } catch (error) { show(error.message) }
+}
+$('joint-verify').onclick = async () => {
+  try {
+    const ticket = JSON.parse($('joint-ticket-input').value)
+    const claims = await post('/api/joint-events/tickets/verify', { ticket })
+    $('joint-verify-result').textContent = JSON.stringify(claims, null, 2)
+  } catch (error) {
+    $('joint-verify-result').textContent = error.message
+  }
+}
+
+async function loadPrivateChannels() {
+  const status = $('channel-status'); const cards = $('channel-cards'); const subs = $('channel-subscriptions'); const messages = $('channel-messages')
+  if (!status || !cards) return
+  const user = state.session.user
+  $('channel-owner-card').hidden = user?.role !== 'OWNER'
+  clear(cards); clear(subs); clear(messages)
+  if (!user) { status.textContent = '登录后可发现和加入私有频道。'; return }
+  try {
+    const sync = await post('/api/private-channels/sync-cards', {})
+    status.textContent = `已同步 ${sync.count || 0} 张频道卡`
+  } catch (error) {
+    status.textContent = error.message
+  }
+  const data = await api('/api/private-channels')
+  for (const card of data.cards || []) {
+    const code = h('input', { placeholder: '邀请码' })
+    cards.append(h('div', { class: 'row' },
+      h('span', {}, `${card.title}${card.summary ? ` · ${card.summary}` : ''}`),
+      code,
+      h('button', { type: 'button', onclick: async () => {
+        try {
+          await post('/api/private-channels/join', { cardId: card.id, code: code.value.trim() })
+          await loadPrivateChannels()
+        } catch (error) { show(error.message) }
+      } }, '加入')))
+  }
+  if (!(data.cards || []).length) cards.append(muted('暂无可发现的频道。'))
+  for (const sub of data.subscriptions || []) {
+    subs.append(h('div', { class: 'row' },
+      h('span', {}, sub.card?.title || sub.channelId),
+      h('button', { class: 'secondary', type: 'button', onclick: async () => {
+        try {
+          await post(`/api/private-channels/${encodeURIComponent(sub.channelId)}/sync`, {})
+          await loadPrivateChannels()
+        } catch (error) { show(error.message) }
+      } }, '同步')))
+    const list = await api(`/api/private-channels/${encodeURIComponent(sub.channelId)}/messages`).catch(() => ({ list: [] }))
+    for (const message of (list.list || []).slice(-50)) messages.append(h('p', {}, `${message.author}：${message.body}`))
+  }
+  if (!(data.subscriptions || []).length) subs.append(muted('还没有订阅频道。'))
+  if (user.role === 'OWNER') {
+    const owner = await api('/api/admin/private-channels').catch(() => ({ list: [] }))
+    const box = $('channel-owner-list'); clear(box)
+    for (const channel of owner.list || []) {
+      box.append(h('div', { class: 'row' },
+        h('span', {}, `${channel.name} · ${channel.listed ? '公开可见' : '隐藏'}`),
+        h('button', { class: 'secondary', type: 'button', onclick: async () => {
+          try {
+            const invite = await post(`/api/admin/private-channels/${encodeURIComponent(channel.id)}/invite`, {})
+            show(`邀请码：${invite.code}`)
+          } catch (error) { show(error.message) }
+        } }, '生成邀请码'),
+        h('button', { type: 'button', onclick: async () => {
+          try {
+            await post(`/api/admin/private-channels/${encodeURIComponent(channel.id)}/publish`, {})
+            show('频道卡已发布')
+          } catch (error) { show(error.message) }
+        } }, '发布频道卡')))
+    }
+  }
+}
+$('channel-cards-sync').onclick = () => void loadPrivateChannels()
+$('channel-create').onclick = async () => {
+  try {
+    await post('/api/admin/private-channels', {
+      roomId: $('channel-room').value.trim(),
+      name: $('channel-name').value.trim(),
+      summary: $('channel-summary').value.trim(),
+      entryUrl: $('channel-entry').value.trim() || null,
+    })
+    await loadPrivateChannels()
+  } catch (error) { show(error.message) }
+}
+
 async function start() {
   try { state.session = await api('/api/auth/session') } catch { state.session = { user: null, csrf: null, ownerConfigured: false, locked: false } }
   renderAuth()
+  try { await loadWorldMeta() } catch {}
   const unlocked = await loadWorld().catch((error) => { show(error.message); return false })
   if (!unlocked) { renderHomeGuest(); showPage('account', false); return }
-  for (const load of [loadContents, loadGallery, loadLive, loadFiles, loadMystery, loadRooms, loadDirect, loadWorlds, loadPoints, loadRss, loadProfile, loadFootprints]) {
+  for (const load of [loadContents, loadGallery, loadLive, loadFiles, loadMystery, loadRooms, loadDirect, loadWorlds, loadPoints, loadRss, loadProfile, loadFootprints, loadPet, loadAi, loadWorldEvents, loadJointEvents, loadPrivateChannels]) {
     try { await load() } catch (error) { show(error.message) }
   }
   await renderHome()
@@ -510,7 +1068,21 @@ document.addEventListener('click', (event) => {
   if (target) showPage(target.dataset.goto)
 })
 $('theme-select').onchange = (event) => applyTheme(event.target.value)
+$('feed-more').onclick = () => loadFeed().catch((error) => show(error.message))
+$('story-form').onsubmit = async (event) => {
+  event.preventDefault()
+  const data = Object.fromEntries(new FormData(event.target))
+  try { await post('/api/stories', { caption: data.caption, mediaFileId: data.mediaFileId || undefined }); event.target.reset(); await loadStories(); show('故事已发布') } catch (error) { show(error.message) }
+}
 $('lang-select').onchange = (event) => { if (window.SW_I18N) window.SW_I18N.apply(event.target.value) }
+$('pet-form').onsubmit = async (event) => {
+  event.preventDefault()
+  const input = event.target.elements.body
+  const body = String(input.value || '').trim()
+  if (!body || !state.pet.threadId) return
+  input.value = ''
+  try { await post(`/api/pet/threads/${state.pet.threadId}/messages`, { body }) } catch (error) { show(error.message); input.value = body }
+}
 $('rail-toggle').onclick = () => $('sw-rail').classList.toggle('open')
 window.addEventListener('hashchange', () => showPage((location.hash || '#home').slice(1), false))
 $('account-toggle').onclick = () => showPage('account')
@@ -524,6 +1096,19 @@ $('register-form').onsubmit = async (event) => {
   try {
     await post('/api/auth/register', data)
     await post('/api/auth/login', { username: data.username, password: data.password })
+    location.reload()
+  } catch (error) { show(error.message) }
+}
+$('bind-form').onsubmit = async (event) => {
+  event.preventDefault()
+  try {
+    await post('/api/account/bind-code', { code: event.target.elements.code.value.trim() })
+    location.reload()
+  } catch (error) { show(error.message) }
+}
+$('bind-remove').onclick = async () => {
+  try {
+    await del('/api/account/bind-code')
     location.reload()
   } catch (error) { show(error.message) }
 }

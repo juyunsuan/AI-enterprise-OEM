@@ -10,6 +10,7 @@
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../credentials/credentials" },
-    { "path": "../../host/webserver" }
+    { "path": "../../host/webserver" },
+    { "path": "../../util/p2p-core" }
   ]
 }

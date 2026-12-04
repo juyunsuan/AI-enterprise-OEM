@@ -95,7 +95,7 @@ dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});
 async function boot(){try{await refresh(false);sessions=await api('sessions');await loadSession();await render();const entryId=params.get('entryId');if(entryId)await detail(entryId);}catch(e:any){app.innerHTML=empty('无法连接知识库',esc(e.message),btn('refresh','重试'));}}
 const importUI=setupImports({api,openModal,head:modalHead,esc,toast,refresh});
 void boot();
-setInterval(async()=>{try{const wasRunning=state?.metadataJob?.status==='running'||state?.jobs.some((j:any)=>['running','queued'].includes(j.status));if(!wasRunning||dialog.open)return;const before=JSON.stringify([state.jobs,state.metadataJob]);await refresh(false);if(JSON.stringify([state.jobs,state.metadataJob])!==before){if(!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName||''))await render();if(!state.jobs.some((j:any)=>['running','queued'].includes(j.status))){const j=state.jobs[0];toast(j.status==='success'?`落库完成，已保存 ${j.entryIds.length} 个产物`:j.error||j.stage,j.status==='failed');}}}catch{}},1200);
+setInterval(async()=>{if(document.hidden)return;try{const wasRunning=state?.metadataJob?.status==='running'||state?.jobs.some((j:any)=>['running','queued'].includes(j.status));if(!wasRunning||dialog.open)return;const before=JSON.stringify([state.jobs,state.metadataJob]);await refresh(false);if(JSON.stringify([state.jobs,state.metadataJob])!==before){if(!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName||''))await render();if(!state.jobs.some((j:any)=>['running','queued'].includes(j.status))){const j=state.jobs[0];toast(j.status==='success'?`落库完成，已保存 ${j.entryIds.length} 个产物`:j.error||j.stage,j.status==='failed');}}}catch{}},1200);
 
 async function loadGraph(cluster='',offset=0,snapshot=''){const scope='library';return api('graph-page?'+new URLSearchParams({scope,project:tab==='library'?project:'',type:tab==='library'?kind:'',archived:tab==='library'&&archived?'1':'0',cluster,focus:graphState.selected,offset:String(offset),snapshot}));}
 function openGraphNode(id:string){if(id.startsWith('tool:'))void toolForm(state.tools.find((t:any)=>'tool:'+t.id===id)).catch(e=>toast(e.message,true));else void detail(id).catch(e=>toast(e.message,true));}
@@ -104,7 +104,7 @@ dialog.addEventListener('close',()=>{modalGraph?.destroy();modalGraph=undefined;
 
 // Refresh only the visible recall surfaces; do not disturb edits or other pages.
 setInterval(async()=>{
-  if(recalling||dialog.open||!state||(!compact&&tab!=='logs'))return;
+  if(document.hidden||recalling||dialog.open||!state||(!compact&&tab!=='logs'))return;
   if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName||''))return;
   recalling=true;
   try{
@@ -133,7 +133,17 @@ document.addEventListener('change', async event => {
   try { await render(); } catch (error:any) { toast(error.message,true); }
 });
 
-let importSignature='';const finishedImports=new Set<string>();
-setInterval(async()=>{try{const jobs=await api('imports');const signature=JSON.stringify(jobs);if(signature!==importSignature){importSignature=signature;if(dialog.open&&dialog.querySelector('#wx-import-drop'))await importUI.show();const completed=jobs.filter((j:any)=>j.finishedAt&&!['queued','running'].includes(j.status)&&!finishedImports.has(j.id+':'+j.finishedAt));if(completed.length){for(const j of completed)finishedImports.add(j.id+':'+j.finishedAt);await refresh();const j=completed[0];toast(j.status==='success'?'导入完成：新增 '+j.entryIds.length+' 条，检索和图谱已更新':j.error||j.stage,j.status!=='success');}}}catch{}},1500);
+let importSignature='';const finishedImports=new Set<string>();let importBusy=true;let importIdle=0;
+async function pollImports(){
+  if(document.hidden)return;
+  if(!importBusy&&++importIdle<10)return;
+  try{
+    const jobs=await api('imports');
+    importBusy=jobs.some((j:any)=>['queued','running'].includes(j.status));importIdle=0;
+    const signature=JSON.stringify(jobs);
+    if(signature!==importSignature){importSignature=signature;if(dialog.open&&dialog.querySelector('#wx-import-drop'))await importUI.show();const completed=jobs.filter((j:any)=>j.finishedAt&&!['queued','running'].includes(j.status)&&!finishedImports.has(j.id+':'+j.finishedAt));if(completed.length){for(const j of completed)finishedImports.add(j.id+':'+j.finishedAt);await refresh();const j=completed[0];toast(j.status==='success'?'导入完成：新增 '+j.entryIds.length+' 条，检索和图谱已更新':j.error||j.stage,j.status!=='success');}}
+  }catch(error:any){/* 宿主暂不可用或请求失败：保留签名，下一轮再取。 */void error;}
+}
+setInterval(()=>void pollImports(),1500);
 
 if(new URLSearchParams(location.search).get('showImports')==='1')void importUI.show();

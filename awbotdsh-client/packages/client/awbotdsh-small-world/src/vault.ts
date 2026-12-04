@@ -57,9 +57,11 @@ async function dpapi(): Promise<DpapiBindings> {
 
 const DEFAULT_SECRET = 'small-world-device-token'
 const SOCIAL_SECRET = 'small-world-social-identity'
+const OWNER_SECRET = 'aiworkin-owner-token'
 const SECRET_FILES = {
   [DEFAULT_SECRET]: 'device-token.dpapi',
   [SOCIAL_SECRET]: 'social-identity.dpapi',
+  [OWNER_SECRET]: 'owner-token.dpapi',
 } as const
 
 type SecretName = keyof typeof SECRET_FILES

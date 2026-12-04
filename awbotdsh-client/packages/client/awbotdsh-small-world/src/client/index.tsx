@@ -6,9 +6,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, IconLoadingOutlineMedium, Input, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { en, NS, zh } from './locales.js'
-import { themeStyle, useDarkMode, type ThemePackage, type ThemeState } from './themes.js'
+import { projectPalette, themeStyle, useDarkMode, type ThemePackage, type ThemeState } from './themes.js'
 import styles from './index.module.css'
 import { SocialPanel } from './social.js'
+import { DrivePanel } from './drive.js'
 
 const API = '/api/awbotdsh/small-world'
 const VISIBILITY = [['PUBLIC', 'public'], ['FOLLOWERS', 'followers'], ['FRIENDS', 'friends']] as const
@@ -26,6 +27,15 @@ type Status = {
   lastError?: string
 }
 
+type Ipv6Gate = {
+  ready: boolean
+  reason?: string
+  message?: { zh?: string; en?: string }
+  steps?: Array<{ id: string; title?: { zh?: string; en?: string }; detail?: { zh?: string; en?: string } }>
+  checkedAt?: string
+  preferredAddress?: string | null
+}
+
 type Content = { id: string; kind: string; title: string; body: string; visibility: string; updated_at: number }
 type Asset = { id: string; size: number; mime: string; created_at: number }
 type Channel = { id: string; name: string; icon: string | null; custom: number }
@@ -36,6 +46,7 @@ type Home = {
   contents: Content[]
   gallery: Content[]
   files: Asset[]
+  driveTotal: number
   channels: Channel[]
   chats: ChatThread[]
   live: { active?: boolean; mode?: string | null; supported?: boolean; message?: string }
@@ -81,13 +92,6 @@ function Empty({ children }: { children: ReactNode }) {
   return h('div', { className: styles.emptyState }, h('span', { className: styles.emptyMark, 'aria-hidden': true }, '—'), h('p', null, children))
 }
 
-function formatBytes(size: number, zero: string): string {
-  if (!Number.isFinite(size) || size <= 0) return zero
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
-  const index = Math.min(units.length - 1, Math.floor(Math.log(size) / Math.log(1024)))
-  return `${(size / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`
-}
-
 type Translator = PropsLocale<typeof NS>['t']
 
 function WorldView({ home, status, t, onOpenVisitor }: {
@@ -100,7 +104,7 @@ function WorldView({ home, status, t, onOpenVisitor }: {
   const sections = [
     { key: 'blog', label: t('blog'), count: home.contents.length, empty: t('emptyBlog') },
     { key: 'gallery', label: t('gallery'), count: home.gallery.length, empty: t('emptyGallery') },
-    { key: 'assets', label: t('assets'), count: home.files.length, empty: t('emptyAssets') },
+    { key: 'assets', label: t('assets'), count: home.driveTotal ?? home.files.length, empty: t('emptyAssets') },
     { key: 'channels', label: t('channels'), count: home.channels.length, empty: t('emptyChannels') },
     { key: 'live', label: t('live'), count: home.live.active ? 1 : 0, empty: home.live.active ? t('liveActive') : (home.live.message || t('liveHint')) },
     { key: 'chat', label: t('chat'), count: home.chats.length, empty: t('emptyChat') },
@@ -151,12 +155,7 @@ function WorldView({ home, status, t, onOpenVisitor }: {
               <p>{item.kind === 'video' ? t('video') : t('galleryItem')}</p>
             </article>)}</div>
           : <Empty>{section.empty}</Empty>),
-        section.key === 'assets' && (home.files.length
-          ? <div className={styles.contentList}>{home.files.map(file =>
-            <article className={styles.contentItem} key={file.id}>
-              <strong>{file.mime}</strong><p>{formatBytes(file.size, t('zeroBytes'))}</p>
-            </article>)}</div>
-          : <Empty>{section.empty}</Empty>),
+        section.key === 'assets' && <DrivePanel t={t as unknown as (key: string) => string} status={status} />,
         section.key === 'channels' && (home.channels.length
           ? <div className={styles.channelList}>{home.channels.map(channel =>
             <article key={channel.id}><span className={styles.channelMark}>{channel.name.slice(0, 1).toUpperCase()}</span><strong>{channel.name}</strong><p>{channel.custom ? t('customChannel') : t('channel')}</p></article>)}</div>
@@ -482,8 +481,23 @@ function MailboxPanel({ t }: { t: Translator }) {
         h(Button, { onClick: () => { setDraftEdit(null) } }, t('cancel')))))
 }
 
+const THEME_COPY: Record<string, { zh: string; en: string; dzh: string; den: string }> = {
+  indigo: { zh: '统一深色', en: 'Unified Dark', dzh: '与音视频一致的深色蓝色工作台', den: 'Dark blue workspace matching Audio / video' },
+  ocean: { zh: '海蓝深色', en: 'Deep Sea', dzh: '统一深色界面上的海蓝强调色', den: 'Ocean accent on the unified dark surface' },
+  forest: { zh: '松林深色', en: 'Forest Dark', dzh: '统一深色界面上的青绿强调色', den: 'Teal accent on the unified dark surface' },
+  sunset: { zh: '暖橙深色', en: 'Sunset Dark', dzh: '统一深色界面上的暖橙强调色', den: 'Warm orange accent on the unified dark surface' },
+  rose: { zh: '玫瑰深色', en: 'Rose Dark', dzh: '统一深色界面上的玫瑰强调色', den: 'Rose accent on the unified dark surface' },
+  graphite: { zh: '石墨深色', en: 'Graphite Dark', dzh: '统一深色界面上的中性灰强调色', den: 'Neutral accent on the unified dark surface' },
+}
+
 function themeName(theme: ThemePackage, english: boolean): string {
-  return english ? theme.name.en : theme.name.zh
+  const copy = THEME_COPY[theme.id]
+  return english ? copy?.en ?? theme.name.en : copy?.zh ?? theme.name.zh
+}
+
+function themeDescription(theme: ThemePackage, english: boolean): string {
+  const copy = THEME_COPY[theme.id]
+  return english ? copy?.den ?? theme.description.en : copy?.dzh ?? theme.description.zh
 }
 
 function ThemeCard({ theme, active, busy, english, t, onApply }: {
@@ -494,7 +508,7 @@ function ThemeCard({ theme, active, busy, english, t, onApply }: {
   t: Translator
   onApply: () => void
 }) {
-  const palette = theme.modes.light
+  const palette = projectPalette(theme)
   const preview = {
     '--preview-background': palette.background,
     '--preview-surface': palette.surface,
@@ -524,7 +538,7 @@ function ThemeCard({ theme, active, busy, english, t, onApply }: {
   h('span', { className: styles.themeCardTitle },
     h('strong', null, themeName(theme, english)),
     active && h('span', { className: styles.themeCurrent }, t('currentTheme'))),
-  h('span', { className: styles.themeDescription }, english ? theme.description.en : theme.description.zh),
+  h('span', { className: styles.themeDescription }, themeDescription(theme, english)),
   h('span', { className: styles.themeMeta }, `${t('themeAuthor')} · ${theme.author}`))
 }
 
@@ -548,6 +562,8 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
   const [restorePath, setRestorePath] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [exportPath, setExportPath] = useState('')
+  const [ipv6Gate, setIpv6Gate] = useState<Ipv6Gate | null>(null)
+  const [repairing, setRepairing] = useState(false)
 
   const loadStatus = async () => {
     const data = await request()
@@ -564,17 +580,44 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
     setAppearance(data.result as ThemeState)
   }
 
+  const loadIpv6 = async () => {
+    try {
+      const response = await fetch('/api/link/env/ipv6-gate', { cache: 'no-store' })
+      setIpv6Gate(response.ok ? await response.json() as Ipv6Gate : null)
+    } catch {
+      setIpv6Gate(null)
+    }
+  }
+
   const refresh = useCallback(async () => {
     setBusy(true)
     setError('')
     try {
-      await Promise.all([loadStatus(), loadHome(), loadThemes()])
+      await Promise.all([loadStatus(), loadHome(), loadThemes(), loadIpv6()])
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally { setBusy(false) }
   }, [])
 
   useEffect(() => { void refresh() }, [refresh])
+
+  const enableIpv6 = async () => {
+    if (!window.confirm(t('ipv6EnableConfirm'))) return
+    setRepairing(true)
+    setError('')
+    try {
+      const response = await fetch('/api/link/env/ipv6-enable', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      })
+      const data = await response.json().catch(() => null) as { error?: string } | null
+      if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
+      await Promise.all([loadIpv6(), loadStatus()])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setRepairing(false) }
+  }
 
   const runTheme = async (action: string, input: Record<string, unknown> = {}) => {
     setBusy(true)
@@ -646,6 +689,32 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
       setError(cause instanceof Error ? cause.message : String(cause))
     }
   }
+
+  const ipv6Steps = (ipv6Gate?.steps ?? [])
+    .map(step => english ? step.title?.en : step.title?.zh)
+    .filter((value): value is string => Boolean(value))
+  const ipv6Card = ipv6Gate ? (
+    <section className={styles.card}>
+      <div className={styles.cardHead}>
+        <h2>{t('ipv6Title')}</h2>
+        <Tag tone={ipv6Gate.ready ? 'success' : 'neutral'}>{ipv6Gate.ready ? t('ipv6ReadyTag') : t('ipv6BlockedTag')}</Tag>
+      </div>
+      <p className={styles.hint}>
+        {ipv6Gate.ready
+          ? t('ipv6Ready') + (ipv6Gate.preferredAddress ? ` · ${ipv6Gate.preferredAddress}` : '')
+          : (english ? ipv6Gate.message?.en : ipv6Gate.message?.zh) || t('ipv6Required')}
+      </p>
+      {!ipv6Gate.ready && ipv6Steps.length > 0 ? (
+        <ul className={styles.hint}>{ipv6Steps.slice(0, 5).map((step, index) => <li key={`${index}-${step}`}>{step}</li>)}</ul>
+      ) : null}
+      {!ipv6Gate.ready ? (
+        <div className={styles.actions}>
+          <Button variant="primary" size="sm" disabled={busy || repairing} onClick={() => void enableIpv6()}>{repairing ? t('ipv6Enabling') : t('ipv6Enable')}</Button>
+          <Button variant="outline" size="sm" disabled={busy || repairing} onClick={() => void loadIpv6()}>{t('ipv6Recheck')}</Button>
+        </div>
+      ) : null}
+    </section>
+  ) : null
 
   return <div className={styles.page} style={themeStyle(appearance?.theme, dark)} aria-busy={busy}>
     <header className={styles.header}>
@@ -738,6 +807,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
                 </div>
               </section>
               : <main className={styles.grid} role="tabpanel" id="small-world-tab-manage-panel" aria-labelledby="small-world-tab-manage" aria-busy={busy}>
+                {ipv6Card}
                 <section className={styles.card}>
                   <div className={styles.cardHead}>
                     <h2>{t('status')}</h2>

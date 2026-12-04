@@ -1,17 +1,17 @@
 export const NS = 'awbotdsh-drama'
 
 export const zh = {
-  'title': '视频/短剧',
-  'workbench.title': '视频/短剧工作台',
-  'settings.title': '视频/短剧设置',
+  'title': '音视频',
+  'workbench.title': '音视频工作台',
+  'settings.title': '音视频设置',
 } satisfies Record<string, string>
 
 export type DramaKey = keyof typeof zh
 
 export const en = {
-  'title': 'Video / drama',
-  'workbench.title': 'Video / drama workspace',
-  'settings.title': 'Video / drama settings',
+  'title': 'Audio / video',
+  'workbench.title': 'Audio / video workspace',
+  'settings.title': 'Audio / video settings',
 } satisfies Record<DramaKey, string>
 
 

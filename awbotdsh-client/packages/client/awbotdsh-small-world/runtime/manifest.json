@@ -1,7 +1,7 @@
 {
   "id": "small-world",
   "name": "AWBotDSH Small World",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "entry": "lib/index.js",
   "capabilities": {
     "menu": "features-panel",

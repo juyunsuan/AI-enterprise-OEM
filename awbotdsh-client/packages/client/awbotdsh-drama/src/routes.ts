@@ -1,9 +1,10 @@
 import { constants } from 'node:fs'
-import { open, readFile } from 'node:fs/promises'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { open } from 'node:fs/promises'
+import type { IncomingMessage } from 'node:http'
 import { extname } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type { Context } from '@deepseek-ai/cordis'
+import { createPanelHost, readJsonBody } from '@aipdd/dsh-awbotdsh-host-kit'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { DramaService } from './service.js'
@@ -11,57 +12,16 @@ import type { DramaService } from './service.js'
 const MAX_BODY = 12 * 1024 * 1024
 
 type DramaHandler = WebRoute['handler']
-type DramaPeer = Parameters<DramaHandler>[2]
 
-function send(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  res.end(JSON.stringify(body))
-}
+const host = createPanelHost({
+  packageRoot: new URL('../', import.meta.url),
+  staticFiles: ['panel.css', 'locales.js', 'core.js', 'canvas.js', 'app.js', 'events.js', 'icon.svg'],
+  csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src http: https:; connect-src 'self'; frame-ancestors 'self'",
+})
+const { staticFiles: STATIC_FILES, sendJson: send } = host
 
-function sendText(res: ServerResponse, status: number, type: string, body: string | Buffer): void {
-  res.writeHead(status, {
-    'content-type': type,
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  res.end(body)
-}
-
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  req.setEncoding('utf8')
-  let raw = ''
-  let bytes = 0
-  for await (const chunk of req) {
-    bytes += Buffer.byteLength(chunk)
-    if (bytes > MAX_BODY) throw new Error('请求内容超过 12MB')
-    raw += chunk
-  }
-  try {
-    const value = JSON.parse(raw || '{}')
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-  } catch {
-    throw new Error('请求 JSON 无效')
-  }
-}
-
-function ownerOnly(peer: DramaPeer): boolean {
-  return peer?.principal.kind === 'owner'
-}
-
-async function panelHtml(): Promise<string> {
-  return readFile(new URL('../panel/panel.html', import.meta.url), 'utf8')
-}
-
-async function staticFile(name: string): Promise<{ body: Buffer; type: string } | null> {
-  if (!['panel.css', 'locales.js', 'core.js', 'canvas.js', 'app.js', 'events.js', 'icon.svg'].includes(name)) return null
-  const target = name === 'icon.svg' ? new URL('../icon.svg', import.meta.url) : new URL(`../panel/${name}`, import.meta.url)
-  const body = await readFile(target)
-  const type = name.endsWith('.js') ? 'text/javascript; charset=utf-8' : name.endsWith('.css') ? 'text/css; charset=utf-8' : 'image/svg+xml'
-  return { body, type }
+function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return readJsonBody(req, MAX_BODY)
 }
 
 function mediaType(file: string): string {
@@ -91,29 +51,19 @@ function parseRange(raw: string, size: number): { start: number; end: number } |
 
 export function registerRoutes(ctx: Context, service: DramaService): void {
   const panel: DramaHandler = async (req, res, peer) => {
-    if (!ownerOnly(peer)) return send(res, 403, { error: '仅宿主所有者可访问「视频/短剧」' })
+    if (!host.isOwner(peer)) return send(res, 403, { error: '仅宿主所有者可访问「音视频」' })
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: '不支持的方法' })
-    const html = await panelHtml()
-    res.writeHead(200, {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'same-origin',
-      'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src http: https:; connect-src 'self'; frame-ancestors 'self'",
-    })
-    res.end(req.method === 'HEAD' ? '' : html)
+    await host.sendPanel(res, req.method === 'HEAD')
   }
 
-  const staticRoutes: WebRoute[] = ['panel.css', 'locales.js', 'core.js', 'canvas.js', 'app.js', 'events.js', 'icon.svg'].map(name => ({
+  const staticRoutes: WebRoute[] = STATIC_FILES.map(name => ({
     kind: 'exact',
     path: `/drama/${name}`,
     auth: 'required',
     handler: async (req, res, peer) => {
-      if (!ownerOnly(peer)) return send(res, 403, { error: '仅宿主所有者可访问「视频/短剧」' })
+      if (!host.isOwner(peer)) return send(res, 403, { error: '仅宿主所有者可访问「音视频」' })
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: '不支持的方法' })
-      const file = await staticFile(name)
-      if (!file) return send(res, 404, { error: '资源不存在' })
-      return sendText(res, 200, file.type, file.body)
+      if (!await host.sendStatic(res, name, req.method === 'HEAD')) return send(res, 404, { error: '资源不存在' })
     },
   }))
 
@@ -127,7 +77,7 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
       auth: 'required',
       handler: async (req, res, peer) => {
         try {
-          if (!ownerOnly(peer)) return send(res, 403, { error: '仅宿主所有者可访问「视频/短剧」' })
+          if (!host.isOwner(peer)) return send(res, 403, { error: '仅宿主所有者可访问「音视频」' })
           if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: '不支持的方法' })
           const url = new URL(String(req.url || '/'), 'http://local')
           const parts = url.pathname.slice('/drama-media/'.length).split('/').filter(Boolean).map(part => decodeURIComponent(part))
@@ -185,7 +135,7 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
       auth: 'required',
       handler: async (req, res, peer) => {
         try {
-          if (!ownerOnly(peer)) return send(res, 403, { error: '仅宿主所有者可访问「视频/短剧」' })
+          if (!host.isOwner(peer)) return send(res, 403, { error: '仅宿主所有者可访问「音视频」' })
           const url = new URL(String(req.url || '/'), 'http://local')
           const action = url.pathname.slice('/api/drama'.length).replace(/^\/+/, '')
           if (req.method === 'GET') {

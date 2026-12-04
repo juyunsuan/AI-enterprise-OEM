@@ -245,7 +245,7 @@ export interface TosUploadResult {
 
 export async function uploadTosFile(ctx: Context, settings: DramaSettings, input: { filePath: string; projectId: string; relative: string; key?: string }): Promise<TosUploadResult> {
   const config = await loadTosConfig(ctx, settings)
-  if (!config) throw new Error('TOS 未配置或未启用：请到「设置 → 视频/短剧 → 火山 TOS」填写桶名与 AK/SK')
+  if (!config) throw new Error('TOS 未配置或未启用：请到「设置 → 音视频 → 火山 TOS」填写桶名与 AK/SK')
   const key = input.key || buildTosKey(config, input.projectId, input.relative)
   const body = await readFile(input.filePath)
   await signedRequest(config, 'PUT', key, body)

@@ -1,72 +1,23 @@
 /* oxlint-disable typescript/no-confusing-void-expression -- 路由处理器以 return 提前结束；send 写响应并返回 void */
-import { readFile } from 'node:fs/promises'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IncomingMessage } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import { createPanelHost, readJsonBody } from '@aipdd/dsh-awbotdsh-host-kit'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { MarketingService } from './service.ts'
 
 const MAX_BODY = 2 * 1024 * 1024
 type Handler = WebRoute['handler']
-type Peer = Parameters<Handler>[2]
 
-function send (res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  res.end(JSON.stringify(body))
-}
-
-function sendFile (res: ServerResponse, status: number, type: string, body: string | Buffer): void {
-  res.writeHead(status, {
-    'content-type': type,
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  res.end(body)
-}
+const host = createPanelHost({
+  packageRoot: new URL('../', import.meta.url),
+  staticFiles: ['panel.css', 'locales.js', 'app.js', 'icon.svg'],
+  csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'",
+})
+const { staticFiles: STATIC_FILES, sendJson: send } = host
 
 async function readBody (req: IncomingMessage): Promise<Record<string, unknown>> {
-  req.setEncoding('utf8')
-  let raw = ''
-  let bytes = 0
-  for await (const chunk of req) {
-    const piece: string = typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8')
-    bytes += Buffer.byteLength(piece)
-    if (bytes > MAX_BODY) throw new Error('请求内容超过 2MB')
-    raw += piece
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw || '{}')
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    return parsed as Record<string, unknown>
-  } catch {
-    throw new Error('请求 JSON 无效')
-  }
-}
-
-function ownerOnly (peer: Peer): boolean {
-  return peer?.principal.kind === 'owner'
-}
-
-async function panelHtml (): Promise<string> {
-  return readFile(new URL('../panel/panel.html', import.meta.url), 'utf8')
-}
-
-async function staticFile (name: string): Promise<{ body: Buffer; type: string } | null> {
-  if (!['panel.css', 'locales.js', 'app.js', 'icon.svg'].includes(name)) return null
-  const target = name === 'icon.svg'
-    ? new URL('../icon.svg', import.meta.url)
-    : new URL(`../panel/${name}`, import.meta.url)
-  const body = await readFile(target)
-  const type = name.endsWith('.js')
-    ? 'text/javascript; charset=utf-8'
-    : name.endsWith('.css')
-      ? 'text/css; charset=utf-8'
-      : 'image/svg+xml'
-  return { body, type }
+  return readJsonBody(req, MAX_BODY)
 }
 
 function num (value: string | null): number {
@@ -76,7 +27,7 @@ function num (value: string | null): number {
 
 export function registerRoutes (ctx: Context, service: MarketingService): void {
   const panel: Handler = async (req, res, peer) => {
-    if (!ownerOnly(peer)) {
+    if (!host.isOwner(peer)) {
       send(res, 403, { error: '仅宿主所有者可访问「营销工具」' })
       return
     }
@@ -84,23 +35,15 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
       send(res, 405, { error: '不支持的方法' })
       return
     }
-    const html = await panelHtml()
-    res.writeHead(200, {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'same-origin',
-      'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'",
-    })
-    res.end(req.method === 'HEAD' ? '' : html)
+    await host.sendPanel(res, req.method === 'HEAD')
   }
 
-  const statics: WebRoute[] = ['panel.css', 'locales.js', 'app.js', 'icon.svg'].map(name => ({
+  const statics: WebRoute[] = STATIC_FILES.map(name => ({
     kind: 'exact',
     path: `/marketing/${name}`,
     auth: 'required',
     handler: async (req, res, peer) => {
-      if (!ownerOnly(peer)) {
+      if (!host.isOwner(peer)) {
         send(res, 403, { error: '仅宿主所有者可访问「营销工具」' })
         return
       }
@@ -108,12 +51,9 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
         send(res, 405, { error: '不支持的方法' })
         return
       }
-      const file = await staticFile(name)
-      if (!file) {
+      if (!await host.sendStatic(res, name, req.method === 'HEAD')) {
         send(res, 404, { error: '资源不存在' })
-        return
       }
-      sendFile(res, 200, file.type, file.body)
     },
   }))
 
@@ -124,7 +64,7 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
     handler: async (req, res, peer) => {
       const reply = (status: number, body: unknown): void => { send(res, status, body) }
       try {
-        if (!ownerOnly(peer)) {
+        if (!host.isOwner(peer)) {
           reply(403, { error: '仅宿主所有者可访问「营销工具」' })
           return
         }
@@ -158,6 +98,7 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
         }
         const body = await readBody(req)
         if (action === 'settings') return reply(200, await service.updateSettings(body))
+        if (action === 'models/sync') return reply(200, await service.syncPlatformModels())
         if (action === 'project/create') return reply(200, await service.createProject(body))
         if (action === 'project/update') return reply(200, await service.updateProject(Number(body.id || 0), body))
         if (action === 'project/delete') return reply(200, await service.removeProject(Number(body.id || 0)))

@@ -160,3 +160,87 @@ test('local HTTP rejects missing CSRF and unauthenticated points', async (t) => 
   response = await call(f.base, '/api/auth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'member', password: 'member-pass-123' }) })
   assert.equal(response.status, 400)
 })
+
+test('account bind codes create and clear a local AIworkin mapping', async (t) => {
+  const f = await fixture(t)
+  const accountId = '4f1c0f6c-6d63-4d2b-9b4a-1a1c2d3e4f50'
+  const actions = []
+  f.runtime.bindAiworkin = async (user, code) => {
+    actions.push(['bind', code])
+    return f.localAuth.bindAiworkin(user.id, {
+      userId: accountId,
+      username: 'Member',
+      displayName: 'Member',
+      proof: 'proof-1',
+      proofExpiresAt: Date.now() + 60_000,
+    })
+  }
+  f.runtime.unbindAiworkin = (user) => {
+    actions.push(['unbind'])
+    return f.localAuth.bindAiworkin(user.id, null)
+  }
+  f.localAuth.setupOwner({ username: 'owner', password: 'owner-pass-123' })
+  f.store.setSetting('registration_mode', 'OPEN')
+
+  let response = await call(f.base, '/api/auth/register', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'member', password: 'member-pass-123', displayName: 'Member' }),
+  })
+  assert.equal(response.status, 200, await response.clone().text())
+  assert.equal((await response.json()).user.aiworkinUserId, null)
+
+  response = await call(f.base, '/api/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'member', password: 'member-pass-123' }),
+  })
+  const auth = await response.json()
+  const cookie = cookies(response)
+  response = await call(f.base, '/api/account/bind-code', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': auth.csrf },
+    body: JSON.stringify({ code: 'ABCD-EFGH-JKLM' }),
+  })
+  assert.equal(response.status, 200, await response.clone().text())
+  assert.equal((await response.json()).user.aiworkinUserId, accountId)
+  assert.deepEqual(actions, [['bind', 'ABCD-EFGH-JKLM']])
+
+  response = await call(f.base, '/api/account/bind-code', {
+    method: 'DELETE', headers: { cookie, 'x-csrf-token': auth.csrf },
+  })
+  assert.equal(response.status, 200, await response.clone().text())
+  assert.equal((await response.json()).user.aiworkinUserId, null)
+  assert.deepEqual(actions, [['bind', 'ABCD-EFGH-JKLM'], ['unbind']])
+})
+
+test('owner-created members have no binding and disabling clears a local mapping', async (t) => {
+  const f = await fixture(t)
+  const accountId = '6f1c0f6c-6d63-4d2b-9b4a-1a1c2d3e4f52'
+  f.localAuth.setupOwner({ username: 'owner', password: 'owner-pass-123' })
+  const login = await call(f.base, '/api/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password: 'owner-pass-123' }),
+  })
+  const auth = await login.json()
+  const cookie = cookies(login)
+
+  let response = await call(f.base, '/api/admin/users', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': auth.csrf },
+    body: JSON.stringify({ username: 'created', password: 'created-pass-123', displayName: 'Created' }),
+  })
+  assert.equal(response.status, 200, await response.clone().text())
+  const created = await response.json()
+  assert.equal(created.aiworkinUserId, null)
+  f.localAuth.bindAiworkin(created.id, {
+    userId: accountId,
+    username: 'Created',
+    displayName: 'Created',
+    proof: 'proof-2',
+    proofExpiresAt: Date.now() + 60_000,
+  })
+
+  response = await call(f.base, '/api/admin/users/status', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': auth.csrf },
+    body: JSON.stringify({ userId: created.id, status: 'DISABLED' }),
+  })
+  assert.equal(response.status, 200, await response.clone().text())
+  assert.equal(f.localAuth.userById(created.id).aiworkin_user_id, null)
+})

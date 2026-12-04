@@ -25,7 +25,7 @@ export function dramaTools(service: DramaService): any[] {
   return [
     tool({
       name: 'drama_check',
-      description: '检查「视频/短剧」插件：宿主文本模型、媒体网关、工作区与项目数量。媒体网关未接入时，图片/视频/语音阶段不会执行，文本主链不受影响。',
+      description: '检查「音视频」插件：宿主文本模型、媒体网关、工作区与项目数量。媒体网关未接入时，图片/视频/语音阶段不会执行，文本主链不受影响。',
       parameters: {},
       output,
       async execute() {
@@ -34,7 +34,7 @@ export function dramaTools(service: DramaService): any[] {
     }),
     tool({
       name: 'drama_projects',
-      description: '项目管理：list 列出项目；create 默认创建空项目（只填标题即可）；create 同时给 source、或 import 从本机 txt/md 导入时，会一并保存小说。创建后可在「视频/短剧」画布继续，或先导入小说再 drama_ingest。',
+      description: '项目管理：list 列出项目；create 默认创建空项目（只填标题即可）；create 同时给 source、或 import 从本机 txt/md 导入时，会一并保存小说。创建后可在「音视频」画布继续，或先导入小说再 drama_ingest。',
       parameters: {
         action: { type: 'string', enum: ['list', 'create', 'import'], description: '操作，默认 list' },
         projectId: { type: 'string', description: '项目 id；create 时可省略，默认从标题生成' },
@@ -54,7 +54,7 @@ export function dramaTools(service: DramaService): any[] {
           project,
           next: project.sourceChars > 0
             ? '项目已创建并保存小说；下一步可用 drama_ingest 解析，或先打开画布调整'
-            : '项目已创建；可在「视频/短剧」画布继续，或导入小说后再 drama_ingest',
+            : '项目已创建；可在「音视频」画布继续，或导入小说后再 drama_ingest',
         })
       },
     }),

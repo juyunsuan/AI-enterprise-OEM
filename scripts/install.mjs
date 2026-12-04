@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { applySchema } from './lib/schema-deploy.mjs';
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const backendDir = resolve(rootDir, 'backend');
@@ -137,16 +138,9 @@ async function main() {
     writeFileSync(envFile, withDb, 'utf8');
     console.log('已写入 backend/.env 的 DATABASE_URL 与 DB_PROVIDER');
 
-    // 4) 生成 Prisma Client + 建表（按方言）
+    // 4) 生成 Prisma Client + 建表（MySQL 迁移历史 / PostgreSQL 派生 schema + db push）
     const env = { ...process.env, DATABASE_URL: databaseUrl, DB_PROVIDER: db === 'postgres' ? 'postgres' : 'mysql' };
-    if (db === 'postgres') {
-      spawnSync(process.execPath, [resolve(rootDir, 'scripts/gen-prisma-schema.mjs')], { stdio: 'inherit' });
-      runPrisma(['generate', '--schema', 'prisma/schema.postgres.prisma'], env);
-      runPrisma(['db', 'push', '--schema', 'prisma/schema.postgres.prisma', '--skip-generate'], env);
-    } else {
-      runPrisma(['generate'], env);
-      runPrisma(['migrate', 'deploy'], env);
-    }
+    applySchema({ backendDir, env, generate: true, log: line => console.log(line) });
 
     // 5) 可选种子
     const seed = flags.seed || (rl ? /y/i.test(await ask(rl, '是否灌入演示种子数据？[y/N]：')) : false);

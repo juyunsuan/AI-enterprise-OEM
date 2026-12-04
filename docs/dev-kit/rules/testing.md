@@ -9,7 +9,8 @@ pnpm typecheck && pnpm lint && pnpm check:architecture
 - 改过契约：`pnpm api:docs && pnpm api:index`
 - 改过 dev-kit 真源：`pnpm setup:dev-kit && pnpm pack:dev-kit && pnpm devkit:check`
 - 改过小程序公共骨架：`pnpm sync:mini-core && pnpm check:mini-core`
-- 改过数据库 schema：按项目既定迁移流程执行，不使用 `db push` 代替迁移。
+- 改过数据库 schema：MySQL 在 `backend/prisma/migrations/` 追加迁移；PostgreSQL 由 `pnpm db:gen:pg` 派生 `schema.postgres.prisma` 后用 `db push` 应用，不要手改派生文件。
+- 迁移中的历史数据回填必须另有幂等的应用层脚本：PostgreSQL 只应用 schema，不执行 MySQL 迁移文件里的 DML。
 
 ## 测试口径
 

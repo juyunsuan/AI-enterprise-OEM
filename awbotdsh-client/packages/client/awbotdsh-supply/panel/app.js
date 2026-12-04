@@ -13,6 +13,7 @@
     loading: true,
     busy: false,
     gateError: '',
+    view: IS_SETTINGS ? 'tool' : 'home',
     tab: IS_SETTINGS ? 'settings' : 'market',
     categories: { DEMAND: [], SUPPLY: [] },
     market: { direction: 'SUPPLY', keyword: '', province: '', city: '', category: '', page: 1, pageSize: 12 },
@@ -20,7 +21,6 @@
     demand: { listingId: '', candidates: [], selected: {}, records: [] },
     service: { mine: null },
     conv: { matchRunId: '', items: null, active: null, detail: null, preview: null },
-    keyDraft: ''
   }
 
   function t (key, vars) {
@@ -264,14 +264,7 @@
   }
 
   function renderGate () {
-    var input = h('input', {
-      type: 'password',
-      placeholder: t('gate.placeholder'),
-      autocomplete: 'off',
-      value: S.keyDraft
-    })
-    input.addEventListener('input', function () { S.keyDraft = input.value })
-    var save = h('button', {
+    var recheck = h('button', {
       class: 'btn primary',
       onclick: async function () {
         if (S.busy) return
@@ -279,17 +272,17 @@
         S.gateError = ''
         render()
         try {
-          S.status = await apiPost('key', { key: input.value })
-          S.keyDraft = ''
-          toast(t('settings.saved'), 'ok')
-          await afterUnlock()
+          await loadStatus()
+          S.busy = false
+          if (S.status && S.status.configured) await afterUnlock()
+          else render()
         } catch (error) {
           S.busy = false
           S.gateError = error.message || t('common.error')
           render()
         }
       }
-    }, S.busy ? t('gate.saving') : t('gate.save'))
+    }, S.busy ? t('gate.checking') : t('gate.recheck'))
     var page = h('div', { class: 'gate' },
       h('div', { class: 'gate-card' },
         h('h2', null, t('gate.title')),
@@ -299,8 +292,7 @@
           h('div', { class: 'gate-step' }, h('b', null, '2'), t('gate.step2')),
           h('div', { class: 'gate-step' }, h('b', null, '3'), t('gate.step3'))),
         S.gateError ? h('div', { class: 'notice error' }, S.gateError) : null,
-        h('label', { class: 'muted' }, t('gate.key')),
-        h('div', { class: 'gate-form' }, input, save),
+        h('div', { class: 'gate-form' }, recheck),
         h('div', { class: 'gate-foot' },
           h('div', null, t('gate.help')),
           h('div', null, t('gate.security')),
@@ -322,7 +314,6 @@
       }
       S.loading = false
       render()
-      await loadMarket()
     } catch (error) {
       S.loading = false
       fail(error)
@@ -330,29 +321,50 @@
   }
 
   function renderTopbar () {
-    var nav = [
-      ['market', 'nav.market'],
-      ['demand', 'nav.demand'],
-      ['service', 'nav.service'],
-      ['conversations', 'nav.conversations'],
-      ['settings', 'nav.settings']
-    ]
     return h('div', { class: 'topbar' },
       h('div', { class: 'brand' },
         h('div', { class: 'logo' }, '⇄'),
-        h('div', null, h('h1', null, t('title')), h('p', null, t('subtitle')))),
-      IS_SETTINGS ? null : h('div', { class: 'topnav' }, nav.map(function (item) {
-        return h('button', {
-          class: 'nav-btn' + (S.tab === item[0] ? ' active' : ''),
-          onclick: function () {
-            S.tab = item[0]
-            render()
-            if (item[0] === 'market' && !S.marketData) loadMarket()
-            if (item[0] === 'demand') loadRecords()
-            if (item[0] === 'service' && !S.service.mine) loadMine()
-            if (item[0] === 'conversations' && !S.conv.items) loadConversations()
-          }
-        }, t(item[1]))
+        h('div', null, h('h1', null, t('title')), h('p', null, S.view === 'tool' && S.tab === 'settings' ? t('settings.title') : t('subtitle')))),
+      h('div', { class: 'topnav' },
+        S.view === 'tool' && !IS_SETTINGS
+          ? h('button', { class: 'btn small', onclick: backToHome }, '← ' + t('home.back'))
+          : null))
+  }
+
+  function openTool (tab) {
+    S.view = 'tool'
+    S.tab = tab
+    render()
+    if (tab === 'market' && !S.marketData) loadMarket()
+    if (tab === 'demand') loadRecords()
+    if (tab === 'service' && !S.service.mine) loadMine()
+    if (tab === 'conversations' && !S.conv.items) loadConversations()
+  }
+
+  function backToHome () {
+    S.view = 'home'
+    if (IS_SETTINGS) window.history.replaceState({}, '', '/supply')
+    render()
+  }
+
+  function renderHome () {
+    var tools = [
+      { tag: 'MARKET', title: t('nav.market'), desc: t('home.marketDesc'), tab: 'market' },
+      { tag: 'DEMAND', title: t('nav.demand'), desc: t('home.demandDesc'), tab: 'demand' },
+      { tag: 'SERVICE', title: t('nav.service'), desc: t('home.serviceDesc'), tab: 'service' },
+      { tag: 'CHAT', title: t('nav.conversations'), desc: t('home.conversationsDesc'), tab: 'conversations' },
+      { tag: 'SETTINGS', title: t('nav.settings'), desc: t('home.settingsDesc'), tab: 'settings' }
+    ]
+    return h('div', null,
+      h('div', { class: 'hero' }, h('h2', null, t('home.title')), h('p', null, t('home.desc'))),
+      h('h3', { class: 'section-title' }, t('home.tools')),
+      h('div', { class: 'feature-grid' }, tools.map(function (tool) {
+        return h('article', { class: 'feature-card', key: tool.tab },
+          h('div', { class: 'tagline' }, tool.tag),
+          h('h3', null, tool.title),
+          h('p', null, tool.desc),
+          h('div', { class: 'actions' },
+            h('button', { class: 'btn primary', onclick: function () { openTool(tool.tab) } }, t('home.open'))))
       })))
   }
 
@@ -367,11 +379,12 @@
       return
     }
     clear(app)
-    var content = S.tab === 'settings' ? renderSettings()
-      : S.tab === 'demand' ? renderDemand()
-        : S.tab === 'service' ? renderService()
-          : S.tab === 'conversations' ? renderConversations()
-            : renderMarket()
+    var content = S.view === 'home' ? renderHome()
+      : S.tab === 'settings' ? renderSettings()
+        : S.tab === 'demand' ? renderDemand()
+          : S.tab === 'service' ? renderService()
+            : S.tab === 'conversations' ? renderConversations()
+              : renderMarket()
     app.appendChild(h('div', null, renderTopbar(), h('div', { class: 'page' }, content)))
   }
 
@@ -591,7 +604,7 @@
         : h('div', { class: 'empty' }, t('demand.noCandidates'))
       openModal(t('demand.openMatch'),
         h('div', null,
-          kvRows(data, [['matchRunId', t('demand.matchId')], ['status', t('demand.status')], ['createdAt', t('settings.verified')]]),
+          kvRows(data, [['matchRunId', t('demand.matchId')], ['status', t('demand.status')], ['createdAt', t('common.created')]]),
           h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, t('demand.candidates')), list),
           h('div', { style: 'margin-top:12px' }, h('div', { class: 'muted' }, 'Raw'), h('div', { class: 'pre' }, JSON.stringify(data, null, 2)))))
     } catch (error) {
@@ -903,51 +916,17 @@
 
   function renderSettings () {
     var status = S.status || {}
-    var input = h('input', { type: 'password', placeholder: t('gate.placeholder'), autocomplete: 'off' })
-    var save = h('button', {
-      class: 'btn primary',
-      onclick: async function () {
-        try {
-          S.status = await apiPost('key', { key: input.value })
-          input.value = ''
-          toast(t('settings.saved'), 'ok')
-          await afterUnlock()
-        } catch (error) { fail(error) }
-      }
-    }, t('settings.replace'))
-    var test = h('button', {
-      class: 'btn',
-      onclick: async function () {
-        try {
-          S.status = await apiPost('key/test')
-          toast(t('settings.saved'), 'ok')
-          render()
-        } catch (error) { fail(error) }
-      }
-    }, t('settings.test'))
-    var remove = h('button', {
-      class: 'btn danger',
-      onclick: async function () {
-        if (!(await ask(t('settings.clearConfirm')))) return
-        try {
-          S.status = await apiPost('key/clear')
-          toast(t('settings.cleared'), 'ok')
-          render()
-        } catch (error) { fail(error) }
-      }
-    }, t('settings.clear'))
+    var source = status.source === 'file' ? t('settings.sourceFile')
+      : status.source ? t('settings.sourceEnv') : t('common.none')
     var panel = h('div', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h3', null, t('settings.title'))),
       h('p', { class: 'muted' }, t('settings.desc')),
       h('div', { class: 'stat-grid' },
         h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.masked')), h('div', { class: 'value' }, status.maskedKey || t('settings.notConfigured'))),
-        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.verified')), h('div', { class: 'value', style: 'font-size:14px' }, status.verifiedAt ? fmtDate(status.verifiedAt) : t('common.none'))),
+        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.source')), h('div', { class: 'value', style: 'font-size:14px' }, source)),
         h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.baseUrl')), h('div', { class: 'value', style: 'font-size:13px;overflow-wrap:anywhere' }, status.baseUrl || t('common.none'))),
         h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.shared')), h('div', { class: 'value', style: 'font-size:14px' }, status.keySharedWith || 'AIPDD API Key'))),
-      h('div', { class: 'form-grid' },
-        h('div', { class: 'field full' }, h('label', null, t('settings.replace')), input)),
-      h('div', { class: 'form-actions' }, save, test, remove),
-      h('div', { class: 'notice', style: 'margin-top:14px' }, t('settings.help')))
+      h('div', { class: 'notice', style: 'margin-top:14px' }, t('settings.manage')))
     return h('div', null,
       IS_SETTINGS ? null : h('div', { class: 'hero' }, h('h2', null, t('settings.title')), h('p', null, t('settings.desc'))),
       panel)
@@ -965,7 +944,6 @@
       await ensureCategories('SUPPLY')
       S.loading = false
       render()
-      if (!IS_SETTINGS) loadMarket()
     } catch (error) {
       S.loading = false
       S.status = { configured: false }
@@ -975,7 +953,7 @@
   }
 
   window.addEventListener('message', function (event) {
-    if (event.origin !== window.location.origin) return
+    if (event.origin !== window.location.origin || event.source !== window.parent) return
     if (!event.data || event.data.type !== 'awbotdsh-supply:locale') return
     S.locale = event.data.locale === 'en' ? 'en' : 'zh'
     if (!S.loading) render()

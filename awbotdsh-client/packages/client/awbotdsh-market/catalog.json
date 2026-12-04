@@ -4,23 +4,11 @@
       "name": "@aipdd/dsh-awbotdsh-drama",
       "spec": "",
       "version": "0.1.0",
-      "description": "视频/短剧：小说导入、分集、故事、剧本、分镜提示词与项目工作台。",
+      "description": "音视频：小说导入、分集、故事、剧本、分镜提示词与项目工作台。",
       "homepage": "",
       "tags": [
         "内置",
-        "视频/短剧"
-      ],
-      "builtin": true
-    },
-    {
-      "name": "@aipdd/dsh-awbotdsh-persona",
-      "spec": "",
-      "version": "0.1.0",
-      "description": "数字分身：本机人设、提示词与工具能力。",
-      "homepage": "",
-      "tags": [
-        "内置",
-        "数字分身"
+        "音视频"
       ],
       "builtin": true
     },

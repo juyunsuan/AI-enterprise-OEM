@@ -25,6 +25,20 @@ export type ThemePackage = {
 }
 export type ThemeState = { themes: ThemePackage[]; activeId: string; theme: ThemePackage }
 
+const UNIFIED_PALETTE: ThemePalette = {
+  background: '#0a0c12',
+  surface: '#15161d',
+  mutedSurface: '#1a1c24',
+  foreground: '#e8eaf0',
+  foregroundMuted: '#8b8f9c',
+  border: '#22232c',
+  primary: '#5ba0ff',
+  primarySoft: '#1d2b44',
+  success: '#51bf6f',
+  warning: '#efa831',
+  error: '#ea4335',
+}
+
 export function useDarkMode(): boolean {
   const [dark, setDark] = useState(() => typeof document !== 'undefined'
     && (document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.style.colorScheme === 'dark'))
@@ -38,9 +52,29 @@ export function useDarkMode(): boolean {
   return dark
 }
 
-export function themeStyle(theme: ThemePackage | undefined, dark: boolean): CSSProperties {
-  if (!theme) return {}
-  const palette = theme.modes[dark ? 'dark' : 'light']
+function luminance(color: string): number {
+  const [r = 0, g = 0, b = 0] = (color.slice(1).match(/../g) ?? [])
+    .map(value => parseInt(value, 16) / 255)
+  const channel = (value: number): number => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  return channel(r) * 0.2126 + channel(g) * 0.7152 + channel(b) * 0.0722
+}
+
+function contrast(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((left, right) => right - left)
+  return (light! + 0.05) / (dark! + 0.05)
+}
+
+export function projectPalette(theme: ThemePackage | undefined): ThemePalette {
+  if (!theme || theme.id === 'indigo') return UNIFIED_PALETTE
+  const accent = theme.modes.dark.primary
+  if (contrast(accent, UNIFIED_PALETTE.surface) < 4.5 || contrast(accent, UNIFIED_PALETTE.primarySoft) < 4.5) {
+    return UNIFIED_PALETTE
+  }
+  return { ...UNIFIED_PALETTE, primary: accent }
+}
+
+export function themeStyle(theme: ThemePackage | undefined, _dark: boolean): CSSProperties {
+  const palette = projectPalette(theme)
   const values: Record<string, string> = {
     '--sw-background': palette.background,
     '--sw-surface': palette.surface,
@@ -53,6 +87,13 @@ export function themeStyle(theme: ThemePackage | undefined, dark: boolean): CSSP
     '--sw-success': palette.success,
     '--sw-warning': palette.warning,
     '--sw-error': palette.error,
+    '--dsw-font-family': '"Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif',
+    '--dsw-radius-sm': '8px',
+    '--dsw-radius-md': '10px',
+    '--dsw-radius-lg': '14px',
+    '--dsw-radius-xl': '18px',
+    '--dsw-elevation-panel': '0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25)',
+    '--dsw-elevation-prominent': '0 18px 50px rgba(0, 0, 0, .45)',
     '--dsw-alias-bg-base': palette.background,
     '--dsw-alias-bg-layer-1': palette.background,
     '--dsw-alias-bg-layer-2': palette.mutedSurface,
@@ -80,5 +121,5 @@ export function themeStyle(theme: ThemePackage | undefined, dark: boolean): CSSP
     '--dsw-alias-interactive-bg-hover': palette.primarySoft,
     '--dsw-alias-interactive-bg-hover-solid': palette.mutedSurface,
   }
-  return { ...values, colorScheme: dark ? 'dark' : 'light' }
+  return { ...values, colorScheme: luminance(palette.background) < 0.4 ? 'dark' : 'light' }
 }

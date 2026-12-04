@@ -30,6 +30,7 @@
     "paths": {
       "@aipdd/dsh-awbotdsh-vectcut": ["./packages/client/awbotdsh-vectcut/src/index.ts"],
       "@aipdd/dsh-awbotdsh-aipdd": ["./packages/client/awbotdsh-aipdd/src/index.ts"],
+      "@aipdd/dsh-awbotdsh-host-kit": ["./packages/client/awbotdsh-host-kit/src/index.ts"],
       "@aipdd/dsh-awbotdsh-insight": ["./packages/client/awbotdsh-insight/src/index.ts"],
       "@aipdd/dsh-awbotdsh-insight/client": ["./packages/client/awbotdsh-insight/src/client/index.ts"],
       "@aipdd/dsh-awbotdsh-supply": ["./packages/client/awbotdsh-supply/src/index.ts"],
@@ -537,6 +538,7 @@
       "@deepseek-ai/dsh-mcp-client": ["./packages/mcp/mcp-client/src"],
       "@deepseek-ai/dsh-mcp-manager": ["./packages/mcp/mcp-manager/src"],
       "@deepseek-ai/dsh-mcp-resources": ["./packages/mcp/mcp-resources/src"],
+      "@deepseek-ai/dsh-mcp-server": ["./packages/mcp/mcp-server/src"],
       "@deepseek-ai/dsh-message-feedback": ["./packages/feedback/message-feedback/src"],
       "@deepseek-ai/dsh-message-quotes": ["./packages/session/message-quotes/src"],
       "@deepseek-ai/dsh-native-command": ["./packages/util/native-command/src"],
@@ -544,6 +546,7 @@
       "@deepseek-ai/dsh-office-kit": ["./packages/document/office-kit/src"],
       "@deepseek-ai/dsh-official-bundles": ["./packages/util/official-bundles/src"],
       "@deepseek-ai/dsh-output-retention": ["./packages/util/output-retention/src"],
+      "@deepseek-ai/dsh-p2p-core": ["./packages/util/p2p-core/src"],
       "@deepseek-ai/dsh-package-manifest": ["./packages/util/package-manifest/src"],
       "@deepseek-ai/dsh-permission-presets": ["./packages/interaction/permission-presets/src"],
       "@deepseek-ai/dsh-persona": ["./packages/preset/persona/src"],

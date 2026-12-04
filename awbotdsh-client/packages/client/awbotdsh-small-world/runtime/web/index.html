@@ -10,11 +10,18 @@
     <div class="sw-brand"><span class="sw-brand-mark">S</span><span><strong>小世界</strong><small id="world-name">Small World</small></span></div>
     <nav class="sw-nav" aria-label="小世界导航">
       <button class="sw-nav-item active" type="button" data-page="home">我的详情</button>
+      <button class="sw-nav-item" type="button" data-page="feed">动态</button>
+      <button class="sw-nav-item" type="button" data-page="reels">短视频</button>
+      <button class="sw-nav-item" type="button" data-page="pet">灵宠</button>
       <button class="sw-nav-item" type="button" data-page="blog">博客</button>
       <button class="sw-nav-item" type="button" data-page="gallery">相册与直播</button>
       <button class="sw-nav-item" type="button" data-page="files">文件资产</button>
       <button class="sw-nav-item" type="button" data-page="mystery">秘境</button>
       <button class="sw-nav-item" type="button" data-page="chat">聊天</button>
+      <button class="sw-nav-item" type="button" data-page="ai">AI 助手</button>
+      <button class="sw-nav-item" type="button" data-page="world-events">世界动态</button>
+      <button class="sw-nav-item" type="button" data-page="joint-events">联合活动</button>
+      <button class="sw-nav-item" type="button" data-page="private-channels">私有频道</button>
       <button class="sw-nav-item" type="button" data-page="worlds">三千世界</button>
       <button class="sw-nav-item" type="button" data-page="points">积分</button>
       <button class="sw-nav-item" type="button" data-page="rss">RSS</button>
@@ -24,7 +31,7 @@
     <div class="sw-rail-foot">
       <a id="admin-link" class="sw-nav-item" href="/admin" hidden>管理后台</a>
       <a class="sw-nav-item" href="/about">数据与责任</a>
-      <div class="sw-rail-meta">本地优先 · 与 AIworkin 成员零关联</div>
+      <div class="sw-rail-meta">本地优先 · 成员映射只存本机</div>
     </div>
   </aside>
   <div class="sw-body">
@@ -51,8 +58,33 @@
           <div id="home-stats" class="sw-stats"></div>
           <div class="sw-home-grid">
             <section class="sw-card"><div class="sw-card-head"><h2>最近内容</h2><button class="link-button" type="button" data-goto="blog">查看全部</button></div><div id="home-recent" class="sw-grid"></div></section>
+            <section class="sw-card"><div class="sw-card-head"><h2>灵宠</h2><button class="link-button" type="button" data-goto="pet">进入</button></div><div id="home-pet"></div></section>
             <section class="sw-card"><div class="sw-card-head"><h2>资料卡</h2><button class="link-button" type="button" data-goto="profile">管理</button></div><div id="home-accounts"></div></section>
           </div>
+        </section>
+
+        <section class="sw-page" id="feed" data-page="feed">
+          <div class="sw-page-head"><div><h1>动态</h1><p>本世界的内容、转发与故事。</p></div></div>
+          <section class="sw-card" id="stories-bar" hidden><h2>故事</h2><div id="story-list" class="sw-row"></div><form id="story-form"><input name="caption" maxlength="280" placeholder="说句话，发个 24 小时的故事"><select name="mediaFileId" id="story-media"><option value="">不配图</option></select><button type="submit">发布故事</button></form></section>
+          <div id="feed-list" class="sw-feed"></div>
+          <div class="sw-row"><button id="feed-more" class="secondary" type="button" hidden>加载更多</button></div>
+        </section>
+
+        <section class="sw-page" id="reels" data-page="reels">
+          <div class="sw-page-head"><div><h1>短视频</h1><p>竖屏观看，按发布时间排列。</p></div></div>
+          <div id="reel-list" class="sw-reels"></div>
+        </section>
+
+        <section class="sw-page" id="pet" data-page="pet">
+          <div class="sw-page-head"><div><h1>灵宠</h1><p>它替你做事，每一类动作都要你点头。</p></div></div>
+          <section class="sw-card" id="pet-status-card"><div id="pet-status"></div></section>
+          <div id="pet-approvals"></div>
+          <section class="sw-card pet-chat" id="pet-chat" hidden>
+            <div class="sw-card-head"><h2>对话</h2><span id="pet-quota" class="muted"></span></div>
+            <div id="pet-messages" class="sw-messages pet-messages"></div>
+            <form id="pet-form"><input name="body" placeholder="和它说点什么…" maxlength="4000" autocomplete="off" required><button type="submit">发送</button></form>
+            <p id="pet-hint" class="muted"></p>
+          </section>
         </section>
 
         <section class="sw-page" id="blog" data-page="blog">
@@ -64,6 +96,7 @@
           <div class="sw-page-head"><div><h1>相册与直播</h1><p>相册、视频和只读直播观看。</p></div></div>
           <div id="gallery-list" class="sw-grid"></div>
           <section class="sw-card"><div class="sw-card-head"><h2>直播只读观看</h2></div><p id="live-status" class="muted"></p><video id="live-video" controls playsinline hidden></video></section>
+          <section class="sw-card" id="call-card"><div class="sw-card-head"><h2>连麦（≤6 人）</h2><span id="call-status" class="muted"></span></div><div class="sw-row"><button id="call-start" type="button">开房 / 加入</button><button id="call-audio" class="secondary" type="button" hidden>静音</button><button id="call-leave" class="secondary" type="button" hidden>离开</button></div><div id="call-videos" class="sw-call-grid"></div><p class="muted">媒体在浏览器之间直连，平台不转码、不中继；中继上限由上行实测决定。</p></section>
         </section>
 
         <section class="sw-page" id="files" data-page="files">
@@ -80,6 +113,90 @@
           <div class="sw-page-head"><div><h1>聊天</h1><p>聊天室与 1v1 私聊，消息只保存在本机 SQLite。</p></div></div>
           <section class="sw-card"><div class="sw-card-head"><h2>聊天室</h2></div><div class="sw-split"><div id="room-list" class="sw-side"></div><div class="sw-main-pane"><div id="messages" class="sw-messages"></div><form id="message-form" hidden><input name="body" placeholder="输入消息…" maxlength="4000" required><button type="submit">发送</button></form><p id="chat-status" class="muted"></p></div></div></section>
           <section class="sw-card"><div class="sw-card-head"><h2>1v1 私聊</h2></div><div id="direct-targets" class="sw-row"></div><div id="direct-list" class="sw-row"></div><div id="direct-messages" class="sw-messages"></div><form id="direct-message-form" hidden><input name="body" placeholder="私聊消息…" maxlength="4000" required><button type="submit">发送</button></form><p id="direct-status" class="muted"></p></section>
+        </section>
+
+        <section class="sw-page" id="ai" data-page="ai">
+          <div class="sw-page-head"><div><h1>AI 助手</h1><p>AI 只读取你本次勾选的本地内容；会话保存在本机，平台只做推理与计费。</p></div></div>
+          <section class="sw-card">
+            <p id="ai-status" class="muted">正在读取 AI 状态…</p>
+            <div id="ai-models" class="sw-row"></div>
+            <div class="sw-row">
+              <label><input type="checkbox" id="ai-scope-world" checked> 世界公开内容</label>
+              <label><input type="checkbox" id="ai-scope-posts" checked> 我的秘境帖子</label>
+              <label><input type="checkbox" id="ai-scope-chats"> 我参与的私聊</label>
+              <label><input type="checkbox" id="ai-scope-rooms"> 我可读的聊天室</label>
+            </div>
+            <p class="muted" id="ai-scope-hint">私聊和聊天室包含他人发言；勾选即表示你同意把本次内容发送给模型服务。</p>
+            <label>任务 <select id="ai-task"><option value="CHAT">自由问答</option><option value="SUMMARY">总结</option><option value="DRAFT_REPLY">起草回复</option><option value="REWRITE">改写</option></select></label>
+            <label>内容 <textarea id="ai-input" rows="5" maxlength="8000" placeholder="例如：总结我错过的私聊；把这段内容改成一条动态…"></textarea></label>
+            <div class="sw-row"><button id="ai-send" type="button">发送</button><button id="ai-weekly" class="secondary" type="button" hidden>生成本周世界周刊</button></div>
+            <p id="ai-usage" class="muted"></p>
+            <pre id="ai-result" class="muted" style="white-space:pre-wrap"></pre>
+          </section>
+          <section class="sw-card" id="ai-owner-card" hidden>
+            <div class="sw-card-head"><h2>跨端内容</h2></div>
+            <p class="muted">用 AIworkin 主人令牌导入你自己的文章；内容落本地，重复导入会自动跳过。</p>
+            <div class="sw-row"><button id="ai-import" type="button">从 AIworkin 导入我的文章</button></div>
+            <label>内容 <textarea id="ai-content-input" rows="4" maxlength="12000" placeholder="粘贴要润色、摘要或生成标题的内容…"></textarea></label>
+            <div class="sw-row"><button id="ai-polish" type="button">AI 润色</button><button id="ai-summary" class="secondary" type="button">AI 摘要</button><button id="ai-title" class="secondary" type="button">AI 标题</button></div>
+          </section>
+          <section class="sw-card"><div class="sw-card-head"><h2>本地 AI 会话</h2></div><div id="ai-sessions"></div></section>
+        </section>
+
+        <section class="sw-page" id="world-events" data-page="world-events">
+          <div class="sw-page-head"><div><h1>世界动态</h1><p>平台公告、上榜与联合活动邀请；个人 AIworkin 通知不会进入小世界。</p></div></div>
+          <section class="sw-card">
+            <div class="sw-row"><button id="world-events-sync" type="button">同步</button><span id="world-events-status" class="muted"></span></div>
+            <div id="world-events-list"></div>
+          </section>
+        </section>
+
+        <section class="sw-page" id="joint-events" data-page="joint-events">
+          <div class="sw-page-head"><div><h1>联合活动</h1><p>跨世界公开活动；报名与票据在本地，平台不存参与者。</p></div></div>
+          <section class="sw-card">
+            <div class="sw-row"><button id="joint-sync" type="button">同步活动</button><span id="joint-status" class="muted"></span></div>
+            <div id="joint-list"></div>
+            <pre id="joint-ticket" class="muted" style="white-space:pre-wrap"></pre>
+          </section>
+          <section class="sw-card" id="joint-owner-card" hidden>
+            <div class="sw-card-head"><h2>发起联合活动</h2></div>
+            <label>标题 <input id="joint-title" maxlength="120"></label>
+            <label>简介 <input id="joint-summary" maxlength="500"></label>
+            <label>开始 <input id="joint-start" type="datetime-local"></label>
+            <label>结束 <input id="joint-end" type="datetime-local"></label>
+            <label>人数上限 <input id="joint-capacity" type="number" min="0" max="10000" value="0"></label>
+            <label>入口链接 <input id="joint-entry" placeholder="http://[...]"></label>
+            <button id="joint-create" type="button">发布活动</button>
+          </section>
+          <section class="sw-card" id="joint-verify-card" hidden>
+            <div class="sw-card-head"><h2>校验参与票据</h2></div>
+            <label>票据 JSON <textarea id="joint-ticket-input" rows="4"></textarea></label>
+            <button id="joint-verify" type="button">校验</button>
+            <pre id="joint-verify-result" class="muted" style="white-space:pre-wrap"></pre>
+          </section>
+        </section>
+
+        <section class="sw-page" id="private-channels" data-page="private-channels">
+          <div class="sw-page-head"><div><h1>私有频道</h1><p>邀请制频道；订阅凭证和消息只在本机，平台只存公开频道卡。</p></div></div>
+          <section class="sw-card" id="channel-owner-card" hidden>
+            <div class="sw-card-head"><h2>我的私有频道</h2></div>
+            <label>聊天室 ID <input id="channel-room" placeholder="从聊天室页面复制 ID"></label>
+            <label>频道名称 <input id="channel-name" maxlength="80"></label>
+            <label>简介 <input id="channel-summary" maxlength="500"></label>
+            <label>入口地址 <input id="channel-entry" placeholder="留空使用当前公网地址"></label>
+            <button id="channel-create" type="button">创建频道</button>
+            <div id="channel-owner-list"></div>
+          </section>
+          <section class="sw-card">
+            <div class="sw-card-head"><h2>发现频道</h2></div>
+            <div class="sw-row"><button id="channel-cards-sync" type="button">同步频道卡</button><span id="channel-status" class="muted"></span></div>
+            <div id="channel-cards"></div>
+          </section>
+          <section class="sw-card">
+            <div class="sw-card-head"><h2>我的订阅</h2></div>
+            <div id="channel-subscriptions"></div>
+            <div id="channel-messages" class="sw-messages"></div>
+          </section>
         </section>
 
         <section class="sw-page" id="worlds" data-page="worlds">
@@ -112,8 +229,8 @@
         </section>
 
         <section class="sw-page" id="account" data-page="account">
-          <div class="sw-page-head"><div><h1>本地账号</h1><p>注册、登录和退出；成员与 AIworkin 零关联。</p></div></div>
-          <section class="sw-card"><p id="account-state" class="muted">正在读取账号状态…</p><p class="muted" id="register-notice" hidden>你正在加入一个独立小世界，账号和数据只属于该世界，与 AIworkin 无关联。</p><form id="login-form" hidden><label>用户名 <input name="username" autocomplete="username" required></label><label>密码 <input name="password" type="password" autocomplete="current-password" required></label><button type="submit">登录</button></form><form id="register-form" hidden><label>用户名 <input name="username" autocomplete="username" required></label><label>显示名 <input name="displayName"></label><label>密码 <input name="password" type="password" autocomplete="new-password" required></label><label>邀请码 <input name="inviteCode"></label><button type="submit">注册</button></form><div id="account-actions" class="sw-row"></div></section>
+          <div class="sw-page-head"><div><h1>本地账号</h1><p>注册、登录和退出；成员与 AIworkin 的对应关系只保存在本机。</p></div></div>
+          <section class="sw-card"><p id="account-state" class="muted">正在读取账号状态…</p><p class="muted" id="register-notice" hidden>账号和数据属于本小世界。可稍后在账号设置里用 AIworkin 后台生成的一次性绑定码绑定身份。</p><form id="login-form" hidden><label>用户名 <input name="username" autocomplete="username" required></label><label>密码 <input name="password" type="password" autocomplete="current-password" required></label><button type="submit">登录</button></form><form id="register-form" hidden><label>用户名 <input name="username" autocomplete="username" required></label><label>显示名 <input name="displayName"></label><label>密码 <input name="password" type="password" autocomplete="new-password" required></label><label>邀请码 <input name="inviteCode"></label><button type="submit">注册</button></form><form id="bind-form" hidden><label>AIworkin 绑定码 <input name="code" autocomplete="off" placeholder="XXXX-XXXX-XXXX" required></label><button type="submit">绑定</button></form><p id="bind-status" class="muted" hidden></p><button id="bind-remove" class="secondary" type="button" hidden>解除绑定</button><div id="account-actions" class="sw-row"></div></section>
         </section>
       </div>
       <aside class="sw-right">
@@ -124,8 +241,10 @@
     </main>
   </div>
 </div>
+<button id="pet-float" class="sw-pet-float" type="button" data-goto="pet" hidden aria-label="灵宠"><span id="pet-float-face" aria-hidden="true">灵</span></button>
 <div id="notice" class="sw-toast" role="status"></div>
 <script src="/locales.js"></script>
+<script src="/call.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

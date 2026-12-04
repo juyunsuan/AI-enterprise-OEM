@@ -17,6 +17,17 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: isolated-ci-only
+          POSTGRES_DB: enterprise_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       # runner 上下文不能用在 job 级 env（会让整个 workflow 校验失败、不产生任何 job），
@@ -68,6 +79,13 @@ jobs:
         env:
           DB_PROVIDER: mysql
           DATABASE_URL: mysql://root:isolated-ci-only@127.0.0.1:3306/enterprise_ci
+      # PostgreSQL 路径：派生 schema 必须与 schema.prisma 零漂移，并在空库完整建表。
+      - run: node scripts/gen-prisma-schema.mjs
+      - run: git diff --exit-code -- backend/prisma/schema.postgres.prisma
+      - run: pnpm --filter aiworkin-enterprise-api exec prisma db push --schema prisma/schema.postgres.prisma --skip-generate
+        env:
+          DB_PROVIDER: postgres
+          DATABASE_URL: postgresql://postgres:isolated-ci-only@127.0.0.1:5432/enterprise_ci?schema=public
       # 以下集成脚本面向 PostgreSQL 一次性空库（test-isolated-migration 依赖 createdb，
       # test/query-plans 使用 EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)），
       # 与默认 MySQL 方言不兼容，保留为本地按需执行：

@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/awbotdsh-mcp/README.md
+/:
+  en: 5548da8a62a32e80
+  zh: 1ee0bc36e8319cfe
+/aipdd-dsh-awbotdsh-mcp:
+  en: b7e97b439ec4144c
+  zh: 70c37834a2571a32
+/aipdd-dsh-awbotdsh-mcp/summary:
+  en: 7ca1030a8ab639d0
+  zh: a8682b2be5ca21a7
+/aipdd-dsh-awbotdsh-mcp/table-of-contents:
+  en: 188756ce88664176
+  zh: 119bee89a68ce772
+/aipdd-dsh-awbotdsh-mcp/use-this-package:
+  en: 00fa61e0f08cb4fc
+  zh: c8534efa2e31c42b
+/aipdd-dsh-awbotdsh-mcp/configuration:
+  en: fb946f98d0942811
+  zh: 629f6047757dfc12
+/aipdd-dsh-awbotdsh-mcp/computer-use:
+  en: d392c630c6a0a626
+  zh: 7837decc5836bfe1
+/aipdd-dsh-awbotdsh-mcp/understand-the-implementation:
+  en: 4205047998e6242a
+  zh: fc53c4cb983667d0
+/aipdd-dsh-awbotdsh-mcp/further-exploration:
+  en: 1524467a44890525
+  zh: b707682ab555a7d0
+/aipdd-dsh-awbotdsh-mcp/known-limitations-and-deferred-work:
+  en: f6840a68012a3dd2
+  zh: 99e965a53ffe596b
+/aipdd-dsh-awbotdsh-mcp/known-limitations-and-deferred-work/dev-note:
+  en: 36f53d4df277a320
+  zh: 7a49252091e857b2

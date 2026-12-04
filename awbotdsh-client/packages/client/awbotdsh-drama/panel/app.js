@@ -7,8 +7,8 @@
   var SPEAKER_SEPARATOR = String.fromCharCode(0xFF1A)
 
   function pageTop() {
-    return '<div class="topbar"><div class="title"><h1>' + DP.t('app.name') + '</h1>' +
-      '<p>' + DP.t('app.intro') + '</p></div>' +
+    return '<div class="topbar"><div class="brand"><div class="logo">AV</div><div class="title"><h1>' + DP.t('app.name') + '</h1>' +
+      '<p>' + DP.t('app.intro') + '</p></div></div>' +
       '<div class="nav"><button class="btn ' + (state.view === 'projects' ? 'primary' : '') + '" data-act="nav" data-view="projects">' + DP.t('nav.projects') + '</button>' +
       '<button class="btn ' + (state.view === 'settings' ? 'primary' : '') + '" data-act="nav" data-view="settings">' + DP.t('nav.settings') + '</button></div></div>'
   }
@@ -31,7 +31,7 @@
   }
 
   function page(body) {
-    return '<div class="page">' + pageTop() + statusBar() + messageHtml() + body + '</div>'
+    return '<div class="page-shell">' + pageTop() + '<div class="page">' + statusBar() + messageHtml() + body + '</div></div>'
   }
 
   function createForm() {

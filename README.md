@@ -6,7 +6,7 @@
 
 **在线 Demo：<https://enterprise.aiworkin.com>**
 
-一个以 **企业服务工作台**（Hono + Prisma + MySQL + Next.js / Ant Design）为底座的开源 **SaaS** 项目；
+一个以 **企业服务工作台**（Hono + Prisma + MySQL / PostgreSQL + Next.js / Ant Design）为底座的开源 **SaaS** 项目；
 它不只是一套可本地部署的软件，而是一整套可直接对外运营的 **SaaS 服务**：**小程序管理**（用户版小程序 + 后台代码包台账与直传微信）、
 **统一数据框架**（账号 / 组织 / 租户与数据权限同一口径）、**完整建站服务**（官网首页 + 建站管理各小程序 + 国际独立站）、
 **AI 算力市场**（模型广场目录 + OpenAI 兼容网关 + AIPDD 算力平台）、**Agent 配套**——PC 的 **Agent 群控**（一套平台调度 N 台 Agent 主机）与 **Agent 手机端对接**（AWBot 一部平台管 N 部手机）。
@@ -375,6 +375,7 @@ AWBotDSH 内置**内核级指纹浏览器**（每个窗口一个独立 Chromium 
 - **模型设置**：Agent 与内容创作共用的模型配置——AIPDD 渠道直接用 sk- Key，也可接其他 OpenAI 兼容网关与火山 MediaKit，并为每种类型选默认模型；
   平台管理员可在「模型广场 → 用户渠道」设置各算力渠道的支持范围（默认全部支持）：被关闭的渠道用户不能新增 / 修改、也选不到；
   关闭 AIPDD 只停它的算力（模型设置 / 模型广场），其它功能（业务服务等）用同一把 AIPDD API Key 仍照常可用。
+  **账号与客户端联动**：注册即自动签发一把 `ek_` API Key（在「模型服务 → API Key 管理」可复制 / 重置 / 吊销）；AWBotDSH 连接平台后，`awbotdsh-link` 把本账号「模型设置」里启用的渠道连同模型清单同步到本机 DSH 模型供应商（Key 只落本机凭据），营销插件 GEO 的模型绑定只从这份平台配置里选，配置豆包等渠道也必须先走「模型设置」。
 - **平台机制**：§5.8 横切能力的统一入口——事件 Outbox 与 Webhook 订阅（测试、投递记录、失败重投；事件目录覆盖任务、项目、CRM 线索 / 订单 / 回款、外发需求、外部合作等业务节点）、CSV 导入（字段映射、试运行、映射方案复用）与按模块导出（导出文件不再给长期公开直链，改由登录态端点按当前组织复权回传）、报表目录、规则引擎（条件匹配 + 调 Webhook / 通知 / 洞察 / 建任务）、公开分享（密码、有效期、停用；每次打开都复核创建人在册资格，发起人离职 / 被移出组织即失效）、OIDC 身份源（发现测试、自动开户）、附件共享策略，飞书 / 企微的通讯录、考勤与卡片消息同步，以及条款接受留痕（新版本未接受时全站提示）、产品使用埋点（页面 / 动作事件与聚合看板）与主体切换器（同一自然人跨企业 / 服务商切换 HRM 作用域）、页面感知副驾（全站悬浮入口；按路由挂销售 / 合同履约 / 财务 / 采购库存 / HR·招聘 / 客服知识 / 营销 / 会议·邮件八个场景助手，各自带能力清单与人工边界，会议/邮件助手可把粘贴的记录提取成「待确认」任务）。全站业务页签统一为折行胶囊（`PanelTabs` / `TabStrip`），不再混用 antd Tabs。
 - **帮助中心**：`/help` 章节化知识库随代码版本化维护（知识文件在 `backend/src/help`），覆盖各模块用法；同一页面另有「更新日志」页签展示产品级 changelog；知识正文以 MCP `Help_chapters / Help_topic / Help_search` 三个只读动作开放，用户直接问 Agent 也能拿到官方用法。
 - **OpenAPI 快照**：`/api/openapi.json`（3044 个操作），CI 校验与仓库快照一致。
@@ -504,12 +505,10 @@ cp backend/.env.example backend/.env
 # 3) 配置前端环境变量
 cp frontend/.env.example frontend/.env.local
 
-# 4) 初始化数据库（迁移/db push + 生成客户端）
-#   MySQL：
+# 4) 初始化数据库（两种方言统一入口：MySQL 走迁移历史，PostgreSQL 派生 schema 后 db push）
 pnpm --filter aiworkin-enterprise-api prisma:migrate:deploy
-pnpm --filter aiworkin-enterprise-api prisma:generate
-#   PostgreSQL（改用派生 schema）：
-pnpm --filter aiworkin-enterprise-api db:push:pg
+#   该命令会按 DB_PROVIDER / DATABASE_URL 自动选择 schema，并生成同方言的 Prisma Client
+#   PostgreSQL 也可单独执行：pnpm --filter aiworkin-enterprise-api db:push:pg
 
 # 4b)（可选）灌入演示数据：企业档案 / 服务商名录 / 律师·知产·灵工 / 供销营销等
 #     仅用于名录与详情展示；演示身份不是可登录账号，登录后仍请用步骤 5 注册的本地账号。
@@ -555,14 +554,16 @@ pnpm --filter aiworkin-enterprise-api exec tsx scripts/seed-admin.ts
 
 系统安装时二选一，运行期以 `DB_PROVIDER`（缺省由 `DATABASE_URL` 协议推断）为准，业务在两种库上等价可跑。为抹平方言差异已做如下处理：
 
-- **Schema 单一事实源**：以 `prisma/schema.prisma`（MySQL）为准，安装 PostgreSQL 时由 `scripts/gen-prisma-schema.mjs` 确定性派生 `schema.postgres.prisma`（`provider=postgresql`，`@db.TinyInt→@db.SmallInt`、`@db.DateTime→@db.Timestamp`）。MySQL 走迁移历史建表，PostgreSQL 走 `prisma db push`。
+- **Schema 单一事实源**：以 `prisma/schema.prisma`（MySQL）为准，安装 PostgreSQL 时由 `scripts/gen-prisma-schema.mjs` 确定性派生 `schema.postgres.prisma`（`provider=postgresql`，`@db.TinyInt→@db.SmallInt`、`@db.DateTime→@db.Timestamp`）。MySQL 走迁移历史建表，PostgreSQL 走 `prisma db push`；安装、开发迁移（`prisma:migrate:deploy`）、生产迁移与平台升级共用 `scripts/lib/schema-deploy.mjs`，不会再出现“PG 库配 MySQL 迁移”的错配。
+- **部署与备份脚本**：`pnpm production:backup` / `production:migrate` / `test:environment` 同时支持两种方言：MySQL 用 `mysqldump`/`mysql`，PostgreSQL 用 `pg_dump`/`pg_restore`；用库名标记（`*_test` / `*_dev` 与 `*_prod`）阻止开发与生产误连，不再绑定固定主机。
+- **隔离回归脚本**：`test:regression` / `test:performance` / `test:query-plans` / `test:geo-recovery` 等 PostgreSQL 一次性空库脚本会先派生 PG schema 并生成 PG Client，运行结束后按 `backend/.env` 恢复本机默认方言。
 - **单据号自增**：`document-number.ts` 按方言分支——MySQL 用 `INSERT IGNORE`+`LAST_INSERT_ID`，PostgreSQL 用 `ON CONFLICT DO NOTHING`+`UPDATE … RETURNING`。
 - **JSON 列取值**：`common/sql-json.ts` 的 `jsonText()` 按方言生成 `->>` 路径（PostgreSQL `col->>'key'` / MySQL `col->>'$.key'`），供大数据取数、线索挖掘的跨任务去重查询使用。
 - **BI 问数/图表**：`bi/bi.internal.ts` 的 `internalScope()` 按方言下发占位符（PostgreSQL `$1`/`ANY($2::text[])` / MySQL `?`）；`bi.query.service.ts` 的图表标识符引用按目标库选择（应用库或外部数据源的 PG双引号/MYSQL反引号）。
-- **客户端生成**：`postinstall` 走 `scripts/prisma-generate-auto.mjs`，根据 `DB_PROVIDER`/`DATABASE_URL` 自动选默认或派生 schema 生成，避免重装依赖时 PG 客户端被 MySQL 版覆盖。
+- **客户端生成**：`postinstall` 走 `scripts/prisma-generate-auto.mjs`，按 `DB_PROVIDER`/`DATABASE_URL`（进程环境优先，其次 `.env.production.local` → `.env.production` → `.env.local` → `.env`）自动选默认或派生 schema 生成，避免生产构建或重装依赖时 PG 客户端被 MySQL 版覆盖。
 - **用户名大小写**：登录与唯一约束以**小写归一化**统一口径（MySQL 默认排序规则大小写不敏感、PostgreSQL 敏感），邮箱同样小写存储，保证两库登录/查重行为一致；改动前已存在的混合大小写账号在 MySQL 上仍可正常登录（CI 命中），存量库可执行 `pnpm --filter aiworkin-enterprise-api db:normalize-usernames` 一次性回填（幂等，双库通用，撞名会跳过并列表提示）。
 
-> 已知差异：自由文本搜索（`contains` 关键字）在 MySQL 大小写不敏感、PostgreSQL 大小写敏感——Prisma 的 `mode:'insensitive'` 在 MySQL 连接器上不受支持，故不对全部搜索语句强行统一。中文等主内容不含大小写，不受影响；如需拉丁文搜索也保持一致，可在 PostgreSQL 侧以大小写不敏感的 ICU 排序规则建库，或对相应字段做小写归一化后检索。
+> 已知差异：PostgreSQL 只应用派生 schema（`db push`），不会执行 MySQL 迁移文件中的历史数据回填；新增回填请写成幂等的应用层脚本。自由文本搜索（`contains` 关键字）在 MySQL 大小写不敏感、PostgreSQL 大小写敏感——Prisma 的 `mode:'insensitive'` 在 MySQL 连接器上不受支持，故不对全部搜索语句强行统一。中文等主内容不含大小写，不受影响；如需拉丁文搜索也保持一致，可在 PostgreSQL 侧以大小写不敏感的 ICU 排序规则建库，或对相应字段做小写归一化后检索。
 
 ---
 
@@ -644,7 +645,7 @@ pnpm build                                          # contracts → 后端 tsc �
   可用 `NODE_HEAP_MB` 覆盖，已显式配置时透传。
 - **CI（GitHub Actions）**：安装依赖 → contracts 构建 → 架构与路由基线（`check-architecture`，含 AI 闸门直连检查）→ 环境模板 →
   OpenAPI 快照 → typecheck → **代码规范硬门禁（`pnpm lint`，含 prettier 排版）** → 后端单测 → 前端组件测试 → 上传校验 →
-  **MySQL 8 空库执行 `prisma migrate deploy`（0001→0052）** → 前后端构建。
+  **MySQL 8 空库执行 `prisma migrate deploy`、PostgreSQL 16 空库执行派生 schema 的 `db push`** → 前后端构建。
 - **类型逃逸基线**：`pnpm audit:escapes` 生成 `docs/escape-report.md` / `docs/escape-report.json`；
   `pnpm check:escape-budget` 按 `.escape-budget.json`（总数与分类只降不升）与 `.escape-allowlist.json`
   （登记条目行号漂移即失败）把关，CI 已接入（在量具自测之后、其余门禁之前）。

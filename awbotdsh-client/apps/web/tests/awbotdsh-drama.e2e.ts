@@ -49,8 +49,8 @@ describe('web e2e: AWBotDSH drama integration', () => {
   })
 
   it.each([
-    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, settings: '设置', title: '视频/短剧', panelTitle: '视频/短剧工作台', heading: '项目' },
-    { locale: 'en', browserLocale: 'en-US', settings: 'Settings', title: 'Video / drama', panelTitle: 'Video / drama workspace', heading: 'Projects' },
+    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, settings: '设置', title: '音视频', panelTitle: '音视频工作台', heading: '项目' },
+    { locale: 'en', browserLocale: 'en-US', settings: 'Settings', title: 'Audio / video', panelTitle: 'Audio / video workspace', heading: 'Projects' },
   ] as const)('renders the workspace and settings frame in $locale', async ({ locale, browserLocale, settings, title, panelTitle, heading }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: browserLocale })
     const tripwire = watchConsole(page)
@@ -65,7 +65,7 @@ describe('web e2e: AWBotDSH drama integration', () => {
       await openSettings(page, locale)
       const dialog = page.getByRole('dialog', { name: settings, exact: true })
       await dialog.getByRole('button', { name: title, exact: true }).click()
-      const frame = page.frameLocator(`iframe[title="${locale === 'zh' ? '视频/短剧设置' : 'Video / drama settings'}"]`)
+      const frame = page.frameLocator(`iframe[title="${locale === 'zh' ? '音视频设置' : 'Audio / video settings'}"]`)
       await frame.getByRole('heading', { name: locale === 'zh' ? '短剧生产设置' : 'Drama production settings', exact: true }).waitFor({ timeout: 30_000 })
       await expectFrameLocale(frame, locale)
       expect(tripwire.pageErrors).toEqual([])

@@ -53,7 +53,7 @@ export async function resolveAipddKey(ctx: any): Promise<string> {
   const resolved = await ctx.credentials.resolve(credentialRef(AIPDD_KEY_REF)).catch(() => undefined)
   const key = String(resolved?.value || '').trim()
   if (!key) {
-    throw new Error('尚未配置 AIPDD API Key：请先在「设置 → 模型 → AIPDD」或「API Key 管理」绑定 AIPDD Key 后重试')
+    throw new Error('尚未配置 AIPDD API Key：请先在「通用设置 → API 聚合设置」（或 设置 → 模型 → AIPDD）填写并验证后重试')
   }
   return key
 }

@@ -9,7 +9,8 @@
  *
  * 实例侧口径来自 `GET /health/version` 的 `aiworkin_enabled`（见 health.controller.ts）。
  * 本护栏只检查 AIworkin 通道，不检查数据库目标，也不拦截 GEO、企享云或 OSS 调用。
- * 启动前必须通过本机私有配置显式指定专用本机隔离库，禁止继承远端 ae_test.public 跑完整回归。
+ * 启动前必须通过本机私有配置显式指定专用本机隔离库（MySQL / PostgreSQL 均可），
+ * 禁止继承 backend/.env 的业务库跑完整回归。
  * 起隔离实例：`node scripts/regression-instance.mjs`。
  * 确实要在通道打开的实例上跑本地套件时，显式 `ALLOW_LIVE_CHANNEL=1`（不留静默默认值）。
  */

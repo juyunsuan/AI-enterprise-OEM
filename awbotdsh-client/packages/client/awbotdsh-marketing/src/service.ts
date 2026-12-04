@@ -64,6 +64,26 @@ import type {
 
 const nowIso = (): string => new Date().toISOString()
 
+/** 平台模型配置同步状态（由 awbotdsh-link 提供；插件未安装时为空）。 */
+export interface PlatformSyncInfo {
+  paired: boolean
+  syncedAt: string
+  providers: Array<{ id: string; key: string; name: string; models: string[] }>
+  error: string
+}
+
+interface PlatformModelBridge {
+  sync(force?: boolean): Promise<PlatformSyncInfo>
+  status(): PlatformSyncInfo
+}
+
+const EMPTY_PLATFORM_SYNC: PlatformSyncInfo = {
+  paired: false,
+  syncedAt: '',
+  providers: [],
+  error: '',
+}
+
 function decorateProject(project: GeoProject): GeoProject & { brandAliasList: string[] } {
   return { ...project, brandAliasList: brandAliases(project) }
 }
@@ -75,7 +95,7 @@ export class MarketingService {
   private readonly web: Context['web']
 
   private constructor(
-    ctx: Context,
+    private readonly ctx: Context,
     private readonly store: MarketingStore,
     settings: MarketingSettings,
   ) {
@@ -108,6 +128,79 @@ export class MarketingService {
     }
   }
 
+  /** 「模型设置」渠道同步状态：由 AWBotDSH 连接插件提供，插件未安装时为空。 */
+  platformSyncStatus(): PlatformSyncInfo {
+    const bridge = this.ctx.get('awbotdshPlatformModel') as PlatformModelBridge | undefined
+    try {
+      return bridge?.status() ?? structuredClone(EMPTY_PLATFORM_SYNC)
+    } catch {
+      return structuredClone(EMPTY_PLATFORM_SYNC)
+    }
+  }
+
+  /** 立即拉取平台「模型设置」渠道并刷新本机 DSH 模型供应商。 */
+  async syncPlatformModels(): Promise<unknown> {
+    const bridge = this.ctx.get('awbotdshPlatformModel') as PlatformModelBridge | undefined
+    if (!bridge || typeof bridge.sync !== 'function') {
+      throw new Error('平台连接插件未就绪：请确认 AWBotDSH 已登录并配对平台账号')
+    }
+    const platformSync = await bridge.sync(true)
+    // 渠道被删除 / 停用 / 模型下架后，旧绑定不再指向平台模型配置：同步即剔除
+    const catalog = await this.llm.catalog()
+    const platformProviders = new Map(
+      catalog.providers
+        .filter(provider => provider.source === 'platform')
+        .map(provider => [provider.id, provider]),
+    )
+    const valid = (picked: { provider: string; model: string } | null): boolean => {
+      if (!picked) return true
+      const provider = platformProviders.get(picked.provider)
+      return Boolean(provider?.models.some(model => model.id === picked.model))
+    }
+    const current = this.getSettings()
+    const bindings = Object.fromEntries(
+      Object.entries(current.modelBindings).filter(([, picked]) => valid(picked)),
+    )
+    const parserSelection = valid(current.parserSelection) ? current.parserSelection : null
+    const pruned = Object.keys(bindings).length !== Object.keys(current.modelBindings).length
+      || parserSelection !== current.parserSelection
+    if (pruned) this.settings = await saveSettings({ parserSelection, modelBindings: bindings })
+    return { platformSync, models: await this.models(), pruned }
+  }
+
+  /**
+   * GEO 模型必须来自平台「模型设置」同步的渠道：本地自建供应商不在候选里，
+   * 已保存的旧绑定也要在再次保存时改成平台渠道。
+   */
+  private async assertPlatformBindings(next: MarketingSettings): Promise<void> {
+    const picks: Array<[string, { provider: string; model: string } | null]> = [
+      ...Object.entries(next.modelBindings),
+      ...(next.parserSelection ? [['解析模型', next.parserSelection] as [string, { provider: string; model: string }]] : []),
+    ]
+    if (!picks.length) return
+    const catalog = await this.llm.catalog()
+    const platformProviders = new Map(
+      catalog.providers
+        .filter(provider => provider.source === 'platform')
+        .map(provider => [provider.id, provider]),
+    )
+    const problems: string[] = []
+    for (const [label, picked] of picks) {
+      if (!picked) continue
+      const provider = platformProviders.get(picked.provider)
+      if (!provider) {
+        problems.push(`${label}：供应商「${picked.provider}」不在平台模型配置里`)
+      } else if (!provider.models.some(model => model.id === picked.model)) {
+        problems.push(`${label}：模型「${picked.model}」不在「${provider.name}」的模型列表里`)
+      }
+    }
+    if (!problems.length) return
+    throw new Error(
+      `GEO 模型必须从平台模型配置中选择（${problems.join('；')}）。`
+      + '请先在平台「模型服务 → 模型设置」配置豆包等渠道，连接 AWBotDSH 后点「同步平台模型配置」再选。',
+    )
+  }
+
   async state(): Promise<unknown> {
     const db = this.store.snapshot()
     let catalog: unknown = { providers: [], defaultSelection: null }
@@ -131,6 +224,7 @@ export class MarketingService {
         .sort((left, right) => right.id - left.id)
         .map(decorateProject),
       modelCatalog: catalog,
+      platformSync: this.platformSyncStatus(),
     }
   }
 
@@ -150,6 +244,7 @@ export class MarketingService {
         Reflect.deleteProperty(next.modelBindings, body.platform)
       }
     }
+    await this.assertPlatformBindings(next)
     this.settings = await saveSettings(next)
     return {
       settings: this.getSettings(),

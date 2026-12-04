@@ -1,7 +1,11 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { DeviceTokenVault } from './vault.js'
+import { ipv6GateFailure, type SmallWorldIpv6Gate } from './ipv6-gate.js'
+import { createPetAdapter } from './pet-adapter.js'
+import * as p2pCore from '@deepseek-ai/dsh-p2p-core'
 
 export interface SmallWorldRuntime {
   init(): Promise<SmallWorldRuntime>
@@ -15,6 +19,7 @@ export interface SmallWorldRuntime {
   restore(filename: string, password: string, confirmation: string): Promise<unknown>
   network(): Promise<unknown>
   listChats(input: Record<string, unknown>): unknown
+  drive(action: string, input?: Record<string, unknown>): unknown
   social(action: string, input?: Record<string, unknown>): Promise<unknown>
   themes(): unknown
   setTheme(id: string): unknown
@@ -64,6 +69,7 @@ export interface SmallWorldHome {
   contents: SmallWorldContent[]
   gallery: SmallWorldContent[]
   files: SmallWorldFile[]
+  driveTotal: number
   channels: SmallWorldChannel[]
   chats: SmallWorldChatThread[]
   live: { active?: boolean; mode?: string | null; supported?: boolean; message?: string }
@@ -73,7 +79,7 @@ type RuntimeStore = {
   setting(key: string, fallback?: string): string | null
   setSetting(key: string, value: string): void
   list(kind: string): SmallWorldContent[]
-  db: { prepare(sql: string): { all(): unknown[] } }
+  db: { prepare(sql: string): { all(): unknown[]; get(): unknown } }
 }
 
 type NetworkReport = {
@@ -117,12 +123,20 @@ async function openRuntime(runtime: SmallWorldRuntime): Promise<unknown> {
 async function readHome(runtime: SmallWorldRuntime): Promise<SmallWorldHome> {
   const target = runtime as RuntimeWithStore
   const chats = await runtime.listChats({}) as { threads?: SmallWorldChatThread[] }
+  let driveTotal = 0
+  try {
+    const row = target.store.db.prepare('SELECT COUNT(*) AS count FROM drive_items WHERE trashed_at IS NULL').get() as { count?: number } | undefined
+    driveTotal = Number(row?.count ?? 0)
+  } catch {
+    driveTotal = 0
+  }
   return {
     name: target.store.setting('name', '小世界') || '小世界',
     visibility: target.store.setting('visibility', 'PUBLIC') || 'PUBLIC',
     contents: [...target.store.list('blog'), ...target.store.list('page')],
     gallery: [...target.store.list('gallery'), ...target.store.list('video')],
     files: target.store.db.prepare('SELECT id,size,mime,created_at FROM files ORDER BY created_at DESC').all() as SmallWorldFile[],
+    driveTotal,
     channels: target.store.db.prepare('SELECT id,name,icon,custom FROM channels ORDER BY position').all() as SmallWorldChannel[],
     chats: chats.threads || [],
     live: target.live?.status || target.room?.status || { active: false, supported: false },
@@ -132,25 +146,46 @@ async function readHome(runtime: SmallWorldRuntime): Promise<SmallWorldHome> {
 export class SmallWorldSession {
   readonly runtime: Promise<SmallWorldRuntime>
   readonly initialization: Promise<SmallWorldRuntime>
+  private readonly context: Context
   private disposed = false
   private disposal?: Promise<void>
 
   constructor(ctx: Context) {
+    this.context = ctx
     const moduleUrl = new URL('lib/runtime.js', RUNTIME_ROOT).href
     const loaded = import(moduleUrl) as Promise<{ Runtime: new (options: Record<string, unknown>) => SmallWorldRuntime }>
     const vault = new DeviceTokenVault(DATA_DIR)
+    const pet = createPetAdapter(ctx, {
+      sky: {
+        baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'http://127.0.0.1:1690',
+        token: () => vault.get('aiworkin-owner-token'),
+        mcpKey: async () => process.env.AIWORKIN_MCP_KEY?.trim() || null,
+      },
+    })
     this.runtime = loaded.then(({ Runtime }) => new Runtime({
       ctx,
       dataDir: vault.dataDir,
       baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'http://127.0.0.1:1690',
       sourceDir: fileURLToPath(RUNTIME_ROOT),
+      p2pCore,
       capabilities: {
         services: ['awbotdsh-small-world'], panel: false, menu: true, camera: false,
         electron: !!process.versions.electron, mediaAdapter: false, structuredRepair: false,
+        petHost: pet.seams,
       },
       adapter: {
-        getCredential: async (name: string) => vault.get(name as 'small-world-device-token' | 'small-world-social-identity'),
-        setCredential: async (name: string, value: string) => { await vault.set(value, name as 'small-world-device-token' | 'small-world-social-identity') },
+        getCredential: async (name: string) => {
+          if (name === 'small-world-aiworkin-token') {
+            const unified = await resolveCredentialRef(ctx, credentialRef('AIPDD_API_KEY')).catch(() => undefined)
+            return (unified || '').trim() || null
+          }
+          return vault.get(name as 'small-world-device-token' | 'small-world-social-identity')
+        },
+        setCredential: async (name: string, value: string) => {
+          if (name === 'small-world-aiworkin-token') return
+          await vault.set(value, name as 'small-world-device-token' | 'small-world-social-identity')
+        },
+        pet,
       },
     }))
     this.initialization = this.runtime.then(runtime => runtime.init()).then(() => this.runtime)
@@ -160,25 +195,52 @@ export class SmallWorldSession {
     return !this.disposed
   }
 
+  private async ipv6Gate(): Promise<SmallWorldIpv6Gate | null> {
+    const env = this.context.get?.('awbotdshEnv') as { ipv6Gate?: (fresh?: boolean) => Promise<SmallWorldIpv6Gate> } | undefined
+    if (!env || typeof env.ipv6Gate !== 'function') return null
+    try {
+      return await env.ipv6Gate(true)
+    } catch {
+      return null
+    }
+  }
+
+  /** Public access needs IPv6. Without the link service the runtime keeps its own check. */
+  private async requireIpv6(): Promise<void> {
+    const error = ipv6GateFailure(await this.ipv6Gate())
+    if (error) throw error
+  }
+
   async invoke(id: string, input: Record<string, unknown>): Promise<unknown> {
     const runtime = await this.initialization
     switch (id) {
       case 'small-world:pair': return runtime.pair(text(input.code), text(input.name, 'AWBotDSH'))
-      case 'small-world:open': return openRuntime(runtime)
+      case 'small-world:open': {
+        await this.requireIpv6()
+        return openRuntime(runtime)
+      }
       case 'small-world:close': return runtime.close()
       case 'small-world:visibility': return runtime.setVisibility(text(input.visibility))
       case 'small-world:backup': return runtime.backup(text(input.destination), text(input.password))
       case 'small-world:restore-inspect': return runtime.restoreInspect(text(input.filename), text(input.password))
       case 'small-world:restore': return runtime.restore(text(input.filename), text(input.password), text(input.confirmation))
-      case 'small-world:ipv6': return diagnoseRuntimeAddress(runtime)
+      case 'small-world:ipv6': {
+        const report = await diagnoseRuntimeAddress(runtime)
+        const gate = await this.ipv6Gate()
+        return gate ? { gate, runtime: report } : report
+      }
       case 'small-world:home': return readHome(runtime)
+      case 'small-world:drive': return runtime.drive(text(input.driveAction), input)
       case 'small-world:social': return runtime.social(text(input.socialAction), input)
       case 'small-world:themes': return runtime.themes()
       case 'small-world:theme-set': return runtime.setTheme(text(input.id))
       case 'small-world:theme-import': return runtime.importTheme(text(input.content))
       case 'small-world:theme-template': return runtime.themeTemplate()
       case 'small-world:mailbox': return runtime.mailbox(text(input.mailAction), input)
-      case 'small-world:live-start': return runtime.startLive(input)
+      case 'small-world:live-start': {
+        await this.requireIpv6()
+        return runtime.startLive(input)
+      }
       case 'small-world:live-stop': return runtime.stopLive(text(input.sessionId) || undefined)
       case 'small-world:live-access': return runtime.liveAccess()
       case 'small-world:source-state': {

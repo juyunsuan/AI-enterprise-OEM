@@ -102,7 +102,7 @@ function summaryOf(run: InsightRun, sourceName: string): RunSummary {
 
 function sourceNameOf(db: InsightDatabase, sourceId: number): string {
   if (sourceId <= 0) return '手动导入'
-  return db.sources.find(source => source.id === sourceId)?.name ?? `源头 #${sourceId}`
+  return db.sources.find(source => source.id === sourceId)?.name || `源头 #${sourceId}`
 }
 
 function dueAt(subscription: InsightSubscription): number {

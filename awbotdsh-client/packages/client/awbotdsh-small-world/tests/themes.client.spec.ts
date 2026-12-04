@@ -23,25 +23,30 @@ const theme: ThemePackage = {
 }
 
 describe('small-world theme projection', () => {
-  it('uses the light palette without mutating the theme package', () => {
+  it('projects the unified dark surface with the theme accent in light host mode', () => {
     const style = themeStyle(theme, false) as Record<string, string>
-    expect(style['--sw-background']).toBe('#f7f9fc')
-    expect(style['--dsw-alias-card-fill']).toBe('#ffffff')
-    expect(style['--dsw-alias-label-primary-foreground']).toBe('#ffffff')
-    expect(style.colorScheme).toBe('light')
+    expect(style['--sw-background']).toBe('#0a0c12')
+    expect(style['--dsw-alias-card-fill']).toBe('#15161d')
+    expect(style['--dsw-alias-label-primary-foreground']).toBe('#15161d')
+    expect(style['--dsw-alias-button-primary-fill']).toBe('#a5b4fc')
+    expect(style.colorScheme).toBe('dark')
     expect(theme.modes.light.background).toBe('#f7f9fc')
   })
 
-  it('uses the dark palette for host surfaces and controls', () => {
+  it('projects the same unified dark surface in dark host mode', () => {
     const style = themeStyle(theme, true) as Record<string, string>
-    expect(style['--sw-background']).toBe('#07111f')
-    expect(style['--dsw-alias-card-fill']).toBe('#0b1627')
-    expect(style['--dsw-alias-label-primary-foreground']).toBe('#0b1627')
+    expect(style['--sw-background']).toBe('#0a0c12')
+    expect(style['--dsw-alias-card-fill']).toBe('#15161d')
+    expect(style['--dsw-alias-label-primary-foreground']).toBe('#15161d')
     expect(style['--dsw-alias-button-primary-fill']).toBe('#a5b4fc')
     expect(style.colorScheme).toBe('dark')
   })
 
-  it('keeps the host palette unchanged before themes load', () => {
-    expect(themeStyle(undefined, false)).toEqual({})
+  it('uses the unified blue palette before themes load', () => {
+    const style = themeStyle(undefined, false) as Record<string, string>
+    expect(style['--sw-background']).toBe('#0a0c12')
+    expect(style['--dsw-alias-card-fill']).toBe('#15161d')
+    expect(style['--dsw-alias-button-primary-fill']).toBe('#5ba0ff')
+    expect(style.colorScheme).toBe('dark')
   })
 })

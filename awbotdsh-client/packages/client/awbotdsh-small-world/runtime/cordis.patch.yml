@@ -1,0 +1,13 @@
+- insert:
+    - id: aiworkin-small-world
+      name: "@aiworkin/dsh-plugin-small-world"
+    - id: aiworkin-small-world-mcp
+      name: "@deepseek-ai/dsh-mcp-client"
+      config:
+        serverName: small-world
+        transport: stdio
+        command: node
+        args:
+          - "./mcp/index.js"
+        env:
+          AWBOT_SMALL_WORLD_CONTROL_URL: "http://127.0.0.1:17631"

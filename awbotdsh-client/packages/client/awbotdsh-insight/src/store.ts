@@ -20,6 +20,7 @@ function emptyDatabase(): InsightDatabase {
     contents: [],
     products: [],
     reports: [],
+    favorites: [],
   }
 }
 
@@ -37,6 +38,7 @@ function normalizeDatabase(raw: unknown): InsightDatabase {
     contents: Array.isArray(input.contents) ? input.contents : [],
     products: Array.isArray(input.products) ? input.products : [],
     reports: Array.isArray(input.reports) ? input.reports : [],
+    favorites: Array.isArray(input.favorites) ? input.favorites : [],
   }
 }
 

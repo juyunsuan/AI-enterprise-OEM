@@ -257,23 +257,27 @@
     render()
   }
 
+  function currentFeature () {
+    return ((S.state && S.state.features) || []).filter(function (feature) { return feature.id === S.feature })[0] || null
+  }
+
+  function backToOverview () {
+    S.view = 'overview'
+    render()
+  }
+
   function header () {
+    var feature = currentFeature()
     return h('header', { class: 'topbar' },
       h('div', { class: 'brand' },
         h('div', { class: 'logo' }, 'M'),
         h('div', null, h('h1', { text: t('title') }), h('p', { text: t('subtitle') }))
       ),
-      h('nav', { class: 'topnav' },
-        h('button', {
-          class: 'nav-btn' + (S.view === 'overview' ? ' active' : ''),
-          onclick: function () { S.view = 'overview'; render() }
-        }, t('nav.overview')),
-        ((S.state && S.state.features) || []).map(function (feature) {
-          return h('button', {
-            class: 'nav-btn' + (S.view === 'feature' && S.feature === feature.id ? ' active' : ''),
-            onclick: function () { void openFeature(feature.id) }
-          }, feature.name)
-        })
+      h('div', { class: 'topnav' },
+        S.view === 'feature' && feature ? h('span', { class: 'muted' }, feature.name) : null,
+        S.view === 'feature'
+          ? h('button', { class: 'btn small', onclick: backToOverview }, '← ' + t('common.back'))
+          : null
       )
     )
   }
@@ -1107,7 +1111,14 @@
 
   function providerOptions () {
     var catalog = (S.state && S.state.modelCatalog) || {}
-    return (catalog.providers || []).map(function (provider) { return { value: provider.id, label: provider.name || provider.id } })
+    return (catalog.providers || [])
+      .filter(function (provider) { return provider.source === 'platform' })
+      .map(function (provider) { return { value: provider.id, label: provider.name || provider.id } })
+  }
+
+  function platformProviders () {
+    var catalog = (S.state && S.state.modelCatalog) || {}
+    return (catalog.providers || []).filter(function (provider) { return provider.source === 'platform' })
   }
 
   function modelOptions (providerId) {
@@ -1120,8 +1131,9 @@
     ensureBindingDraft()
     var meta = S.state.meta || {}
     var catalog = S.state.modelCatalog || {}
-    var providers = catalog.providers || []
+    var providers = platformProviders()
     var platforms = meta.platforms || []
+    var sync = S.state.platformSync || {}
     var parserOptions = [{ value: '', label: t('settings.followDefault') }]
     providers.forEach(function (provider) {
       ;(provider.models || []).forEach(function (model) {
@@ -1131,6 +1143,11 @@
     return h('div', null,
       h('h3', { class: 'section-title' }, t('settings.title')),
       h('div', { class: 'notice' }, t('settings.bindHint')),
+      sync.error
+        ? h('div', { class: 'notice error' }, t('settings.syncError', { message: sync.error }))
+        : sync.syncedAt
+          ? h('div', { class: 'notice' }, t('settings.syncOk', { count: (sync.providers || []).length, time: sync.syncedAt }))
+          : h('div', { class: 'notice warn' }, t('settings.syncNone')),
       !providers.length ? h('div', { class: 'notice warn' }, t('settings.noProviders')) : null,
       h('div', { class: 'panel' },
         h('h3', null, t('settings.parser')),
@@ -1146,6 +1163,7 @@
         h('div', { class: 'toolbar' },
           h('h3', { style: 'margin:0' }, t('settings.bindings')),
           h('div', { class: 'spacer' }),
+          h('button', { class: 'btn', onclick: function () { void syncPlatformModels() } }, t('settings.sync')),
           h('button', { class: 'btn', onclick: function () { autoMatchBindings() } }, t('settings.autoMatch')),
           h('button', { class: 'btn primary', onclick: function () { void saveBindings() } }, t('settings.save'))
         ),
@@ -1171,8 +1189,7 @@
 
   function autoMatchBindings () {
     ensureBindingDraft()
-    var catalog = S.state.modelCatalog || {}
-    var providers = catalog.providers || []
+    var providers = platformProviders()
     var rules = [
       ['DeepSeek', /deepseek/i],
       ['豆包', /doubao|volc|ark/i],
@@ -1196,6 +1213,17 @@
     })
     toast(t('settings.autoMatched', { count: count }), 'ok')
     render()
+  }
+
+  async function syncPlatformModels () {
+    try {
+      await api('models/sync', {})
+      S.state = await api('state')
+      resetBindingDraft()
+      var count = ((S.state.platformSync && S.state.platformSync.providers) || []).length
+      toast(t('settings.synced', { count: count }), 'ok')
+      render()
+    } catch (error) { reportError(t('error.save', { message: error.message || String(error) }), error) }
   }
 
   async function saveBindings () {
@@ -2775,7 +2803,7 @@
   }
 
   function poll () {
-    if (S.view !== 'geo') return
+    if (document.hidden || S.view !== 'geo') return
     var run = S.auto && S.auto.currentRun
     if (!run || (run.status !== 'PENDING' && run.status !== 'RUNNING')) return
     loadProject().then(function () {
@@ -2785,7 +2813,7 @@
   }
 
   window.addEventListener('message', function (event) {
-    if (event.origin !== window.location.origin) return
+    if (event.origin !== window.location.origin || event.source !== window.parent) return
     var data = event.data
     if (!data || typeof data !== 'object') return
     if (data.type === 'awbotdsh-marketing:locale') {

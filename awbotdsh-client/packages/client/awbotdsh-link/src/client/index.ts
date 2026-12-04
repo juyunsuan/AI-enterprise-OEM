@@ -1,15 +1,21 @@
 /**
- * AWBotDSH 平台绑定（Client 半）：设置 → 设备绑定。
+ * AWBotDSH 平台绑定（Client 半）：设置 → 设备绑定 / 环境监测。
  * 一次输入「服务器地址 + 绑定码」，同时完成平台账号、Remote Host/Client 与手机任务通道。
+ * 环境监测检查本机运行时与随包依赖，缺失项可由所有者在本页一键安装。
  */
 import { createElement as h, useEffect, useState } from 'react'
-import { IconLinkOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconApiOutlineRegular, IconLinkOutlineRegular, IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-// Type-only: pulls the settings slot map (settings.section).
+// Type-only: pulls the settings slot map (settings.section, settings.onboarding).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import { EnvPanel } from './env-panel.js'
+import { KeyPanel } from './key-panel.js'
+import { en, NS, zh } from './locales.js'
+import { Welcome } from './welcome.js'
 
-export const inject = ['slots']
+export const inject = ['slots', 'locale']
 
 async function api(action: string, payload: Record<string, unknown> = {}): Promise<any> {
   const res = await fetch('/api/link/' + action, {
@@ -133,10 +139,29 @@ function Panel(): ReturnType<typeof h> {
 }
 
 export function apply(ctx: Context): void {
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'awbotdsh-link: dictionaries')
+  const t = ctx.locale.bind(NS)
+  ctx.slots.inject('settings.section', () =>
+    ctx.slots.register({
+      name: 'settings.section', id: 'awbotdsh-api', order: 1, label: () => t('nav.api'), locale: NS,
+    }, KeyPanel)
+  )
+  ;ctx.slots.inject('settings.section.icon', () =>
+    ctx.slots.register({ name: 'settings.section.icon', id: 'awbotdsh-api' }, ({ size }: any) => h(IconApiOutlineRegular, { size }))
+  )
+  ;ctx.slots.inject('settings.onboarding', () =>
+    ctx.slots.register({ name: 'settings.onboarding', id: 'awbotdsh-link-welcome', order: -200 }, (props: any) => h(Welcome, { ...props, t }))
+  )
   ctx.slots.inject('settings.section', () =>
     ctx.slots.register({ name: 'settings.section', id: 'awbotdsh-link', order: -10, label: '设备绑定' }, Panel)
   )
   ;ctx.slots.inject('settings.section.icon', () =>
     ctx.slots.register({ name: 'settings.section.icon', id: 'awbotdsh-link' }, ({ size }: any) => h(IconLinkOutlineRegular, { size }))
+  )
+  ;ctx.slots.inject('settings.section', () =>
+    ctx.slots.register({ name: 'settings.section', id: 'awbotdsh-link-env', order: 20, label: '环境监测' }, EnvPanel)
+  )
+  ;ctx.slots.inject('settings.section.icon', () =>
+    ctx.slots.register({ name: 'settings.section.icon', id: 'awbotdsh-link-env' }, ({ size }: any) => h(IconSettingsOutlineRegular, { size }))
   )
 }

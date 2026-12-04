@@ -1,7 +1,7 @@
 /* oxlint-disable typescript/no-confusing-void-expression -- 路由处理器以 return 提前结束；send 写响应并返回 void */
-import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import { createPanelHost, readJsonBody } from '@aipdd/dsh-awbotdsh-host-kit'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { SupplyError } from './errors.ts'
@@ -11,65 +11,17 @@ const MAX_BODY = 2 * 1024 * 1024
 type Handler = WebRoute['handler']
 type Peer = Parameters<Handler>[2]
 
-const STATIC_FILES = ['panel.css', 'locales.js', 'app.js', 'icon.svg'] as const
-
-function send (res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  res.end(JSON.stringify(body))
-}
-
-function sendFile (res: ServerResponse, status: number, type: string, body: string | Buffer): void {
-  res.writeHead(status, {
-    'content-type': type,
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  res.end(body)
-}
+const host = createPanelHost({
+  packageRoot: new URL('../', import.meta.url),
+  staticFiles: ['panel.css', 'locales.js', 'app.js', 'icon.svg'],
+  csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
+})
+const { staticFiles: STATIC_FILES, sendJson: send } = host
 
 async function readBody (req: IncomingMessage): Promise<Record<string, unknown>> {
-  req.setEncoding('utf8')
-  let raw = ''
-  let bytes = 0
-  for await (const chunk of req) {
-    const piece: string = typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8')
-    bytes += Buffer.byteLength(piece)
-    if (bytes > MAX_BODY) throw new SupplyError('请求内容超过 2MB', 'VALIDATION', 413)
-    raw += piece
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw || '{}')
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    return parsed as Record<string, unknown>
-  } catch {
-    throw new SupplyError('请求 JSON 无效', 'VALIDATION', 400)
-  }
-}
-
-function ownerOnly (peer: Peer): boolean {
-  return peer?.principal.kind === 'owner'
-}
-
-async function panelHtml (): Promise<string> {
-  return readFile(new URL('../panel/panel.html', import.meta.url), 'utf8')
-}
-
-async function staticFile (name: string): Promise<{ body: Buffer; type: string } | null> {
-  if (!(STATIC_FILES as readonly string[]).includes(name)) return null
-  const target = name === 'icon.svg'
-    ? new URL('../icon.svg', import.meta.url)
-    : new URL(`../panel/${name}`, import.meta.url)
-  const body = await readFile(target)
-  const type = name.endsWith('.js')
-    ? 'text/javascript; charset=utf-8'
-    : name.endsWith('.css')
-      ? 'text/css; charset=utf-8'
-      : 'image/svg+xml'
-  return { body, type }
+  return readJsonBody(req, MAX_BODY, reason => reason === 'overflow'
+    ? new SupplyError('请求内容超过 2MB', 'VALIDATION', 413)
+    : new SupplyError('请求 JSON 无效', 'VALIDATION', 400))
 }
 
 function queryOf (req: IncomingMessage): URLSearchParams {
@@ -78,7 +30,7 @@ function queryOf (req: IncomingMessage): URLSearchParams {
 
 export function registerRoutes (ctx: Context, service: SupplyService): void {
   const guard = (res: ServerResponse, peer: Peer): boolean => {
-    if (ownerOnly(peer)) return true
+    if (host.isOwner(peer)) return true
     send(res, 403, { code: 'FORBIDDEN', error: '仅宿主所有者可访问「供需服务」' })
     return false
   }
@@ -89,15 +41,7 @@ export function registerRoutes (ctx: Context, service: SupplyService): void {
       send(res, 405, { code: 'METHOD_NOT_ALLOWED', error: '不支持的方法' })
       return
     }
-    const html = await panelHtml()
-    res.writeHead(200, {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'same-origin',
-      'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
-    })
-    res.end(req.method === 'HEAD' ? '' : html)
+    await host.sendPanel(res, req.method === 'HEAD')
   }
 
   const statics: WebRoute[] = STATIC_FILES.map(name => ({
@@ -110,12 +54,9 @@ export function registerRoutes (ctx: Context, service: SupplyService): void {
         send(res, 405, { code: 'METHOD_NOT_ALLOWED', error: '不支持的方法' })
         return
       }
-      const file = await staticFile(name)
-      if (!file) {
+      if (!await host.sendStatic(res, name, req.method === 'HEAD')) {
         send(res, 404, { code: 'NOT_FOUND', error: '资源不存在' })
-        return
       }
-      sendFile(res, 200, file.type, req.method === 'HEAD' ? '' : file.body)
     },
   }))
 
@@ -181,9 +122,6 @@ export function registerRoutes (ctx: Context, service: SupplyService): void {
           return
         }
         const body = await readBody(req)
-        if (action === 'key') return reply(200, await service.saveKey(body.key))
-        if (action === 'key/test') return reply(200, await service.testKey())
-        if (action === 'key/clear') return reply(200, await service.clearKey())
         if (action === 'demand/draft') return reply(200, await service.createDemand(body))
         if (action === 'demand/discover') return reply(200, await service.discover(body.listingId))
         if (action === 'demand/start-match') {

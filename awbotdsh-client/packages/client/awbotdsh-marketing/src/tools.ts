@@ -39,7 +39,7 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
   return [
     defineTool({
       name: 'marketing_geo',
-      description: 'GEO 可见度：查看项目/问题/报告，创建项目，立即采集或开关每周自动采集。采集与解析走宿主模型。',
+      description: 'GEO 可见度：查看项目/问题/报告，创建项目，立即采集或开关每周自动采集。采集与解析使用平台「模型设置」同步到本机的模型渠道。',
       parameters: {
         action: { type: 'string', enum: ['meta', 'projects', 'create_project', 'questions', 'report', 'collect_now', 'set_auto'], description: '操作，默认 meta' },
         projectId: { type: 'number', description: 'GEO 项目 id' },

@@ -143,7 +143,7 @@ export class DramaMcpBridge {
       }
     }
     this.lastError = ''
-    this.ctx.logger?.info(`视频/短剧：本次注册当前系统 ${count} 个 Agent 工具（aipdd_drama_*），累计 ${this.registrations.size} 个`)
+    this.ctx.logger?.info(`音视频：本次注册当前系统 ${count} 个 Agent 工具（aipdd_drama_*），累计 ${this.registrations.size} 个`)
     return { registered: count, total: this.registrations.size, running: Boolean(this.client && !this.client.closed) }
   }
 

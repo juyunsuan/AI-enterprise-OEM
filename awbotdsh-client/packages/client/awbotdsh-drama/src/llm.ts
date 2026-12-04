@@ -29,7 +29,7 @@ export function createLlmRunner(ctx: any, readSettings: () => DramaSettings): Ll
     const fallback = ctx.agentDefaultModel?.currentSelection?.()
     const picked = selectionOf(readSettings(), fallback)
     if (!picked) {
-      throw new Error('尚未配置文本模型：请到 Harness「设置 → 模型」选择一个默认模型，或在「视频/短剧」设置里绑定文本模型')
+      throw new Error('尚未配置文本模型：请到 Harness「设置 → 模型」选择一个默认模型，或在「音视频」设置里绑定文本模型')
     }
     return picked
   }

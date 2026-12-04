@@ -7,9 +7,14 @@ RUN corepack enable
 # 依赖清单（利用层缓存）
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc ./
 COPY backend/package.json ./backend/
+COPY backend/prisma ./backend/prisma
 COPY packages/contracts/package.json ./packages/contracts/
-# 安装（backend 的 postinstall 会执行 prisma generate）
-RUN pnpm install --no-frozen-lockfile
+# 后端 postinstall 需要 scripts/prisma-generate-auto.mjs；prisma schema 与占位连接串先就位，
+# 客户端在容器启动时按真实 DB_PROVIDER / DATABASE_URL 重新生成。
+COPY scripts ./scripts
+RUN printf 'DATABASE_URL=mysql://build:build@127.0.0.1:3306/build\n' > backend/.env \
+  && pnpm install --no-frozen-lockfile \
+  && rm -f backend/.env
 # 源码
 COPY packages ./packages
 COPY backend ./backend

@@ -1,80 +1,32 @@
 /* oxlint-disable typescript/no-confusing-void-expression -- 路由处理器以 return 提前结束；send 写响应并返回 void */
-import { readFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
+import { createPanelHost, readJsonBody } from '@aipdd/dsh-awbotdsh-host-kit'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type { InsightScope } from './types.ts'
 import type { InsightService } from './service.ts'
+import type { CorpusScope } from './corpus/constants.ts'
+import type { CorpusService } from './corpus/service.ts'
+import type { IntelService } from './intel/service.ts'
 
 const MAX_BODY = 4 * 1024 * 1024
 type Handler = WebRoute['handler']
 type Peer = Parameters<Handler>[2]
 
-const STATIC_FILES = ['panel.css', 'locales.js', 'app.js', 'icon.svg'] as const
+const host = createPanelHost({
+  packageRoot: new URL('../', import.meta.url),
+  staticFiles: ['panel.css', 'locales.js', 'app.js', 'icon.svg'],
+  csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
+})
+const { staticFiles: STATIC_FILES, sendJson: send, sendFile } = host
 
-function send (res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  })
-  res.end(JSON.stringify(body))
-}
-
-function sendFile (res: ServerResponse, status: number, type: string, body: string | Buffer, disposition?: string): void {
-  res.writeHead(status, {
-    'content-type': type,
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-    ...(disposition ? { 'content-disposition': disposition } : {}),
-  })
-  res.end(body)
-}
-
-async function readBody (req: IncomingMessage): Promise<Record<string, unknown>> {
-  req.setEncoding('utf8')
-  let raw = ''
-  let bytes = 0
-  for await (const chunk of req) {
-    const piece: string = typeof chunk === 'string' ? chunk : Buffer.from(chunk as Uint8Array).toString('utf8')
-    bytes += Buffer.byteLength(piece)
-    if (bytes > MAX_BODY) throw new Error('请求内容超过 4MB')
-    raw += piece
-  }
-  try {
-    const parsed: unknown = JSON.parse(raw || '{}')
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    return parsed as Record<string, unknown>
-  } catch {
-    throw new Error('请求 JSON 无效')
-  }
-}
-
-function ownerOnly (peer: Peer): boolean {
-  return peer?.principal.kind === 'owner'
+function readBody (req: IncomingMessage): Promise<Record<string, unknown>> {
+  return readJsonBody(req, MAX_BODY)
 }
 
 function scopeParam (value: string | null): InsightScope {
   return value === 'trend' ? 'trend' : 'hotspot'
-}
-
-async function panelHtml (): Promise<string> {
-  return readFile(new URL('../panel/panel.html', import.meta.url), 'utf8')
-}
-
-async function staticFile (name: string): Promise<{ body: Buffer; type: string } | null> {
-  if (!(STATIC_FILES as readonly string[]).includes(name)) return null
-  const target = name === 'icon.svg'
-    ? new URL('../icon.svg', import.meta.url)
-    : new URL(`../panel/${name}`, import.meta.url)
-  const body = await readFile(target)
-  const type = name.endsWith('.js')
-    ? 'text/javascript; charset=utf-8'
-    : name.endsWith('.css')
-      ? 'text/css; charset=utf-8'
-      : 'image/svg+xml'
-  return { body, type }
 }
 
 function num (value: string | null): number {
@@ -87,9 +39,9 @@ function numeric (value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-export function registerRoutes (ctx: Context, service: InsightService): void {
+export function registerRoutes (ctx: Context, service: InsightService, intel?: IntelService, corpus?: CorpusService): void {
   const guard = (res: ServerResponse, peer: Peer): boolean => {
-    if (ownerOnly(peer)) return true
+    if (host.isOwner(peer)) return true
     send(res, 403, { error: '仅宿主所有者可访问「智慧分析」' })
     return false
   }
@@ -100,15 +52,7 @@ export function registerRoutes (ctx: Context, service: InsightService): void {
       send(res, 405, { error: '不支持的方法' })
       return
     }
-    const html = await panelHtml()
-    res.writeHead(200, {
-      'content-type': 'text/html; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'same-origin',
-      'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
-    })
-    res.end(req.method === 'HEAD' ? '' : html)
+    await host.sendPanel(res, req.method === 'HEAD')
   }
 
   const statics: WebRoute[] = STATIC_FILES.map(name => ({
@@ -121,12 +65,9 @@ export function registerRoutes (ctx: Context, service: InsightService): void {
         send(res, 405, { error: '不支持的方法' })
         return
       }
-      const file = await staticFile(name)
-      if (!file) {
+      if (!await host.sendStatic(res, name, req.method === 'HEAD')) {
         send(res, 404, { error: '资源不存在' })
-        return
       }
-      sendFile(res, 200, file.type, req.method === 'HEAD' ? '' : file.body)
     },
   }))
 
@@ -165,6 +106,35 @@ export function registerRoutes (ctx: Context, service: InsightService): void {
             const exported = service.exportData(scopeParam(url.searchParams.get('scope')), url.searchParams.get('format') ?? 'csv')
             return sendFile(res, 200, exported.type, exported.body, `attachment; filename="${exported.filename}"`)
           }
+          if (intel) {
+            if (action === 'intel/status') return reply(200, intel.status())
+            if (action === 'intel/digest') return reply(200, intel.digest())
+            if (action === 'intel/favorites') return reply(200, intel.favorites())
+            if (action === 'intel/feed') {
+              return reply(200, intel.feed({
+                q: url.searchParams.get('q') ?? undefined,
+                platform: url.searchParams.get('platform') ?? undefined,
+                tag: url.searchParams.get('tag') ?? undefined,
+                days: url.searchParams.get('days') ?? undefined,
+                minLikes: url.searchParams.get('minLikes') ?? undefined,
+                sort: url.searchParams.get('sort') ?? undefined,
+                favoritesOnly: url.searchParams.get('favoritesOnly') ?? undefined,
+                offset: url.searchParams.get('offset') ?? undefined,
+                limit: url.searchParams.get('limit') ?? undefined
+              }))
+            }
+            if (action === 'intel/creators') {
+              return reply(200, intel.creators({
+                q: url.searchParams.get('q') ?? undefined,
+                platform: url.searchParams.get('platform') ?? undefined,
+                sort: url.searchParams.get('sort') ?? undefined,
+                favoritesOnly: url.searchParams.get('favoritesOnly') ?? undefined,
+                page: url.searchParams.get('page') ?? undefined,
+                pageSize: url.searchParams.get('pageSize') ?? undefined
+              }))
+            }
+          }
+          if (corpus && action === 'corpus/status') return reply(200, corpus.status())
           return reply(404, { error: '接口不存在' })
         }
         if (req.method !== 'POST') {
@@ -182,11 +152,32 @@ export function registerRoutes (ctx: Context, service: InsightService): void {
         }
         if (action === 'subscription/remove') return reply(200, await service.removeSubscription(scope, numeric(body.id)))
         if (action === 'collect') {
-          return reply(200, await service.collectNow(scope, numeric(body.sourceId) || undefined, numeric(body.subscriptionId) || undefined))
+          const result = await service.collectNow(scope, numeric(body.sourceId) || undefined, numeric(body.subscriptionId) || undefined)
+          // 采集即入共享队列（只入本机收件箱；是否上传由回流开关决定）
+          if (corpus) void corpus.contribute(scope).catch(() => undefined)
+          return reply(200, result)
         }
-        if (action === 'import') return reply(200, await service.importText(scope, body))
-        if (action === 'import-url') return reply(200, await service.importUrl(scope, body))
+        if (action === 'import') {
+          const result = await service.importText(scope, body)
+          if (corpus) void corpus.contribute(scope).catch(() => undefined)
+          return reply(200, result)
+        }
+        if (action === 'import-url') {
+          const result = await service.importUrl(scope, body)
+          if (corpus) void corpus.contribute(scope).catch(() => undefined)
+          return reply(200, result)
+        }
         if (action === 'report/generate') return reply(200, await service.generateReport(scope, body))
+        if (intel && action === 'intel/favorite') {
+          const kind = body.kind === 'creator' ? 'creator' : 'content'
+          const id = typeof body.id === 'string' || typeof body.id === 'number' ? String(body.id) : ''
+          return reply(200, await intel.toggleFavorite(kind, id, body.favorite === true))
+        }
+        if (corpus && (action === 'corpus/contribute' || action === 'corpus/sync')) {
+          const raw = typeof body.scope === 'string' ? body.scope : url.searchParams.get('scope')
+          const target: CorpusScope = raw === 'trend' ? 'trend' : 'hotspot'
+          return reply(200, action === 'corpus/contribute' ? await corpus.contribute(target) : await corpus.sync(target))
+        }
         return reply(404, { error: '接口不存在' })
       } catch (error) {
         reply(400, { error: error instanceof Error ? error.message : String(error) })

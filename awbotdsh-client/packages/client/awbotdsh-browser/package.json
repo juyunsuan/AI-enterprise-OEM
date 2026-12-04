@@ -37,9 +37,9 @@
   },
   "license": "AGPL-3.0-only",
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-tools": "^1.8.0",
-    "@deepseek-ai/dsh-llm": "^1.8.0"
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-tools": "workspace:*",
+    "@deepseek-ai/dsh-llm": "workspace:*"
   },
   "dependencies": {},
   "devDependencies": {
