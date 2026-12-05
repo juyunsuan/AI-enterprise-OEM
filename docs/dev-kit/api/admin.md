@@ -108,7 +108,7 @@
 | `OnsiteAdmin_resumeShop` | POST | `/enterprise/admin/onsite/shops/:id/resume` | 简历SHOP | 写 | admin(平台管理员) | id |  |  | data |
 | `OnsiteAdmin_suspendShop` | POST | `/enterprise/admin/onsite/shops/:id/suspend` | SUSPENDSHOP | 写 | admin(平台管理员) | id |  | reason | data |
 | `OssSettings_view` | GET | `/enterprise/admin/oss-settings` | 查看 OSS 配置 | 读 | admin(平台管理员) |  |  |  | data |
-| `OssSettings_save` | PUT | `/enterprise/admin/oss-settings` | 保存 OSS 配置 | 写 | admin(平台管理员) |  |  | bucket, endpoint, region, dir, accessKeyId, accessKeySecret, securityToken | data |
+| `OssSettings_save` | PUT | `/enterprise/admin/oss-settings` | 保存 OSS 配置 | 写 | admin(平台管理员) |  |  | provider, bucket, endpoint, region, dir, accessKeyId, accessKeySecret, securityToken | data |
 | `OssSettings_test` | POST | `/enterprise/admin/oss-settings/test` | 测试 OSS 连接 | 写 | admin(平台管理员) |  |  |  | data |
 | `AdminOverseasNav_tree` | GET | `/enterprise/admin/overseas-nav` | 平台查看出海导航 | 读 | admin(平台管理员) |  |  |  | data |
 | `AdminOverseasNav_saveCategory` | POST | `/enterprise/admin/overseas-nav/categories` | 新建或修改导航分类 | 写 | admin(平台管理员) |  |  | id, name, parentId, sortOrder, visible | data |

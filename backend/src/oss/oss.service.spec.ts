@@ -1,6 +1,13 @@
 import { Logger } from '../common/logger';
 import { OssService } from './oss.service';
 import { ossObjectKey, ossPublicUrl } from './oss.config';
+import type { OssSettingsService } from './oss-settings.service';
+
+const stubSettings = (config: Record<string, unknown>) =>
+  ({
+    current: () => config,
+    resolve: async () => config,
+  }) as unknown as OssSettingsService;
 
 describe('OssService', () => {
   const path = 'provider-qualifications/unit/营业 执照(1)#?.png';
@@ -163,5 +170,83 @@ describe('OssService', () => {
     ).rejects.toMatchObject({ errorCode: { httpStatus: 503 } });
     await jest.advanceTimersByTimeAsync(20_000);
     await outcome;
+  });
+
+  describe('multi-provider', () => {
+    const tencent = stubSettings({
+      provider: 'tencent',
+      bucket: 'unit-bucket-1250000000',
+      endpoint: 'cos.ap-guangzhou.myqcloud.com',
+      region: 'ap-guangzhou',
+      dir: 'asset/',
+      accessKeyId: 'unit-access-key',
+      accessKeySecret: 'unit-access-secret',
+      securityToken: '',
+    });
+    const volcano = stubSettings({
+      provider: 'volcano',
+      bucket: 'unit-bucket',
+      endpoint: 'tos-cn-beijing.volces.com',
+      region: 'cn-beijing',
+      dir: 'asset/',
+      accessKeyId: 'unit-access-key',
+      accessKeySecret: 'unit-access-secret',
+      securityToken: '',
+    });
+
+    // 预期值由同算法脚本生成，且该算法 2026-12-05 已对真实 COS 桶 PUT 返回 200 验证。
+    it('signs Tencent COS v5 with q-sign-algorithm=sha1 and object-level public-read', async () => {
+      await new OssService(tencent).upload(path, Buffer.from('test-image'));
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const headers = init.headers as Record<string, string>;
+      expect(headers.authorization).toBe(
+        'q-sign-algorithm=sha1&q-ak=unit-access-key&q-sign-time=1792067636;1792071296&q-key-time=1792067636;1792071296&q-header-list=content-type;x-cos-acl&q-url-param-list=&q-signature=ba0404fba6ee80798cd9086b2f3db5e6386228ff',
+      );
+      expect(headers['x-cos-acl']).toBe('public-read');
+      expect(new URL(url).host).toBe(
+        'unit-bucket-1250000000.cos.ap-guangzhou.myqcloud.com',
+      );
+    });
+
+    // 行序与官方「单分块上传的签名机制」算例一致（该算例 d40b66cf… 已在同结构下复现）。
+    it('signs Volcano TOS4 GET with real empty-payload hash', async () => {
+      await new OssService(volcano).read(ossObjectKey(path));
+      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      const headers = init.headers as Record<string, string>;
+      expect(headers['x-tos-content-sha256']).toBe(
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      );
+      expect(headers.authorization).toBe(
+        'TOS4-HMAC-SHA256 Credential=unit-access-key/20261015/cn-beijing/tos/request,SignedHeaders=host;x-tos-content-sha256;x-tos-date,Signature=36e5d1eda39a9f4a597ac363a91d111b445a51092f8f90d1464856f9ae8a9240',
+      );
+    });
+
+    it('routes browser direct uploads only through verified Aliyun; others fall back', async () => {
+      await expect(
+        new OssService(tencent).signFormPost('a.png'),
+      ).rejects.toMatchObject({
+        errorCode: { httpStatus: 503 },
+        message: expect.stringContaining('中转'),
+      });
+      await expect(
+        new OssService(volcano).signFormPost('a.png'),
+      ).rejects.toMatchObject({
+        errorCode: { httpStatus: 503 },
+        message: expect.stringContaining('中转'),
+      });
+    });
+
+    it('recognizes the active provider host plus the legacy default host', () => {
+      const service = new OssService(tencent);
+      expect(
+        service.isOwnHost(
+          'unit-bucket-1250000000.cos.ap-guangzhou.myqcloud.com',
+        ),
+      ).toBe(true);
+      expect(
+        service.isOwnHost('aiworkinenterprise.oss-cn-beijing.aliyuncs.com'),
+      ).toBe(true);
+      expect(service.isOwnHost('evil.example.com')).toBe(false);
+    });
   });
 });

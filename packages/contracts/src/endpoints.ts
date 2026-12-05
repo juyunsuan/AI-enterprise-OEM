@@ -12333,6 +12333,7 @@ const localEndpoints = {
             .object({
               configured: z.boolean(),
               source: z.string(),
+              provider: z.string(),
               updatedAt: z.union([z.null(), z.string()]),
               bucket: z.string(),
               endpoint: z.string(),
@@ -12352,6 +12353,7 @@ const localEndpoints = {
     query: z.object({}).passthrough(),
     body: z
       .object({
+        provider: z.unknown().optional(),
         bucket: z.unknown().optional(),
         endpoint: z.unknown().optional(),
         region: z.unknown().optional(),
@@ -12371,6 +12373,7 @@ const localEndpoints = {
             .object({
               configured: z.boolean(),
               source: z.string(),
+              provider: z.string(),
               updatedAt: z.union([z.null(), z.string()]),
               bucket: z.string(),
               endpoint: z.string(),

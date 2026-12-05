@@ -3,10 +3,15 @@ import { OssService } from '../oss/oss.service';
 
 /**
  * 全站唯一存储出口（积分/OSS 方案 §2.2）：业务模块只依赖这里，不直接持有字节落盘、
- * 也不走第三方中转。当前实现是阿里云 OSS；换底座只改本类。
+ * 也不走第三方中转。当前底座按后台配置支持阿里云 OSS / 腾讯云 COS / 火山引擎 TOS。
  */
 export class StorageService {
   constructor(private readonly oss: OssService) {}
+
+  /** 是否本站当前生效桶（或部署默认桶）的对象域名：站内素材校验用。 */
+  isOwnHost(hostname: string): boolean {
+    return this.oss.isOwnHost(hostname);
+  }
 
   /** path 是相对上传目录的对象路径；返回的 key 已含目录前缀，可直接用于 remove/stat。 */
   put(path: string, content: Buffer): Promise<OssUploadResult> {

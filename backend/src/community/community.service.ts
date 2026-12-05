@@ -30,7 +30,6 @@ import { IdentityService } from '../identity/identity.service';
 import { UserLookupService } from '../directory/user-lookup.service';
 import type { StorageService } from '../storage/storage.service';
 import type { SystemAssetService } from '../system-asset/system-asset.service';
-import { OSS_HOST } from '../oss/oss.config';
 import { PrismaService } from '../prisma/prisma.service';
 import { ComfyClient, MAX_DOWNLOAD_BYTES } from './comfy.client';
 import { ComfyCrypto, maskComfyKey } from './comfy-crypto';
@@ -766,7 +765,7 @@ export class CommunityService {
     }
     if (
       target.protocol !== 'https:' ||
-      target.hostname.toLowerCase() !== OSS_HOST
+      !this.storage.isOwnHost(target.hostname)
     ) {
       throw new BusinessException(
         ErrorCode.BAD_REQUEST,

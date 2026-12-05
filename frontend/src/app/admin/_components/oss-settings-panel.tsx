@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { App, Button, Form, Input, Space, Spin, Tag } from "antd";
+import { App, Button, Form, Input, Radio, Space, Spin, Tag } from "antd";
 import { Notice, Panel } from "@/components/ui/panel";
 import {
   useOssSettings,
@@ -11,6 +11,7 @@ import {
 import { fmtTime } from "@/lib/datetime";
 
 type OssForm = {
+  provider: string;
   bucket: string;
   endpoint: string;
   region: string;
@@ -26,6 +27,44 @@ const sourceLabel: Record<string, string> = {
   none: "未配置",
 };
 
+/** 每家云的密钥叫法、Endpoint 形状、Region 示例都不同，表单随选择联动。 */
+const providerMeta: Record<
+  string,
+  {
+    label: string;
+    endpointPlaceholder: string;
+    endpointHint: string;
+    regionPlaceholder: string;
+    idLabel: string;
+    secretLabel: string;
+  }
+> = {
+  aliyun: {
+    label: "阿里云 OSS",
+    endpointPlaceholder: "oss-cn-beijing.aliyuncs.com",
+    endpointHint: "阿里云 OSS 接入点，如 oss-cn-beijing.aliyuncs.com",
+    regionPlaceholder: "cn-beijing",
+    idLabel: "AccessKey ID",
+    secretLabel: "AccessKey Secret",
+  },
+  tencent: {
+    label: "腾讯云 COS",
+    endpointPlaceholder: "cos.ap-guangzhou.myqcloud.com",
+    endpointHint: "腾讯云 COS 接入点，如 cos.ap-guangzhou.myqcloud.com",
+    regionPlaceholder: "ap-guangzhou",
+    idLabel: "SecretId",
+    secretLabel: "SecretKey",
+  },
+  volcano: {
+    label: "火山引擎 TOS",
+    endpointPlaceholder: "tos-cn-beijing.volces.com",
+    endpointHint: "火山引擎 TOS 接入点，如 tos-cn-beijing.volces.com",
+    regionPlaceholder: "cn-beijing",
+    idLabel: "AccessKey",
+    secretLabel: "Secret AccessKey",
+  },
+};
+
 export function OssSettingsPanel() {
   const { message } = App.useApp();
   const settingsQuery = useOssSettings();
@@ -37,11 +76,14 @@ export function OssSettingsPanel() {
   const testing = testMutation.isPending;
   const error = settingsQuery.error?.message;
   const [form] = Form.useForm<OssForm>();
+  const provider = Form.useWatch("provider", form) ?? data?.provider ?? "aliyun";
+  const meta = providerMeta[provider] ?? providerMeta.aliyun;
   const [probe, setProbe] = useState<{ key: string; url: string } | null>(null);
 
   useEffect(() => {
     if (!data) return;
     form.setFieldsValue({
+      provider: data.provider,
       bucket: data.bucket,
       endpoint: data.endpoint,
       region: data.region,
@@ -55,6 +97,7 @@ export function OssSettingsPanel() {
   const save = async (values: OssForm) => {
     try {
       const saved = await saveMutation.mutateAsync({
+        provider: values.provider,
         bucket: values.bucket.trim(),
         endpoint: values.endpoint.trim(),
         region: values.region.trim(),
@@ -97,9 +140,10 @@ export function OssSettingsPanel() {
       titleBadge={<span className="text-12 muted">平台统一存储</span>}
     >
       <Notice variant="info">
-        服务商资质附件、活码图片等平台附件统一上传至该 Bucket 并公开读取。AccessKey
-        加密保存、不回显；留空的密钥字段沿用已保存值，保存后立即生效、无需重启。仅支持阿里云
-        OSS。
+        服务商资质附件、活码图片等平台附件统一上传至该
+        Bucket，公开读取。支持阿里云 OSS / 腾讯云 COS /
+        火山引擎
+        TOS，请先选择云厂商再按下表填写。密钥加密保存、不回显；留空的密钥字段沿用已保存值，保存后立即生效、无需重启。
       </Notice>
       {loading ? (
         <Spin style={{ marginTop: 16 }} />
@@ -113,6 +157,7 @@ export function OssSettingsPanel() {
             <Tag color={data.configured ? "green" : "default"}>
               {data.configured ? "已配置" : "未配置"}
             </Tag>
+            <Tag color="blue">{meta.label}</Tag>
             {data.configured ? (
               <Tag>{sourceLabel[data.source] ?? data.source}</Tag>
             ) : null}
@@ -139,6 +184,21 @@ export function OssSettingsPanel() {
             style={{ maxWidth: 560 }}
           >
             <Form.Item
+              name="provider"
+              label="存储平台"
+              rules={[{ required: true, message: "请选择云厂商" }]}
+            >
+              <Radio.Group
+                optionType="button"
+                buttonStyle="solid"
+                options={[
+                  { value: "aliyun", label: "阿里云 OSS" },
+                  { value: "tencent", label: "腾讯云 COS" },
+                  { value: "volcano", label: "火山引擎 TOS" },
+                ]}
+              />
+            </Form.Item>
+            <Form.Item
               name="bucket"
               label="Bucket"
               rules={[
@@ -146,28 +206,36 @@ export function OssSettingsPanel() {
                 { max: 63 },
               ]}
             >
-              <Input maxLength={63} placeholder="aiworkinenterprise" />
+              <Input
+                maxLength={63}
+                placeholder={
+                  provider === "tencent"
+                    ? "examplebucket-1250000000"
+                    : "aiworkinenterprise"
+                }
+              />
             </Form.Item>
             <Form.Item
               name="endpoint"
               label="Endpoint"
-              tooltip="只填域名，不带 https:// 与路径"
+              tooltip={`只填域名，不带 https:// 与路径；${meta.endpointHint}`}
               rules={[
                 { required: true, whitespace: true, message: "请填写 Endpoint" },
                 { max: 128 },
               ]}
             >
-              <Input maxLength={128} placeholder="oss-cn-beijing.aliyuncs.com" />
+              <Input maxLength={128} placeholder={meta.endpointPlaceholder} />
             </Form.Item>
             <Form.Item
               name="region"
               label="Region"
+              tooltip="需与 Endpoint 中的地域一致"
               rules={[
                 { required: true, whitespace: true, message: "请填写 Region" },
                 { max: 32 },
               ]}
             >
-              <Input maxLength={32} placeholder="cn-beijing" />
+              <Input maxLength={32} placeholder={meta.regionPlaceholder} />
             </Form.Item>
             <Form.Item
               name="dir"
@@ -179,8 +247,8 @@ export function OssSettingsPanel() {
             </Form.Item>
             <Form.Item
               name="accessKeyId"
-              label="AccessKey ID"
-              rules={data.configured ? [{ max: 256 }] : [{ required: true, whitespace: true, message: "请填写 AccessKey ID" }]}
+              label={meta.idLabel}
+              rules={data.configured ? [{ max: 256 }] : [{ required: true, whitespace: true, message: `请填写 ${meta.idLabel}` }]}
             >
               <Input.Password
                 autoComplete="new-password"
@@ -188,15 +256,15 @@ export function OssSettingsPanel() {
                 placeholder={
                   data.accessKeyIdMasked
                     ? `已保存 ${data.accessKeyIdMasked}，留空沿用`
-                    : "填写 AccessKey ID"
+                    : `填写 ${meta.idLabel}`
                 }
               />
             </Form.Item>
             <Form.Item
               name="accessKeySecret"
-              label="AccessKey Secret"
+              label={meta.secretLabel}
               className="text-12"
-              rules={data.configured ? [{ max: 512 }] : [{ required: true, whitespace: true, message: "请填写 AccessKey Secret" }]}
+              rules={data.configured ? [{ max: 512 }] : [{ required: true, whitespace: true, message: `请填写 ${meta.secretLabel}` }]}
             >
               <Input.Password
                 autoComplete="new-password"

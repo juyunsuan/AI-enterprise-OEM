@@ -12,6 +12,7 @@ export const useOssSettings = () =>
   );
 /** 保存留空的字段由后端沿用已存值（密钥不回显）。 */
 export type OssSettingsDraft = {
+  provider?: string;
   bucket?: string;
   endpoint?: string;
   region?: string;

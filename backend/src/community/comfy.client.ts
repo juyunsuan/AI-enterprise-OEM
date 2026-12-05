@@ -396,7 +396,10 @@ export function scanTopLevelKeys(bytes: Uint8Array): Set<string> {
   return keys;
 }
 
-function downloadHostAllowed(raw: string): boolean {
+function downloadHostAllowed(
+  raw: string,
+  storage?: import('../storage/storage.service').StorageService,
+): boolean {
   let url: URL;
   try {
     url = new URL(raw);
@@ -405,11 +408,17 @@ function downloadHostAllowed(raw: string): boolean {
   }
   const host = url.hostname.toLowerCase();
   if (host === COMFY_HOST || host === OSS_HOST) return true;
+  // 后台切到腾讯云/火山引擎后，站内对象域名随之变化，以运行时配置为准。
+  if (storage?.isOwnHost(host)) return true;
   if (host === 'comfy.org' || host.endsWith('.comfy.org')) return true;
   return DOWNLOAD_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
 }
 
 export class ComfyClient {
+  constructor(
+    private readonly storage?: import('../storage/storage.service').StorageService,
+  ) {}
+
   /** object_info 缓存：按 Key 指纹分桶（不放 Key 原文当键），30 分钟。 */
   private readonly objectInfoCache = new Map<
     string,
@@ -692,7 +701,7 @@ export class ComfyClient {
   ): Promise<{ bytes: Buffer; contentType: string }> {
     let target = rawUrl;
     for (let hop = 0; hop < 4; hop += 1) {
-      if (!downloadHostAllowed(target)) {
+      if (!downloadHostAllowed(target, this.storage)) {
         throw new BusinessException(
           ErrorCode.BAD_REQUEST,
           'Comfy Cloud 给出的下载地址不在允许的主机白名单内，已拒绝转存',

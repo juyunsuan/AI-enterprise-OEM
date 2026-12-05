@@ -10,6 +10,7 @@ import {
   ossHostOf,
   ossObjectKey,
   ossPublicUrl,
+  ossProviderFromEnv,
 } from './oss.config';
 import type {
   OssRuntimeConfig,
@@ -37,7 +38,7 @@ const PROBE_CONTENT = Buffer.from(
 );
 
 /**
- * 阿里云 OSS 上传（V4 签名，PUT Object）。
+ * 对象存储上传（阿里云 OSS V4 / 腾讯云 COS v5 / 火山引擎 TOS V4，PUT Object）。
  * 桶 / Endpoint / Region / 目录 / 凭据优先取管理后台保存的配置（OssSettingsService），
  * 未保存时回退部署默认值与环境变量；配置保存后无需重启。
  */
@@ -49,6 +50,7 @@ export class OssService {
   private environment(): OssRuntimeConfig {
     return {
       ...OSS_CONFIG,
+      provider: ossProviderFromEnv(),
       accessKeyId: String(process.env.OSS_ACCESS_KEY_ID || '').trim(),
       accessKeySecret: String(process.env.OSS_ACCESS_KEY_SECRET || '').trim(),
       securityToken: String(process.env.OSS_SECURITY_TOKEN || '').trim(),
@@ -64,6 +66,22 @@ export class OssService {
   urlOf(path: string) {
     const config = this.current();
     return ossPublicUrl(ossObjectKey(path, config), config);
+  }
+
+  /** 是否本站当前生效桶的对象域名（含部署默认桶，兼容历史 URL）。 */
+  isOwnHost(hostname: string) {
+    const host = String(hostname || '').toLowerCase();
+    return host === ossHostOf(this.current()) || host === ossHostOf(OSS_CONFIG);
+  }
+
+  /** 三家云的响应 RequestId 头名不同，取一个用于日志定位。 */
+  private requestId(headers: Headers) {
+    return (
+      headers.get('x-oss-request-id') ||
+      headers.get('x-cos-request-id') ||
+      headers.get('x-tos-request-id') ||
+      ''
+    );
   }
 
   /**
@@ -104,6 +122,16 @@ export class OssService {
     const config = this.settings
       ? await this.settings.resolve()
       : this.environment();
+    const provider = config.provider ?? 'aliyun';
+    // 直传表单的 policy 签名各家格式不同，目前只在阿里云上验证过；
+    // 其它云抛业务错误，前端捕获后自动回落服务器中转上传，不静默坏桶。
+    if (provider !== 'aliyun')
+      throw new BusinessException(
+        ErrorCode.SERVICE_UNAVAILABLE,
+        provider === 'tencent'
+          ? '腾讯云 COS 暂走服务器中转上传（浏览器直传未开放）'
+          : '火山引擎 TOS 暂走服务器中转上传（浏览器直传未开放）',
+      );
     const { accessKeyId, accessKeySecret, securityToken } =
       this.credentials(config);
     const key = ossObjectKey(path, config);
@@ -169,7 +197,7 @@ export class OssService {
       if (!response.ok && response.status !== 404) {
         const code =
           /<Code>([A-Za-z0-9]+)<\/Code>/.exec(response.data)?.[1] || 'Unknown';
-        const requestId = response.headers.get('x-oss-request-id') || '';
+        const requestId = this.requestId(response.headers);
         this.logger.warn(
           `OSS 删除失败: status=${response.status} code=${code} requestId=${requestId}`,
         );
@@ -290,8 +318,24 @@ export class OssService {
     };
   }
 
-  /** OSS V4 签名头：PUT/DELETE/HEAD/GET 共用同一套 CanonicalRequest 规则。 */
+  /** 统一签名入口：按 provider 分派到阿里云 V4 / 腾讯云 v5 / 火山引擎 TOS4。 */
   private signedHeaders(
+    config: OssRuntimeConfig,
+    method: 'PUT' | 'DELETE' | 'HEAD' | 'GET',
+    key: string,
+    extra: Record<string, string> = {},
+    payloadHash?: string,
+  ) {
+    const provider = config.provider ?? 'aliyun';
+    if (provider === 'tencent')
+      return this.cosSignedHeaders(config, method, key, extra);
+    if (provider === 'volcano')
+      return this.tosSignedHeaders(config, method, key, extra, payloadHash);
+    return this.aliyunSignedHeaders(config, method, key, extra);
+  }
+
+  /** 阿里云 OSS V4 签名头：PUT/DELETE/HEAD/GET 共用同一套 CanonicalRequest 规则。 */
+  private aliyunSignedHeaders(
     config: OssRuntimeConfig,
     method: 'PUT' | 'DELETE' | 'HEAD' | 'GET',
     key: string,
@@ -341,6 +385,99 @@ export class OssService {
     return headers;
   }
 
+  /**
+   * 腾讯云 COS v5 头部签名（q-sign-algorithm=sha1，HMAC-SHA1 链）。
+   * 只签显式传入的头部（不含 host），URL 路径与请求路径同一套 RFC3986 编码。
+   */
+  private cosSignedHeaders(
+    config: OssRuntimeConfig,
+    method: 'PUT' | 'DELETE' | 'HEAD' | 'GET',
+    key: string,
+    extra: Record<string, string>,
+  ) {
+    const { accessKeyId, accessKeySecret, securityToken } =
+      this.credentials(config);
+    const headers: Record<string, string> = {
+      ...extra,
+      ...(securityToken ? { 'x-cos-security-token': securityToken } : {}),
+    };
+    const now = Math.floor(Date.now() / 1000);
+    const keyTime = `${now - 60};${now + 3600}`;
+    const signKey = createHmac('sha1', accessKeySecret)
+      .update(keyTime)
+      .digest('hex');
+    const names = Object.keys(headers)
+      .map((name) => name.toLowerCase())
+      .sort();
+    const canonicalHeaders = names
+      .map(
+        (name) => `${name}=${encodeURIComponent(headers[name]?.trim() ?? '')}`,
+      )
+      .join('&');
+    const httpString = `${method.toLowerCase()}\n/${ossEncodePath(key)}\n\n${canonicalHeaders}\n`;
+    const stringToSign = `sha1\n${keyTime}\n${createHash('sha1').update(httpString).digest('hex')}\n`;
+    const signature = createHmac('sha1', signKey)
+      .update(stringToSign)
+      .digest('hex');
+    headers.authorization = `q-sign-algorithm=sha1&q-ak=${accessKeyId}&q-sign-time=${keyTime}&q-key-time=${keyTime}&q-header-list=${names.join(';')}&q-url-param-list=&q-signature=${signature}`;
+    return headers;
+  }
+
+  /**
+   * 火山引擎 TOS V4 头部签名（TOS4-HMAC-SHA256）。
+   * 规范化请求行序与官方算例一致（2026-12-05 复现 doc 示例 d40b66cf…）：
+   * method/uri/query/头部块/签名头列表/载荷哈希；载荷为真实 SHA256，空体用 sha256("")。
+   */
+  private tosSignedHeaders(
+    config: OssRuntimeConfig,
+    method: 'PUT' | 'DELETE' | 'HEAD' | 'GET',
+    key: string,
+    extra: Record<string, string>,
+    payloadHash?: string,
+  ) {
+    const { accessKeyId, accessKeySecret, securityToken } =
+      this.credentials(config);
+    const hash =
+      payloadHash ?? createHash('sha256').update(Buffer.alloc(0)).digest('hex');
+    const date = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const scope = `${date.slice(0, 8)}/${config.region}/tos/request`;
+    const headers: Record<string, string> = {
+      host: ossHostOf(config),
+      'x-tos-content-sha256': hash,
+      'x-tos-date': date,
+      ...extra,
+      ...(securityToken ? { 'x-tos-security-token': securityToken } : {}),
+    };
+    const names = Object.keys(headers).map((name) => name.toLowerCase());
+    names.sort();
+    const canonicalHeaders = names
+      .map((name) => `${name}:${headers[name]?.trim()}\n`)
+      .join('');
+    const canonicalRequest = [
+      method,
+      `/${ossEncodePath(key)}`,
+      '',
+      canonicalHeaders,
+      names.join(';'),
+      hash,
+    ].join('\n');
+    const stringToSign = [
+      'TOS4-HMAC-SHA256',
+      date,
+      scope,
+      createHash('sha256').update(canonicalRequest).digest('hex'),
+    ].join('\n');
+    let signingKey: Buffer = Buffer.from(accessKeySecret);
+    for (const value of [date.slice(0, 8), config.region, 'tos', 'request']) {
+      signingKey = createHmac('sha256', signingKey).update(value).digest();
+    }
+    const signature = createHmac('sha256', signingKey)
+      .update(stringToSign)
+      .digest('hex');
+    headers.authorization = `TOS4-HMAC-SHA256 Credential=${accessKeyId}/${scope},SignedHeaders=${names.join(';')},Signature=${signature}`;
+    return headers;
+  }
+
   private async put(
     config: OssRuntimeConfig,
     path: string,
@@ -348,9 +485,20 @@ export class OssService {
   ): Promise<OssUploadResult> {
     const contentType = objectContentType(path);
     const key = ossObjectKey(path, config);
-    const headers = this.signedHeaders(config, 'PUT', key, {
-      'content-type': contentType,
-    });
+    const provider = config.provider ?? 'aliyun';
+    const extra: Record<string, string> = { 'content-type': contentType };
+    // 桶未整体开公共读时，靠对象级 ACL 保证附件直链可匿名访问（与站内 URL 口径一致）。
+    if (provider === 'tencent') extra['x-cos-acl'] = 'public-read';
+    if (provider === 'volcano') extra['x-tos-acl'] = 'public-read';
+    const headers = this.signedHeaders(
+      config,
+      'PUT',
+      key,
+      extra,
+      provider === 'volcano'
+        ? createHash('sha256').update(content).digest('hex')
+        : 'UNSIGNED-PAYLOAD',
+    );
     headers['content-length'] = String(content.length);
     let response: TransportResult<string>;
     try {
@@ -368,7 +516,7 @@ export class OssService {
         // 不记录原始 XML：签名错误响应可能包含 AccessKeyId 和待签名内容。
         const code =
           /<Code>([A-Za-z0-9]+)<\/Code>/.exec(body)?.[1] || 'Unknown';
-        const requestId = response.headers.get('x-oss-request-id') || '';
+        const requestId = this.requestId(response.headers);
         this.logger.warn(
           `OSS 上传失败: status=${response.status} code=${code} requestId=${requestId}`,
         );

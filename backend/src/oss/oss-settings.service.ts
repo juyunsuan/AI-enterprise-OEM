@@ -7,12 +7,20 @@ import {
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
 import { PrismaService } from '../prisma/prisma.service';
-import { OSS_CONFIG, OssConfig, ossDirOf } from './oss.config';
+import {
+  OSS_CONFIG,
+  OSS_PROVIDERS,
+  OssConfig,
+  OssProvider,
+  ossDirOf,
+  ossProviderFromEnv,
+} from './oss.config';
 
 /** 专用加密配置键：禁止通过通用系统参数接口读取或覆盖。 */
 export const OSS_SETTINGS_KEY = 'oss_credentials';
 
 export type OssRuntimeConfig = OssConfig & {
+  provider: OssProvider;
   accessKeyId: string;
   accessKeySecret: string;
   securityToken: string;
@@ -21,6 +29,7 @@ export type OssRuntimeConfig = OssConfig & {
 export type OssSettingsView = OssConfig & {
   configured: boolean;
   source: 'db' | 'env' | 'none';
+  provider: OssProvider;
   updatedAt: string | null;
   /** 只回显掩码，Secret 与密文不出后端。 */
   accessKeyIdMasked: string;
@@ -40,6 +49,37 @@ const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 const ENDPOINT_RE = /^(?!-)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,}$/i;
 const REGION_RE = /^[a-z]{2}(?:-[a-z0-9]+)+$/;
 const DIR_RE = /^[A-Za-z0-9._/-]*$/;
+
+/** 各家云的接入点形状：配置必须与所选平台匹配，填错云的域名直接拒绝。 */
+const ENDPOINT_SHAPE: Record<OssProvider, { re: RegExp; hint: string }> = {
+  aliyun: {
+    re: /^oss-[a-z0-9-]+\.aliyuncs\.com$/,
+    hint: '阿里云 OSS 形如 oss-cn-beijing.aliyuncs.com',
+  },
+  tencent: {
+    re: /^cos\.[a-z0-9-]+\.myqcloud\.com$/,
+    hint: '腾讯云 COS 形如 cos.ap-guangzhou.myqcloud.com',
+  },
+  volcano: {
+    re: /^tos-[a-z0-9-]+\.volces\.com$/,
+    hint: '火山引擎 TOS 形如 tos-cn-beijing.volces.com',
+  },
+};
+
+const PROVIDER_LABEL: Record<OssProvider, string> = {
+  aliyun: '阿里云 OSS',
+  tencent: '腾讯云 COS',
+  volcano: '火山引擎 TOS',
+};
+
+/** 去掉协议、路径与桶名前缀，得到纯接入点域名（用户常整段复制控制台域名）。 */
+function normalizeEndpoint(raw: string, bucket: string) {
+  let value = raw.trim().toLowerCase();
+  value = value.replace(/^[a-z]+:\/\//, '').replace(/\/.*$/, '');
+  if (bucket && value.startsWith(`${bucket}.`))
+    value = value.slice(bucket.length + 1);
+  return value;
+}
 
 const maskKey = (value: string) => {
   if (!value) return '';
@@ -70,6 +110,7 @@ export class OssSettingsService {
   private environment(): OssRuntimeConfig {
     return {
       ...OSS_CONFIG,
+      provider: ossProviderFromEnv(),
       accessKeyId: String(process.env.OSS_ACCESS_KEY_ID || '').trim(),
       accessKeySecret: String(process.env.OSS_ACCESS_KEY_SECRET || '').trim(),
       securityToken: String(process.env.OSS_SECURITY_TOKEN || '').trim(),
@@ -125,6 +166,11 @@ export class OssSettingsService {
       );
     }
     this.cache = {
+      provider:
+        typeof data.provider === 'string' &&
+        (OSS_PROVIDERS as string[]).includes(data.provider)
+          ? (data.provider as OssProvider)
+          : 'aliyun',
       bucket:
         this.text(data.bucket, 'Bucket', LIMITS.bucket) || OSS_CONFIG.bucket,
       endpoint:
@@ -184,11 +230,24 @@ export class OssSettingsService {
    */
   async save(body: Record<string, unknown>) {
     const existing = await this.resolve();
+    const providerRaw = this.text(body.provider, '存储平台', 16).toLowerCase();
+    const provider: OssProvider = providerRaw
+      ? (OSS_PROVIDERS as string[]).includes(providerRaw)
+        ? (providerRaw as OssProvider)
+        : (() => {
+            throw new BusinessException(
+              ErrorCode.BAD_REQUEST,
+              '存储平台只能是阿里云 OSS、腾讯云 COS 或火山引擎 TOS',
+            );
+          })()
+      : existing.provider;
     const bucket =
       this.text(body.bucket, 'Bucket', LIMITS.bucket) || existing.bucket;
     const endpoint =
-      this.text(body.endpoint, 'Endpoint', LIMITS.endpoint) ||
-      existing.endpoint;
+      normalizeEndpoint(
+        this.text(body.endpoint, 'Endpoint', LIMITS.endpoint),
+        bucket,
+      ) || existing.endpoint;
     const region =
       this.text(body.region, 'Region', LIMITS.region) || existing.region;
     const dir =
@@ -226,6 +285,17 @@ export class OssSettingsService {
         ErrorCode.BAD_REQUEST,
         'Region 格式不正确（如 cn-beijing）',
       );
+    const shape = ENDPOINT_SHAPE[provider];
+    if (!shape.re.test(endpoint))
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `Endpoint 与所选平台不匹配：${shape.hint}（不带协议、路径与桶名前缀）`,
+      );
+    if (!endpoint.includes(region))
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `Region 与 Endpoint 不一致：${PROVIDER_LABEL[provider]} 的 Endpoint 域名应包含地域 ${region}`,
+      );
     if (!DIR_RE.test(dir.replace(/\/$/, '')) || dir.includes('..'))
       throw new BusinessException(
         ErrorCode.BAD_REQUEST,
@@ -238,6 +308,7 @@ export class OssSettingsService {
       );
 
     const payload: OssRuntimeConfig = {
+      provider,
       bucket,
       endpoint,
       region,
@@ -270,8 +341,9 @@ export class OssSettingsService {
     };
   }
 
-  private base(config: OssConfig): OssConfig {
+  private base(config: OssConfig & { provider?: OssProvider }) {
     return {
+      provider: config.provider ?? 'aliyun',
       bucket: config.bucket,
       endpoint: config.endpoint,
       region: config.region,

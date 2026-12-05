@@ -3878,7 +3878,7 @@ export function createServices() {
   // 创意社区（Comfy Cloud 工作流市场·纯 BYOK）：Key 独立加密域、上游唯一出口、
   // 发布校验与审核发奖都在 community 域内；运行产物由调度器转存进本站 OSS 并入数字资产。
   const comfyCrypto = new ComfyCrypto();
-  const comfyClient = new ComfyClient();
+  const comfyClient = new ComfyClient(storageService);
   const communityAwardService = new CommunityAwardService(
     prismaService,
     pointsService,

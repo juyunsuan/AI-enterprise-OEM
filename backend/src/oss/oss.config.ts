@@ -1,10 +1,27 @@
 /**
- * 平台统一 OSS（企业服务后端附件存储）。
+ * 平台统一对象存储（企业服务后端附件存储）。
  * 默认桶与目录：oss://aiworkinenterprise/asset/，公开读。
  * **账号密钥不写死源码**——管理后台保存的配置优先（加密入库，见 OssSettingsService），
  * 未保存时回退环境变量（`OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET`，见 `backend/.env.example`）。
+ * 三家云都用「bucket 作为二级域名前缀」的 virtual-host 寻址，host 公式一致。
  */
+export type OssProvider = 'aliyun' | 'tencent' | 'volcano';
+
+export const OSS_PROVIDERS: OssProvider[] = ['aliyun', 'tencent', 'volcano'];
+
+/** 部署环境变量里的云厂商；非法值回落阿里云。 */
+export function ossProviderFromEnv(): OssProvider {
+  const value = String(process.env.OSS_PROVIDER || '')
+    .trim()
+    .toLowerCase();
+  return (OSS_PROVIDERS as string[]).includes(value)
+    ? (value as OssProvider)
+    : 'aliyun';
+}
+
 export type OssConfig = {
+  /** 存储云厂商：决定签名算法与表单直传协议。 */
+  provider?: OssProvider;
   bucket: string;
   endpoint: string;
   region: string;
@@ -14,6 +31,7 @@ export type OssConfig = {
 
 /** 部署默认值：后台未保存过配置时使用，也是表单的初始值。 */
 export const OSS_CONFIG: OssConfig = {
+  provider: 'aliyun',
   bucket: 'aiworkinenterprise',
   endpoint: 'oss-cn-beijing.aliyuncs.com',
   region: 'cn-beijing',
