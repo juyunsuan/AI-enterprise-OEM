@@ -70,6 +70,11 @@ function view(item: Persona) {
   return { ...item }
 }
 
+/** 本地人设列表，供其它插件按宿主服务读取（AI 邮箱用它决定回信口吻）。 */
+export async function listPersonas(): Promise<Array<{ id: string; name: string; description: string; prompt: string }>> {
+  return (await load()).map(view)
+}
+
 async function upsert(input: Record<string, any>): Promise<Persona> {
   const list = await load()
   const name = String(input.name || '').trim().slice(0, 60)

@@ -64,7 +64,15 @@ const SECRET_FILES = {
   [OWNER_SECRET]: 'owner-token.dpapi',
 } as const
 
+/** 邮箱应用密码按账号存放，命名固定，避免任意名字变成任意路径。 */
+const MAIL_SECRET = /^mailbox-[A-Za-z0-9_-]{1,40}-(incoming|outgoing)$/u
+
 type SecretName = keyof typeof SECRET_FILES
+
+/** 凭据名是否受支持：三种内置名称，或邮箱应用密码名称。 */
+function supportedSecret(name: string): boolean {
+  return name in SECRET_FILES || MAIL_SECRET.test(name)
+}
 
 export class DeviceTokenVault {
   readonly dataDir: string
@@ -73,8 +81,9 @@ export class DeviceTokenVault {
     this.dataDir = path.resolve(dataDir)
   }
 
-  private filename(name: SecretName): string {
-    return path.join(this.dataDir, 'keys', SECRET_FILES[name])
+  private filename(name: string): string {
+    const file = MAIL_SECRET.test(name) ? `${name}.dpapi` : SECRET_FILES[name as SecretName]
+    return path.join(this.dataDir, 'keys', file)
   }
 
   private get legacyFilename(): string {
@@ -90,8 +99,8 @@ export class DeviceTokenVault {
     }
   }
 
-  async get(name: SecretName = DEFAULT_SECRET): Promise<string | null> {
-    if (!(name in SECRET_FILES)) throw new Error('unsupported credential name')
+  async get(name: string = DEFAULT_SECRET): Promise<string | null> {
+    if (!supportedSecret(name)) throw new Error('unsupported credential name')
     if (name === DEFAULT_SECRET) await this.rejectLegacyToken()
     const filename = this.filename(name)
     let encoded: string
@@ -108,8 +117,8 @@ export class DeviceTokenVault {
     return (await dpapi()).unprotect(ciphertext).toString('utf8')
   }
 
-  async set(value: string, name: SecretName = DEFAULT_SECRET): Promise<void> {
-    if (!(name in SECRET_FILES)) throw new Error('unsupported credential name')
+  async set(value: string, name: string = DEFAULT_SECRET): Promise<void> {
+    if (!supportedSecret(name)) throw new Error('unsupported credential name')
     if (!value) throw new Error(name === DEFAULT_SECRET ? 'missing token' : 'missing identity private key')
     if (process.platform !== 'win32') throw new Error(name === DEFAULT_SECRET ? '当前平台不支持系统凭据加密，无法保存设备 Token' : '当前平台不支持系统凭据加密，无法保存身份私钥')
     if (name === DEFAULT_SECRET) await this.rejectLegacyToken()

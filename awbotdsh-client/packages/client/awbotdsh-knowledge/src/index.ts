@@ -11,7 +11,8 @@ import { manualToolDirectory } from './tool-directory.js';
 import { knowledgeTools } from './knowledge-tools.js';
 import { securityTools } from './security-tools.js';
 import { OnlineKb } from './online-kb.js';
-import { applyPersona } from './persona.js';
+import { applyPersona, listPersonas } from './persona.js';
+import { knowledgeExcerpt } from './kb-lookup.js';
 export { securityTools, runSecurity, securityRuntime } from './security-tools.js';
 export { knowledgeTools } from './knowledge-tools.js';
 import { recallApi } from './recall-api.js';
@@ -61,6 +62,11 @@ export async function apply(ctx:any){
  service.host.listTools=async(sessionId='')=>discoverHostTools(ctx,sessionId);
  registerRoutes(ctx,service,online);
  applyPersona(ctx);
+ // 对外读取面：AI 邮箱等插件按宿主服务取本地人设与知识条目，不直接读知识库文件。
+ ctx.provide('awbotdshKnowledge',{
+  personas:listPersonas,
+  knowledge:(query:string,limit=6)=>knowledgeExcerpt(service.store.entries.values(),String(query||''),limit),
+ });
  registerKbCommand(ctx,id=>service.imports.study(id));
  ctx.inject(['systemPrompt'],(child:any)=>child.effect(()=>service.recall.setProvider(child.systemPrompt)));
  ctx.on('session/event',(session:any,event:any)=>{if(event.type==='session/title')service.pendingTitles.forget(session.id);try{service.recall.event(session,event);}catch{ctx.logger?.warn('自动召回事件处理失败，本轮跳过');}if(event.type==='turn/end'){void service.markPending(session.id,session.header.title||session.id).catch((e:any)=>ctx.logger?.warn(e.message));}});
