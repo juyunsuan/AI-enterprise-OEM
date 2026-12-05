@@ -2,9 +2,17 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MediaStatus } from '../types.js'
+import { optionalMediaGateway, requireMediaGateway } from './gateway.js'
 
 export async function probeVolc(ctx: Context): Promise<MediaStatus> {
-  const api = ctx.aipddMedia.volc
+  const api = optionalMediaGateway(ctx)?.volc
+  if (!api) {
+    return {
+      available: false,
+      backend: '火山 AI MediaKit',
+      detail: '媒体网关未接入：成片画质增强需要安装并启用 AIPDD 多模态插件；音视频项目与本地后端不受影响。',
+    }
+  }
   try {
     const ok = await api.hasVolcKey(ctx)
     return {
@@ -31,7 +39,7 @@ export interface EnhanceRequest {
 
 /** 把本机成片交给火山 MediaKit 增强，产物下载回本地项目目录。 */
 export async function enhanceVideoFile(ctx: Context, request: EnhanceRequest): Promise<string> {
-  const api = ctx.aipddMedia.volc
+  const api = requireMediaGateway(ctx).volc
   const prepared = await api.uploadVolcVideo(ctx, request.inputPath, request.signal)
   const body: Record<string, unknown> = {
     video_url: prepared.videoUrl,

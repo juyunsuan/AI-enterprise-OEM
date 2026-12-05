@@ -45,13 +45,6 @@
     }
   })
 
-  function maybeStartBackend() {
-    var backend = (state.data && state.data.backend) || {}
-    if (!backend.enabled || backend.autoStart === false || backend.running || state.backendStarting) return
-    state.backendStarting = true
-    DP.act('backend', { action: 'start' }, 'message.backendStarted').finally(function () { state.backendStarting = false })
-  }
-
   DP.app.addEventListener('click', function (event) {
     var button = event.target.closest('[data-act]')
     if (!button) return
@@ -126,9 +119,13 @@
       return
     }
     if (action === 'tab') {
-      state.projectTab = button.getAttribute('data-tab') || 'canvas'
+      var tab = button.getAttribute('data-tab') || 'canvas'
+      if (tab === 'tools') {
+        window.parent.postMessage({ type: 'awbotdsh-drama:open-tools', projectId: state.currentId }, window.location.origin)
+        tab = 'canvas'
+      }
+      state.projectTab = tab
       DP.render()
-      if (state.projectTab === 'tools') maybeStartBackend()
       return
     }
     if (action === 'open-import') { state.importOpen = true; DP.render(); return }
@@ -196,36 +193,6 @@
     if (action === 'clear-tos') {
       if (!window.confirm(DP.t('confirm.clearTos'))) return
       DP.act('tos', { clearSecrets: true }, 'message.tosCleared')
-      return
-    }
-    if (action === 'save-backend') {
-      DP.act('backend-save', {
-        backendEnabled: readValue('set-backend-enabled') === '1',
-        backendAutoStart: readValue('set-backend-autostart') === '1',
-        backendUrl: readValue('set-backend-url'),
-        backendRepo: readValue('set-backend-repo'),
-        backendFrontendDist: readValue('set-backend-dist'),
-        backendProjectPrefix: readValue('set-backend-prefix'),
-        apiKey: readValue('set-backend-key')
-      }, 'message.backendConfigSaved')
-      return
-    }
-    if (action === 'backend-start') {
-      state.backendStarting = true
-      DP.act('backend', { action: 'start' }, 'message.backendStarted').finally(function () { state.backendStarting = false })
-      return
-    }
-    if (action === 'backend-stop') { DP.act('backend', { action: 'stop' }, 'message.backendStopped'); return }
-    if (action === 'backend-refresh-tools') {
-      DP.act('backend-tools', {}, 'message.backendToolsRefreshed')
-      return
-    }
-    if (action === 'backend-map') {
-      var backendProjectId = readValue('backend-project-id')
-      DP.act('backend-map', {
-        projectId: id,
-        ...(backendProjectId.trim() ? { backendProjectId: backendProjectId.trim() } : {})
-      }, 'message.backendProjectMapped')
       return
     }
     if (action === 'save-settings') {

@@ -19,3 +19,15 @@ function addCommas(value: string): string {
   const [integer, fraction] = value.split('.')
   return `${Number(integer).toLocaleString()}.${fraction}`
 }
+
+/**
+ * Format an AWcoin balance without a currency symbol; upstream reports whole coins.
+ * @param amount - finite AWcoin integer or decimal.
+ * @returns grouped digits with at most two fraction digits.
+ */
+export function formatAwcoin(amount: number): string {
+  const value = new Big(amount)
+  const [integer, fraction = '00'] = value.round(2, Big.roundDown).toFixed(2).split('.')
+  const grouped = Number(integer).toLocaleString('en-US')
+  return fraction === '00' ? grouped : `${grouped}.${fraction.replace(/0$/, '')}`
+}

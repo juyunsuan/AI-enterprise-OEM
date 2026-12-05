@@ -103,4 +103,11 @@ describe('plugin config', () => {
   it('rejects an inverted reconnect range', () => {
     expect(() => resolveConfig({ reconnect: { initialDelayMs: 5_000, maxDelayMs: 1_000 } })).toThrow(/maxDelayMs/)
   })
+
+  it('treats an empty serverUrl as unset', () => {
+    expect(resolveConfig({ serverUrl: '' }, {}).serverUrl).toBeUndefined()
+    expect(resolveConfig({ serverUrl: '   ' }, {}).serverUrl).toBeUndefined()
+    expect(resolveConfig({ serverUrl: '' }, { DSH_REMOTE_SERVER: 'https://remote.example.com' }).serverUrl)
+      .toBe('https://remote.example.com')
+  })
 })

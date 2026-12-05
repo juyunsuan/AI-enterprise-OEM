@@ -229,7 +229,7 @@ async function linkState(): Promise<{ baseUrl: string; token: string } | null> {
 
 async function platformRpa(pathname: string, init: RequestInit = {}): Promise<any> {
   const link = await linkState()
-  if (!link) throw new Error('平台未配对：先在「设备绑定」完成连接码配对')
+  if (!link) throw new Error('平台未配对：先在「设置 → 账号与余额」完成设备绑定')
   const res = await fetch(`${link.baseUrl}/api/public/awbotdsh${pathname}`, {
     ...init,
     headers: {

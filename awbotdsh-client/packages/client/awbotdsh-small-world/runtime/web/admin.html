@@ -28,6 +28,7 @@
       <button class="ad-nav-item" type="button" data-panel="dht">三千世界 / DHT</button>
       <button class="ad-nav-item" type="button" data-panel="aiworkin">AIworkin 连接</button>
       <button class="ad-nav-item" type="button" data-panel="live">直播网络</button>
+      <button class="ad-nav-item" type="button" data-panel="ddns">域名（DDNS）</button>
       <div class="ad-nav-group">灵宠</div>
       <button class="ad-nav-item" type="button" data-panel="pet">灵宠</button>
       <div class="ad-nav-group">系统</div>
@@ -167,6 +168,24 @@
       <section class="ad-panel" data-panel="live">
         <div class="ad-panel-head"><div><h2>直播网络</h2><p>STUN/TURN 配置写入 keys 目录 0600 文件。</p></div></div>
         <div class="ad-card"><form id="live-form"><label>ICE Servers JSON <textarea name="ice" rows="5" placeholder='[{"urls":"stun:stun.example.com:3478"}]'></textarea></label><button type="submit">保存</button></form><pre id="live-result" class="muted"></pre></div>
+      </section>
+
+      <section class="ad-panel" data-panel="ddns">
+        <div class="ad-panel-head"><div><h2>域名（DDNS）</h2><p>绑定域名并把本机公网 IPv6 自动同步到阿里云 DNS。设置好后无需再手动操作。</p></div></div>
+        <div class="ad-card"><h2>同步状态</h2><pre id="ddns-status" class="muted"></pre><div class="ad-actions"><button id="ddns-refresh" class="secondary" type="button">刷新状态</button><button id="ddns-sync" type="button">立即同步</button></div></div>
+        <div class="ad-card"><h2>域名与凭据</h2><p class="muted">凭据只保存在本机 keys 目录（0600）；建议使用仅有 AliyunDNS 权限的 RAM 子账号。开启自动同步后按检测间隔检查本机公网 IPv6，变化即更新 AAAA 记录。后台为 HTTP，请在本机可信网络完成首次配置。</p>
+          <form id="ddns-form">
+            <label><input type="checkbox" name="enabled"> 自动同步（IPv6 变化即更新）</label>
+            <label>根域名 <input name="domain" placeholder="aiworkin.com" autocomplete="off"></label>
+            <label>主机记录 <input name="rr" placeholder="smallworld" autocomplete="off"></label>
+            <label>AccessKey ID <input name="accessKeyId" autocomplete="off"></label>
+            <label>AccessKey Secret <input name="accessKeySecret" type="password" autocomplete="new-password" placeholder="留空表示保留原值"></label>
+            <label>TTL 秒 <input name="ttl" type="number" min="600" max="86400" value="600"></label>
+            <label>检测间隔 秒 <input name="intervalSeconds" type="number" min="30" max="3600" value="60"></label>
+            <button type="submit">保存并立即同步</button>
+          </form>
+          <button id="ddns-clear" class="secondary" type="button">清除凭据</button>
+        </div>
       </section>
 
       <section class="ad-panel" data-panel="pet">

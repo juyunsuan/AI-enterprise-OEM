@@ -7,11 +7,13 @@ const ITEM_LABELS: Record<string, string> = {
   uv: 'uv',
   ffmpeg: 'FFmpeg',
   ffprobe: 'FFprobe',
+  'yt-dlp': 'yt-dlp',
   'drama-repo': 'Drama 后端目录',
   'drama-venv': 'Drama 后端 Python 环境',
   'drama-mcp': 'Agent 工具入口',
-  'drama-backend': '短剧后端服务',
   'chrome-cdp': 'Chrome / CDP',
+  'chromium-render': 'Chromium 渲染内核',
+  'faceswap-engine': '换脸直播引擎',
   hyperframes: 'HyperFrames 渲染服务',
   'hyperframes-service': 'HyperFrames producer',
   vectcut: 'VectCut 本地引擎',
@@ -107,7 +109,6 @@ const portHeadStyle: CSSProperties = { ...portGridStyle, padding: '7px 12px', fo
 const portRowStyle: CSSProperties = { ...portGridStyle, padding: '9px 12px', borderRadius: 8, background: 'var(--dsw-alias-bg-layer-3,#f9fafb)', fontSize: 12 }
 
 function roleLabel(role: string): string {
-  if (role === 'drama-backend') return 'Drama 后端'
   if (role === 'hyperframes') return 'HyperFrames'
   if (role === 'chrome-cdp') return 'Chrome CDP'
   return '其他程序'

@@ -10,6 +10,7 @@ import { projectPalette, themeStyle, useDarkMode, type ThemePackage, type ThemeS
 import styles from './index.module.css'
 import { SocialPanel } from './social.js'
 import { DrivePanel } from './drive.js'
+import { normalizeHome, type Home } from './home.js'
 
 const API = '/api/awbotdsh/small-world'
 const VISIBILITY = [['PUBLIC', 'public'], ['FOLLOWERS', 'followers'], ['FRIENDS', 'friends']] as const
@@ -34,22 +35,6 @@ type Ipv6Gate = {
   steps?: Array<{ id: string; title?: { zh?: string; en?: string }; detail?: { zh?: string; en?: string } }>
   checkedAt?: string
   preferredAddress?: string | null
-}
-
-type Content = { id: string; kind: string; title: string; body: string; visibility: string; updated_at: number }
-type Asset = { id: string; size: number; mime: string; created_at: number }
-type Channel = { id: string; name: string; icon: string | null; custom: number }
-type ChatThread = { id: string; kind: string; message_count: number; last_message_at: number | null }
-type Home = {
-  name: string
-  visibility: string
-  contents: Content[]
-  gallery: Content[]
-  files: Asset[]
-  driveTotal: number
-  channels: Channel[]
-  chats: ChatThread[]
-  live: { active?: boolean; mode?: string | null; supported?: boolean; message?: string }
 }
 
 type LiveInfo = { active?: boolean; sessionId?: string | null; title?: string; viewers?: number; topology?: string; message?: string }
@@ -104,13 +89,12 @@ function WorldView({ home, status, t, onOpenVisitor }: {
   const sections = [
     { key: 'blog', label: t('blog'), count: home.contents.length, empty: t('emptyBlog') },
     { key: 'gallery', label: t('gallery'), count: home.gallery.length, empty: t('emptyGallery') },
-    { key: 'assets', label: t('assets'), count: home.driveTotal ?? home.files.length, empty: t('emptyAssets') },
     { key: 'channels', label: t('channels'), count: home.channels.length, empty: t('emptyChannels') },
     { key: 'live', label: t('live'), count: home.live.active ? 1 : 0, empty: home.live.active ? t('liveActive') : (home.live.message || t('liveHint')) },
     { key: 'chat', label: t('chat'), count: home.chats.length, empty: t('emptyChat') },
   ]
   const counts = [
-    home.contents.length, home.gallery.length, home.files.length,
+    home.contents.length, home.gallery.length,
     home.channels.length, home.live.active ? 1 : 0, home.chats.length,
   ]
   return <div className={styles.world}>
@@ -155,7 +139,6 @@ function WorldView({ home, status, t, onOpenVisitor }: {
               <p>{item.kind === 'video' ? t('video') : t('galleryItem')}</p>
             </article>)}</div>
           : <Empty>{section.empty}</Empty>),
-        section.key === 'assets' && <DrivePanel t={t as unknown as (key: string) => string} status={status} />,
         section.key === 'channels' && (home.channels.length
           ? <div className={styles.channelList}>{home.channels.map(channel =>
             <article key={channel.id}><span className={styles.channelMark}>{channel.name.slice(0, 1).toUpperCase()}</span><strong>{channel.name}</strong><p>{channel.custom ? t('customChannel') : t('channel')}</p></article>)}</div>
@@ -544,7 +527,7 @@ function ThemeCard({ theme, active, busy, english, t, onApply }: {
 
 function SmallWorld(props: PropsLocale<typeof NS>) {
   const { t } = props
-  const [tab, setTab] = useState<'social' | 'world' | 'mailbox' | 'live' | 'manage' | 'appearance'>('social')
+  const [tab, setTab] = useState<'social' | 'world' | 'mailbox' | 'drive' | 'live' | 'manage' | 'appearance'>('social')
   const [status, setStatus] = useState<Status>()
   const [home, setHome] = useState<Home>()
   const [appearance, setAppearance] = useState<ThemeState>()
@@ -572,7 +555,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
 
   const loadHome = async () => {
     const data = await request('small-world:home')
-    setHome(data.result as Home)
+    setHome(normalizeHome(data.result))
   }
 
   const loadThemes = async () => {
@@ -728,6 +711,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
         {status?.open
           ? h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => void run('small-world:close') }, t('close'))
           : h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void run('small-world:open') }, t('open'))}
+        <Button variant="outline" size="sm" disabled={busy || !status?.open || !status.baseUrl} onClick={openVisitor}>{t('browseWorld')}</Button>
       </div>
     </header>
     {busy && <div className={styles.progress} role="status"><IconLoadingOutlineMedium size={14} />{t('loading')}</div>}
@@ -743,6 +727,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
           { value: 'social', label: t('socialTitle') },
           { value: 'world', label: t('world') },
           { value: 'mailbox', label: t('mailbox') },
+          { value: 'drive', label: t('assets') },
           { value: 'live', label: t('live') },
           { value: 'appearance', label: t('appearance') },
           { value: 'manage', label: t('manage') },
@@ -760,7 +745,9 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
         </div>
         : tab === 'mailbox'
           ? <section role="tabpanel" id="small-world-tab-mailbox-panel" aria-labelledby="small-world-tab-mailbox" aria-busy={busy}><MailboxPanel t={t} /></section>
-          : tab === 'live'
+          : tab === 'drive'
+            ? <section role="tabpanel" id="small-world-tab-drive-panel" aria-labelledby="small-world-tab-drive" aria-busy={busy}><DrivePanel t={t as unknown as (key: string) => string} status={status} /></section>
+            : tab === 'live'
             ? <section role="tabpanel" id="small-world-tab-live-panel" aria-labelledby="small-world-tab-live" aria-busy={busy}><LivePanel t={t} onChanged={async () => { await Promise.all([loadStatus(), loadHome()]) }} /></section>
             : tab === 'appearance'
               ? <section role="tabpanel" id="small-world-tab-appearance-panel" aria-labelledby="small-world-tab-appearance" aria-busy={busy} className={styles.appearance}>
@@ -826,9 +813,15 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
                   </div>
                 </section>
                 <section className={styles.card}>
+                  <div className={styles.cardHead}>
+                    <h2>{t('camera')}</h2>
+                    <Tag tone={status?.capabilities?.media ? 'success' : 'neutral'}>{status?.capabilities?.media ? t('supported') : t('unsupported')}</Tag>
+                  </div>
+                  <p className={styles.hint}>{t('cameraHint')}</p>
+                </section>
+                <section className={styles.card}>
                   <h2>{t('capabilities')}</h2>
                   <div className={styles.capabilities}>
-                    <div><span>{t('camera')}</span><Tag tone={status?.capabilities?.media ? 'success' : 'neutral'}>{status?.capabilities?.media ? t('supported') : t('unsupported')}</Tag></div>
                     <div><span>{t('repair')}</span><Tag tone={status?.capabilities?.structuredRepair ? 'success' : 'neutral'}>{status?.capabilities?.structuredRepair ? t('supported') : t('unsupported')}</Tag></div>
                   </div>
                   <p className={styles.hint}>{t('pairHint')}</p>

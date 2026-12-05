@@ -79,6 +79,20 @@ describe('ui-settings-general shell', () => {
     expect(row.hooks.desktopUpdate.getSnapshot().presentation).toEqual(status)
   }, COLD_BOOT_TIMEOUT_MS)
 
+  it('opens a Desktop-requested settings section and releases the subscription on unload', async ({ start }) => {
+    let publish: ((sectionId: string) => void) | undefined
+    const off = vi.fn()
+    const subscribe = vi.fn((listener: (sectionId: string) => void) => { publish = listener; return off })
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1, settings: { subscribe } })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const c = await start()
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(() => { publish!('models') }).not.toThrow()
+    await c.unload(SELF)
+    await c.flush()
+    expect(off).toHaveBeenCalledOnce()
+  }, COLD_BOOT_TIMEOUT_MS)
+
   it('declares its services', () => {
     expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'remote.settings', 'configForms', 'shortcuts', 'modules', 'remoteAccess'])
   })

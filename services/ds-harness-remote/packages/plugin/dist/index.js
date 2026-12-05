@@ -75100,10 +75100,14 @@ var reconnectSchema = external_exports.union([
     jitter: external_exports.number().min(0).max(1).optional()
   }).strict()
 ]);
+var optionalServerUrl = external_exports.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? void 0 : value,
+  external_exports.string().url().optional()
+);
 var configSchema = external_exports.object({
   enabled: external_exports.boolean().optional(),
   role: external_exports.enum(["host", "client", "both"]).optional(),
-  serverUrl: external_exports.string().url().optional(),
+  serverUrl: optionalServerUrl,
   httpServerAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: external_exports.string().trim().min(1).max(80).optional(),
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),

@@ -147,12 +147,19 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
             if (action === 'assets') return send(res, 200, await service.assetsOf(url.searchParams.get('id') || ''))
             if (action === 'media-models') return send(res, 200, await service.mediaModels())
             if (action === 'tos') return send(res, 200, await service.tosStatus())
-            if (action === 'backend') return send(res, 200, await service.backendStatus())
-            if (action === 'backend-projects') return send(res, 200, await service.backendProjects())
+            if (action === 'tools/catalog') return send(res, 200, service.toolboxCatalog())
+            if (action === 'tools/models') return send(res, 200, await service.toolboxModels())
+            if (action === 'tools/tasks') return send(res, 200, service.toolboxTasks(url.searchParams.get('projectId') || undefined))
+            if (action === 'tools/task') return send(res, 200, service.toolboxTask(url.searchParams.get('id') || ''))
             if (action === 'status') return send(res, 200, service.status(url.searchParams.get('projectId') || undefined, url.searchParams.get('jobId') || undefined))
             return send(res, 404, { error: '接口不存在' })
           }
           if (req.method !== 'POST') return send(res, 405, { error: '不支持的方法' })
+          if (action === 'tools/upload') {
+            const header = req.headers['x-file-name']
+            const rawName = Array.isArray(header) ? header[0] : header
+            return send(res, 200, await service.toolboxUpload(req, url.searchParams.get('projectId') || '', rawName ? decodeURIComponent(rawName) : 'upload'))
+          }
           const body = await readBody(req)
           if (action === 'settings') return send(res, 200, { settings: await service.updateSettings(body) })
           if (action === 'create') return send(res, 200, { project: await service.create(body) })
@@ -193,15 +200,12 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
           if (action === 'tos') return send(res, 200, await service.saveTos(body))
           if (action === 'tos-test') return send(res, 200, await service.tosTest())
           if (action === 'tos-upload') return send(res, 200, await service.tosUpload(body))
-          if (action === 'backend') return send(res, 200, String(body.action || 'status') === 'stop'
-            ? await service.stopBackend()
-            : await service.startBackend())
-          if (action === 'backend-save') return send(res, 200, await service.saveBackendConfig(body))
-          if (action === 'backend-tools') return send(res, 200, await service.refreshBackendTools())
-          if (action === 'backend-map') return send(res, 200, await service.mapBackendProject(
+          if (action === 'tools/submit') return send(res, 200, service.toolboxSubmit(
             String(body.projectId || ''),
-            typeof body.backendProjectId === 'string' && body.backendProjectId.trim() ? body.backendProjectId.trim() : undefined,
+            body.kind,
+            body.input,
           ))
+          if (action === 'tools/cancel') return send(res, 200, service.toolboxCancel(String(body.id || '')))
           if (action === 'export') return send(res, 200, await service.exportProject(String(body.projectId || '')))
           if (action === 'delete') return send(res, 200, await service.deleteProject(String(body.projectId || ''), body.confirm === true))
           if (action === 'cancel') return send(res, 200, service.cancelJob(String(body.jobId || '')))

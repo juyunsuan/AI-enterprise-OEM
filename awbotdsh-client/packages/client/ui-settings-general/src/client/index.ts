@@ -211,6 +211,11 @@ export function apply(ctx: ClientContext): void {
       const shellHandle = createSettingsShellStore()
       const shellInstance = shellHandle.create()
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
+      // The Desktop shell opens a section after the welcome entry hands over to the workspace.
+      const desktopSettings = (window as Window & {
+        dshDesktop?: { settings?: { subscribe(listener: (sectionId: string) => void): () => void } }
+      }).dshDesktop?.settings
+      const disposeSettingsOpen = desktopSettings?.subscribe((sectionId) => { shellInstance.actions.openSection(sectionId) })
       const disposeCommand = ctx.shortcuts.register({
         id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],
         defaults: {
@@ -246,7 +251,7 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeCommand(); disposeSlot() }
+      return () => { disposeCommand(); disposeSlot(); disposeSettingsOpen?.() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>

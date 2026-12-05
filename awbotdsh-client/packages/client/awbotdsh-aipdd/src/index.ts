@@ -1,6 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-skill'
 import * as api from './api.js'
+import * as compute from './compute-client.js'
+import { resolveComputeSource } from './compute-sources.js'
 import * as volc from './volcengine.js'
 import { AIPDD_SKILL_CONTENT, AIPDD_SKILL_DESCRIPTION, AIPDD_SKILL_NAME } from './skill.js'
 import { aipddTools } from './tools.js'
@@ -8,6 +10,12 @@ import { aipddTools } from './tools.js'
 export interface AipddMediaService {
   readonly api: typeof api
   readonly volc: typeof volc
+  readonly compute: {
+    readonly json: typeof compute.computeJson
+    readonly response: typeof compute.computeResponse
+    readonly resolveSource: typeof resolveComputeSource
+    readonly listModels: typeof compute.listComputeModels
+  }
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -25,7 +33,16 @@ export const inject = ['tools', 'credentials', 'skills']
  * @param ctx - Host context providing tools, credentials and skills.
  */
 export function apply(ctx: Context): void {
-  ctx.effect(() => ctx.provide('aipddMedia', { api, volc }))
+  ctx.effect(() => ctx.provide('aipddMedia', {
+    api,
+    volc,
+    compute: {
+      json: compute.computeJson,
+      response: compute.computeResponse,
+      resolveSource: resolveComputeSource,
+      listModels: compute.listComputeModels,
+    },
+  }))
   for (const definition of aipddTools(ctx)) ctx.effect(() => ctx.tools.register(definition))
   ctx.effect(() => ctx.skills.register({
     name: AIPDD_SKILL_NAME,

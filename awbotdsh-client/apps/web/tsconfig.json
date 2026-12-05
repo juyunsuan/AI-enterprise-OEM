@@ -25,6 +25,7 @@
   "exclude": [
     "tests/awbotdsh-drama.e2e.ts",
     "tests/awbotdsh-browser-settings.e2e.ts",
+    "tests/drama-panel.e2e.ts",
     "tests/home-whale.e2e.ts",
     "tests/sidebar-drawer.e2e.ts",
     "tests/session-panel-layout.e2e.ts",

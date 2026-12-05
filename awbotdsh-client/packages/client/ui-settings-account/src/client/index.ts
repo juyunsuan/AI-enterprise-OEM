@@ -20,7 +20,7 @@ import { AccountPlatformHost, type AccountPlatformHostInjected } from './Account
 import { AccountMenu } from './AccountMenu.tsx'
 import { AccountNotices } from './AccountNotices.tsx'
 import { createPlatformPages, type PlatformPages } from './platform-pages.ts'
-import { AccountSection, type AccountSnapshot, type AccountSectionInjected } from './AccountSection.tsx'
+import { AccountSection, type AccountSnapshot, type AccountSectionInjected, type AwcoinBalance } from './AccountSection.tsx'
 import { accountClientMetadata } from './client-metadata.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AccountKey } from './locales.ts'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
@@ -31,7 +31,7 @@ import { refreshAfterReturn } from './account-refresh.ts'
 import { AccountAvatarLoader } from './account-avatar.ts'
 export type { AccountSectionInjected, AccountSectionProps } from './AccountSection.tsx'
 export type { AccountMenuProps } from './AccountMenu.tsx'
-export type { AccountSnapshot } from './AccountSection.tsx'
+export type { AccountSnapshot, AwcoinBalance } from './AccountSection.tsx'
 export type { AccountKey } from './locales.ts'
 export type { AccountUi, AccountUiState, AccountNotificationsOwnerProps } from './account-ui.ts'
 
@@ -49,7 +49,8 @@ export function apply(ctx: Context): void {
   const page = globalThis as Partial<Record<typeof CONTACT_CONFIG_GLOBAL, unknown>>
   const config = ContactConfig(page[CONTACT_CONFIG_GLOBAL] ?? {})
   let snapshot: AccountSnapshot = {
-    view: undefined, details: undefined, avatar: undefined, failed: false, loginVisible: false, desktopOnboardingVisible: desktop,
+    view: undefined, details: undefined, avatar: undefined, awcoin: { status: 'loading' },
+    failed: false, loginVisible: false, desktopOnboardingVisible: desktop,
   }
   // Desktop main opens the authorization page natively; a plain browser opens it in a tab it owns.
   const browser = new BrowserLogin(url => authorizeUrlWithTheme(url, ctx.theme.getTheme().active.colorScheme))
@@ -58,12 +59,38 @@ export function apply(ctx: Context): void {
   const publish = (value: AccountSnapshot) => { snapshot = value; for (const listener of listeners) listener() }
   const avatar = new AccountAvatarLoader((value) => { publish({ ...snapshot, avatar: value }) })
   ctx.effect(() => () => { avatar.dispose() }, 'account: profile picture lifetime')
+  // AWcoin is an AIPDD concern: the Host resolves the shared key and reads the upstream
+  // balance, so the page shows the same value signed in or out of a DeepSeek account.
+  const awcoinLifetime = new AbortController()
+  ctx.effect(() => () => { awcoinLifetime.abort() }, 'account: awcoin read lifetime')
+  let awcoinReading: Promise<void> | undefined
+  const readAwcoin = (): Promise<void> => {
+    if (awcoinReading !== undefined) return awcoinReading
+    const request = (async () => {
+      let next: AwcoinBalance
+      try {
+        const response = await fetch('/api/link/awcoin-balance', {
+          headers: { accept: 'application/json' }, signal: awcoinLifetime.signal,
+        })
+        const body = await response.json().catch(() => null) as { value?: unknown } | null
+        const value = typeof body?.value === 'number' && Number.isFinite(body.value) ? body.value : null
+        next = response.ok && value !== null ? { status: 'ready', value } : { status: 'unavailable' }
+      } catch {
+        next = { status: 'unavailable' }
+      }
+      if (!awcoinLifetime.signal.aborted) publish({ ...snapshot, awcoin: next })
+    })()
+    awcoinReading = request
+    void request.finally(() => { if (awcoinReading === request) awcoinReading = undefined })
+    return request
+  }
   /** @param locale - requested language. @returns client metadata with the current timezone. */
   const client = (locale: string) => accountClientMetadata(locale, process.env.DSH_CLIENT_VERSION)
   ctx.provide('accountUi', { getSnapshot: () => snapshot, clientMetadata: client })
   let revision = 0
   let refreshing: Promise<void> | undefined
   const refresh = (): Promise<void> => {
+    void readAwcoin()
     if (snapshot.view?.status !== 'credential-stored') return Promise.resolve()
     if (refreshing !== undefined) return refreshing
     const generation = revision
@@ -298,13 +325,16 @@ export function apply(ctx: Context): void {
     name: 'settings.notice', inject: () => operations,
     children: { 'settings.launcher.notifications': { kind: 'single', scope: 'root' } },
   }, AccountNotices)))
+  // AWcoin and the financial links stay usable without a DeepSeek sign-in, so the page
+  // appears after the first account snapshot whatever that snapshot reports.
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.section', () => {
     let unregister: (() => void) | undefined
     const update = () => {
-      if (snapshot.view?.status === 'credential-stored') {
+      if (snapshot.view !== undefined) {
         unregister ??= ctx.slots.register({
           name: 'settings.section', id: 'account', order: -10, label: () => t('nav'),
-          locale: 'settings.account', inject: () => operations,
+          locale: 'settings.account', children: { 'settings.account.top': { kind: 'single', scope: 'root' } },
+          inject: () => operations,
         }, AccountSection)
       } else {
         unregister?.()

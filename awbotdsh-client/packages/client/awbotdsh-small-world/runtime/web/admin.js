@@ -15,6 +15,7 @@ const ADMIN_PANELS = {
   dht: ['三千世界 / DHT', '签名索引、bootstrap、五类列表策展与副本修复'],
   aiworkin: ['AIworkin 连接', '仅 loopback 控制接口；公网后台只显示连接状态'],
   live: ['直播网络', 'STUN/TURN 配置写入 keys 目录 0600 文件'],
+  ddns: ['域名（DDNS）', '绑定域名并把本机公网 IPv6 自动同步到阿里云 DNS'],
   pet: ['灵宠', '天生满配，权限来自每次确认'],
   data: ['数据与责任', '导出和删除只在本机 loopback 控制接口执行'],
   result: ['操作结果', '所有写操作的最新返回'],
@@ -135,6 +136,34 @@ async function loadAiworkin() {
 async function loadLive() {
   const data = await request('/api/admin/live-settings')
   document.getElementById('live-form').elements.ice.value = JSON.stringify(data.iceServers || [], null, 2)
+}
+async function loadDdns() {
+  const box = document.getElementById('ddns-status')
+  const form = document.getElementById('ddns-form')
+  if (!box || !form) return
+  try {
+    const status = await request('/api/admin/ddns/status')
+    box.textContent = [
+      `绑定域名：${status.host || '未设置'}`,
+      `自动同步：${status.enabled ? '开' : '关'}`,
+      `本机公网 IPv6：${status.ipv6 || '未检测到'}`,
+      `DNS AAAA：${status.dnsValue || '无'}`,
+      `状态：${status.synced ? '已同步' : status.hasCredentials ? '未同步' : '未配置凭据'}`,
+      `检测间隔：${status.intervalSeconds || 60} 秒 · TTL：${status.ttl || 600} 秒`,
+      `最近检查：${status.lastCheckAt ? new Date(status.lastCheckAt).toLocaleString() : '-'}`,
+      `最近同步：${status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString() : '-'}`,
+      status.lastError ? `最近错误：${status.lastError}` : '',
+    ].filter(Boolean).join('\n')
+    form.elements.enabled.checked = !!status.enabled
+    form.elements.domain.value = status.domain || ''
+    form.elements.rr.value = status.rr || ''
+    form.elements.accessKeyId.value = ''
+    form.elements.accessKeyId.placeholder = status.accessKeyIdMasked ? `已配置 ${status.accessKeyIdMasked}，留空保留` : 'LTAI...'
+    form.elements.accessKeySecret.value = ''
+    form.elements.accessKeySecret.placeholder = status.hasCredentials ? '已配置，留空保留原值' : ''
+    form.elements.ttl.value = status.ttl || 600
+    form.elements.intervalSeconds.value = status.intervalSeconds || 60
+  } catch (error) { box.textContent = error.message }
 }
 async function loadContents() {
   const { list } = await request('/api/admin/contents')
@@ -400,6 +429,7 @@ async function start() {
   document.getElementById('admin-state').textContent = `${session.user.displayName || session.user.username} · OWNER`
   await loadSummary()
   await Promise.all([loadContents(), loadUsers(), loadInvites(), loadRooms(), loadMystery(), loadPoints(), loadTokens(), loadReader(), loadSensitive(), loadDht(), loadAiworkin(), loadLive(), loadPetAdmin(), loadSnsAdmin()])
+  loadDdns()
   showPanel((location.hash || '#overview').slice(1))
   install(document.getElementById('world-form'), '/api/admin/world-settings', 'POST', loadSummary)
   const presetForm = document.getElementById('sns-preset-form')
@@ -462,6 +492,13 @@ async function start() {
       const iceServers = JSON.parse(event.target.elements.ice.value || '[]')
       document.getElementById('live-result').textContent = JSON.stringify(await request('/api/admin/live-settings', 'POST', { iceServers }), null, 2)
     } catch (error) { show(error.message) }
+  }
+  install(document.getElementById('ddns-form'), '/api/admin/ddns/settings', 'POST', loadDdns)
+  document.getElementById('ddns-refresh').onclick = async () => { try { await loadDdns(); show('已刷新') } catch (error) { show(error.message) } }
+  document.getElementById('ddns-sync').onclick = async () => { try { show(await request('/api/admin/ddns/sync', 'POST', {})); await loadDdns() } catch (error) { show(error.message) } }
+  document.getElementById('ddns-clear').onclick = async () => {
+    if (!confirm('清除阿里云 DDNS 凭据并停止自动同步？')) return
+    try { show(await request('/api/admin/ddns/clear', 'POST', {})); await loadDdns() } catch (error) { show(error.message) }
   }
 }
 for (const item of document.querySelectorAll('.ad-nav-item[data-panel]')) item.addEventListener('click', () => showPanel(item.dataset.panel))

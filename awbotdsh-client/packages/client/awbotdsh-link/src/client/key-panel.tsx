@@ -8,7 +8,6 @@ interface KeyStatus {
   masked: string
   source: string
   verifiedAt: string
-  baseUrl: string
   platformSites: string
   sharedWith: string
 }
@@ -107,10 +106,6 @@ export function KeyPanel (props: KeyPanelProps) {
         <div style={card}>
           <div style={label}>{t('api.verified')}</div>
           <div style={value}>{status?.verifiedAt ? new Date(status.verifiedAt).toLocaleString() : t('api.none')}</div>
-        </div>
-        <div style={card}>
-          <div style={label}>{t('api.baseUrl')}</div>
-          <div style={{ ...value, fontSize: 13 }}>{status?.baseUrl || t('api.none')}</div>
         </div>
         <div style={card}>
           <div style={label}>{t('api.platformSites')}</div>

@@ -1,15 +1,17 @@
 /**
- * AWBotDSH 平台绑定（Client 半）：设置 → 设备绑定 / 环境监测。
+ * AWBotDSH 平台绑定（Client 半）：设备绑定卡片挂在「账号与余额」顶部，环境监测仍是独立设置页。
  * 一次输入「服务器地址 + 绑定码」，同时完成平台账号、Remote Host/Client 与手机任务通道。
  * 环境监测检查本机运行时与随包依赖，缺失项可由所有者在本页一键安装。
  */
 import { createElement as h, useEffect, useState } from 'react'
-import { IconApiOutlineRegular, IconLinkOutlineRegular, IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconApiOutlineRegular, IconSettingsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the settings slot map (settings.section, settings.onboarding).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+// Type-only: declares the account page's top slot this plugin contributes to.
+import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import { EnvPanel } from './env-panel.js'
 import { KeyPanel } from './key-panel.js'
 import { en, NS, zh } from './locales.js'
@@ -152,11 +154,9 @@ export function apply(ctx: Context): void {
   ;ctx.slots.inject('settings.onboarding', () =>
     ctx.slots.register({ name: 'settings.onboarding', id: 'awbotdsh-link-welcome', order: -200 }, (props: any) => h(Welcome, { ...props, t }))
   )
-  ctx.slots.inject('settings.section', () =>
-    ctx.slots.register({ name: 'settings.section', id: 'awbotdsh-link', order: -10, label: '设备绑定' }, Panel)
-  )
-  ;ctx.slots.inject('settings.section.icon', () =>
-    ctx.slots.register({ name: 'settings.section.icon', id: 'awbotdsh-link' }, ({ size }: any) => h(IconLinkOutlineRegular, { size }))
+  // The binding card is part of the account page now, above its identity and balances.
+  ctx.slots.inject('settings.account.top', () =>
+    ctx.slots.register({ name: 'settings.account.top' }, Panel)
   )
   ;ctx.slots.inject('settings.section', () =>
     ctx.slots.register({ name: 'settings.section', id: 'awbotdsh-link-env', order: 20, label: '环境监测' }, EnvPanel)

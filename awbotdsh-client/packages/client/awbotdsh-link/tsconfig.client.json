@@ -28,6 +28,9 @@
       "path": "../ui-settings/tsconfig.client.json"
     },
     {
+      "path": "../ui-settings-account"
+    },
+    {
       "path": "../ui-primitives"
     }
   ]

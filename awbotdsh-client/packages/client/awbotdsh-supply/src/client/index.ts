@@ -67,15 +67,6 @@ function Workbench (props: PanelProps) {
     }))
 }
 
-function Settings (props: PanelProps) {
-  return createElement('div', { className: styles.settings },
-    createElement(Frame, {
-      src: '/supply/settings',
-      title: props.t('settings.title'),
-      connect: (element: HTMLIFrameElement) => props.connectFrame(element),
-    }))
-}
-
 function Icon ({ size = 18 }: { size?: number }) {
   return createElement('svg', {
     width: size,
@@ -111,17 +102,5 @@ export function apply (ctx: Context): void {
     order: 48,
     label: () => t('title'),
     locale: NS,
-  }, Icon))
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: SLOT_ID,
-    order: 37,
-    label: () => t('title'),
-    locale: NS,
-    inject: panelInject,
-  }, Settings))
-  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
-    name: 'settings.section.icon',
-    id: SLOT_ID,
   }, Icon))
 }

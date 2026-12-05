@@ -178,10 +178,18 @@ const reconnectSchema = z.union([
   }).strict(),
 ])
 
+// An empty string means "not configured": the branded bundle patch seeds
+// `serverUrl` from an optional env var, so '' must defer to the env/fallback
+// path instead of failing the URL check and aborting plugin startup.
+const optionalServerUrl = z.preprocess(
+  value => typeof value === 'string' && value.trim() === '' ? undefined : value,
+  z.string().url().optional(),
+)
+
 const configSchema = z.object({
   enabled: z.boolean().optional(),
   role: z.enum(['host', 'client', 'both']).optional(),
-  serverUrl: z.string().url().optional(),
+  serverUrl: optionalServerUrl,
   httpServerAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),

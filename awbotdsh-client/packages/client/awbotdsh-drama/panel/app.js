@@ -182,38 +182,6 @@
       '<button class="btn small" data-act="cancel-job" data-job="' + DP.esc(job.id) + '">' + DP.t('jobPill.cancel') + '</button></div>'
   }
 
-  function renderTools() {
-    var backend = (state.detail && state.detail.backend) || {}
-    var status = backend.status || (state.data && state.data.backend) || {}
-    var toolsUrl = backend.toolsUrl || ''
-    var home = status.homeUrl || (status.url ? status.url + '/' : '')
-    if (!status.enabled) {
-      return '<div class="episode-wrap"><div class="empty">' + DP.t('tools.disabled') + '<div class="actions" style="justify-content:center;margin-top:12px"><button class="btn primary" data-act="nav" data-view="settings">' + DP.t('action.goToSettings') + '</button></div></div></div>'
-    }
-    if (!status.running) {
-      return '<div class="episode-wrap"><div class="panel"><h2>' + DP.t('tools.heading') + '</h2><div class="hint">' + DP.esc(DP.runtimeText(status.detail || '')) + '</div>' +
-        '<div class="kv" style="margin-top:12px"><div class="k">' + DP.t('tools.backendUrl') + '</div><div>' + DP.esc(status.url || '') + '</div>' +
-        '<div class="k">' + DP.t('tools.repo') + '</div><div>' + DP.esc(status.repo || DP.t('tools.repoMissing')) + '</div>' +
-        '<div class="k">' + DP.t('tools.frontendDist') + '</div><div>' + DP.esc(status.frontendDist || '') + DP.t(status.frontendExists ? 'tools.found' : 'tools.notFound') + '</div>' +
-        '<div class="k">' + DP.t('tools.log') + '</div><div>' + DP.esc(status.logFile || '') + '</div></div>' +
-        '<div class="actions" style="margin-top:14px"><button class="btn primary" data-act="backend-start">' + DP.t('tools.start') + '</button>' +
-        '<button class="btn" data-act="nav" data-view="settings">' + DP.t('nav.settings') + '</button>' +
-        (home ? '<a class="btn" href="' + DP.esc(home) + '" target="_blank" rel="noreferrer">' + DP.t('action.openInNewWindow') + '</a>' : '') + '</div></div></div>'
-    }
-    if (!toolsUrl) {
-      return '<div class="episode-wrap"><div class="panel"><h2>' + DP.t('tools.started') + '</h2><div class="hint">' + DP.esc(DP.runtimeText(status.detail || '')) + '</div>' +
-        '<div class="field" style="margin-top:12px;max-width:520px"><label>' + DP.t('tools.existingProject') + '</label><input id="backend-project-id" placeholder="' + DP.esc(DP.t('tools.projectPlaceholder')) + '" /></div>' +
-        '<div class="actions" style="margin-top:12px"><button class="btn primary" data-act="backend-map">' + DP.t('tools.mapProject') + '</button>' +
-        '<a class="btn" href="' + DP.esc(home) + '" target="_blank" rel="noreferrer">' + DP.t('tools.open') + '</a>' +
-        '<button class="btn" data-act="backend-stop">' + DP.t('tools.stop') + '</button></div></div></div>'
-    }
-    return '<div class="tools-shell">' +
-      '<div class="tools-bar"><strong>' + DP.t('tools.heading') + '</strong><span class="muted">' + DP.t('tools.loginHint') + '</span>' +
-      '<a class="btn small" href="' + DP.esc(toolsUrl) + '" target="_blank" rel="noreferrer">' + DP.t('action.openInNewWindow') + '</a>' +
-      '<button class="btn small" data-act="backend-stop">' + DP.t('tools.stop') + '</button></div>' +
-      '<iframe class="tools-frame" src="' + DP.esc(toolsUrl) + '" title="' + DP.esc(DP.t('tools.heading')) + '"></iframe></div>'
-  }
-
   function renderProject() {
     var project = DP.projectOf()
     if (!project) return '<div class="page"><div class="panel"><div class="empty">' + DP.t('loading.project') + '</div></div></div>'
@@ -221,9 +189,7 @@
     var running = jobs.find(function (job) { return job.status === 'running' })
     var body = state.projectTab === 'episodes'
       ? renderEpisodes(project)
-      : state.projectTab === 'tools'
-        ? renderTools(project)
-        : state.projectTab === 'embed'
+      : state.projectTab === 'embed'
           ? renderEmbed()
           : DP.renderCanvas(project)
     return '<div class="project-shell">' + projectTop(project) + '<div class="project-body">' + body +
@@ -235,7 +201,6 @@
     var data = state.data || {}
     var settings = data.settings || {}
     var tos = data.tos || {}
-    var backend = data.backend || {}
     var models = state.models || { providers: [] }
     var selected = settings.textSelection ? settings.textSelection.provider + '|' + settings.textSelection.model : 'auto'
     var options = ['<option value="auto">' + DP.t('settings.followDefault') + (data.defaultSelection ? DP.t('settings.defaultSelection', { model: DP.esc(data.defaultSelection.provider + ' / ' + data.defaultSelection.model) }) : '') + '</option>']
@@ -246,9 +211,6 @@
       })
     })
     var media = data.media || { available: false, detail: DP.t('runtime.error.mediaNotConnected') }
-    var lastError = backend.agentTools && backend.agentTools.lastError
-      ? DP.t('backend.lastError', { error: DP.esc(DP.runtimeText(backend.agentTools.lastError)) })
-      : ''
     return '<div class="panel"><h2>' + DP.t('settings.heading') + '</h2><div class="form">' +
       '<div class="row2"><div class="field"><label>' + DP.t('settings.textModel') + '</label><select id="set-model">' + options.join('') + '</select></div>' +
       '<div class="field"><label>' + DP.t('settings.aspect') + '</label><select id="set-aspect">' + ['9:16', '16:9', '1:1', '4:3', '3:4', '4:5', '21:9'].map(function (value) {
@@ -287,24 +249,6 @@
       '<button class="btn" data-act="test-tos">' + DP.t('tos.test') + '</button>' +
       '<button class="btn danger" data-act="clear-tos">' + DP.t('tos.clear') + '</button></div>' +
       '<div class="hint">' + DP.t('settings.status', { detail: DP.esc(DP.runtimeText(tos.detail || DP.t('option.disabled'))) }) + DP.t('tos.credentialHint') + '</div>' +
-      '</div></div>' +
-      '<div class="panel"><h2>' + DP.t('backend.heading') + '</h2>' +
-      '<div class="hint" style="margin-bottom:12px">' + DP.t('backend.hint') + '</div>' +
-      '<div class="form">' +
-      '<div class="row2"><div class="field"><label>' + DP.t('backend.enabled') + '</label><select id="set-backend-enabled"><option value="0"' + (!backend.enabled ? ' selected' : '') + '>' + DP.t('option.disabled') + '</option><option value="1"' + (backend.enabled ? ' selected' : '') + '>' + DP.t('option.enabled') + '</option></select></div>' +
-      '<div class="field"><label>' + DP.t('backend.autoStart') + '</label><select id="set-backend-autostart"><option value="0"' + (backend.autoStart === false ? ' selected' : '') + '>' + DP.t('option.noAutoStart') + '</option><option value="1"' + (backend.autoStart !== false ? ' selected' : '') + '>' + DP.t('option.autoStart') + '</option></select></div></div>' +
-      '<div class="row2"><div class="field"><label>' + DP.t('backend.url') + '</label><input id="set-backend-url" value="' + DP.esc(backend.url || 'http://127.0.0.1:8780') + '" /></div>' +
-      '<div class="field"><label>' + DP.t('backend.repo') + '</label><input id="set-backend-repo" value="' + DP.esc(backend.repo || '') + '" placeholder="' + DP.esc(DP.t('backend.repoPlaceholder')) + '" /></div></div>' +
-      '<div class="row2"><div class="field"><label>' + DP.t('backend.dist') + '</label><input id="set-backend-dist" value="' + DP.esc(backend.frontendDist || '') + '" placeholder="' + DP.esc(DP.t('backend.distPlaceholder')) + '" /></div>' +
-      '<div class="field"><label>' + DP.t('backend.prefix') + '</label><input id="set-backend-prefix" value="' + DP.esc(backend.prefix || 'dsh_') + '" /></div></div>' +
-      '<div class="field"><label>' + DP.t('backend.apiKey') + '</label><input id="set-backend-key" type="password" placeholder="' + DP.esc(DP.t(backend.hasApiKey ? 'settings.secretSaved' : 'settings.backendKeyMissing')) + '" autocomplete="off" /></div>' +
-      '<div class="actions"><button class="btn primary" data-act="save-backend">' + DP.t('backend.save') + '</button>' +
-      '<button class="btn" data-act="backend-start">' + DP.t('backend.start') + '</button>' +
-      '<button class="btn" data-act="backend-stop">' + DP.t('backend.stop') + '</button>' +
-      '<button class="btn" data-act="backend-refresh-tools">' + DP.t('backend.refreshTools') + '</button>' +
-      '<a class="btn" href="' + DP.esc(backend.homeUrl || 'http://127.0.0.1:8780/') + '" target="_blank" rel="noreferrer">' + DP.t('backend.open') + '</a></div>' +
-      '<div class="hint">' + DP.t('backend.toolsHint', { count: DP.esc(String((backend.agentTools && backend.agentTools.registered) || 0)), error: lastError }) + '</div>' +
-      '<div class="hint">' + DP.t('settings.status', { detail: DP.esc(DP.runtimeText(backend.detail || '')) }) + DP.t('backend.statusHint') + '</div>' +
       '</div></div>'
   }
 

@@ -14,6 +14,12 @@
   min-height: 0;
 }
 
+.frameHost {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
 .settings {
   display: flex;
   flex-direction: column;

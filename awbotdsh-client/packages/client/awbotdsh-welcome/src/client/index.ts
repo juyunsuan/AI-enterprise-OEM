@@ -109,7 +109,7 @@ export function apply(ctx: Context): void {
           '登录平台账号，或添加 API Key，即可开始使用。你的项目和文件保存在本地。'),
         h('div', { style: { display: 'flex', gap: 10, justifyContent: 'flex-end' } },
           h('button', { type: 'button', style: { border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', background: 'var(--dsw-alias-bg-layer-3,#fff)', color: 'inherit', borderRadius: 8, padding: '8px 14px', font: 'inherit', cursor: 'pointer' }, onClick: () => go('models') }, '添加 API Key'),
-          h('button', { type: 'button', style: { border: '0', background: 'var(--dsw-alias-button-primary-fill,#111827)', color: 'var(--dsw-alias-label-primary-inverted,#fff)', borderRadius: 8, padding: '8px 14px', font: 'inherit', cursor: 'pointer' }, onClick: () => go('awbotdsh-link') }, '设备绑定')
+          h('button', { type: 'button', style: { border: '0', background: 'var(--dsw-alias-button-primary-fill,#111827)', color: 'var(--dsw-alias-label-primary-inverted,#fff)', borderRadius: 8, padding: '8px 14px', font: 'inherit', cursor: 'pointer' }, onClick: () => go('account') }, '设备绑定')
         )
       )
     )

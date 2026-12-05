@@ -108,7 +108,7 @@ export function Welcome ({ complete, openSection, t }: WelcomeProps) {
           <button
             type="button"
             style={{ border: '0', background: 'var(--dsw-alias-button-primary-fill,#111827)', color: 'var(--dsw-alias-label-primary-inverted,#fff)', borderRadius: 8, padding: '8px 14px', font: 'inherit', cursor: 'pointer' }}
-            onClick={() => { go('awbotdsh-link') }}
+            onClick={() => { go('account') }}
           >{t('welcome.device')}</button>
         </div>
       </div>

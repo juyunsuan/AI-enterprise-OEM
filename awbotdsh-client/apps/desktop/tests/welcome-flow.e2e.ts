@@ -1,6 +1,6 @@
 /** Built Desktop Host acceptance; run after the repository build, without provider credentials. */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,6 +12,21 @@ import { connectDesktopWelcome, type DesktopWelcomeBackend } from '../src/welcom
 import { builtHost, prepareDesktopHome } from './harness.ts'
 
 afterEach(() => { vi.unstubAllEnvs() })
+
+/** Write a provider key the way the model settings page does, without the retired welcome form. */
+async function setCredential(origin: string, cookie: string, ref: string, value: string): Promise<void> {
+  const rpcId = randomUUID()
+  const response = await fetch(new URL('/api/credentials/set', origin).href, {
+    method: 'POST', redirect: 'error',
+    headers: { 'content-type': 'application/json', cookie },
+    body: JSON.stringify({ type: 'client-request', rpcId, method: 'credentials/set', payload: { args: { ref, value } } }),
+  })
+  const envelope = await response.json().catch(() => null) as
+    { type?: string; rpcId?: string; result?: { ok?: boolean } } | null
+  if (!response.ok || envelope?.type !== 'server-response' || envelope.rpcId !== rpcId || envelope.result?.ok !== true) {
+    throw new Error('desktop welcome e2e: credential write rejected')
+  }
+}
 
 async function mockPlatform() {
   let origin = ''
@@ -85,12 +100,14 @@ describe.skipIf(!existsSync(builtHost))('built Desktop welcome flow', () => {
       writeFileSync(join(paths.profile, 'cordis.patch.yml'), `- id: webserver\n  config:\n    host: 127.0.0.1\n    port: 0\n- id: deepseek-account\n  config:\n${process.platform === 'linux' ? '    desktopPlatform: darwin\n' : ''}    platformOrigin: ${platform.origin}\n    harnessOrigin: ${platform.origin}\n    allowLoopbackHttp: true\n    requestHeaders:\n      Cookie: test_gate=synthetic\n`)
       let backend: DesktopWelcomeBackend
       let hostOrigin = ''
+      let hostCookie = ''
       const restart = async (): Promise<void> => {
         await host?.stop()
         host = new DesktopHostProcess(process.execPath, project, paths.profile, undefined,
           process.env, undefined, join(root, 'runtime', 'primary-runtime'))
         const { url, authenticationCookie } = await host.start()
         hostOrigin = new URL(url).origin
+        hostCookie = authenticationCookie
         backend = connectDesktopWelcome(url, authenticationCookie)
       }
       const status = async () => backend.read()
@@ -103,9 +120,9 @@ describe.skipIf(!existsSync(builtHost))('built Desktop welcome flow', () => {
       writeFileSync(join(paths.profile, 'cordis.patch.yml'),
         readFileSync(join(paths.profile, 'cordis.patch.yml'), 'utf8') + '- id: locale\n  config:\n    preference: zh\n')
       await restart()
-      expect(await status()).toMatchObject({ hasApiKey: false, localePreference: 'zh' })
+      expect(await status()).toMatchObject({ hasApiKey: false, hasProviderKey: false, localePreference: 'zh' })
       expect(fingerprint()).toBe(before)
-      expect(await backend!.save('sk-local-onboarding-test')).toEqual({ ok: true })
+      await setCredential(hostOrigin, hostCookie, 'DEEPSEEK_API_KEY', 'sk-local-onboarding-test')
       expect(await status()).toMatchObject({ hasApiKey: true, localePreference: 'zh' })
       await restart()
       expect(await status()).toMatchObject({ hasApiKey: true })

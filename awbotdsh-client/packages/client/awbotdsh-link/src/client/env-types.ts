@@ -11,7 +11,7 @@ export interface EnvCheckItem {
   path?: string
   detail: { zh: string; en: string }
   hint?: { zh: string; en: string }
-  installable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'hyperframes' | 'drama-backend'
+  installable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'hyperframes' | 'yt-dlp'
   upgradeable?: 'node' | 'ffmpeg' | 'uv' | 'python'
   updateUrl?: string
   repair?: 'ipv6-enable'
@@ -24,7 +24,7 @@ export interface EnvReport {
   summary: { ok: number; warn: number; missing: number; info: number }
 }
 
-export type PortRole = 'drama-backend' | 'hyperframes' | 'chrome-cdp' | 'other'
+export type PortRole = 'hyperframes' | 'chrome-cdp' | 'other'
 
 export interface PortUsage {
   port: number
@@ -43,7 +43,7 @@ export interface PortRuntimeState {
 }
 
 export interface PreferredPort {
-  id: 'drama-backend' | 'hyperframes' | 'chrome-cdp'
+  id: 'hyperframes' | 'chrome-cdp'
   port: number
   inUse: boolean
   process?: string

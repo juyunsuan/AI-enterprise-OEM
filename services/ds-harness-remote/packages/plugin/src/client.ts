@@ -636,13 +636,11 @@ window.__ModuleLoader__.load({
         locale: localeNamespace,
         inject: () => ({ control, statusFeed, onSignIn: openRemote, inline: !nativeTitlebar }),
       }, RemoteSessionHeaderAction))
-      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-        name: 'sidebar.footer.action',
+      // AWBotDSH hides the sidebar Remote entry. The chooser still mounts as an
+      // invisible shell overlay so the settings page and header can open it.
+      ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+        name: 'shell.overlay',
         id: 'ds-harness-remote-workspace',
-        // Shared footer ordering: integrations (chat import 20) and device
-        // entries (mobile 40) sort after this workspace entry, which stays the
-        // leftmost seat of the row.
-        order: 0,
         locale: localeNamespace,
         inject: () => ({
           control,
@@ -652,6 +650,7 @@ window.__ModuleLoader__.load({
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
           portal,
+          hideEntry: true,
         }),
       }, RemoteWorkspaceAction))
       // rc.1 Plugins-page configuration surfaces. `plugins.item` is reserved
@@ -670,7 +669,6 @@ window.__ModuleLoader__.load({
           statusFeed,
           onSignIn: openRemote,
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
-          sidebarEntry,
         }),
       }, RemotePluginOptions))
       // Bundle-scoped: installed-bundle details resolve configuration by
@@ -684,7 +682,6 @@ window.__ModuleLoader__.load({
           statusFeed,
           onSignIn: openRemote,
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
-          sidebarEntry,
         }),
       }, RemotePluginOptions))
       // Top-of-page shortcut to the configuration card. Reused on a bundle's

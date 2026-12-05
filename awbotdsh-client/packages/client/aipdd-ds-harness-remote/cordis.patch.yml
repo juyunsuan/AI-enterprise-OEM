@@ -1,5 +1,5 @@
 # AIPDD 品牌化的 DSH Remote Host。
-# 默认启用，便于在「设置 → 设备绑定」中直接用 URL + 绑定码完成首次绑定；
+# 默认启用，便于在「设置 → 账号与余额」中直接用 URL + 绑定码完成首次绑定；
 # AIPDD_REMOTE_SERVER_URL 仍是已有服务器档案的启动种子，为空时不建立 Host 连接。
 # 注意：Remote 协议要求这是纯 origin（不带路径），平台目录通过反向代理映射。
 - insert:

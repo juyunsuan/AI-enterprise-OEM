@@ -13,6 +13,15 @@ import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
 
+/** Settings navigation sent before the settings shell subscribes. */
+let pendingSettingsSection: string | null = null
+const settingsListeners = new Set<(sectionId: string) => void>()
+ipcRenderer.on(DESKTOP_IPC.settingsOpen, (_event: Electron.IpcRendererEvent, sectionId: unknown) => {
+  if (typeof sectionId !== 'string') return
+  if (settingsListeners.size === 0) pendingSettingsSection = sectionId
+  else for (const listener of settingsListeners) listener(sectionId)
+})
+
 function createProductApi(): DshDesktopProductApi {
   return {
     protocolVersion: 1,
@@ -34,6 +43,17 @@ function createProductApi(): DshDesktopProductApi {
       }) },
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
+    settings: {
+      subscribe: (listener) => {
+        settingsListeners.add(listener)
+        if (pendingSettingsSection !== null) {
+          const sectionId = pendingSettingsSection
+          pendingSettingsSection = null
+          listener(sectionId)
+        }
+        return () => { settingsListeners.delete(listener) }
+      },
+    },
     keyboard: {
       closeWindow: revision => ipcRenderer.invoke(DESKTOP_IPC.shortcutsCloseWindow, revision) as Promise<void>,
       subscribe: (listener) => {

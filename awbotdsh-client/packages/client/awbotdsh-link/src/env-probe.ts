@@ -2,8 +2,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { homedir, platform as currentPlatform } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { delimiter, join } from 'node:path'
 import type { DramaRuntimeSettings } from './env-types.js'
 
 export interface CommandResult {
@@ -104,30 +103,6 @@ export async function readDramaRuntimeSettings(dshHome: string): Promise<DramaRu
   }
 }
 
-export function bundledDramaBackendCandidates(environment: NodeJS.ProcessEnv = process.env): string[] {
-  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || ''
-  const unpacked = resources ? join(resources, 'app.asar.unpacked') : ''
-  const moduleDir = dirname(fileURLToPath(import.meta.url))
-  return [
-    environment.AWBOTDSH_DRAMA_BACKEND_DIR || '',
-    unpacked ? join(unpacked, 'dsh', 'node_modules', '@aipdd', 'dsh-awbotdsh-drama', 'backend') : '',
-    unpacked ? join(unpacked, 'node_modules', '@aipdd', 'dsh-awbotdsh-drama', 'backend') : '',
-    join(moduleDir, '..', '..', 'dsh-awbotdsh-drama', 'backend'),
-    join(moduleDir, '..', '..', 'awbotdsh-drama', 'backend'),
-  ].filter(Boolean)
-}
-
-export async function findDramaRepo(environment: NodeJS.ProcessEnv = process.env): Promise<string> {
-  const candidates = bundledDramaBackendCandidates(environment)
-  const seen = new Set<string>()
-  for (const candidate of candidates) {
-    if (!candidate || seen.has(candidate)) continue
-    seen.add(candidate)
-    if (await existsDir(join(candidate, 'src', 'novelvideo'))) return candidate
-  }
-  return ''
-}
-
 export function chromeCandidates(home: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
   if (platform === 'win32') {
     return [
@@ -150,19 +125,30 @@ export async function findChrome(home: string, platform: NodeJS.Platform, env: N
     resources ? join(resources, 'kernels') : '',
     join(dshHome(), 'awbotdsh-browser', 'kernels'),
   ].filter(Boolean)
+  const below = (directory: string, depth: number): string => {
+    if (depth < 0) return ''
+    let entries: import('node:fs').Dirent[]
+    try {
+      entries = readdirSync(directory, { withFileTypes: true })
+    } catch {
+      return ''
+    }
+    for (const entry of entries) {
+      if (entry.isFile() && ['chrome.exe', 'chrome', 'headless_shell.exe'].includes(entry.name.toLowerCase())) {
+        return join(directory, entry.name)
+      }
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      const found = below(join(directory, entry.name), depth - 1)
+      if (found) return found
+    }
+    return ''
+  }
   for (const root of roots) {
     if (!existsSync(root)) continue
-    try {
-      for (const entry of readdirSync(root, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue
-        for (const name of ['chrome.exe', 'chrome']) {
-          const path = join(root, entry.name, name)
-          if (existsSync(path)) return path
-        }
-      }
-    } catch {
-      // 忽略不可读的内核目录
-    }
+    const found = below(root, 4)
+    if (found) return found
   }
   return ''
 }
@@ -213,6 +199,7 @@ export function prependInstalledTools(): void {
     join(toolsDir(), 'node'),
     join(toolsDir(), 'ffmpeg'),
     join(toolsDir(), 'uv'),
+    join(toolsDir(), 'yt-dlp'),
   ].filter(path => existsSync(path))
   if (dirs.length === 0) return
   const key = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH') || 'PATH'

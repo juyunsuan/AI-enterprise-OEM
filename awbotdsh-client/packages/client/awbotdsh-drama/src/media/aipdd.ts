@@ -2,10 +2,18 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { MediaStatus } from '../types.js'
+import { optionalMediaGateway, requireMediaGateway } from './gateway.js'
 
 export async function probeAipdd(ctx: Context): Promise<MediaStatus> {
+  const api = optionalMediaGateway(ctx)?.api
+  if (!api) {
+    return {
+      available: false,
+      backend: 'AWBotDSH AIPDD 多模态',
+      detail: '媒体网关未接入：图片 / 视频 / 语音生成需要安装并启用 AIPDD 多模态插件；音视频项目与本地后端不受影响。',
+    }
+  }
   try {
-    const api = ctx.aipddMedia.api
     const ok = await api.hasAipddKey(ctx)
     if (!ok) {
       return {
@@ -30,7 +38,7 @@ export async function probeAipdd(ctx: Context): Promise<MediaStatus> {
 
 export async function resolveMediaModel(ctx: Context, kind: 'image' | 'video' | 'audio', explicit: string, signal: AbortSignal): Promise<string> {
   if (explicit && explicit.trim()) return explicit.trim()
-  const api = ctx.aipddMedia.api
+  const api = requireMediaGateway(ctx).api
   return api.chooseModel(ctx, kind, undefined, signal)
 }
 
@@ -59,7 +67,7 @@ function absoluteUrl(url: string, base: string): string {
 }
 
 async function download(ctx: Context, rawUrl: string, dest: string, signal: AbortSignal): Promise<string> {
-  const api = ctx.aipddMedia.api
+  const api = requireMediaGateway(ctx).api
   const url = absoluteUrl(rawUrl, api.aipddBaseUrl())
   const timeout = AbortSignal.timeout(10 * 60 * 1000)
   const response = await fetch(url, { signal: AbortSignal.any([signal, timeout]) })
@@ -86,7 +94,7 @@ function extensionFrom(contentType: string, url: string): string {
 }
 
 async function pollToUrl(ctx: Context, path: string, taskId: string, signal: AbortSignal, totalMs: number): Promise<string> {
-  const api = ctx.aipddMedia.api
+  const api = requireMediaGateway(ctx).api
   const deadline = Date.now() + totalMs
   let current = taskId
   while (Date.now() < deadline) {
@@ -100,7 +108,7 @@ async function pollToUrl(ctx: Context, path: string, taskId: string, signal: Abo
 }
 
 async function imageFromResult(ctx: Context, result: unknown, destWithoutExt: string, signal: AbortSignal): Promise<string> {
-  const api = ctx.aipddMedia.api
+  const api = requireMediaGateway(ctx).api
   const images = api.imageResults(result)
   const first = images[0]
   if (first?.url) {
@@ -130,7 +138,7 @@ export interface ImageRequest {
 }
 
 export async function generateImageFile(ctx: Context, request: ImageRequest): Promise<string> {
-  const api = ctx.aipddMedia.api
+  const api = requireMediaGateway(ctx).api
   const references = (request.referencePaths || []).slice(0, 4)
   let result: unknown
   if (references.length > 0) {
@@ -176,7 +184,7 @@ export interface VideoRequest {
 }
 
 export async function generateVideoFile(ctx: Context, request: VideoRequest): Promise<string> {
-  const api = ctx.aipddMedia.api
+  const api = requireMediaGateway(ctx).api
   const firstFrame = request.firstFrameUrl
     ? request.firstFrameUrl
     : request.firstFramePath ? await fileDataUrl(request.firstFramePath) : ''
@@ -213,7 +221,7 @@ export interface SpeechRequest {
 }
 
 export async function synthesizeSpeechFile(ctx: Context, request: SpeechRequest): Promise<string> {
-  const api = ctx.aipddMedia.api
+  const api = requireMediaGateway(ctx).api
   const response = await api.apiResponse(ctx, api.AIPDD_ENDPOINTS.speech, {
     json: {
       model: request.model,

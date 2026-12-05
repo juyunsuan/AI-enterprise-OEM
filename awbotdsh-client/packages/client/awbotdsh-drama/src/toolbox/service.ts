@@ -1,0 +1,110 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { IncomingMessage } from 'node:http'
+import type { DramaSettings } from '../types.js'
+import type { LlmRunner } from '../llm.js'
+import { loadProject } from '../store.js'
+import { optionalMediaGateway } from '../media/gateway.js'
+import { TOOL_GROUPS, TOOL_NAV, TOOLS, toolByKind, isToolKind } from './spec.js'
+import { EXECUTORS } from './registry.js'
+import { createToolRun } from './run.js'
+import { toolboxModels } from './models.js'
+import type { ToolTaskManager } from './tasks.js'
+import { saveUpload, importLocalFile } from './assets.js'
+
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+
+/** Read-only catalog the native tools page renders. */
+export interface ToolboxCatalog {
+  readonly tools: Array<Record<string, unknown>>
+  readonly groups: typeof TOOL_GROUPS
+  readonly nav: typeof TOOL_NAV
+}
+
+/**
+ * Native toolbox facade: validates submissions, creates one run per task,
+ * and reports the DSH model catalogs the page needs.
+ */
+export class DramaToolbox {
+  constructor(
+    private readonly ctx: Context,
+    private readonly workspaceDir: () => string,
+    private readonly getSettings: () => DramaSettings,
+    private readonly llm: LlmRunner,
+    private readonly tasks: ToolTaskManager,
+  ) {}
+
+  catalog(): ToolboxCatalog {
+    return {
+      tools: TOOLS.map(tool => ({
+        ...tool,
+        available: EXECUTORS[tool.kind] !== undefined,
+        fields: EXECUTORS[tool.kind]?.fields ?? [],
+      })),
+      groups: TOOL_GROUPS,
+      nav: TOOL_NAV,
+    }
+  }
+
+  models(): ReturnType<typeof toolboxModels> {
+    return toolboxModels(this.ctx)
+  }
+
+  list(projectId?: string): ReturnType<ToolTaskManager['list']> {
+    return this.tasks.list(projectId)
+  }
+
+  get(id: string): ReturnType<ToolTaskManager['get']> {
+    return this.tasks.get(id)
+  }
+
+  cancel(id: string): ReturnType<ToolTaskManager['cancel']> {
+    return this.tasks.cancel(id)
+  }
+
+  submit(projectId: string, kind: unknown, input: unknown): ReturnType<ToolTaskManager['start']> {
+    if (!projectId.trim()) throw new Error('请先选择项目')
+    if (!isToolKind(kind)) throw new Error(`未知工具：${String(kind)}`)
+    const executor = EXECUTORS[kind]
+    if (executor === undefined) throw new Error(`工具「${toolByKind(kind).titleKey}」尚未接入原生执行器`)
+    const payload = input !== null && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {}
+    const workspace = this.workspaceDir()
+    const media = optionalMediaGateway(this.ctx)
+    return this.tasks.start(projectId, kind, toolByKind(kind).taskTypes[0] ?? kind, payload, async (_task, controls) => {
+      await loadProject(workspace, projectId)
+      const run = createToolRun({
+        ctx: this.ctx,
+        workspaceDir: workspace,
+        projectId,
+        settings: this.getSettings(),
+        llm: this.llm,
+        ...(media === undefined ? {} : { media }),
+        signal: controls.signal,
+        progress: controls.progress,
+        log: controls.log,
+      })
+      return executor.run(payload, run)
+    })
+  }
+
+  async upload(req: IncomingMessage, projectId: string, name: string): ReturnType<typeof saveUpload> {
+    if (!projectId.trim()) throw new Error('请先选择项目')
+    await loadProject(this.workspaceDir(), projectId)
+    return saveUpload(req, this.workspaceDir(), projectId, name, MAX_UPLOAD_BYTES)
+  }
+
+  async importFile(projectId: string, localPath: string): ReturnType<typeof importLocalFile> {
+    await loadProject(this.workspaceDir(), projectId)
+    return importLocalFile(this.workspaceDir(), projectId, localPath)
+  }
+
+  async runNow(projectId: string, kind: unknown, input: unknown, signal?: AbortSignal): Promise<unknown> {
+    const task = this.submit(projectId, kind, input)
+    const done = await this.tasks.wait(task.id, signal)
+    if (done.status !== 'done') throw new Error(done.error || `工具任务${done.status}`)
+    return done.result
+  }
+
+  async dispose(): Promise<void> {
+    await this.tasks.dispose()
+  }
+}

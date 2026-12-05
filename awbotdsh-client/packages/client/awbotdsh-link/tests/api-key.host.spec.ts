@@ -5,6 +5,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   anyKeyConfigured,
+  awcoinBalance,
   clearKey,
   describeKey,
   maskKey,
@@ -65,6 +66,8 @@ describe('aggregate AIPDD key', () => {
   beforeEach(() => {
     vi.unstubAllGlobals()
     process.env.AIWORKIN_BASE_URL = ''
+    delete process.env.AIPDD_ACCOUNT_BASE_URL
+    delete process.env.AIPDD_BALANCE_PATH
   })
 
   it('reports an unconfigured key without touching the platform', async () => {
@@ -132,5 +135,25 @@ describe('aggregate AIPDD key', () => {
   it('treats any configured provider key as onboarding-complete', async () => {
     expect(await anyKeyConfigured(contextWith({ setCalls: [], unsetCalls: 0 }))).toBe(false)
     expect(await anyKeyConfigured(contextWith({ value: 'deepseek-key', setCalls: [], unsetCalls: 0 }))).toBe(true)
+  })
+
+  it('reads the AWcoin balance from the upstream user profile', async () => {
+    process.env.AIPDD_ACCOUNT_BASE_URL = 'https://awcoin.test'
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ code: 0, data: { availableBalance: 1536 } }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await awcoinBalance(contextWith({ value: KEY, setCalls: [], unsetCalls: 0 }))
+    expect(result).toEqual({ value: 1536, source: '/user/info' })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://awcoin.test/user/info')
+    expect((init.headers as Record<string, string>)['x-api-key']).toBe(KEY)
+  })
+
+  it('reports an unbound or unavailable AWcoin balance without inventing a number', async () => {
+    const fetchMock = stubFetch(200)
+    expect(await awcoinBalance(contextWith({ setCalls: [], unsetCalls: 0 }))).toEqual({ value: null, source: 'unbound' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })))
+    expect(await awcoinBalance(contextWith({ value: KEY, setCalls: [], unsetCalls: 0 })))
+      .toEqual({ value: null, source: 'unavailable' })
   })
 })

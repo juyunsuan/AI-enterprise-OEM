@@ -34,7 +34,7 @@ export const en = {
   'online.space': 'Space',
   'online.spaceNamed': 'Space #{id}',
   'online.spaceChanged': 'Space switched',
-  'online.privacy': 'The password is used once to connect and is not saved. The platform token is stored only on this device. Complete pairing in Settings → Device binding before syncing.',
+  'online.privacy': 'The password is used once to connect and is not saved. The platform token is stored only on this device. Complete pairing in Settings → Account before syncing.',
   'error.request': 'Request failed',
 } as const
 
@@ -75,7 +75,7 @@ export const zh: KnowledgeDictionary = {
   'online.space': '空间',
   'online.spaceNamed': '空间 #{id}',
   'online.spaceChanged': '已切换空间',
-  'online.privacy': '密码只在连接时使用一次，不会保存；平台令牌仅存本机。同步前需在「设置 → 设备绑定」完成配对。',
+  'online.privacy': '密码只在连接时使用一次，不会保存；平台令牌仅存本机。同步前需在「设置 → 账号与余额」完成设备绑定。',
   'error.request': '请求失败',
 }
 

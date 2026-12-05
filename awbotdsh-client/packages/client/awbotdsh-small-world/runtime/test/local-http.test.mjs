@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import http from 'node:http'
 import { Store } from '../lib/storage.js'
 import { LocalAuth } from '../lib/local-auth.js'
 import { LocalContent } from '../lib/local-content.js'
@@ -35,6 +36,17 @@ async function call(base, route, options = {}) {
 }
 function cookies(response) {
   return response.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ')
+}
+function rawStatus(base, route, hostHeader) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(base)
+    const request = http.request({ hostname: target.hostname.replace(/^\[|\]$/g, ''), port: target.port, path: route, headers: { host: hostHeader } }, (response) => {
+      response.resume()
+      response.on('end', () => resolve(response.statusCode))
+    })
+    request.on('error', reject)
+    request.end()
+  })
 }
 
 test('local HTTP supports setup/login/content/comments/points with CSRF', async (t) => {
@@ -243,4 +255,64 @@ test('owner-created members have no binding and disabling clears a local mapping
   })
   assert.equal(response.status, 200, await response.clone().text())
   assert.equal(f.localAuth.userById(created.id).aiworkin_user_id, null)
+})
+
+test('admin DDNS routes require the owner and forward settings', async (t) => {
+  const f = await fixture(t)
+  f.localAuth.setupOwner({ username: 'owner', password: 'owner-pass-123' })
+  const saved = []
+  f.runtime.localDdns = {
+    status: async () => ({ enabled: true, host: 'world.example.com', ipv6: '2409:8a6c::1', dnsValue: '2409:8a6c::1', synced: true }),
+    saveSettings: async (data) => { saved.push(data); return { enabled: true } },
+    sync: async () => ({ changed: false }),
+    clearCredentials: () => ({ cleared: true }),
+  }
+
+  let response = await call(f.base, '/api/admin/ddns/status')
+  assert.equal(response.status, 403)
+
+  const login = await call(f.base, '/api/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'owner', password: 'owner-pass-123' }),
+  })
+  const auth = await login.json()
+  const cookie = cookies(login)
+
+  response = await call(f.base, '/api/admin/ddns/status', { headers: { cookie } })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).host, 'world.example.com')
+
+  response = await call(f.base, '/api/admin/ddns/settings', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': auth.csrf },
+    body: JSON.stringify({ enabled: true, domain: 'example.com', rr: 'world' }),
+  })
+  assert.equal(response.status, 200)
+  assert.deepEqual(saved[0], { enabled: true, domain: 'example.com', rr: 'world' })
+
+  response = await call(f.base, '/api/admin/ddns/sync', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': auth.csrf },
+    body: JSON.stringify({}),
+  })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).changed, false)
+
+  response = await call(f.base, '/api/admin/ddns/clear', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': auth.csrf },
+    body: JSON.stringify({}),
+  })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).cleared, true)
+})
+
+test('public server accepts the configured DDNS host and rejects unknown hosts', async (t) => {
+  const f = await fixture(t)
+  f.store.setSetting('ddns_domain', 'example.com')
+  f.store.setSetting('ddns_rr', 'world')
+  const port = f.store.setting('port')
+
+  let response = await call(f.base, '/api/world')
+  assert.equal(response.status, 200)
+  assert.equal(await rawStatus(f.base, '/api/world', 'world.example.com'), 200)
+  assert.equal(await rawStatus(f.base, '/api/world', `world.example.com:${port}`), 200)
+  assert.equal(await rawStatus(f.base, '/api/world', 'evil.example.com'), 403)
 })

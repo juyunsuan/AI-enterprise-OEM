@@ -1,5 +1,5 @@
 import { createElement as h, useCallback, useEffect, useState, type ChangeEvent } from 'react'
-import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import styles from './index.module.css'
 
 const API = '/api/awbotdsh/small-world'
@@ -27,8 +27,6 @@ export type DriveItem = {
 }
 
 type DriveSearch = { total: number; items: DriveItem[] }
-type Facet = { value: string | number; count: number }
-type DriveFacets = { media: Facet[]; categories: Facet[]; years: Facet[]; genres: Facet[] }
 type Translator = (key: string) => string
 type DriveStatus = { baseUrl?: string | null; open?: boolean }
 
@@ -64,14 +62,11 @@ function select(value: string, onChange: (value: string) => void, options: Array
  * content-addressed copy.
  */
 export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus | undefined }) {
+  const [tab, setTab] = useState<'search' | 'p2p'>('search')
   const [query, setQuery] = useState('')
   const [mediaKind, setMediaKind] = useState('')
-  const [genre, setGenre] = useState('')
-  const [category, setCategory] = useState('')
-  const [year, setYear] = useState('')
   const [link, setLink] = useState('')
   const [data, setData] = useState<DriveSearch>({ total: 0, items: [] })
-  const [facets, setFacets] = useState<DriveFacets>({ media: [], categories: [], years: [], genres: [] })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -80,26 +75,19 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
     setBusy(true)
     setError('')
     try {
-      const [search, facetResult] = await Promise.all([
-        driveRequest('small-world:drive', {
-          driveAction: 'search',
-          query,
-          mediaKind: mediaKind || undefined,
-          genre: genre || undefined,
-          category: category || undefined,
-          year: year || undefined,
-          limit: 80,
-        }),
-        driveRequest('small-world:drive', { driveAction: 'facets' }),
-      ])
+      const search = await driveRequest('small-world:drive', {
+        driveAction: 'search',
+        query,
+        mediaKind: mediaKind || undefined,
+        limit: 80,
+      })
       setData((search as DriveSearch) || { total: 0, items: [] })
-      setFacets((facetResult as DriveFacets) || { media: [], categories: [], years: [], genres: [] })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       setBusy(false)
     }
-  }, [query, mediaKind, genre, category, year])
+  }, [query, mediaKind])
 
   useEffect(() => {
     const timer = setTimeout(() => { void load() }, 180)
@@ -115,9 +103,6 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
   const clear = () => {
     setQuery('')
     setMediaKind('')
-    setGenre('')
-    setCategory('')
-    setYear('')
   }
 
   const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -243,57 +228,75 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
     ['archive', t('driveKindArchive')],
     ['other', t('driveKindOther')],
   ]
-  const genreOptions: Array<[string, string]> = [['', t('driveAllGenres')], ...facets.genres.map(entry => [String(entry.value), `${entry.value} (${entry.count})`] as [string, string])]
-  const categoryOptions: Array<[string, string]> = [['', t('driveAllCategories')], ...facets.categories.map(entry => [String(entry.value), `${entry.value} (${entry.count})`] as [string, string])]
-  const yearOptions: Array<[string, string]> = [['', t('driveAllYears')], ...facets.years.map(entry => [String(entry.value), `${entry.value} (${entry.count})`] as [string, string])]
 
-  return h('div', null,
-    h('div', { className: styles.driveToolbar },
-      h('input', {
-        value: query,
-        onChange: (event: ChangeEvent<HTMLInputElement>) => setQuery(event.currentTarget.value),
-        placeholder: t('driveSearchPlaceholder'),
-        'aria-label': t('driveSearchPlaceholder'),
-      }),
-      select(mediaKind, setMediaKind, mediaOptions, t('driveAllKinds')),
-      select(genre, setGenre, genreOptions, t('driveAllGenres')),
-      select(category, setCategory, categoryOptions, t('driveAllCategories')),
-      select(year, setYear, yearOptions, t('driveAllYears')),
-      h(Button, { variant: 'ghost', size: 'sm', onClick: clear }, t('driveClear')),
-      h('label', { className: styles.driveImport },
-        h('input', { type: 'file', style: { display: 'none' }, onChange: (event: ChangeEvent<HTMLInputElement>) => void importFile(event) }),
-        t('driveImport'),
+  const statusLine = h('div', { className: styles.driveStatus },
+    h(Tag, { tone: 'neutral' }, `${t('driveTotal')} ${data.total}`),
+    busy && h('span', { className: styles.hint }, t('loading')),
+    error && h('span', { className: styles.hint }, error),
+    notice && h('span', { className: styles.hint }, notice))
+
+  const results = data.items.length
+    ? h('div', { className: styles.contentList }, data.items.map(item => h('article', { key: item.id, className: styles.contentItem },
+      h('strong', null, item.title || item.name),
+      h('p', null, [item.creator, item.category, item.year ? String(item.year) : '', item.media_kind].filter(Boolean).join(' · ')),
+      [...item.genres, ...item.tags].length > 0 && h('p', { className: styles.hint }, [...item.genres, ...item.tags].map(value => `#${value}`).join(' ')),
+      h('p', { className: styles.hint }, `${formatBytes(item.size)} · v${item.version}${item.season ? ` · S${item.season}E${item.episode ?? 1}` : ''}`),
+      h('div', { className: styles.actions },
+        h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => download(item) }, t('driveDownload')),
+        h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => void share(item) }, t('driveShare')),
+        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void edit(item) }, t('driveEdit')),
       ),
-    ),
-    h('div', { className: styles.driveFetch },
-      h('input', {
-        value: link,
-        onChange: (event: ChangeEvent<HTMLInputElement>) => setLink(event.currentTarget.value),
-        placeholder: t('driveLinkPlaceholder'),
-        'aria-label': t('driveLinkPlaceholder'),
-      }),
-      h(Button, { variant: 'outline', size: 'sm', disabled: busy || !link.trim(), onClick: () => void pull() }, t('drivePull')),
-    ),
-    h('div', { className: styles.driveStatus },
-      h(Tag, { tone: 'neutral' }, `${t('driveTotal')} ${data.total}`),
-      busy && h('span', { className: styles.hint }, t('loading')),
-      error && h('span', { className: styles.hint }, error),
-      notice && h('span', { className: styles.hint }, notice),
-    ),
-    data.items.length
-      ? h('div', { className: styles.contentList }, data.items.map(item => h('article', { key: item.id, className: styles.contentItem },
-        h('strong', null, item.title || item.name),
-        h('p', null, [item.creator, item.category, item.year ? String(item.year) : '', item.media_kind].filter(Boolean).join(' · ')),
-        [...item.genres, ...item.tags].length > 0 && h('p', { className: styles.hint }, [...item.genres, ...item.tags].map(value => `#${value}`).join(' ')),
-        h('p', { className: styles.hint }, `${formatBytes(item.size)} · v${item.version}${item.season ? ` · S${item.season}E${item.episode ?? 1}` : ''}`),
-        h('div', { className: styles.actions },
-          h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => download(item) }, t('driveDownload')),
-          h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => void share(item) }, t('driveShare')),
-          h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void edit(item) }, t('driveEdit')),
-        ),
-      )))
-      : h('div', { className: styles.emptyState },
-        h('span', { className: styles.emptyMark, 'aria-hidden': true }, '—'),
-        h('p', null, t('driveEmpty'))),
+    )))
+    : h('div', { className: styles.emptyState },
+      h('span', { className: styles.emptyMark, 'aria-hidden': true }, '—'),
+      h('p', null, t('driveEmpty')))
+
+  return h('div', { className: styles.drivePanel },
+    h('div', { className: styles.driveTabs },
+      h(SegmentedControl<'search' | 'p2p'>, {
+        id: 'small-world-drive-tab',
+        value: tab,
+        label: t('assets'),
+        onChange: setTab,
+        options: [
+          { value: 'search' as const, label: t('driveSearchTab') },
+          { value: 'p2p' as const, label: t('driveP2pTab') },
+        ],
+      })),
+    tab === 'search'
+      ? h('div', { className: styles.driveSearchTab },
+        h('div', { className: styles.driveSearchHero },
+          h('div', { className: styles.driveSearchBox },
+            h('input', {
+              value: query,
+              onChange: (event: ChangeEvent<HTMLInputElement>) => { setQuery(event.currentTarget.value) },
+              onKeyDown: (event) => { if (event.key === 'Enter') void load() },
+              placeholder: t('driveSearchPlaceholder'),
+              'aria-label': t('driveSearchPlaceholder'),
+            }),
+            select(mediaKind, setMediaKind, mediaOptions, t('driveAllKinds')),
+            h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => { void load() } }, t('driveSearch'))),
+          h('div', { className: styles.driveSearchMeta },
+            h(Button, { variant: 'ghost', size: 'sm', onClick: clear }, t('driveClear')),
+            h('label', { className: styles.driveImport },
+              h('input', { type: 'file', style: { display: 'none' }, onChange: (event: ChangeEvent<HTMLInputElement>) => void importFile(event) }),
+              t('driveImport')))),
+        statusLine,
+        results)
+      : h('div', { className: styles.driveP2pTab },
+        h('h3', null, t('driveP2pTab')),
+        h('p', { className: styles.hint }, t('driveP2pHint')),
+        h('div', { className: styles.driveFetch },
+          h('input', {
+            value: link,
+            onChange: (event: ChangeEvent<HTMLInputElement>) => { setLink(event.currentTarget.value) },
+            placeholder: t('driveLinkPlaceholder'),
+            'aria-label': t('driveLinkPlaceholder'),
+          }),
+          h(Button, { variant: 'outline', size: 'sm', disabled: busy || !link.trim(), onClick: () => { void pull() } }, t('drivePull'))),
+        h('div', { className: styles.driveStatus },
+          busy && h('span', { className: styles.hint }, t('loading')),
+          error && h('span', { className: styles.hint }, error),
+          notice && h('span', { className: styles.hint }, notice))),
   )
 }

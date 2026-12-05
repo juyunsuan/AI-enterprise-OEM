@@ -161,7 +161,7 @@ function Loading() { return h('div', { className: styles.loading }, h('span', { 
 
 type SocialSection = 'chats' | 'channels' | 'contacts' | 'bots' | 'profile'
 
-export function SocialPanel({ request, t, onNavigate }: { request: SocialRequest; t: Translator; onNavigate?: (tab: 'world' | 'mailbox' | 'live') => void }) {
+export function SocialPanel({ request, t, onNavigate }: { request: SocialRequest; t: Translator; onNavigate?: (tab: 'world' | 'mailbox' | 'drive' | 'live') => void }) {
   const [section, setSection] = useState<SocialSection>('chats')
   const [chatTarget, setChatTarget] = useState<string | null>(null)
   const openChat = (conversationId: string) => { setChatTarget(conversationId); setSection('chats') }
@@ -190,6 +190,7 @@ export function SocialPanel({ request, t, onNavigate }: { request: SocialRequest
           h('span', { className: styles.navCaption }, t('quickTools')),
           h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('world') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '博'), t('openWorld')),
           h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('mailbox') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '邮'), t('openMailbox')),
+          h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('drive') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '盘'), t('assets')),
           h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('live') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '播'), t('openLive')),
         ) : null),
       h('div', { className: styles.workspace },

@@ -153,6 +153,14 @@ table.tbl { width: 100%; border-collapse: collapse; min-width: 680px; }
 .field .hint { color: var(--mk-muted); font-size: 11px; }
 .check { display: flex; align-items: center; gap: 8px; }
 .check input { width: auto; }
+.toolbar select, .toolbar input, .bind-row select {
+  border: 1px solid var(--mk-border); background: var(--mk-field); color: var(--mk-text);
+  border-radius: 10px; padding: 7px 11px; font-size: 13px; outline: none;
+}
+.toolbar select:hover, .toolbar input:hover, .bind-row select:hover { border-color: #33384a; }
+.toolbar select:focus, .toolbar input:focus, .bind-row select:focus { border-color: rgba(91, 160, 255, .55); }
+.toolbar input::placeholder { color: var(--mk-muted); }
+select option { background: var(--mk-field); color: var(--mk-text); }
 
 /* report sections */
 .section-title { margin: 20px 0 10px; font-size: 15px; font-weight: 600; }
@@ -171,6 +179,7 @@ table.tbl { width: 100%; border-collapse: collapse; min-width: 680px; }
 .bind-grid { display: grid; gap: 8px; }
 .bind-row { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 8px; align-items: center; }
 .bind-row .name { font-size: 13px; }
+.bind-row select { width: 100%; min-width: 0; }
 
 /* modal */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .58); display: grid; place-items: center; z-index: 100; padding: 20px; }

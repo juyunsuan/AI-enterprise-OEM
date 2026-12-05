@@ -1,0 +1,671 @@
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { extname, join, relative } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { Context } from '@deepseek-ai/cordis'
+import type { AipddMediaService } from '@aipdd/dsh-awbotdsh-aipdd'
+import type { DramaSettings } from '../types.js'
+import type { LlmRunner } from '../llm.js'
+import { projectDir } from '../store.js'
+import { newAssetPath, saveAssetBytes } from './assets.js'
+import { uploadTosFile } from '../media/tos.js'
+
+/** One file the toolbox produced or accepted, described project-relatively. */
+export interface ToolFile {
+  readonly relative: string
+  readonly url: string
+  readonly path: string
+  readonly bytes?: number
+}
+
+/** Everything one toolbox executor may use while running a submission. */
+export interface ToolRun {
+  readonly ctx: Context
+  readonly workspaceDir: string
+  readonly projectId: string
+  readonly settings: DramaSettings
+  readonly signal: AbortSignal
+  progress(done: number, total: number, label: string): void
+  log(line: string): void
+  text(input: { system?: string; user: string; model?: string; maxTokens?: number }): Promise<string>
+  vision(input: { prompt: string; images: Array<{ name: string; bytes: Buffer }>; system?: string; model?: string }): Promise<string>
+  image(input: { prompt: string; model?: string; size?: string; images?: Array<{ name: string; bytes: Buffer }>; mask?: { name: string; bytes: Buffer } }): Promise<ToolFile[]>
+  video(input: { prompt: string; model?: string; ratio?: string; duration?: number; resolution?: string; image?: { name: string; bytes: Buffer }; audioUrl?: string; referenceUrls?: string[] }): Promise<ToolFile>
+  speech(input: { text: string; model?: string; voice?: string; speed?: number; format?: string }): Promise<ToolFile>
+  music(input: {
+    mode: 'one_sentence' | 'lyrics' | 'instrumental' | 'cover' | 'humming'
+    model: string
+    prompt?: string
+    lyrics?: string
+    reference?: { name: string; bytes: Buffer }
+    source?: 'plaza' | 'newapi'
+    format?: string
+  }): Promise<ToolFile>
+  transcribe(input: { name: string; bytes: Buffer; model?: string; language?: string; prompt?: string; format?: 'json' | 'text' | 'srt' | 'vtt' }): Promise<{ text: string; raw?: unknown }>
+  save(name: string, bytes: Uint8Array): Promise<ToolFile>
+  asset(name: string): Promise<ToolFile>
+  publicUrl(relative: string): Promise<string>
+  download(url: string, name: string): Promise<ToolFile>
+  read(relative: string): Promise<Buffer>
+  absolute(relative: string): string
+  frames(relative: string, count: number): Promise<ToolFile[]>
+  fetchMedia(url: string, name: string): Promise<ToolFile>
+  render(html: string, input: { width: number; height: number; name: string }): Promise<ToolFile>
+  ffmpeg(args: string[], label?: string): Promise<void>
+  probe(relative: string): Promise<{ durationSec: number; width: number; height: number }>
+}
+
+export interface ToolRunOptions {
+  ctx: Context
+  workspaceDir: string
+  projectId: string
+  settings: DramaSettings
+  llm: LlmRunner
+  media?: AipddMediaService
+  signal: AbortSignal
+  progress(done: number, total: number, label: string): void
+  log(line: string): void
+}
+
+const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000
+const FFMPEG_TIMEOUT_MS = 60 * 60 * 1000
+
+function mimeOf(name: string): string {
+  const ext = extname(name).toLowerCase()
+  if (ext === '.png') return 'image/png'
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.gif') return 'image/gif'
+  if (ext === '.mp4') return 'video/mp4'
+  if (ext === '.mov') return 'video/quicktime'
+  if (ext === '.webm') return 'video/webm'
+  if (ext === '.mp3') return 'audio/mpeg'
+  if (ext === '.wav') return 'audio/wav'
+  if (ext === '.m4a') return 'audio/mp4'
+  if (ext === '.flac') return 'audio/flac'
+  return 'application/octet-stream'
+}
+
+function dataUrl(name: string, bytes: Buffer): string {
+  return `data:${mimeOf(name)};base64,${bytes.toString('base64')}`
+}
+
+function mediaBase(media: AipddMediaService): string {
+  return media.api.aipddBaseUrl()
+}
+
+function absoluteMediaUrl(media: AipddMediaService, rawUrl: string): string {
+  if (/^(?:https?:)?\/\//i.test(rawUrl)) return rawUrl.startsWith('//') ? `https:${rawUrl}` : rawUrl
+  const base = mediaBase(media)
+  try {
+    return new URL(rawUrl, base.endsWith('/') ? base : `${base}/`).toString()
+  } catch {
+    return rawUrl
+  }
+}
+
+function extensionOf(url: string, contentType: string): string {
+  const type = contentType.toLowerCase()
+  if (type.includes('png')) return '.png'
+  if (type.includes('jpeg') || type.includes('jpg')) return '.jpg'
+  if (type.includes('webp')) return '.webp'
+  if (type.includes('gif')) return '.gif'
+  if (type.includes('mp4')) return '.mp4'
+  if (type.includes('webm')) return '.webm'
+  if (type.includes('wav')) return '.wav'
+  if (type.includes('mpeg') || type.includes('mp3')) return '.mp3'
+  if (type.includes('flac')) return '.flac'
+  const match = /\.([a-z0-9]{2,5})(?:\?|$)/i.exec(url)
+  return match?.[1] ? `.${match[1].toLowerCase()}` : '.bin'
+}
+
+interface ProcessResult {
+  code: number
+  stdout: string
+  stderr: string
+}
+
+function runProcess(command: string, args: string[], signal: AbortSignal, timeoutMs: number): Promise<ProcessResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      reject(new Error(`${command} 执行超时（${Math.round(timeoutMs / 1000)} 秒）`))
+    }, timeoutMs)
+    const abort = (): void => {
+      child.kill('SIGKILL')
+      reject(signal.reason instanceof Error ? signal.reason : new Error('任务已取消'))
+    }
+    if (signal.aborted) {
+      clearTimeout(timer)
+      child.kill('SIGKILL')
+      reject(signal.reason instanceof Error ? signal.reason : new Error('任务已取消'))
+      return
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    child.stdout?.on('data', chunk => { stdout += String(chunk) })
+    child.stderr?.on('data', chunk => { stderr += String(chunk) })
+    child.once('error', error => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+      reject(new Error(`${command} 启动失败：${error.message}`))
+    })
+    child.once('close', code => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+      resolve({ code: code ?? 1, stdout, stderr })
+    })
+  })
+}
+
+function textContent(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim()
+  if (Array.isArray(raw)) {
+    return raw
+      .map(part => (part !== null && typeof part === 'object' && 'text' in part ? String((part as { text?: unknown }).text || '') : ''))
+      .join('')
+      .trim()
+  }
+  return ''
+}
+
+function parseModel(value: string | undefined): { provider: string; model: string } | null {
+  const raw = String(value || '').trim()
+  if (!raw) return null
+  const index = raw.indexOf('|')
+  if (index <= 0 || index === raw.length - 1) return null
+  return { provider: raw.slice(0, index), model: raw.slice(index + 1) }
+}
+
+function splitName(name: string): { stem: string; ext: string } {
+  const ext = extname(name)
+  return { stem: (ext ? name.slice(0, -ext.length) : name) || 'artifact', ext }
+}
+
+async function isFile(path: string): Promise<boolean> {
+  return stat(path).then(info => info.isFile()).catch(() => false)
+}
+
+async function findChromeBelow(directory: string, depth: number): Promise<string> {
+  if (depth < 0) return ''
+  const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
+  for (const entry of entries) {
+    if (entry.isFile() && ['chrome.exe', 'chrome', 'headless_shell.exe'].includes(entry.name.toLowerCase())) {
+      return join(directory, entry.name)
+    }
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const found = await findChromeBelow(join(directory, entry.name), depth - 1)
+    if (found) return found
+  }
+  return ''
+}
+
+let chromiumPath: Promise<string> | null = null
+
+async function locateChromium(): Promise<string> {
+  const configured = String(process.env.AWBOTDSH_CHROMIUM_PATH || process.env.CHROME_PATH || '').trim()
+  if (configured && await isFile(configured)) return configured
+  const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || ''
+  if (resources) {
+    const bundled = await findChromeBelow(join(resources, 'kernels'), 4)
+    if (bundled) return bundled
+  }
+  const candidates = process.platform === 'win32'
+    ? [
+        process.env.PROGRAMFILES ? join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+        process.env['PROGRAMFILES(X86)'] ? join(process.env['PROGRAMFILES(X86)'] as string, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+        process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe') : '',
+      ]
+    : process.platform === 'darwin'
+      ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium']
+      : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser']
+  for (const candidate of candidates.filter(Boolean)) {
+    if (await isFile(candidate)) return candidate
+  }
+  throw new Error('未找到可用于渲染的 Chromium：请到 设置 → 环境检测 检查客户端内核或 Chrome')
+}
+
+function chromium(): Promise<string> {
+  if (chromiumPath === null) {
+    chromiumPath = locateChromium().catch(error => {
+      chromiumPath = null
+      throw error
+    })
+  }
+  return chromiumPath
+}
+
+/**
+ * Bind one toolbox submission to the DSH model gateway, the AIPDD media service,
+ * project asset storage and local ffmpeg.
+ * @param options - run identity, services and progress sinks.
+ * @returns the executor-facing capability surface.
+ */
+export function createToolRun(options: ToolRunOptions): ToolRun {
+  const { ctx, signal } = options
+  const root = projectDir(options.workspaceDir, options.projectId)
+  const gateway = (): AipddMediaService => {
+    if (options.media === undefined) throw new Error('媒体网关未接入：请安装并启用 AIPDD 多模态插件')
+    return options.media
+  }
+
+  async function complete(input: { system?: string; user: string; model?: string; maxTokens?: number }): Promise<string> {
+    const picked = parseModel(input.model)
+    if (picked === null) {
+      return options.llm.complete({
+        system: input.system || '你是专业的中文内容创作者。',
+        user: input.user,
+        ...(input.maxTokens === undefined ? {} : { maxTokens: input.maxTokens }),
+        signal,
+      })
+    }
+    const call = await ctx.llm.prepareCall({ ...picked, maxTokens: input.maxTokens ?? 12000 }, signal)
+    const messages = [{
+      role: 'user' as const,
+      content: [{
+        type: 'text' as const,
+        text: `${input.system || '你是专业的中文内容创作者。'}\n\n${input.user}`,
+      }],
+    }]
+    let output = ''
+    let finish: unknown = null
+    for await (const chunk of call.stream({ ...call.config, messages, tools: [], signal })) {
+      signal.throwIfAborted()
+      if (chunk.type === 'text-delta') output += chunk.text
+      if (chunk.type === 'finish') finish = chunk.reason
+    }
+    const reason = finish as { kind?: string; message?: string; error?: { message?: string } } | null
+    if (reason?.kind !== 'stop') throw new Error(`文本模型未正常完成：${reason?.error?.message || reason?.message || reason?.kind || '流中断'}`)
+    const text = output.trim()
+    if (!text) throw new Error('文本模型返回了空内容')
+    return text
+  }
+
+  async function vision(input: { prompt: string; images: Array<{ name: string; bytes: Buffer }>; system?: string; model?: string }): Promise<string> {
+    if (input.images.length === 0) throw new Error('请提供至少一张参考图')
+    const api = gateway().api
+    const model = String(input.model || '').trim() || await api.chooseModel(ctx, 'text', undefined, signal)
+    const content: Array<Record<string, unknown>> = [{ type: 'text', text: input.prompt }]
+    for (const image of input.images) content.push({ type: 'image_url', image_url: { url: dataUrl(image.name, image.bytes) } })
+    const result = await api.apiJson(ctx, api.AIPDD_ENDPOINTS.chat, {
+      json: {
+        model,
+        messages: [
+          ...(input.system ? [{ role: 'system', content: input.system }] : []),
+          { role: 'user', content },
+        ],
+      },
+      signal,
+      timeoutMs: 300_000,
+    }) as Record<string, unknown>
+    const choices = Array.isArray(result.choices) ? result.choices : []
+    const first = choices[0]
+    const message = first !== null && typeof first === 'object' && !Array.isArray(first) ? (first as Record<string, unknown>).message : undefined
+    const text = message !== null && typeof message === 'object' && !Array.isArray(message) ? textContent((message as Record<string, unknown>).content) : ''
+    if (!text) throw new Error('视觉模型没有返回文本')
+    return text
+  }
+
+  async function download(url: string, name: string): Promise<ToolFile> {
+    const media = gateway()
+    const target = await newAssetPath(options.workspaceDir, options.projectId, name)
+    const response = await fetch(absoluteMediaUrl(media, url), { signal: AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]) })
+    if (!response.ok) throw new Error(`下载产物失败（HTTP ${response.status}）：${url.slice(0, 200)}`)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    const final = target.path.toLowerCase().endsWith(extname(target.path).toLowerCase()) ? target : await newAssetPath(options.workspaceDir, options.projectId, `${splitName(name).stem}${extensionOf(url, String(response.headers.get('content-type') || ''))}`)
+    await writeFile(final.path, bytes)
+    return { relative: final.relative, url: final.url, path: final.path, bytes: bytes.byteLength }
+  }
+
+  async function save(name: string, bytes: Uint8Array): Promise<ToolFile> {
+    const file = await saveAssetBytes(options.workspaceDir, options.projectId, name, bytes)
+    return { ...file, bytes: bytes.byteLength }
+  }
+
+  async function asset(name: string): Promise<ToolFile> {
+    return newAssetPath(options.workspaceDir, options.projectId, name)
+  }
+
+  async function publicUrl(relativePath: string): Promise<string> {
+    const uploaded = await uploadTosFile(ctx, options.settings, {
+      filePath: join(root, relativePath),
+      projectId: options.projectId,
+      relative: relativePath,
+    })
+    return uploaded.publicUrl || uploaded.url
+  }
+
+  async function image(input: { prompt: string; model?: string; size?: string; images?: Array<{ name: string; bytes: Buffer }>; mask?: { name: string; bytes: Buffer } }): Promise<ToolFile[]> {
+    const api = gateway().api
+    const prompt = String(input.prompt || '').trim()
+    if (!prompt) throw new Error('请填写图片提示词')
+    const model = String(input.model || '').trim() || await api.chooseModel(ctx, 'image', undefined, signal)
+    let result: unknown
+    if (input.images && input.images.length > 0) {
+      const form = new FormData()
+      for (const entry of input.images.slice(0, 4)) {
+        form.append('image', new Blob([new Uint8Array(entry.bytes)], { type: mimeOf(entry.name) }), entry.name)
+      }
+      if (input.mask) form.append('mask', new Blob([new Uint8Array(input.mask.bytes)], { type: mimeOf(input.mask.name) }), input.mask.name)
+      form.append('model', model)
+      form.append('prompt', prompt)
+      form.append('n', '1')
+      if (input.size) form.append('size', input.size)
+      result = await api.apiJson(ctx, api.AIPDD_ENDPOINTS.imageEdits, { form, signal, timeoutMs: 300_000 })
+    } else {
+      result = await api.apiJson(ctx, api.AIPDD_ENDPOINTS.images, {
+        json: { model, prompt, n: 1, ...(input.size ? { size: input.size } : {}) },
+        signal,
+        timeoutMs: 300_000,
+      })
+    }
+    let images = api.imageResults(result)
+    const taskId = api.taskIdOf(result)
+    if (images.length === 0 && taskId !== undefined) {
+      const polled = await api.pollTask(ctx, api.AIPDD_ENDPOINTS.images, taskId, signal, 10 * 60 * 1000)
+      if (polled.url !== undefined) images = [{ url: polled.url }]
+    }
+    if (images.length === 0) throw new Error('图片生成没有返回可用产物')
+    const files: ToolFile[] = []
+    for (const [index, item] of images.entries()) {
+      if (item.url) files.push(await download(item.url, `image-${Date.now()}-${index + 1}.png`))
+      else if (item.b64) files.push(await save(`image-${Date.now()}-${index + 1}.png`, Buffer.from(item.b64, 'base64')))
+    }
+    if (files.length === 0) throw new Error('图片生成没有返回可用产物')
+    return files
+  }
+
+  async function video(input: { prompt: string; model?: string; ratio?: string; duration?: number; resolution?: string; image?: { name: string; bytes: Buffer }; audioUrl?: string; referenceUrls?: string[] }): Promise<ToolFile> {
+    const api = gateway().api
+    const prompt = String(input.prompt || '').trim()
+    if (!prompt) throw new Error('请填写视频提示词')
+    const model = String(input.model || '').trim() || await api.chooseModel(ctx, 'video', undefined, signal)
+    const result = await api.apiJson(ctx, api.AIPDD_ENDPOINTS.videos, {
+      json: {
+        model,
+        prompt,
+        ...(input.duration === undefined ? {} : { duration: Math.max(1, Math.round(input.duration)) }),
+        ...(input.ratio ? { ratio: input.ratio } : {}),
+        ...(input.resolution ? { resolution: input.resolution } : {}),
+        ...(input.image ? { image_url: dataUrl(input.image.name, input.image.bytes) } : {}),
+        ...(input.audioUrl ? { audio_url: input.audioUrl } : {}),
+        ...(input.referenceUrls && input.referenceUrls.length > 0
+          ? { references: input.referenceUrls.map(url => ({ type: 'image', url })) }
+          : {}),
+      },
+      signal,
+      timeoutMs: 300_000,
+    })
+    const direct = api.extractUrl(result)
+    if (direct !== undefined) return await download(direct, `video-${Date.now()}.mp4`)
+    const taskId = api.taskIdOf(result)
+    if (taskId === undefined) throw new Error('视频生成没有返回任务或产物')
+    const polled = await api.pollTask(ctx, api.AIPDD_ENDPOINTS.videos, taskId, signal, 60 * 60 * 1000)
+    if (polled.url === undefined) throw new Error(`视频任务 ${taskId} 没有返回产物（${polled.status || '未知状态'}）`)
+    return await download(polled.url, `video-${Date.now()}.mp4`)
+  }
+
+  async function music(input: {
+    mode: 'one_sentence' | 'lyrics' | 'instrumental' | 'cover' | 'humming'
+    model: string
+    prompt?: string
+    lyrics?: string
+    reference?: { name: string; bytes: Buffer }
+    source?: 'plaza' | 'newapi'
+    format?: string
+  }): Promise<ToolFile> {
+    const service = gateway()
+    if (service.compute === undefined) throw new Error('当前 AIPDD 插件版本不支持音乐生成，请升级插件')
+    const model = String(input.model || '').trim()
+    if (!model) throw new Error('请选择音乐模型')
+    const source = await service.compute.resolveSource(ctx, input.source || 'newapi')
+    const payload: Record<string, unknown> = { model }
+    if (input.mode === 'one_sentence') {
+      const prompt = String(input.prompt || '').trim()
+      if (!prompt) throw new Error('请填写一句话描述')
+      payload.prompt = prompt
+      payload.lyrics_optimizer = true
+    } else if (input.mode === 'lyrics') {
+      const lyrics = String(input.lyrics || '').trim()
+      if (!lyrics) throw new Error('请填写歌词')
+      payload.lyrics = lyrics
+      if (input.prompt) payload.prompt = String(input.prompt).trim()
+    } else if (input.mode === 'instrumental') {
+      const prompt = String(input.prompt || '').trim()
+      if (!prompt) throw new Error('纯音乐模式需要填写风格描述')
+      payload.prompt = prompt
+      payload.is_instrumental = true
+    } else if (input.mode === 'cover') {
+      if (input.reference === undefined) throw new Error('翻唱模式需要上传参考音频')
+      if (!/cover/i.test(model)) throw new Error('翻唱模式需要选择翻唱模型（名称含 cover）')
+      const prompt = String(input.prompt || '').trim()
+      if (prompt.length < 10) throw new Error('翻唱模式需要 10–300 字的目标风格描述')
+      payload.prompt = prompt
+      payload.audio_base64 = input.reference.bytes.toString('base64')
+      if (input.lyrics) payload.lyrics = String(input.lyrics).trim()
+    } else {
+      if (input.reference === undefined) throw new Error('哼唱模式需要上传哼唱录音')
+      const preprocessed = await service.compute.json(source, '/music_cover_preprocess', {
+        json: {
+          model,
+          audio_base64: input.reference.bytes.toString('base64'),
+        },
+        signal,
+        timeoutMs: 10 * 60 * 1000,
+      })
+      const preRecord = preprocessed !== null && typeof preprocessed === 'object' && !Array.isArray(preprocessed) ? preprocessed as Record<string, unknown> : {}
+      const preData = preRecord.data !== null && typeof preRecord.data === 'object' && !Array.isArray(preRecord.data) ? preRecord.data as Record<string, unknown> : {}
+      const featureId = String(preData.cover_feature_id ?? preRecord.cover_feature_id ?? '').trim()
+      if (!featureId) throw new Error('哼唱预处理没有返回 cover_feature_id')
+      const formatted = String(preData.formatted_lyrics ?? preRecord.formatted_lyrics ?? '').trim()
+      payload.cover_feature_id = featureId
+      const lyrics = String(input.lyrics || formatted).trim()
+      if (lyrics) payload.lyrics = lyrics
+    }
+    const body = await service.compute.json(source, '/music_generation', {
+      json: payload,
+      signal,
+      timeoutMs: 10 * 60 * 1000,
+    })
+    const record = body !== null && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {}
+    const data = record.data !== null && typeof record.data === 'object' && !Array.isArray(record.data) ? record.data as Record<string, unknown> : {}
+    const hex = typeof data.audio === 'string' ? data.audio : typeof record.audio === 'string' ? record.audio : ''
+    const format = input.format === 'wav' ? 'wav' : 'mp3'
+    if (hex && /^[0-9a-f]+$/i.test(hex.slice(0, 64))) {
+      return await save(`music-${Date.now()}.${format}`, Buffer.from(hex, 'hex'))
+    }
+    const url = service.api.extractUrl(body)
+    if (url !== undefined) return await download(url, `music-${Date.now()}.${format}`)
+    throw new Error('音乐生成没有返回音频')
+  }
+
+  async function speech(input: { text: string; model?: string; voice?: string; speed?: number; format?: string }): Promise<ToolFile> {
+    const api = gateway().api
+    const text = String(input.text || '').trim()
+    if (!text) throw new Error('请填写配音文本')
+    const model = String(input.model || '').trim() || await api.chooseModel(ctx, 'audio', undefined, signal)
+    const format = ['mp3', 'wav', 'opus', 'aac', 'flac'].includes(String(input.format || '')) ? String(input.format) : 'mp3'
+    const response = await api.apiResponse(ctx, api.AIPDD_ENDPOINTS.speech, {
+      json: {
+        model,
+        input: text,
+        response_format: format,
+        ...(input.voice ? { voice: input.voice } : {}),
+        ...(input.speed === undefined ? {} : { speed: input.speed }),
+      },
+      signal,
+      timeoutMs: 300_000,
+    })
+    if (!response.ok) throw new Error(`语音合成失败（HTTP ${response.status}）`)
+    const type = String(response.headers.get('content-type') || '')
+    if (type.includes('json')) {
+      const body = api.unwrapEnvelope(JSON.parse(await response.text()) as unknown) as Record<string, unknown>
+      const url = api.extractUrl(body)
+      if (url !== undefined) return await download(url, `speech-${Date.now()}.${format}`)
+      const b64 = String(body.audio || body.b64_json || body.base64 || '')
+      if (b64) return await save(`speech-${Date.now()}.${format}`, Buffer.from(b64, 'base64'))
+      throw new Error('语音合成返回里没有音频')
+    }
+    return await save(`speech-${Date.now()}.${extensionOf('', type)}`, Buffer.from(await response.arrayBuffer()))
+  }
+
+  async function transcribe(input: { name: string; bytes: Buffer; model?: string; language?: string; prompt?: string; format?: 'json' | 'text' | 'srt' | 'vtt' }): Promise<{ text: string; raw?: unknown }> {
+    const api = gateway().api
+    const model = String(input.model || '').trim() || await api.chooseModel(ctx, 'asr', undefined, signal)
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array(input.bytes)], { type: mimeOf(input.name) }), input.name)
+    form.append('model', model)
+    if (input.language) form.append('language', input.language)
+    if (input.prompt) form.append('prompt', input.prompt)
+    form.append('response_format', input.format || 'json')
+    const response = await api.apiResponse(ctx, api.AIPDD_ENDPOINTS.transcriptions, { form, signal, timeoutMs: 60 * 60 * 1000 })
+    if (!response.ok) throw new Error(`语音识别失败（HTTP ${response.status}）：${(await response.text()).slice(0, 300)}`)
+    const body = await response.text()
+    if (String(response.headers.get('content-type') || '').includes('json')) {
+      const raw = JSON.parse(body) as unknown
+      const value = api.unwrapEnvelope(raw) as Record<string, unknown>
+      return { text: String(value.text || '').trim(), raw: value }
+    }
+    return { text: body.trim() }
+  }
+
+  async function ffmpeg(args: string[], label = 'ffmpeg'): Promise<void> {
+    const result = await runProcess('ffmpeg', args, signal, FFMPEG_TIMEOUT_MS)
+    if (result.code !== 0) throw new Error(`${label} 失败：${(result.stderr || result.stdout).trim().slice(-800)}`)
+  }
+
+  async function probe(relative: string): Promise<{ durationSec: number; width: number; height: number }> {
+    const result = await runProcess('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-show_entries', 'stream=width,height', '-of', 'json', join(root, relative)], signal, 60_000).catch(() => null)
+    if (result === null || result.code !== 0) return { durationSec: 0, width: 0, height: 0 }
+    try {
+      const parsed = JSON.parse(result.stdout) as { format?: { duration?: string }; streams?: Array<{ width?: number; height?: number }> }
+      const stream = parsed.streams?.[0] || {}
+      return {
+        durationSec: Number(parsed.format?.duration || 0) || 0,
+        width: Number(stream.width || 0) || 0,
+        height: Number(stream.height || 0) || 0,
+      }
+    } catch {
+      return { durationSec: 0, width: 0, height: 0 }
+    }
+  }
+
+  async function render(html: string, input: { width: number; height: number; name: string }): Promise<ToolFile> {
+    const chrome = await chromium()
+    const work = await mkdtemp(join(tmpdir(), 'awbotdsh-drama-render-'))
+    try {
+      const page = join(work, 'page.html')
+      await writeFile(page, html, 'utf8')
+      const shot = await newAssetPath(options.workspaceDir, options.projectId, `${input.name}.png`)
+      const width = Math.max(16, Math.round(input.width))
+      const height = Math.max(16, Math.round(input.height))
+      const base = [
+        '--headless=new',
+        '--disable-gpu',
+        '--hide-scrollbars',
+        '--no-sandbox',
+        '--disable-dev-shm-usage',
+        `--user-data-dir=${join(work, 'profile')}`,
+        `--window-size=${width},${height}`,
+        '--force-device-scale-factor=1',
+        '--virtual-time-budget=1200',
+        `--screenshot=${shot.path}`,
+        pathToFileURL(page).toString(),
+      ]
+      let result = await runProcess(chrome, base, signal, 120_000)
+      if (result.code !== 0 || !await isFile(shot.path)) {
+        const legacy = base.map(arg => arg === '--headless=new' ? '--headless' : arg)
+        result = await runProcess(chrome, legacy, signal, 120_000)
+      }
+      if (!await isFile(shot.path)) throw new Error(`Chromium 渲染失败：${(result.stderr || result.stdout).trim().slice(-600)}`)
+      const size = (await stat(shot.path)).size
+      if (size === 0) throw new Error('Chromium 渲染没有产出图片')
+      return { relative: shot.relative, url: shot.url, path: shot.path, bytes: size }
+    } finally {
+      await rm(work, { recursive: true, force: true }).catch(() => undefined)
+    }
+  }
+
+  async function frames(relativePath: string, count: number): Promise<ToolFile[]> {
+    const info = await probe(relativePath)
+    const total = Math.max(1, Math.min(60, Math.round(count)))
+    const files: ToolFile[] = []
+    for (let index = 0; index < total; index += 1) {
+      const target = await newAssetPath(options.workspaceDir, options.projectId, `frame-${Date.now().toString(36)}-${index}.jpg`)
+      const args = ['-y']
+      if (info.durationSec > 0) args.push('-ss', String((info.durationSec * (index + 0.5)) / total))
+      args.push(
+        '-i', join(root, relativePath),
+        '-frames:v', '1',
+        '-vf', 'scale=min(1280\\,iw):-2',
+        '-q:v', '3',
+        target.path,
+      )
+      await ffmpeg(args, `抽帧 ${index + 1}/${total}`)
+      const size = (await stat(target.path)).size
+      files.push({ relative: target.relative, url: target.url, path: target.path, bytes: size })
+    }
+    return files
+  }
+
+  async function fetchMedia(url: string, name: string): Promise<ToolFile> {
+    const target = await newAssetPath(options.workspaceDir, options.projectId, name)
+    const base = target.path.replace(/\.[^.]+$/, '')
+    const result = await runProcess('yt-dlp', [
+      '--no-playlist',
+      '-f', 'bv*+ba/b',
+      '--merge-output-format', 'mp4',
+      '-o', `${base}.%(ext)s`,
+      '--print', 'after_move:filepath',
+      url,
+    ], signal, 60 * 60 * 1000).catch(error => {
+      throw new Error(`链接下载失败（yt-dlp 未安装或不可用）：${error instanceof Error ? error.message : String(error)}`)
+    })
+    if (result.code !== 0) throw new Error(`链接下载失败：${(result.stderr || result.stdout).trim().slice(-600)}`)
+    const lines = result.stdout.trim().split('\n').map(line => line.trim()).filter(Boolean)
+    const finalPath = lines[lines.length - 1] || ''
+    if (!finalPath) throw new Error('链接下载没有返回文件路径')
+    const relativePath = relative(root, finalPath).split('\\').join('/')
+    if (relativePath.startsWith('..')) throw new Error('下载文件落在项目目录之外')
+    const size = (await stat(finalPath)).size
+    return {
+      relative: relativePath,
+      url: `/drama-media/${encodeURIComponent(options.projectId)}/${relativePath}`,
+      path: finalPath,
+      bytes: size,
+    }
+  }
+
+  return {
+    ctx,
+    workspaceDir: options.workspaceDir,
+    projectId: options.projectId,
+    settings: options.settings,
+    signal,
+    progress: options.progress,
+    log: options.log,
+    text: complete,
+    vision,
+    image,
+    video,
+    speech,
+    music,
+    transcribe,
+    save,
+    asset,
+    publicUrl,
+    download,
+    read: relative => readFile(join(root, relative)),
+    absolute: relative => join(root, relative),
+    frames,
+    fetchMedia,
+    render,
+    ffmpeg,
+    probe,
+  }
+}

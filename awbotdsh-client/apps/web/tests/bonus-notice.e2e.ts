@@ -27,7 +27,7 @@ const ORDER_LATER = 'notice-later'
 const ORDER_EN = '44444444-4444-4444-8444-444444444444'
 const ORDER_FAILED_EVENT = '55555555-5555-4555-8555-555555555555'
 const ORDER_REPEAT = '66666666-6666-4666-8666-666666666666'
-const ORDER_TOPUP = '77777777-7777-4777-8777-777777777777'
+
 const ORDER_WEB = '99999999-9999-4999-8999-999999999999'
 
 const CLAIM_DAYS = 30
@@ -247,17 +247,6 @@ async function acked(platform: { acks: AckRecord[] }, count: number): Promise<st
   return platform.acks.map(item => String(item.orderId)).join(',')
 }
 
-/**
- * Native Platform bridge calls recorded in one page. `setBounds` is resize-driven and is
- * deliberately not recorded, so the calls here are the opens and closes a user caused.
- * @param page - page under test.
- * @returns the recorded call log in order.
- */
-async function platformCalls(page: Page): Promise<readonly string[]> {
-  return page.evaluate(() => (globalThis as typeof globalThis & { __bonusPlatformCalls?: readonly string[] })
-    .__bonusPlatformCalls ?? [])
-}
-
 describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
   let root: string | undefined
   let scaffold: WebScaffold
@@ -268,6 +257,10 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
   /** @param locale - browser language driving the requested notice locale. @returns a desktop-renderer page. */
   const openDesktopPage = async (locale: string): Promise<Page> => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale })
+    // Pin the AWcoin read so the account card's fallback links do not depend on the
+    // developer's ambient AIPDD credential.
+    await context.route('**/api/link/awcoin-balance', route =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ value: null, source: 'unbound' }) }))
     const opened = await context.newPage()
     tripwires.push(watchConsole(opened))
     await opened.addInitScript(() => {
@@ -431,7 +424,7 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     expect(panel).toContain('赠金余额')
     expect(panel).toContain('¥13.00')
     expect(panel).not.toMatch(/\d{4}-\d{2}-\d{2}/)
-    expect(usage).toBe(`${platform.origin}/usage`)
+    expect(usage).toBe('https://app.aipdd.work/#/cn/financial')
     expect(await noticeCards(page).count()).toBe(1)
     expect(platform.acks).toHaveLength(2)
 
@@ -484,9 +477,8 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     expect(await noticeCards(page).count()).toBe(0)
     expect(platform.acks).toHaveLength(2)
 
-    // Returning from the native top-up view refreshes balance and notice once each, without
-    // holding the panel open.
-    const zhTopUp = '已赠送您 11.00 元 DSH 体验赠金。'
+    // The settings top-up link opens the platform financial page in a new tab instead of
+    // the native DeepSeek view, and that navigation reads nothing extra.
     const topUpGetsBefore = platform.gets.length
     const topUpSummariesBefore = platform.summaries.length
     await openSettings(page, 'zh')
@@ -495,43 +487,21 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     await expect.poll(() => platform.gets.length, { timeout: 30_000 }).toBe(topUpGetsBefore + 1)
     await expect.poll(() => platform.summaries.length, { timeout: 30_000 }).toBe(topUpSummariesBefore + 1)
     observations.push(`topup.open gets=${String(platform.gets.length - topUpGetsBefore)} summaries=${String(platform.summaries.length - topUpSummariesBefore)}`)
-    const callsBefore = (await platformCalls(page)).length
-    await topUpSettings.getByRole('link', { name: '充值', exact: true }).click()
-    const topUpOverlay = page.getByRole('dialog', { name: '返回 DeepSeek Harness', exact: true })
-    await topUpOverlay.waitFor()
-    // Opening the native view reads nothing by itself.
+    await page.context().route('https://app.aipdd.work/**', route =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Financial</title>' }))
+    const [financial] = await Promise.all([
+      page.waitForEvent('popup'),
+      topUpSettings.getByRole('link', { name: '充值', exact: true }).click(),
+    ])
+    await expect.poll(() => financial.url(), { timeout: 30_000 }).toBe('https://app.aipdd.work/#/cn/financial')
+    await financial.close()
     expect(platform.gets.length).toBe(topUpGetsBefore + 1)
     expect(platform.summaries.length).toBe(topUpSummariesBefore + 1)
-    // The user pays while the view is open; Platform reports both balances in scientific
-    // notation, so the refresh must render plain currency.
-    platform.setNormalBalance('0E-16')
-    platform.setBonusBalance('2.4E+1')
-    platform.grant(ORDER_TOPUP, '11.00')
-    // Holding the notice read proves the return does not wait for the refresh it starts.
-    platform.holdNextGet()
-    await topUpOverlay.getByRole('button', { name: '返回 DeepSeek Harness', exact: true }).click()
-    await topUpOverlay.waitFor({ state: 'detached', timeout: 30_000 })
-    const topUpCalls = (await platformCalls(page)).slice(callsBefore).join(',')
-    observations.push(`topup.returned bridge=${topUpCalls} cards=${String(await noticeCards(page).count())}`)
-    expect(topUpCalls).toBe('open:top-up,close')
-    expect(await noticeCards(page).count()).toBe(0)
-    platform.releaseGet()
-    observations.push(`topup.notice=${await shownNotice(page, zhTopUp)}`)
-    const topUpAttempts = (): AckRecord[] => platform.acks.filter(item => item.orderId === ORDER_TOPUP)
-    await expect.poll(() => topUpAttempts().length, { timeout: 30_000 }).toBe(1)
-    await expect.poll(() => platform.gets.length, { timeout: 30_000 }).toBe(topUpGetsBefore + 2)
-    await expect.poll(() => platform.summaries.length, { timeout: 30_000 }).toBe(topUpSummariesBefore + 2)
-    const topUpPanel = (await topUpSettings.textContent()) ?? ''
-    const topUpAmounts = { recharge: topUpPanel.includes('¥0.00'), bonus: topUpPanel.includes('¥24.00') }
-    observations.push(`topup.refresh gets=${String(platform.gets.length - topUpGetsBefore)} summaries=${String(platform.summaries.length - topUpSummariesBefore)} acks=${String(topUpAttempts().length)} recharge=${String(topUpAmounts.recharge)} bonus=${String(topUpAmounts.bonus)}`)
-    expect(topUpAmounts).toEqual({ recharge: true, bonus: true })
     expect(await topUpSettings.getByRole('button', { name: '刷新余额', exact: true }).count()).toBe(0)
-    // The card survives closing the panel, and the acknowledgement is not repeated.
     await page.keyboard.press('Escape')
     await topUpSettings.waitFor({ state: 'detached', timeout: 30_000 })
-    observations.push(`topup.closed cards=${String(await noticeCards(page).count())} acks=${String(topUpAttempts().length)}`)
+    observations.push(`topup.closed cards=${String(await noticeCards(page).count())}`)
     expect(await noticeCards(page).count()).toBe(1)
-    expect(topUpAttempts()).toHaveLength(1)
     await noticeCards(page).getByRole('button', { name: '关闭', exact: true }).click()
     expect(await noticeCards(page).count()).toBe(0)
 
@@ -588,34 +558,22 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     expect(reloadAdded).toEqual([])
     await noticeCards(page).getByRole('button', { name: '关闭', exact: true }).click()
 
-    // A failed wallet read still leaves both balance rows reaching the Platform entry.
+    // A failed wallet read still leaves every balance row pointing at the financial page.
     platform.setKeepUnnotified(false)
     platform.clearUnnotified()
     platform.setFailSummary(true)
     const failedGetsBefore = platform.gets.length
     const failedSummariesBefore = platform.summaries.length
-    const failedUsagesBefore = (await platformCalls(page)).filter(call => call === 'open:usage').length
     await openSettings(page, 'zh')
     const failedSettings = page.getByRole('dialog', { name: '设置', exact: true })
     await failedSettings.waitFor()
     const failedLinks = failedSettings.getByRole('link', { name: '前往开放平台查看', exact: true })
-    await expect.poll(() => failedLinks.count(), { timeout: 30_000 }).toBe(2)
+    await expect.poll(() => failedLinks.count(), { timeout: 30_000 }).toBe(3)
     await expect.poll(() => platform.summaries.length, { timeout: 30_000 }).toBe(failedSummariesBefore + 1)
-    const failedHrefs = (await failedLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))))
-      .map(href => String(href).replace(platform.origin, '{{origin}}'))
+    const failedHrefs = await failedLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href')))
     observations.push(`failed.links count=${String(await failedLinks.count())} hrefs=${failedHrefs.join(',')}`)
-    expect(failedHrefs).toEqual(['{{origin}}/usage', '{{origin}}/usage'])
-    // Returning from usage refreshes nothing, because only a payment changes the account.
-    for (const index of [0, 1]) {
-      await failedLinks.nth(index).click()
-      const usageOverlay = page.getByRole('dialog', { name: '返回 DeepSeek Harness', exact: true })
-      await usageOverlay.waitFor()
-      await usageOverlay.getByRole('button', { name: '返回 DeepSeek Harness', exact: true }).click()
-      await usageOverlay.waitFor({ state: 'detached', timeout: 30_000 })
-    }
-    const failedUsages = (await platformCalls(page)).filter(call => call === 'open:usage').length - failedUsagesBefore
-    observations.push(`failed.reached usages=${String(failedUsages)} gets=${String(platform.gets.length - failedGetsBefore)} summaries=${String(platform.summaries.length - failedSummariesBefore)}`)
-    expect(failedUsages).toBe(2)
+    expect(failedHrefs).toEqual(Array.from({ length: 3 }, () => 'https://app.aipdd.work/#/cn/financial'))
+    observations.push(`failed.reads gets=${String(platform.gets.length - failedGetsBefore)} summaries=${String(platform.summaries.length - failedSummariesBefore)}`)
     expect(platform.gets.length).toBe(failedGetsBefore + 1)
     expect(platform.summaries.length).toBe(failedSummariesBefore + 1)
     platform.setFailSummary(false)

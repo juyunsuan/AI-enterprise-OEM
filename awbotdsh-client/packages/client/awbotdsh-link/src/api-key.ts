@@ -72,6 +72,84 @@ async function writeKeyMeta(meta: KeyMeta): Promise<void> {
   await chmod(file, 0o600).catch(() => undefined)
 }
 
+/** 上游账户服务根：AWcoin 只读余额从这里取，可用 AIPDD_ACCOUNT_BASE_URL 覆盖。 */
+export function aipddAccountBaseUrl(): string {
+  const raw = (process.env.AIPDD_ACCOUNT_BASE_URL || 'https://api.aipdd.work').trim().replace(/\/+$/, '')
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new Error('AIPDD_ACCOUNT_BASE_URL 不是合法地址')
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('AIPDD_ACCOUNT_BASE_URL 只支持 http/https')
+  return raw
+}
+
+/** 候选余额端点：与后台 AwcoinClient 的探测顺序一致，`AIPDD_BALANCE_PATH` 可直接指定。 */
+const AWCOIN_PATHS = ['/user/info', '/wallet', '/wallet/balance', '/balance', '/user/balance', '/account/balance'] as const
+/** 余额字段按名称优先级取；`frozenBalance` 是冻结额，不是可用余额。 */
+const AWCOIN_FIELDS = ['awcoin', 'awcoinbalance', 'availablebalance', 'balance', 'coin', 'amount'] as const
+const AWCOIN_TIMEOUT_MS = 5_000
+
+function awcoinNumber(raw: unknown): number | null {
+  const flat = new Map<string, unknown>()
+  const walk = (node: unknown, depth: number): void => {
+    if (!node || typeof node !== 'object' || depth > 3) return
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      const name = key.toLowerCase().replace(/_/g, '')
+      if (!flat.has(name)) flat.set(name, value)
+      if (value && typeof value === 'object' && depth < 2) walk(value, depth + 1)
+    }
+  }
+  walk(raw, 0)
+  for (const field of AWCOIN_FIELDS) {
+    const value = flat.get(field)
+    const amount = Number(value)
+    if (value !== null && value !== undefined && value !== '' && Number.isFinite(amount)) return amount
+  }
+  return null
+}
+
+/**
+ * 已配置 AIPDD Key 时读取上游 AWcoin 可用余额；未配置返回 `unbound`，都拿不到返回 `unavailable`。
+ * 只读展示，不写入任何凭据或计费状态。
+ * @param ctx - Host context carrying the shared AIPDD credential.
+ * @returns the numeric balance and the endpoint that answered, or a reason it is absent.
+ */
+export async function awcoinBalance(ctx: Context): Promise<{ value: number | null; source: string }> {
+  const value = await resolveCredentialRef(ctx, credentialRef(AIPDD_KEY_REF)).catch(() => '')
+  const key = (value || '').trim()
+  if (!key) return { value: null, source: 'unbound' }
+  const base = aipddAccountBaseUrl()
+  const configured = (process.env.AIPDD_BALANCE_PATH || '').trim()
+  const paths = configured ? [`/${configured.replace(/^\/+/, '')}`] : AWCOIN_PATHS
+  for (const path of paths) {
+    let response: Response
+    try {
+      response = await fetch(`${base}${path}`, {
+        headers: { accept: 'application/json', 'x-api-key': key },
+        cache: 'no-store',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(AWCOIN_TIMEOUT_MS),
+      })
+    } catch {
+      // The upstream is unreachable or timed out; later paths share the same host.
+      break
+    }
+    if (!response.ok) continue
+    const body = await response.json().catch(() => null) as Record<string, unknown> | null
+    let data: unknown = body
+    if (body !== null && 'code' in body) {
+      const code = Number(body.code)
+      if (code !== 0 && code !== 200) continue
+      data = body.data
+    }
+    const amount = awcoinNumber(data)
+    if (amount !== null) return { value: amount, source: path }
+  }
+  return { value: null, source: 'unavailable' }
+}
+
 /** 平台地址可私有部署；只接受 http/https，非法值直接报错。 */
 export function platformBaseUrl(): string {
   const raw = (process.env.AIWORKIN_BASE_URL || AIWORKIN_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')

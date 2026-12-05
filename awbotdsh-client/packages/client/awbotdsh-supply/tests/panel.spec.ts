@@ -26,7 +26,9 @@ function stubPlatform (status: Record<string, unknown>): void {
     const payload = url.includes('/api/supply/status') ? status
       : url.includes('/api/supply/market') ? MARKET
         : url.includes('/api/supply/categories') ? { items: [] }
-          : {}
+          : url.includes('/api/supply/conversations') ? { items: [{ conversationId: 'conv-1', listingTitle: '探店沟通' }] }
+            : url.includes('/api/supply/conversation') ? { conversationId: 'conv-1', messages: [{ senderName: '甲方', content: '你好' }] }
+              : {}
     return { ok: true, status: 200, json: async () => payload }
   })
 }
@@ -87,6 +89,31 @@ describe('supply panel', () => {
     expect(requests.every(item => !item.url.startsWith('http'))).toBe(true)
   })
 
+  it('renders the workbench without waiting for the slow category lookup and shows its loading state', async () => {
+    let releaseCategories: (() => void) | undefined
+    requests = []
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = input
+      requests.push({ url, method: init?.method ?? 'GET', body: undefined })
+      const payload = url.includes('/api/supply/status') ? STATUS_SET : MARKET
+      if (url.includes('/api/supply/categories')) {
+        return new Promise((resolve) => {
+          releaseCategories = () => { resolve({ ok: true, status: 200, json: async () => ({ items: [] }) }) }
+        })
+      }
+      return { ok: true, status: 200, json: async () => payload }
+    })
+    await boot()
+    await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
+    expect(requests.some(item => item.url.includes('/api/supply/categories'))).toBe(false)
+    openTool('市场')
+    await vi.waitFor(() => { expect(appText()).toContain('本地探店需求') })
+    expect(requests.some(item => item.url.includes('/api/supply/categories') && item.url.includes('direction=SUPPLY'))).toBe(true)
+    const loadingOptions = [...document.querySelectorAll('select option')].filter(option => option.textContent === '加载中…')
+    expect(loadingOptions.length).toBeGreaterThan(0)
+    releaseCategories?.()
+  })
+
   it('renders tool cards once the key is configured and keeps it masked', async () => {
     stubPlatform(STATUS_SET)
     await boot()
@@ -103,5 +130,20 @@ describe('supply panel', () => {
     await vi.waitFor(() => { expect(appText()).toContain('sk-****dddd') })
     expect(appText()).toContain('API 聚合设置')
     expect(appText()).not.toContain(KEY)
+    expect(appText()).toContain('https://www.aipdd.work')
+    expect(appText()).toContain('https://www.aiworkin.com')
+    expect(appText()).not.toContain('https://api.aiworkin.com')
+  })
+
+  it('styles the conversation reply box as a full-width form field', async () => {
+    stubPlatform(STATUS_SET)
+    await boot()
+    await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
+    openTool('会话')
+    await vi.waitFor(() => { expect(appText()).toContain('探店沟通') })
+    const view = [...document.querySelectorAll('button')].find(node => node.textContent === '查看')
+    if (!view) throw new Error('view button missing')
+    view.click()
+    await vi.waitFor(() => { expect(document.querySelector('.modal textarea.reply-area')).not.toBeNull() })
   })
 })

@@ -122,7 +122,6 @@ export interface ProjectState {
   updatedAt: string
   sourceFile: string
   sourceChars: number
-  backendProjectId?: string
   style: {
     aspectRatio: string
     targetEpisodes: number
@@ -179,12 +178,6 @@ export interface DramaSettings {
   tosPrefix: string
   tosPublicBaseUrl: string
   tosUseForVideoFrame: boolean
-  backendEnabled: boolean
-  backendRepo: string
-  backendUrl: string
-  backendAutoStart: boolean
-  backendProjectPrefix: string
-  backendFrontendDist: string
 }
 
 export interface MediaStatus {

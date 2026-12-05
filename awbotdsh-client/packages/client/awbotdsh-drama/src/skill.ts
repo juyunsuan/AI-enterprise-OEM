@@ -12,7 +12,7 @@ export const DRAMA_SKILL_CONTENT = String.raw`# AWBotDSH 音视频（Agent 主�
 - 图片 / 视频 / 语音：走 AWBotDSH AIPDD 多模态插件（dsh-awbotdsh-aipdd）网关。
 - 所有图片、视频、配音、字幕、成片都下载/写入本地项目目录；项目里只存本地相对路径。
 - 媒体接口需要 AIPDD_API_KEY；没有配置时先提示用户到「通用设置 → API 聚合设置」（或 设置 → 模型 → AIPDD）配置，不要伪造产物。
-- 完整工具页：可选接入当前 AIPDD Python 后端（本机源码 / uv 启动），接入后系统内的 110 个 aipdd_drama_* 工具会直接成为 Agent 工具；本地剪辑走默认插件 AIPDD-VectCut。
+- 原生工具箱：项目页「工具」里的 21 个工具与 Agent 的 aipdd_drama_* 工具共用 DSH 原生实现；不依赖 Python 后端。本地剪辑走默认插件 AIPDD-VectCut。
 
 ## 先看状态
 
@@ -44,16 +44,10 @@ drama_media(kind=enhance)：成片画质增强，需要已有 finalFile。默认
 10. drama_assets：列出本地产物绝对路径，交给用户或后续剪辑工具。
 11. drama_tos：查看 / 测试 TOS，或把项目产物上传到火山 TOS 换取公网/预签名 URL（AK/SK 只能由用户在设置页填）。
 12. drama_status / drama_cancel：任务状态与取消。
-13. drama_backend：查看/启停当前 AIPDD 系统后端、列出当前系统项目、把插件项目绑定到当前系统项目（返回工具页 URL）、重新注册当前系统 Agent 工具。
 
-## 当前系统完整工具（aipdd_drama_*）
+## 原生工具箱
 
-开启「设置 → 音视频 → 启用当前系统工具页」后，插件会拉起当前系统的 stdio MCP server，把系统里的 110 个 aipdd_drama_* 工具（图片/视频/音频/文案/发布/分析等）注册成同名 Agent 工具，Agent 可直接调用，不需要用户去页面点。
-
-- 这些工具要求当前后端在运行：先 drama_backend(status) 看 running 与 agentTools.registered，必要时 drama_backend(start)。
-- 参数与返回值和原系统一致；返回 {"ok": false, "error": ...} 时按 error 原文说明，并按 self_heal 提示修正参数重试。
-- 多数工具需要 project_id：先 drama_backend(map) 把插件项目绑定到当前系统项目，或显式传当前系统项目 id。
-- agentTools.registered 为 0 且有 lastError 时调 drama_backend(refresh-tools)；仍失败就把 lastError 原文告诉用户（多为仓库路径、Python 环境或后端未启动）。
+「音视频」项目页的「工具」入口是插件内置的原生工具箱（不依赖 Python 后端或外部项目），提供口播稿、公众号文章、渠道短视频、音视频提取文案、视频复刻、混剪、口播智能剪辑、一句话生成、人声复刻、视频配音、对口型、换人/换产品、去水印、视频反推剧本、换脸直播控制、动效大片、白板动画、讲解视频、音乐创作。文本走 DSH 模型网关；图片、视频、语音、ASR 与音乐走 AIPDD 多模态/算力网关；本地成片用 ffmpeg 与随包 Chromium。Agent 可直接调用同名能力工具「aipdd_drama_<kind>」（如 aipdd_drama_oral_script、aipdd_drama_video_mix），参数里的上传字段传本机文件绝对路径；projectId 必填。
 
 ## 剪辑与成片：交给 AIPDD-VectCut 插件
 

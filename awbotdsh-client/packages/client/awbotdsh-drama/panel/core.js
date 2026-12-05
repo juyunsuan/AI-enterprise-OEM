@@ -140,17 +140,6 @@
     '媒体文件不存在': 'runtime.error.mediaFileMissing',
     '请提供 projectId': 'runtime.error.projectIdRequired',
     'kind 只能是 portraits / scenes / frames / videos / audio / compose / enhance': 'runtime.error.invalidMediaKind',
-    '当前系统 Agent 工具刷新器未就绪：请确认插件已完成装配': 'runtime.error.backendRefresherMissing',
-    '当前系统工具页未启用：到「设置 → 音视频 → 当前系统工具页」开启。': 'runtime.error.backendPageDisabled',
-    '没有找到当前系统源码目录：请填写仓库路径（包含 src/novelvideo）。': 'runtime.error.backendRepoMissing',
-    '当前系统后端未运行：可在设置或工具页启动（uv / .venv）。': 'runtime.error.backendStopped',
-    '后端已运行；未填 API Key 时按当前系统本地免登录模式访问。如果当前系统要求登录，请填写 API Key 或直接在工具页登录。': 'runtime.error.backendLocalMode',
-    '当前系统后端已运行，工具页可原样嵌入。': 'runtime.error.backendRunning',
-    '当前系统工具页未启用：先到设置里开启': 'runtime.error.backendPageDisabledShort',
-    '没有找到当前系统源码目录：请在设置里填写仓库路径（包含 src/novelvideo）': 'runtime.error.backendRepoMissingShort',
-    '没有找到当前系统源码目录：请在设置里填写包含 src/novelvideo 的仓库路径': 'runtime.error.backendMcpRepoMissing',
-    '当前系统 MCP server 已退出；请确认后端与 Python 环境': 'runtime.error.backendMcpExited',
-    '当前系统要求登录：请在「设置 → 音视频 → 当前系统工具页」填写 API Key，或直接在工具页里登录': 'runtime.error.backendLoginRequired',
     '未找到 AIPDD 多模态插件：请启用 dsh-awbotdsh-aipdd 后再做成片增强': 'runtime.error.volcEnhancePluginMissing',
     'AIPDD 多模态插件已安装，但还没有配置 AIPDD_API_KEY：请到「通用设置 → API 聚合设置」（或 设置 → 模型 → AIPDD）配置。': 'runtime.error.aipddKeyMissing',
     '未绑定 VOLCENGINE_MEDIAKIT_API_KEY / VOLCENGINE_API_KEY：到「设置 → 模型 → AIPDD 多模态」填写后即可增强成片。': 'runtime.error.volcKeyMissing',
@@ -208,14 +197,7 @@
     { re: /^文件不存在：(.+)$/, key: 'runtime.error.sourceFileMissing', params: ['path'] },
     { re: /^文件超过 (\d+)MB，请先拆分$/, key: 'runtime.error.sourceTooLarge', params: ['size'] },
     { re: /^请提供 relative（项目内相对路径）或 path（本机绝对路径）$/, key: 'runtime.error.mediaPathRequired' },
-    { re: /^当前系统里找不到项目 (.+)$/, key: 'runtime.error.backendProjectMissing', params: ['id'] },
     { re: /^任务 (.+) 不存在$/, key: 'runtime.error.jobMissing', params: ['id'] },
-    { re: /^当前系统后端启动超时或退出。日志：([^\n]*)([\s\S]*)$/, key: 'runtime.error.backendStartTimeout', params: ['log', 'tail'], suffix: 'tail' },
-    { re: /^当前系统返回的不是 JSON（HTTP (\d+)）：([\s\S]*)$/, key: 'runtime.error.backendInvalidJson', params: ['status', 'detail'] },
-    { re: /^当前系统接口失败：([\s\S]*)$/, key: 'runtime.error.backendRequestFailed', params: ['detail'], runtime: ['detail'] },
-    { re: /^当前系统 MCP 请求超时：(.+)$/, key: 'runtime.error.backendMcpTimeout', params: ['method'] },
-    { re: /^当前系统工具 (.+) 失败$/, key: 'runtime.error.backendToolFailed', params: ['name'] },
-    { re: /^当前系统 Agent 工具注册失败：([\s\S]*?)。请确认仓库路径、Python 环境（\.venv 或 uv）与后端地址。$/, key: 'runtime.error.backendToolsFailed', params: ['detail'], runtime: ['detail'] }
   ]
 
   DP.app = document.getElementById('app')
@@ -371,7 +353,6 @@
     loadedFor: '',
     fittedFor: '',
     saveTimer: null,
-    backendStarting: false
   }
 
   DP.esc = function (value) {

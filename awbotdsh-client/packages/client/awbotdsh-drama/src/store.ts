@@ -195,7 +195,6 @@ export function projectSummary(project: ProjectState): Record<string, unknown> {
     title: project.title,
     sourceChars: project.sourceChars,
     hasSource: project.sourceChars > 0,
-    backendProjectId: project.backendProjectId || null,
     updatedAt: project.updatedAt,
     createdAt: project.createdAt,
     stages: project.stages,

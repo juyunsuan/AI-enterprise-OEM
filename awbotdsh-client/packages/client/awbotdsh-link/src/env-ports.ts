@@ -19,7 +19,7 @@ export interface PortUsage {
 }
 
 export interface PreferredPort {
-  id: 'drama-backend' | 'hyperframes' | 'chrome-cdp'
+  id: 'hyperframes' | 'chrome-cdp'
   port: number
   inUse: boolean
   process?: string
@@ -34,7 +34,6 @@ export interface PortReport {
 }
 
 const PREFERRED = [
-  { id: 'drama-backend' as const, port: 18780 },
   { id: 'hyperframes' as const, port: 9847 },
   { id: 'chrome-cdp' as const, port: 9222 },
 ]
@@ -128,7 +127,7 @@ export async function listPorts(dshHome: string, run: CommandRunner = runCommand
   const merged = new Map<string, PortUsage>()
   for (const row of rows) {
     const kind = runtime.find(state => state.port === row.port)?.kind
-    const role = kind === 'backend' ? 'drama-backend' : kind === 'renderer' ? 'hyperframes' : 'other'
+    const role = kind === 'renderer' ? 'hyperframes' : 'other'
     const key = `${row.address}:${row.port}:${row.pid ?? 0}`
     if (!merged.has(key)) merged.set(key, { ...row, role })
   }

@@ -144,3 +144,55 @@ it('renders signed public content and recovers from detail failures in the visit
     rmSync(directory, { recursive: true, force: true })
   }
 }, 120_000)
+
+it('keeps the world tab alive when an older host omits home fields', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'small-world-legacy-home-'))
+  const initialStore = new Store(directory)
+  initialStore.setSetting('control_port', '0')
+  initialStore.close()
+  const previousDataDir = process.env.AWBOT_SMALL_WORLD_DATA_DIR
+  process.env.AWBOT_SMALL_WORLD_DATA_DIR = directory
+  const scaffold = await launchWebScaffold({ extraInstallAnchors: [PACKAGE] })
+  onTestFinished(async () => {
+    await scaffold.close()
+    if (previousDataDir === undefined) delete process.env.AWBOT_SMALL_WORLD_DATA_DIR
+    else process.env.AWBOT_SMALL_WORLD_DATA_DIR = previousDataDir
+    rmSync(directory, { recursive: true, force: true })
+  })
+  await scaffold.ctx.loader.create({ name: '@aipdd/dsh-awbotdsh-small-world' })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+  const browserConsole = watchConsole(page)
+  onTestFailed(() => saveFailureShot(page, 'small-world-legacy-home'))
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await page.route('**/api/awbotdsh/small-world', async (route) => {
+    const request = route.request()
+    if (request.method() !== 'POST') { await route.continue(); return }
+    const body = request.postDataJSON() as { action?: string } | null
+    if (body?.action !== 'small-world:home') { await route.continue(); return }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ result: { name: '旧版小世界', contents: [], gallery: [] } }),
+    })
+  })
+  await page.getByRole('button', { name: '小世界', exact: true }).click()
+  await page.getByRole('tab', { name: '小世界', exact: true }).click()
+  await page.getByRole('heading', { name: '旧版小世界', exact: true }).waitFor()
+  await page.getByRole('button', { name: '浏览小世界', exact: true }).waitFor()
+  const tabLabels = await page.getByRole('tab').evaluateAll(els => els.map(el => el.textContent ?? ''))
+  expect(tabLabels.indexOf('数字云盘')).toBe(tabLabels.indexOf('AI 邮箱') + 1)
+  await page.getByRole('tab', { name: '数字云盘', exact: true }).click()
+  const drivePanel = page.locator('#small-world-tab-drive-panel')
+  await drivePanel.getByPlaceholder('搜索标题、艺人、分类、标签…').waitFor()
+  expect(await drivePanel.locator('select').count()).toBe(1)
+  expect(await drivePanel.getByText('全部题材', { exact: true }).count()).toBe(0)
+  await drivePanel.getByRole('tab', { name: 'P2P 下载', exact: true }).click()
+  await drivePanel.getByPlaceholder('粘贴他人分享链接，P2P 分片拉取').waitFor()
+  expect(await drivePanel.locator('select').count()).toBe(0)
+  await drivePanel.getByRole('tab', { name: '搜索', exact: true }).click()
+  await page.getByRole('tab', { name: '管理', exact: true }).click()
+  await page.getByRole('heading', { name: '摄像头与麦克风', exact: true }).waitFor()
+  expect(browserConsole.pageErrors).toEqual([])
+}, 120_000)

@@ -3,6 +3,7 @@
 
   var LOCALES = window.SupplyLocales || { zh: {}, en: {} }
   var IS_SETTINGS = window.location.pathname === '/supply/settings'
+  var PLATFORM_SITES = ['https://www.aipdd.work', 'https://www.aiworkin.com']
   var app = document.getElementById('app')
   var modalRoot = document.getElementById('modal-root')
   var toastRoot = document.getElementById('toast-root')
@@ -16,6 +17,7 @@
     view: IS_SETTINGS ? 'tool' : 'home',
     tab: IS_SETTINGS ? 'settings' : 'market',
     categories: { DEMAND: [], SUPPLY: [] },
+    categoriesLoading: { DEMAND: false, SUPPLY: false },
     market: { direction: 'SUPPLY', keyword: '', province: '', city: '', category: '', page: 1, pageSize: 12 },
     marketData: null,
     demand: { listingId: '', candidates: [], selected: {}, records: [] },
@@ -66,6 +68,12 @@
   }
 
   function clear (node) { node.replaceChildren() }
+
+  function loadingBlock (label) {
+    return h('div', { class: 'empty loading' },
+      h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+      h('span', null, label || t('common.loading')))
+  }
 
   function text (value) { return value === null || value === undefined ? '' : String(value) }
 
@@ -202,10 +210,25 @@
     return out
   }
 
+  function categoriesLoading (direction) {
+    return S.categoriesLoading[direction] === true && !(S.categories[direction] && S.categories[direction].length)
+  }
+
+  /* 类目走 MCP 会话，首次拉取可达数秒；只在用到的工具页后台加载，不阻塞面板首屏。 */
   async function ensureCategories (direction) {
+    if (S.categoriesLoading[direction]) return
     if (S.categories[direction] && S.categories[direction].length) return
-    var data = await apiGet('categories', { direction: direction })
-    S.categories[direction] = categoryTree(data)
+    S.categoriesLoading[direction] = true
+    render()
+    try {
+      var data = await apiGet('categories', { direction: direction })
+      S.categories[direction] = categoryTree(data)
+    } catch (error) {
+      fail(error)
+    } finally {
+      S.categoriesLoading[direction] = false
+      render()
+    }
   }
 
   async function loadStatus () {
@@ -302,22 +325,8 @@
   }
 
   async function afterUnlock () {
-    S.loading = true
+    S.loading = false
     render()
-    try {
-      await ensureCategories('DEMAND')
-      await ensureCategories('SUPPLY')
-      if (IS_SETTINGS) {
-        S.loading = false
-        render()
-        return
-      }
-      S.loading = false
-      render()
-    } catch (error) {
-      S.loading = false
-      fail(error)
-    }
   }
 
   function renderTopbar () {
@@ -335,9 +344,18 @@
     S.view = 'tool'
     S.tab = tab
     render()
-    if (tab === 'market' && !S.marketData) loadMarket()
-    if (tab === 'demand') loadRecords()
-    if (tab === 'service' && !S.service.mine) loadMine()
+    if (tab === 'market') {
+      void ensureCategories(S.market.direction)
+      if (!S.marketData) loadMarket()
+    }
+    if (tab === 'demand') {
+      void ensureCategories('DEMAND')
+      loadRecords()
+    }
+    if (tab === 'service') {
+      void ensureCategories('SUPPLY')
+      if (!S.service.mine) loadMine()
+    }
     if (tab === 'conversations' && !S.conv.items) loadConversations()
   }
 
@@ -371,7 +389,7 @@
   function render () {
     if (S.loading) {
       clear(app)
-      app.appendChild(h('div', { class: 'page' }, h('div', { class: 'empty' }, t('common.loading'))))
+      app.appendChild(h('div', { class: 'page' }, loadingBlock()))
       return
     }
     if (!S.status || !S.status.configured) {
@@ -390,20 +408,27 @@
 
   function renderMarket () {
     var direction = S.market.direction
-    var cats = [{ value: '', label: t('market.allCategories') }].concat(categoryOptions(direction).map(function (item) {
-      return { value: item.value, label: item.label }
-    }))
+    var knownCats = categoryOptions(direction)
+    var cats = knownCats.length
+      ? [{ value: '', label: t('market.allCategories') }].concat(knownCats)
+      : [{ value: '', label: categoriesLoading(direction) ? t('common.loading') : t('market.allCategories') }]
     var filters = h('div', { class: 'toolbar' },
       h('select', {
         value: direction,
-        onchange: function (event) { S.market.direction = event.target.value; S.market.category = ''; loadMarket() }
+        'aria-label': t('market.direction'),
+        onchange: function (event) {
+          S.market.direction = event.target.value
+          S.market.category = ''
+          void ensureCategories(S.market.direction)
+          loadMarket()
+        }
       },
       h('option', { value: 'SUPPLY', selected: direction === 'SUPPLY' }, t('market.supply')),
       h('option', { value: 'DEMAND', selected: direction === 'DEMAND' }, t('market.demand'))),
-      h('input', { placeholder: t('market.keyword'), value: S.market.keyword, style: 'max-width:220px' }),
-      h('input', { placeholder: t('market.province'), value: S.market.province, style: 'max-width:120px' }),
-      h('input', { placeholder: t('market.city'), value: S.market.city, style: 'max-width:120px' }),
-      h('select', { style: 'max-width:240px' }, cats.map(function (item) {
+      h('input', { placeholder: t('market.keyword'), 'aria-label': t('market.keyword'), value: S.market.keyword, style: 'max-width:220px' }),
+      h('input', { placeholder: t('market.province'), 'aria-label': t('market.province'), value: S.market.province, style: 'max-width:120px' }),
+      h('input', { placeholder: t('market.city'), 'aria-label': t('market.city'), value: S.market.city, style: 'max-width:120px' }),
+      h('select', { 'aria-label': t('market.category'), style: 'max-width:240px' }, cats.map(function (item) {
         return h('option', { value: item.value, selected: S.market.category === item.value }, item.label)
       })),
       h('button', {
@@ -429,7 +454,7 @@
       h('span', { class: 'muted' }, S.marketData ? t('market.total', { total: S.marketData.total }) : ''))
 
     var body
-    if (S.busy && !S.marketData) body = h('div', { class: 'empty' }, t('common.loading'))
+    if (S.busy && !S.marketData) body = loadingBlock()
     else if (!S.marketData || !S.marketData.list || !S.marketData.list.length) body = h('div', { class: 'empty' }, t('market.empty'))
     else {
       body = h('div', { class: 'cards' }, S.marketData.list.map(function (row) {
@@ -487,11 +512,12 @@
 
   function demandForm () {
     var cats = categoryOptions('DEMAND').map(function (item) { return { value: item.value, label: item.label } })
+    var categoryEmptyLabel = !cats.length && categoriesLoading('DEMAND') ? t('common.loading') : t('common.none')
     var form = h('form', { onsubmit: function (event) { event.preventDefault(); createDemand(form) } },
       h('div', { class: 'form-grid' },
         inputField(t('demand.titleField'), 'title', '', '', 'text', false),
         selectField(t('demand.category'), 'subcategoryId',
-          [{ value: '', label: t('common.none') }].concat(cats), '', false),
+          [{ value: '', label: categoryEmptyLabel }].concat(cats), '', false),
         textareaField(t('demand.descField'), 'description', '', '', true),
         textareaField(t('demand.outcome'), 'expectedOutcome', '', '', true),
         textareaField(t('demand.deliverables'), 'deliverables', '', '', true),
@@ -678,10 +704,11 @@
 
   function serviceForm () {
     var cats = categoryOptions('SUPPLY').map(function (item) { return { value: item.value, label: item.label } })
+    var categoryEmptyLabel = !cats.length && categoriesLoading('SUPPLY') ? t('common.loading') : t('common.none')
     var form = h('form', { onsubmit: function (event) { event.preventDefault(); createService(form) } },
       h('div', { class: 'form-grid' },
         inputField(t('service.titleField'), 'title', '', '', 'text'),
-        selectField(t('service.category'), 'subcategoryId', [{ value: '', label: t('common.none') }].concat(cats), ''),
+        selectField(t('service.category'), 'subcategoryId', [{ value: '', label: categoryEmptyLabel }].concat(cats), ''),
         textareaField(t('service.descField'), 'description', '', '', true),
         textareaField(t('service.price'), 'priceDescription', '例如：5 元/篇，发布当天结算', '', true),
         selectField(t('service.area'), 'serviceAreaMode', [
@@ -821,7 +848,7 @@
   function renderConversationModal () {
     var data = S.conv.detail || {}
     var matchRunId = pick(data, ['matchRunId'], S.conv.matchRunId)
-    var area = h('textarea', { placeholder: t('conv.reply'), style: 'min-height:90px;margin-top:10px' })
+    var area = h('textarea', { class: 'reply-area', placeholder: t('conv.reply') })
     var send = h('button', {
       class: 'btn primary',
       onclick: async function () {
@@ -895,12 +922,14 @@
         return h('div', { class: 'row' },
           h('div', { class: 'row-main' },
             h('div', { class: 'row-title' }, title),
-            h('div', { class: 'row-meta' }, [id, matchRunId ? t('demand.matchId') + '：' + matchRunId : '', fmtDate(pick(item, ['updatedAt', 'createdAt'], ''))].filter(Boolean).join(' · '))),
+            h('div', { class: 'row-meta' }, [id, fmtDate(pick(item, ['updatedAt', 'createdAt'], ''))].filter(Boolean).join(' · ')),
+            matchRunId ? h('div', { class: 'row-tags' },
+              h('span', { class: 'badge sky mono' }, t('demand.matchId') + ' · ' + matchRunId)) : null),
           h('div', { class: 'row-actions' },
             h('button', { class: 'btn small', onclick: function () { openConversation(id) } }, t('common.view'))))
       }))
-      : h('div', { class: 'empty' }, S.conv.items ? t('conv.empty') : t('common.loading'))
-    var input = h('input', { placeholder: t('conv.matchFilter'), value: S.conv.matchRunId, style: 'min-width:260px' })
+      : S.conv.items ? h('div', { class: 'empty' }, t('conv.empty')) : loadingBlock()
+    var input = h('input', { placeholder: t('conv.matchFilter'), 'aria-label': t('conv.matchFilter'), value: S.conv.matchRunId, style: 'min-width:260px' })
     return h('div', null,
       h('div', { class: 'hero' }, h('h2', null, t('conv.title')), h('p', null, t('conv.desc'))),
       h('div', { class: 'panel' },
@@ -924,7 +953,11 @@
       h('div', { class: 'stat-grid' },
         h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.masked')), h('div', { class: 'value' }, status.maskedKey || t('settings.notConfigured'))),
         h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.source')), h('div', { class: 'value', style: 'font-size:14px' }, source)),
-        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.baseUrl')), h('div', { class: 'value', style: 'font-size:13px;overflow-wrap:anywhere' }, status.baseUrl || t('common.none'))),
+        h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.baseUrl')),
+          h('div', { class: 'value', style: 'font-size:13px;overflow-wrap:anywhere' },
+            PLATFORM_SITES.map(function (url, index) {
+              return [index > 0 ? ' / ' : null, h('a', { href: url, target: '_blank', rel: 'noreferrer noopener' }, url)]
+            }))),
         h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.shared')), h('div', { class: 'value', style: 'font-size:14px' }, status.keySharedWith || 'AIPDD API Key'))),
       h('div', { class: 'notice', style: 'margin-top:14px' }, t('settings.manage')))
     return h('div', null,
@@ -935,21 +968,12 @@
   async function init () {
     try {
       await loadStatus()
-      if (!S.status || !S.status.configured) {
-        S.loading = false
-        render()
-        return
-      }
-      await ensureCategories('DEMAND')
-      await ensureCategories('SUPPLY')
-      S.loading = false
-      render()
     } catch (error) {
-      S.loading = false
       S.status = { configured: false }
       S.gateError = error.message || t('common.error')
-      render()
     }
+    S.loading = false
+    render()
   }
 
   window.addEventListener('message', function (event) {

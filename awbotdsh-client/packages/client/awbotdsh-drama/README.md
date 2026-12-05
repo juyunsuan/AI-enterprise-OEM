@@ -6,9 +6,9 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 
 ## 当前阶段
 
-- Agent 主入口：17 个 `drama_*` 工具 + `aipdd-drama` Skill，可从空项目或小说开始，一路跑到成片；开启当前系统工具页后还会把当前 AIPDD 系统里的 110 个 `aipdd_drama_*` 工具直接暴露给 Agent。
+- Agent 主入口：16 个 `drama_*` 工具 + `aipdd-drama` Skill，可从空项目或小说开始，一路跑到成片；项目页「工具」进入插件内置的原生工具箱（21 个工具），不依赖 Python 后端或外部项目。
 - 已实现：**先建空项目 → 进画布 → 从小说导入或直接编排**；核心画布（暗色、点阵背景、浮动工具栏、节点卡片、贝塞尔连线、缩放/平移/小地图、节点位置持久化）；小说解析、分集、故事、剧本、人物/场景/道具、首帧与视频提示词、人物定妆照、场景图、首帧、逐镜视频、配音+字幕、本机 ffmpeg 合成、Markdown 导出、后台任务与进度。
-- 文本走 DSH 模型网关；图片 / 视频 / 语音走 **AWBotDSH AIPDD 多模态插件**（`dsh-awbotdsh-aipdd`）网关。本插件不保存模型 Key、不自建模型网关。
+- 文本走 DSH 模型网关；图片 / 视频 / 语音**可选**走 AWBotDSH AIPDD 多模态插件（`dsh-awbotdsh-aipdd`）网关。未安装该插件时，面板、项目存储、本地后端与文本链路照常工作，只有媒体阶段提示接入。本插件不保存模型 Key、不自建模型网关。
 - 所有图片、视频、配音、字幕、成片都下载/写入本地项目目录；项目里只保存本地相对路径。
 - 可选火山 TOS：需要公网 URL 的场景（如视频首帧）可自动上传并回传预签名 URL；也可以让 Agent 调 `drama_tos` 上传任意产物。
 - 预留「原样画布」：设置页填写当前 AIPDD 画布地址后，项目页会出现「原样画布」tab，直接 iframe 嵌入当前系统的画布；留空则使用内置核心画布。
@@ -22,8 +22,8 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 ## 模型
 
 - 文本：走宿主 `ctx.llm`。默认跟随 Harness 的默认模型；也可以在「设置 → 音视频」里固定 provider/model。
-- 媒体：通过 Host 服务 `ctx.aipddMedia.api` 复用 AIPDD 网关客户端与 `AIPDD_API_KEY`；图片生成/编辑、`/videos`、`/audio/speech` 都由 AIPDD 多模态插件负责。没有 Key 时媒体阶段会明确提示配置位置，不伪造产物。
-- 成片增强：通过 `ctx.aipddMedia.volc` 复用 MediaKit 客户端与 `VOLCENGINE_MEDIAKIT_API_KEY` / `VOLCENGINE_API_KEY`；`drama_media(kind='enhance', engine='auto')` 有 MediaKit 凭据时走云端，否则用本机 ffmpeg 放大并轻度锐化。`engine='local'` 强制本机，`engine='volc'` 强制 MediaKit；MediaKit 是独立付费能力，调用前需用户确认。
+- 媒体（可选）：通过 `ctx.get('aipddMedia')?.api` 复用 AIPDD 网关客户端与 `AIPDD_API_KEY`；该服务来自其它插件，未接入时媒体能力明确不可用，不阻塞插件启动；图片生成/编辑、`/videos`、`/audio/speech` 都由 AIPDD 多模态插件负责。没有 Key 时媒体阶段会明确提示配置位置，不伪造产物。
+- 成片增强（可选）：通过 `ctx.get('aipddMedia')?.volc` 复用 MediaKit 客户端与 `VOLCENGINE_MEDIAKIT_API_KEY` / `VOLCENGINE_API_KEY`；`drama_media(kind='enhance', engine='auto')` 有 MediaKit 凭据时走云端，否则用本机 ffmpeg 放大并轻度锐化。`engine='local'` 强制本机，`engine='volc'` 强制 MediaKit；MediaKit 是独立付费能力，调用前需用户确认。
 - OSS：可选火山 TOS，使用其 S3 兼容虚拟主机端点（`bucket.tos-s3-<region>.volces.com`，SigV4）。AK/SK 只存 DSH 凭据服务（`VOLC_TOS_ACCESS_KEY_ID` / `VOLC_TOS_SECRET_ACCESS_KEY` / `VOLC_TOS_SESSION_TOKEN`），不写 `settings.json`、不回显。
 
 ## 画布与当前 AIPDD 画布的关系
@@ -50,7 +50,6 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 | `drama_assets` | 列出项目本地文本与媒体产物路径 |
 | `drama_models` | 列出 DSH 文本模型与 AIPDD 图片/视频/语音模型 |
 | `drama_tos` | TOS 状态 / 测试 / 上传项目产物 |
-| `drama_backend` | 当前系统后端状态 / 启停 / 项目列表 / 绑定项目与工具页 URL / 重新注册系统 Agent 工具 |
 | `drama_status` | 任务状态 |
 | `drama_cancel` | 取消任务 |
 
@@ -58,14 +57,17 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 
 另注册 `aipdd-drama` Skill，告诉模型按主链顺序调用。
 
-## 完整工具页：接当前 AIPDD 后端
+## 原生工具箱（21 个工具）
 
-「设置 → 音视频 → 当前系统工具页」按**本机源码 / uv 启动**落地（开发态口径）：
+项目页「工具」tab 打开插件内置的原生工具箱，全部 TypeScript 实现，不依赖 Python 源码目录、uv 或外部系统：
 
-- 源码目录自动探测（含 `src/novelvideo` 的仓库，可用 `backendRepo` 指定）；启动优先 `<repo>/.venv/Scripts/novelvideo.exe api --port`，没有 venv 时退回 `uv run novelvideo api --port`，日志写 `$DSH_HOME/awbotdsh-drama/logs/backend.log`。
-- 项目页「工具」tab 直接 iframe 当前系统的 `/projects/<id>/tools`，插件项目通过 `drama_backend(map)` 绑定到当前系统项目（默认前缀 `dsh_`）。
-- 同一份配置还会拉起当前系统自带的 stdio MCP server（`python -m novelvideo.chat.aipdd_drama_mcp`），把 **110 个 `aipdd_drama_*`** 工具注册成同名 DSH Agent 工具（`deferLoading`，超时 300s），Agent 不用进页面就能调当前系统的图片/视频/音频/文案/发布工具。注册在后台进行，不阻塞宿主启动；失败可在设置页点「重新注册 Agent 工具」或调 `drama_backend(refresh-tools)`。
-- API Key 只存 DSH 凭据服务（`AIPDD_DRAMA_API_KEY`）；当前系统是本地免登录模式时留空也能用。
+- 文本类：短视频口播稿、公众号文章、渠道短视频、音视频提取文案、视频反推剧本。
+- 图片/视频类：视频复刻、混剪、口播智能剪辑、一句话生成、对口型、换人、换产品、视频/图片去水印。
+- 音频/音乐：人声复刻、视频配音、音乐创作。
+- 本地渲染：白板动画、科普讲解、动效大片（随包 Chromium 逐帧截图 + ffmpeg 编码）。
+- 换脸直播：本机引擎控制面板（引擎未安装时在 设置 → 环境检测 中提示）。
+
+文本走 DSH 模型网关；图片/视频/语音/ASR/音乐走 AIPDD 多模态与算力网关；本地成片用 ffmpeg 和随包 Chromium。参考视频/音频等需要公网地址的云端能力会使用火山 TOS（在设置里配置）。同一套实现同时注册为 Agent 工具 `aipdd_drama_<kind>`，上传字段传本机绝对路径。
 
 ## 与 AIPDD-VectCut 插件的分工
 
@@ -120,7 +122,7 @@ pnpm --filter @aipdd/dsh-awbotdsh-drama smoke
 
 ## 边界
 
-- 核心链路纯 Node，不依赖 Python、ComfyUI；ffmpeg 可选，仅用于合成成片，没有 ffmpeg 时写 `compose.json` 并保留逐段视频。只有开启「当前系统工具页」才会用到当前 AIPDD 的 Python 后端（本机源码 / uv）。
+- 核心链路纯 Node，不依赖 Python、ComfyUI；ffmpeg 用于本地成片，随包 Chromium 用于白板/讲解/动效渲染。工具箱与 Agent 工具都不再引用任何外部源码目录或 Python 后端。
 - 文本模型调用消耗宿主模型额度；图片 / 视频 / 语音消耗 AIPDD 额度；执行 `drama_run(through=media|final)` 前先向用户确认。
 - 删除项目会等待该项目任务取消并落为 `cancelled` 后再删除本地产物，必须显式确认。
 - 插件卸载会取消并等待在途任务，关闭本插件启动的 MCP / 后端子进程，并撤回工具、路由、Skill 与 Client 槽位注册。

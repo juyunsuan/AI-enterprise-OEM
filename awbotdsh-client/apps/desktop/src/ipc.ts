@@ -20,6 +20,7 @@ export const DESKTOP_IPC = {
   shortcutsRecording: 'dsh-desktop:shortcuts-recording',
   boot: 'dsh-desktop:boot',
   enterWorkspace: 'dsh-desktop:enter-workspace',
+  settingsOpen: 'dsh-desktop:settings-open',
   onboardingActive: 'dsh-desktop:onboarding-active',
   onboardingApiKey: 'dsh-desktop:onboarding-api-key',
   bootFailed: 'dsh-desktop:boot-failed',
@@ -105,6 +106,14 @@ export interface DshDesktopProductApi {
    * @returns `name=value` fields separated by `; `, with no hostname, user name, or serial number.
    */
   deviceInfo(): Promise<string>
+  /** Settings navigation requested by a Desktop-owned surface such as the welcome window. */
+  readonly settings: {
+    /**
+     * @param listener - receives a registered settings section id.
+     * @returns subscription disposer.
+     */
+    subscribe(listener: (sectionId: string) => void): () => void
+  }
   readonly updates: {
     readonly channels: DesktopChannelBridge
     status(): Promise<DesktopUpdatePresentation>

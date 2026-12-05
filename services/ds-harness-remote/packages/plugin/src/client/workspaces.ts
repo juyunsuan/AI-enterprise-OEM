@@ -97,6 +97,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     portal?: PortalRenderer
     t: Translate
     openSettings?: () => void
+    /** Mount only the chooser dialog; the host renders no sidebar entry. */
+    hideEntry?: boolean
   }): unknown {
     const { t } = props
     const [attachEntry, entryForm] = useFooterLane(props.wide)
@@ -1401,7 +1403,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const compact = sidebarEntry === 'compact' && props.wide && props.portal !== undefined
 
     return React.createElement(React.Fragment, null,
-      compact
+      props.hideEntry ? null : compact
         ? React.createElement(RemoteAccountEntry, { portal: props.portal, fallback: entry }, accountEntry)
         : entry,
       !open ? null : renderBodyPortal(portal, React.createElement('div', {

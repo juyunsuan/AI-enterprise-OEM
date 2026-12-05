@@ -16,7 +16,7 @@ import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { homedir, hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
-import { anyKeyConfigured, clearKey, describeKey, saveKey, testKey } from './api-key.ts'
+import { anyKeyConfigured, awcoinBalance, clearKey, describeKey, saveKey, testKey } from './api-key.ts'
 import { EnvironmentMonitor } from './env-monitor.js'
 import type { PortReport } from './env-ports.js'
 import { prependInstalledTools } from './env-probe.js'
@@ -387,14 +387,14 @@ class LinkStore {
     instruction: unknown,
     signal?: AbortSignal,
   ): Promise<{ hostName: string; text: string }> {
-    if (!this.state.userToken) throw new Error('请先在「设备绑定」里登录平台账号')
+    if (!this.state.userToken) throw new Error('请先在「设置 → 账号与余额」里登录平台账号')
     const text = String(instruction || '').trim()
     if (!text) throw new Error('用法：/AWBot <要手机做的事>')
 
     const listed = await this.call('/enterprise/bot-hosts?kind=AWBOT', { method: 'GET' })
     const hosts = Array.isArray(listed?.data?.list) ? listed.data.list : []
     if (!hosts.length) {
-      throw new Error('还没有配对的 AWBot 手机，请先在「设备绑定」里用手机扫码配对')
+      throw new Error('还没有配对的 AWBot 手机，请先在「设置 → 账号与余额」里用手机扫码配对')
     }
     const host =
       hosts.find((row: any) => row.online === true || row.status === 'ONLINE') ||
@@ -1086,7 +1086,8 @@ export async function apply(ctx: any): Promise<void> {
         try {
           const url = new URL(req.url || '/', 'http://local')
           const action = url.pathname.slice('/api/link/'.length)
-          if ((action.startsWith('env/') || action.startsWith('key-')) && peer?.principal?.kind !== 'owner') {
+          if ((action.startsWith('env/') || action.startsWith('key-') || action === 'awcoin-balance')
+            && peer?.principal?.kind !== 'owner') {
             return sendJson(res, 403, { error: '仅宿主所有者可访问该接口' })
           }
           const data = req.method === 'POST' ? await readBody(req) : {}
@@ -1112,6 +1113,7 @@ export async function apply(ctx: any): Promise<void> {
           else if (action === 'key-save') result = await saveKey(ctx, data.key)
           else if (action === 'key-test') result = await testKey(ctx)
           else if (action === 'key-clear') result = await clearKey(ctx)
+          else if (action === 'awcoin-balance') result = await awcoinBalance(ctx)
           else if (action === 'env/install') {
             const id = String(data.id || '').trim()
             if (!id) throw new Error('缺少安装项 id')

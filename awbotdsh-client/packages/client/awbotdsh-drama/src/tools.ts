@@ -256,28 +256,6 @@ export function dramaTools(service: DramaService): any[] {
       },
     }),
     tool({
-      name: 'drama_backend',
-      description: '当前 AIPDD 系统工具页：status 查看后端与已注册的当前系统 Agent 工具；start/stop 启停本机源码后端（.venv 优先，否则 uv）；projects 列出当前系统项目；map 为插件项目创建/绑定当前系统项目并返回工具页 URL；refresh-tools 重新注册 aipdd_drama_* Agent 工具。完整工具页与这些工具依赖当前 Python 后端；本地剪辑/剪映草稿请用默认的 AIPDD-VectCut 插件（vectcut_*），不要在这里重复造。',
-      parameters: {
-        action: { type: 'string', enum: ['status', 'start', 'stop', 'projects', 'map', 'refresh-tools'], description: '操作，默认 status' },
-        projectId: { type: 'string', description: 'map 时的插件项目 id' },
-        backendProjectId: { type: 'string', description: 'map 时可选：绑定已有当前系统项目 id/名称；省略则按前缀自动创建/匹配' },
-      },
-      output,
-      async execute(args: Record<string, unknown>) {
-        const action = text(args, 'action') || 'status'
-        if (action === 'start') return json(await service.startBackend())
-        if (action === 'stop') return json(await service.stopBackend())
-        if (action === 'projects') return json(await service.backendProjects())
-        if (action === 'refresh-tools') return json(await service.refreshBackendTools())
-        if (action === 'map') return json(await service.mapBackendProject(
-          text(args, 'projectId'),
-          text(args, 'backendProjectId') || undefined,
-        ))
-        return json(await service.backendStatus())
-      },
-    }),
-    tool({
       name: 'drama_status',
       description: '查询任务或项目状态：传 jobId 查单个任务；传 projectId 查该项目任务；都不传查最近任务。',
       parameters: {

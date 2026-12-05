@@ -3,8 +3,8 @@ import { statfs } from 'node:fs/promises'
 import { totalmem } from 'node:os'
 import type { BilingualText, DramaRuntimeSettings, EnvCheckItem, EnvGroup, EnvReport, EnvStatus, Ipv6Check } from './env-types.js'
 import {
-  currentHome, currentPlatformName, dshHome as defaultDshHome, existsDir, existsFile,
-  findChrome, findDramaRepo, findEditors, PLUGIN_BACKEND_URL, PLUGIN_RENDERER_URL, probeHealth, readDramaRuntimeSettings, runCommand,
+  currentHome, currentPlatformName, dshHome as defaultDshHome, existsFile,
+  findChrome, findEditors, PLUGIN_RENDERER_URL, probeHealth, readDramaRuntimeSettings, runCommand,
   type CommandResult, type CommandRunner, type CredentialProbe, type HealthProbe,
 } from './env-probe.js'
 import { readRuntimePorts } from './env-ports.js'
@@ -148,14 +148,6 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
   const releaseLookup = options.release ?? latestRelease
   const ipv6Probe = (options.ipv6 ?? (() => scanIpv6({ platform })))()
 
-  const repo = await findDramaRepo(env)
-  const repoVenvPython = repo
-    ? join(repo, '.venv', platform === 'win32' ? 'Scripts' : 'bin', platform === 'win32' ? 'python.exe' : 'python')
-    : ''
-  const managedVenvPython = join(dshHome, 'awbotdsh-drama', 'backend-venv', platform === 'win32' ? 'Scripts' : 'bin', platform === 'win32' ? 'python.exe' : 'python')
-  const venvPython = await existsFile(repoVenvPython)
-    ? repoVenvPython
-    : await existsFile(managedVenvPython) ? managedVenvPython : repoVenvPython
   const ffmpegEnv = settings.ffmpegPath || env.FFMPEG_PATH || ''
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || ''
   const ffmpegCandidates = [
@@ -173,28 +165,31 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
   const ffprobeCommand = ffmpegCommand === 'ffmpeg'
     ? 'ffprobe'
     : ffmpegCommand.replace(/ffmpeg(\.exe)?$/i, (_whole, ext: string | undefined) => `ffprobe${ext || ''}`)
+  const ytdlpBin = platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+  const ytdlpBundled = join(dshHome, 'awbotdsh-link', 'tools', 'yt-dlp', ytdlpBin)
+  const ytdlpCommand = await existsFile(ytdlpBundled) ? ytdlpBundled : 'yt-dlp'
   const chromeUrl = settings.chromeCdpUrl || env.ST_CHROME_CDP_URL || 'http://127.0.0.1:9222'
+  const faceswapUrl = String(env.AWBOTDSH_FACESWAP_URL || 'http://127.0.0.1:18999').replace(/\/+$/, '')
   const configuredChrome = settings.chromePath && await existsFile(settings.chromePath) ? settings.chromePath : ''
   const runtimePorts = await readRuntimePorts(dshHome)
-  const backendUrl = runtimePorts.find(state => state.kind === 'backend')?.url || PLUGIN_BACKEND_URL
   const rendererProbeUrl = runtimePorts.find(state => state.kind === 'renderer')?.url || PLUGIN_RENDERER_URL
 
-  const [python, uv, ffmpeg, ffprobe, venvVersion, chromeInstalled, editors, aipddKey, mediaKitKey, dramaKey] = await Promise.all([
+  const [python, uv, ffmpeg, ffprobe, ytdlp, chromeInstalled, editors, aipddKey, mediaKitKey, dramaKey] = await Promise.all([
     detectPython(run, platform),
     run('uv', ['--version'], { timeoutMs: 4000 }),
     run(ffmpegCommand, ['-version'], { timeoutMs: 4000 }),
     run(ffprobeCommand, ['-version'], { timeoutMs: 4000 }),
-    venvPython && await existsFile(venvPython) ? run(venvPython, ['--version'], { timeoutMs: 4000 }) : Promise.resolve(null),
+    run(ytdlpCommand, ['--version'], { timeoutMs: 4000 }),
     findChrome(home, platform, env).then(found => configuredChrome || found),
     findEditors(home, platform, env),
     hasCredential('AIPDD_API_KEY'),
     hasCredential('VOLCENGINE_MEDIAKIT_API_KEY').then(async (hit) => hit || await hasCredential('VOLCENGINE_API_KEY')),
     hasCredential('AIPDD_DRAMA_API_KEY'),
   ])
-  const [chromeCdp, backendHealth, rendererHealth] = await Promise.all([
+  const [chromeCdp, rendererHealth, faceswapHealth] = await Promise.all([
     probe(localProbeUrl(chromeUrl, '/json/version'), 1600),
-    repo ? probe(localProbeUrl(backendUrl, '/healthz'), 1600) : Promise.resolve(false),
     probe(localProbeUrl(rendererProbeUrl, '/health'), 1600),
+    probe(localProbeUrl(faceswapUrl, '/state'), 1200),
   ])
 
   const items: EnvCheckItem[] = []
@@ -242,42 +237,26 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
       text('未找到 FFprobe', 'FFprobe was not found'),
       { hint: text('FFprobe 与 FFmpeg 同包提供；安装后重启客户端再检测', 'FFprobe ships with FFmpeg; install it and restart the client before rescanning') }))
 
-  items.push(repo
-    ? item('drama-repo', 'drama', 'ok', false, text('Drama 后端目录已找到', 'Drama backend directory found'), { path: repo })
-    : item('drama-repo', 'drama', 'missing', false,
-      text('未找到 Drama 后端目录', 'Drama backend directory not found'),
-      { hint: text('重新安装客户端以恢复随包后端', 'Reinstall the client to restore the bundled backend') }))
+  const ytdlpLine = firstLine(ytdlp)
+  items.push(ytdlp.ok && /\d{4}\.\d{2}\.\d{2}/.test(ytdlpLine)
+    ? item('yt-dlp', 'drama', 'ok', false, text(`yt-dlp ${ytdlpLine.split(/\s+/).slice(-1)[0] || ''}`, `yt-dlp ${ytdlpLine.split(/\s+/).slice(-1)[0] || ''}`), { version: ytdlpLine, path: ytdlpCommand })
+    : item('yt-dlp', 'drama', 'warn', false,
+      text('未找到 yt-dlp', 'yt-dlp was not found'),
+      { hint: text('「音视频提取文案」的链接下载、视频复刻的参考视频下载需要 yt-dlp；可一键安装', 'Link downloads for Media Script Extract and reference videos for Video Clone need yt-dlp; install it here'), installable: 'yt-dlp' }))
 
-  if (!repo) {
-    items.push(item('drama-venv', 'drama', 'info', false, text('没有后端目录，跳过 Python 环境检查', 'No backend directory; Python environment check skipped')))
-  } else if (venvVersion?.ok) {
-    const version = /Python\s+(\S+)/i.exec(firstLine(venvVersion))?.[1] || ''
-    const detail = venvPython === managedVenvPython
-      ? text('管理 venv 可用', 'Managed venv is available')
-      : text('项目 .venv 可用', 'Project .venv is available')
-    items.push(item('drama-venv', 'drama', 'ok', false, detail, { path: venvPython, ...(version ? { version } : {}) }))
-  } else {
-    items.push(item('drama-venv', 'drama', 'missing', false,
-      text('Drama 后端 Python 依赖尚未安装', 'Drama backend Python dependencies are not installed'),
-      { hint: text('点「一键安装」把后端依赖装到管理 venv，不需要手工执行 uv sync', 'Use Install to place backend dependencies in the managed venv; no manual uv sync needed') }))
-  }
+  items.push(item('drama-mcp', 'drama', 'ok', false, text('视频工具可执行', 'Video tools are executable'), { path: 'native toolbox' }))
 
-  const mcpFile = repo ? join(repo, 'src', 'novelvideo', 'chat', 'aipdd_drama_mcp.py') : ''
-  items.push(mcpFile && await existsFile(mcpFile)
-    ? item('drama-mcp', 'drama', 'ok', false, text('Drama Agent 工具入口存在', 'Drama Agent tool entry is present'), { path: mcpFile })
-    : item('drama-mcp', 'drama', 'warn', false,
-      text('Drama Agent 工具入口缺失', 'Drama Agent tool entry is missing'),
-      { hint: text('重新安装客户端以恢复随包 src/novelvideo/chat/aipdd_drama_mcp.py', 'Reinstall the client to restore the bundled src/novelvideo/chat/aipdd_drama_mcp.py') }))
+  items.push(faceswapHealth
+    ? item('faceswap-engine', 'drama', 'ok', false, text('换脸直播引擎在线', 'Face-swap engine is online'), { path: faceswapUrl })
+    : item('faceswap-engine', 'drama', 'warn', false,
+      text('换脸直播引擎未运行', 'Face-swap engine is not running'),
+      { path: faceswapUrl, hint: text('换脸直播需要本机换脸引擎；先在设置里启动引擎，或安装随包引擎后重试', 'Face Swap Live needs the local engine; start it in settings or install the bundled engine and retry') }))
 
-  if (!repo) {
-    items.push(item('drama-backend', 'drama', 'info', false, text('没有后端目录，跳过后端健康检查', 'No backend directory; backend health check skipped')))
-  } else if (backendHealth) {
-    items.push(item('drama-backend', 'drama', 'ok', false, text('Drama 后端正在运行', 'Drama backend is running'), { path: backendUrl }))
-  } else {
-    items.push(item('drama-backend', 'drama', settings.backendAutoStart ? 'warn' : 'info', false,
-      text(settings.backendAutoStart ? 'Drama 后端尚未运行（打开插件时自动启动）' : 'Drama 后端未运行（自动启动已关闭）', settings.backendAutoStart ? 'Drama backend is not running yet (starts with the plugin)' : 'Drama backend is not running (auto-start off)'),
-      { path: backendUrl, hint: text('在「音视频创作」里启动后端；文本主链不依赖它', 'Start the backend from Video creation; the text pipeline does not require it') }))
-  }
+  items.push(chromeInstalled
+    ? item('chromium-render', 'render', 'ok', false, text('Chromium 渲染内核可用', 'Chromium render kernel is available'), { path: chromeInstalled })
+    : item('chromium-render', 'render', 'warn', false,
+      text('未找到 Chromium 渲染内核', 'Chromium render kernel was not found'),
+      { hint: text('白板动画、讲解视频、动效大片需要随包 Chromium 或本机 Chrome；安装后重新检测', 'Whiteboard, explainer and motion videos need the bundled Chromium or a local Chrome; install it and rescan') }))
 
   if (chromeCdp) {
     items.push(item('chrome-cdp', 'render', 'ok', false, text('Chrome/CDP 调试端口可用', 'Chrome/CDP debugging endpoint is reachable'), { path: chromeUrl }))
@@ -300,15 +279,11 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
     hint: text('讲解视频与渠道短视频依赖 HyperFrames；插件会在需要时启动随包渲染服务', 'Explainer and channel short videos use HyperFrames; the plugin starts the bundled renderer when needed'),
   }))
 
-  if (!repo) {
-    items.push(item('hyperframes-service', 'render', 'info', false, text('没有后端目录，跳过 repo 内 producer 检查', 'No backend directory; repo producer check skipped')))
-  }
   {
     const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || ''
     const serviceDirs = [
       env.AWBOTDSH_HYPERFRAMES_DIR || '',
       resources ? join(resources, 'hyperframes-renderer') : '',
-      repo ? join(repo, 'services', 'hyperframes-renderer') : '',
       join(dshHome, 'awbotdsh-drama', 'hyperframes-renderer'),
     ].filter(Boolean)
     let serviceDir = ''
@@ -459,7 +434,6 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
   for (const row of items) {
     const installer = installers[row.id]
     if (installer && row.status !== 'ok') row.installable = installer
-    if (row.id === 'drama-venv' && repo && row.status === 'missing') row.installable = 'drama-backend'
     const upgrade = upgrades[row.id]
     if (upgrade && row.status === 'ok') row.upgradeable = upgrade
     if (row.id === 'python' && row.status === 'ok' && /^3\.11\./u.test(row.version || '')) row.upgradeable = 'python'
@@ -472,8 +446,4 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
       ? 'warn'
       : 'ok'
   return { checkedAt: new Date().toISOString(), overall, items, summary }
-}
-
-export async function dramaWorkspaceExists(repo: string): Promise<boolean> {
-  return existsDir(join(repo, 'src', 'novelvideo'))
 }

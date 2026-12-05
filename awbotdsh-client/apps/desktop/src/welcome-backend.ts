@@ -4,10 +4,15 @@ import type { ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/typ
 import { randomUUID } from 'node:crypto'
 import { desktopAccountBackend, type DesktopAccountBackend } from './account-backend.ts'
 
+/** Credential references shared by the API aggregation and model settings pages. */
+const PROVIDER_KEY_REFS = ['AIPDD_API_KEY', 'DEEPSEEK_API_KEY', 'AWBOTDSH_PLATFORM_KEY'] as const
+
 /** Metadata needed before the native entry or workspace becomes visible. */
 export interface WelcomeState {
   readonly loggedIn: boolean
   readonly hasApiKey: boolean
+  /** Any shared provider key is stored; the native entry no longer blocks the workspace. */
+  readonly hasProviderKey: boolean
   readonly writable: boolean
   readonly localePreference: string | null
   /** Effective Host theme preference; absent or invalid optional theme settings use system appearance. */
@@ -25,11 +30,6 @@ export interface DesktopWelcomeBackend {
   read(): Promise<WelcomeState>
   /** @returns The saved UI language without account or provider requests. */
   readLocalePreference(): Promise<string | null>
-  /**
-   * @param apiKey - User-entered official provider key.
-   * @returns A safe write outcome without provider diagnostics.
-   */
-  save(apiKey: string): Promise<{ ok: boolean }>
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -112,7 +112,8 @@ export function connectDesktopWelcome(
       }
       return record(value) && typeof value.apiKeyEnv === 'string' ? [value.apiKeyEnv] : []
     })
-    const unique = [...new Set([...(ref === undefined ? [] : [ref]), ...refs])]
+    const providerRefs = [...new Set([...(ref === undefined ? [] : [ref]), ...refs])]
+    const unique = [...new Set([...providerRefs, ...PROVIDER_KEY_REFS])]
     const states: Record<string, unknown> = {}
     // credentials.describe accepts at most 64 references per request.
     for (let offset = 0; offset < unique.length; offset += 64) {
@@ -123,7 +124,8 @@ export function connectDesktopWelcome(
     if (ref !== undefined && !record(states[ref])) throw new Error('desktop welcome: missing credential metadata')
     return {
       loggedIn: (await account.state()).status === 'credential-stored',
-      hasApiKey: Object.values(states).some(value => record(value) && value.configured === true),
+      hasApiKey: providerRefs.some(key => record(states[key]) && states[key].configured === true),
+      hasProviderKey: PROVIDER_KEY_REFS.some(key => record(states[key]) && states[key].configured === true),
       writable: ref !== undefined && record(states[ref]) && states[ref].writable === true,
       localePreference: localePreference(namespaces),
       themePreference: themePreference(namespaces),
@@ -142,18 +144,6 @@ export function connectDesktopWelcome(
       const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} })
       if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces')
       return localePreference(settings.namespaces)
-    },
-    async save(apiKey) {
-      if (!/^[\x21-\x7e]+$/.test(apiKey)) return { ok: false }
-      try {
-        const { ref } = await settingsAndReference()
-        if (ref === undefined) return { ok: false }
-        await invoke({ namespace: 'credentials', method: 'set', args: { ref, value: apiKey } })
-        return { ok: true }
-      } catch {
-        // Provider diagnostics may contain credentials; the native form owns failure copy.
-        return { ok: false }
-      }
     },
   }
 }

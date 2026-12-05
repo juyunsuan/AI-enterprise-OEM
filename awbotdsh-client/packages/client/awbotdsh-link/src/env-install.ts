@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
-import { copyFile, cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { dshHome, findDramaRepo, prependInstalledTools, toolsDir } from './env-probe.js'
+import { dshHome, prependInstalledTools, toolsDir } from './env-probe.js'
 
 const exec = promisify(execFile)
 const MAX_DOWNLOAD = 600 * 1024 * 1024
@@ -115,44 +115,6 @@ async function installPython(signal: AbortSignal): Promise<InstallResult> {
   return { id: 'python', path, version: String(result.stdout || '').trim().slice(0, 160), detail: 'Python 3.12 已由 uv 安装' }
 }
 
-async function backendRoot(): Promise<string> {
-  const root = await findDramaRepo()
-  if (root) return root
-  throw new Error('没有找到随包 Drama 后端目录：请重新安装客户端')
-}
-
-async function installBackend(signal: AbortSignal): Promise<InstallResult> {
-  if (process.platform !== 'win32') throw new Error('当前平台暂不支持一键安装 Drama 后端依赖')
-  let uv = join(toolsDir(), 'uv', 'uv.exe')
-  try {
-    await stat(uv)
-  } catch {
-    await installArchive('uv', signal)
-    uv = join(toolsDir(), 'uv', 'uv.exe')
-  }
-  const root = await backendRoot()
-  const target = join(dshHome(), 'awbotdsh-drama', 'backend-venv')
-  await mkdir(target, { recursive: true })
-  prependInstalledTools()
-  const result = await exec(uv, ['sync', '--no-dev', '--frozen', '--project', root], {
-    windowsHide: true,
-    timeout: 30 * 60_000,
-    maxBuffer: 16 * 1024 * 1024,
-    env: {
-      ...process.env,
-      UV_PROJECT_ENVIRONMENT: target,
-      UV_LINK_MODE: 'copy',
-      PATH: [join(toolsDir(), 'uv'), join(toolsDir(), 'node'), process.env.PATH || ''].filter(Boolean).join(';'),
-    },
-  })
-  return {
-    id: 'drama-backend',
-    path: target,
-    version: String(result.stdout || '').trim().split(/\r?\n/).slice(-3).join(' ').slice(0, 200),
-    detail: 'Drama 后端 Python 依赖已安装到 ' + target,
-  }
-}
-
 async function installHyperframes(signal: AbortSignal): Promise<InstallResult> {
   if (process.platform !== 'win32') throw new Error('当前平台暂不支持一键安装 HyperFrames')
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || ''
@@ -187,10 +149,32 @@ async function installHyperframes(signal: AbortSignal): Promise<InstallResult> {
   }
 }
 
+async function installYtDlp(signal: AbortSignal): Promise<InstallResult> {
+  const target = join(toolsDir(), 'yt-dlp')
+  const binary = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp'
+  const remote = process.platform === 'win32' ? 'yt-dlp.exe' : process.platform === 'darwin' ? 'yt-dlp_macos' : 'yt-dlp_linux'
+  const temp = join(dshHome(), 'awbotdsh-link', 'downloads', `yt-dlp-${Date.now()}`)
+  await mkdir(temp, { recursive: true })
+  try {
+    const downloadPath = join(temp, remote)
+    await download(`https://github.com/yt-dlp/yt-dlp/releases/latest/download/${remote}`, downloadPath, signal)
+    await rm(target, { recursive: true, force: true })
+    await mkdir(target, { recursive: true })
+    const command = join(target, binary)
+    await copyFile(downloadPath, command)
+    if (process.platform !== 'win32') await chmod(command, 0o755)
+    prependInstalledTools()
+    const version = await versionOf(command, ['--version'])
+    return { id: 'yt-dlp', path: command, version: version.slice(0, 120), detail: `yt-dlp 已安装到 ${target}` }
+  } finally {
+    await rm(temp, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
 export async function installTool(id: string, signal: AbortSignal): Promise<InstallResult> {
   if (id === 'node' || id === 'ffmpeg' || id === 'uv') return installArchive(id, signal)
   if (id === 'python') return installPython(signal)
-  if (id === 'drama-backend') return installBackend(signal)
   if (id === 'hyperframes') return installHyperframes(signal)
+  if (id === 'yt-dlp') return installYtDlp(signal)
   throw new Error(`没有一键安装器：${id}`)
 }

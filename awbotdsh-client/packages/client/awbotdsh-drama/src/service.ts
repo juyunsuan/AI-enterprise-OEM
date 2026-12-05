@@ -4,17 +4,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { Job } from './types.js'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { DramaSettings, MediaStatus, ProjectState } from './types.js'
 import { JobManager, type JobControls } from './jobs.js'
 import { createLlmRunner, type LlmRunner } from './llm.js'
 import { probeMediaGateway, probeMediaGateways } from './media/backend.js'
 import { saveTosCredentials, testTos, tosStatus as tosStatusOf, uploadTosFile } from './media/tos.js'
-import {
-  DramaBackendManager,
-  backendApiKey,
-} from './backend/manager.js'
-import { DramaMcpBridge } from './backend/mcp.js'
 import {
   generatePrompts,
   generateScript,
@@ -38,6 +32,9 @@ import {
   generateVideos,
 } from './pipeline/media.js'
 import { loadSettings, normalizeSettings, pluginRoot, saveSettings } from './settings.js'
+import { requireMediaGateway } from './media/gateway.js'
+import { DramaToolbox } from './toolbox/service.js'
+import { ToolTaskManager } from './toolbox/tasks.js'
 import {
   createProject,
   exportProject,
@@ -60,7 +57,6 @@ export interface DramaState {
   workspaceDir: string
   media: MediaStatus
   tos: unknown
-  backend: unknown
   defaultSelection: { provider: string; model: string } | null
   projects: Array<Record<string, unknown>>
   jobs: Job[]
@@ -69,33 +65,26 @@ export interface DramaState {
 export class DramaService {
   private settings: DramaSettings
   private readonly llm: LlmRunner
-  private readonly backend: DramaBackendManager
-  private readonly backendTools: DramaMcpBridge
+  private readonly toolbox: DramaToolbox
 
   private constructor(
     private readonly ctx: Context,
     private readonly jobs: JobManager,
+    toolTasks: ToolTaskManager,
     settings: DramaSettings,
   ) {
     this.settings = settings
     this.llm = createLlmRunner(ctx, () => this.settings)
-    this.backend = new DramaBackendManager(ctx, () => this.settings)
-    this.backendTools = new DramaMcpBridge(ctx, () => this.settings)
+    this.toolbox = new DramaToolbox(ctx, () => this.workspaceDir, () => this.settings, this.llm, toolTasks)
   }
 
   static async create(ctx: Context): Promise<DramaService> {
     const settings = await loadSettings()
     const jobs = new JobManager(join(pluginRoot(), 'jobs.json'), ctx.logger)
     await jobs.init()
-    return new DramaService(ctx, jobs, settings)
-  }
-
-  async refreshBackendTools(): Promise<Record<string, unknown>> {
-    return this.backendTools.registerTools()
-  }
-
-  async backendInfo(): Promise<Record<string, unknown>> {
-    return { ...await this.backend.status(), agentTools: this.backendTools.status() }
+    const toolTasks = new ToolTaskManager(join(pluginRoot(), 'tool-tasks.json'), ctx.logger)
+    await toolTasks.init()
+    return new DramaService(ctx, jobs, toolTasks, settings)
   }
 
   getSettings(): DramaSettings {
@@ -147,7 +136,6 @@ export class DramaService {
       workspaceDir: this.workspaceDir,
       media: await probeMediaGateway(this.ctx),
       tos: await tosStatusOf(this.ctx, this.settings),
-      backend: await this.backendInfo(),
       defaultSelection: this.defaultSelection(),
       projects,
       jobs: this.jobs.list(),
@@ -187,11 +175,6 @@ export class DramaService {
       canvas: await loadCanvas(this.workspaceDir, project.id),
       jobs: this.jobs.list(project.id),
       media: await probeMediaGateway(this.ctx),
-      backend: {
-        status: await this.backendInfo(),
-        backendProjectId: project.backendProjectId || null,
-        toolsUrl: await this.backend.toolsUrl(project),
-      },
     }
   }
 
@@ -268,7 +251,7 @@ export class DramaService {
   async mediaModels(): Promise<Record<string, unknown>> {
     const text = this.defaultSelection()
     try {
-      const api = this.ctx.aipddMedia.api
+      const api = requireMediaGateway(this.ctx).api
       const models = await api.listModels(this.ctx, AbortSignal.timeout(20_000))
       const groups: Record<string, Array<Record<string, unknown>>> = {}
       for (const model of models) {
@@ -327,64 +310,6 @@ export class DramaService {
         ...(typeof input.key === 'string' && input.key.trim() ? { key: input.key.trim() } : {}),
       }),
     }
-  }
-
-  async backendStatus(): Promise<Record<string, unknown>> {
-    return this.backendInfo()
-  }
-
-  async saveBackendConfig(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const patch: Partial<DramaSettings> = {}
-    if (typeof input.backendEnabled === 'boolean') patch.backendEnabled = input.backendEnabled
-    if (typeof input.backendRepo === 'string') patch.backendRepo = input.backendRepo
-    if (typeof input.backendUrl === 'string') patch.backendUrl = input.backendUrl
-    if (typeof input.backendAutoStart === 'boolean') patch.backendAutoStart = input.backendAutoStart
-    if (typeof input.backendProjectPrefix === 'string') patch.backendProjectPrefix = input.backendProjectPrefix
-    if (typeof input.backendFrontendDist === 'string') patch.backendFrontendDist = input.backendFrontendDist
-    if (Object.keys(patch).length > 0) await this.updateSettings(patch)
-    if (typeof input.apiKey === 'string' && input.apiKey.trim()) {
-      await this.ctx.credentials.set(credentialRef('AIPDD_DRAMA_API_KEY'), input.apiKey.trim())
-    } else if (input.clearApiKey === true) {
-      await this.ctx.credentials.unset(credentialRef('AIPDD_DRAMA_API_KEY'))
-    }
-    if (this.settings.backendEnabled) {
-      await this.refreshBackendTools().catch(() => undefined)
-    }
-    return { settings: this.getSettings(), backend: await this.backendInfo() }
-  }
-
-  async startBackend(): Promise<Record<string, unknown>> {
-    return this.backend.start()
-  }
-
-  async stopBackend(): Promise<Record<string, unknown>> {
-    return this.backend.stop()
-  }
-
-  async backendProjects(): Promise<Record<string, unknown>> {
-    return { projects: await this.backend.listProjects(), hasApiKey: Boolean(await backendApiKey(this.ctx)) }
-  }
-
-  async mapBackendProject(id: string, backendProjectId?: string): Promise<Record<string, unknown>> {
-    const project = await loadProject(this.workspaceDir, id)
-    if (backendProjectId) {
-      const rows = await this.backend.listProjects()
-      const hit = rows.find(row => String(row.id || '') === backendProjectId || String(row.name || '') === backendProjectId)
-      if (!hit) throw new Error(`当前系统里找不到项目 ${backendProjectId}`)
-      project.backendProjectId = String(hit.id || hit.name || backendProjectId)
-      await saveProject(this.workspaceDir, project)
-      const config = await this.backendInfo()
-      return {
-        project: projectSummary(project),
-        backendProjectId: project.backendProjectId,
-        toolsUrl: `${String(config.url || this.settings.backendUrl).replace(/\/+$/, '')}/projects/${encodeURIComponent(project.backendProjectId)}/tools`,
-        created: false,
-      }
-    }
-    const result = await this.backend.ensureProject(project)
-    project.backendProjectId = String(result.backendProjectId || '')
-    await saveProject(this.workspaceDir, project)
-    return { ...result, project: projectSummary(project) }
   }
 
   async assetsOf(id: string): Promise<Record<string, unknown>> {
@@ -581,8 +506,47 @@ export class DramaService {
 
   async dispose(): Promise<void> {
     await this.jobs.dispose()
-    await this.backendTools.dispose()
-    await this.backend.dispose()
+    await this.toolbox.dispose()
+  }
+
+  toolboxCatalog(): ReturnType<DramaToolbox['catalog']> {
+    return this.toolbox.catalog()
+  }
+
+  toolboxModels(): ReturnType<DramaToolbox['models']> {
+    return this.toolbox.models()
+  }
+
+  toolboxTasks(projectId?: string): Record<string, unknown> {
+    return { tasks: this.toolbox.list(projectId) }
+  }
+
+  toolboxTask(id: string): Record<string, unknown> {
+    const task = this.toolbox.get(id)
+    if (task === undefined) throw new Error(`工具任务 ${id} 不存在`)
+    return { task }
+  }
+
+  toolboxSubmit(projectId: string, kind: unknown, input: unknown): Record<string, unknown> {
+    return { task: this.toolbox.submit(projectId, kind, input) }
+  }
+
+  toolboxCancel(id: string): Record<string, unknown> {
+    const task = this.toolbox.cancel(id)
+    if (task === undefined) throw new Error(`工具任务 ${id} 不存在`)
+    return { task }
+  }
+
+  toolboxUpload(req: Parameters<DramaToolbox['upload']>[0], projectId: string, name: string): ReturnType<DramaToolbox['upload']> {
+    return this.toolbox.upload(req, projectId, name)
+  }
+
+  toolboxImport(projectId: string, localPath: string): ReturnType<DramaToolbox['importFile']> {
+    return this.toolbox.importFile(projectId, localPath)
+  }
+
+  toolboxRunNow(projectId: string, kind: unknown, input: unknown, signal?: AbortSignal): Promise<unknown> {
+    return this.toolbox.runNow(projectId, kind, input, signal)
   }
 
   private pipe(project: ProjectState, controls: JobControls | null): PipelineContext {

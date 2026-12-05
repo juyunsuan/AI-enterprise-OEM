@@ -52,18 +52,28 @@ describe('desktop welcome Web operations', () => {
     } finally { warn.mockRestore() }
   })
 
-  it('authenticates with the explicit Host cookie and stores only through the configured credential reference', async () => {
+  it('authenticates with the explicit Host cookie and reads configured key presence', async () => {
     const host = transport()
+    host.keys.set('CUSTOM_DEEPSEEK_KEY', 'sk-example')
     const backend = connectDesktopWelcome(url, cookie, host.send)
     expect(await backend.analyticsEnabled()).toBe(true)
-    expect(await backend.save('sk-example')).toEqual({ ok: true })
-    expect(host.keys.get('CUSTOM_DEEPSEEK_KEY')).toBe('sk-example')
-    expect(await backend.read()).toEqual({ loggedIn: false, hasApiKey: true, writable: true, localePreference: null, themePreference: 'system' })
+    expect(await backend.read()).toEqual({
+      loggedIn: false, hasApiKey: true, hasProviderKey: false, writable: true, localePreference: null, themePreference: 'system',
+    })
     for (const [input, init] of host.send.mock.calls) {
       expect(input).toMatch(/^http:\/\/127\.0\.0\.1:19387\/api\//u)
       expect(init).toMatchObject({ redirect: 'error', headers: { cookie } })
       expect(init).not.toHaveProperty('credentials')
     }
+  })
+
+  it('detects the shared API aggregation key without the official provider', async () => {
+    const host = transport()
+    host.keys.set('AIPDD_API_KEY', 'sk-shared')
+    const backend = connectDesktopWelcome(url, cookie, host.send)
+    expect(await backend.read()).toMatchObject({ hasApiKey: false, hasProviderKey: true })
+    host.keys.clear()
+    expect(await backend.read()).toMatchObject({ hasApiKey: false, hasProviderKey: false })
   })
 
   it('reads the explicit language preference and recognizes another provider key', async () => {
@@ -89,26 +99,17 @@ describe('desktop welcome Web operations', () => {
     const host = transport()
     host.namespaces.splice(0, 1)
     const backend = connectDesktopWelcome(url, cookie, host.send)
-    expect(await backend.read()).toMatchObject({ hasApiKey: false, writable: false })
+    expect(await backend.read()).toMatchObject({ hasApiKey: false, hasProviderKey: false, writable: false })
     host.keys.set('EXAMPLE_API_KEY', 'custom-key')
-    expect(await backend.read()).toMatchObject({ hasApiKey: true, writable: false })
-    expect(await backend.save('official-key')).toEqual({ ok: false })
+    expect(await backend.read()).toMatchObject({ hasApiKey: true, hasProviderKey: false, writable: false })
     expect(host.keys.has('undefined')).toBe(false)
-  })
-
-  it.each(['', 'bad key', 'key\n'])('rejects malformed keys without contacting a provider: %s', async (value) => {
-    const host = transport()
-    const backend = connectDesktopWelcome(url, cookie, host.send)
-    host.send.mockClear()
-    expect(await backend.save(value)).toEqual({ ok: false })
-    expect(host.send).not.toHaveBeenCalled()
   })
 
   it('keeps provider diagnostics out of failures and rejects unmatched RPC envelopes', async () => {
     const host = transport()
     const backend = connectDesktopWelcome(url, cookie, host.send)
     host.send.mockRejectedValueOnce(new Error('private credential sk-must-not-leak'))
-    expect(await backend.save('sk-example')).toEqual({ ok: false })
+    await expect(backend.read()).rejects.toThrow('private credential sk-must-not-leak')
     host.send.mockResolvedValueOnce(Response.json({ type: 'server-response', rpcId: 'other', result: { ok: true } }))
     await expect(backend.read()).rejects.toThrow('Web RPC failed')
   })

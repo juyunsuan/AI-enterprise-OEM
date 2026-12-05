@@ -35,12 +35,6 @@ export function defaultSettings(): DramaSettings {
     tosPrefix: 'drama/',
     tosPublicBaseUrl: '',
     tosUseForVideoFrame: true,
-    backendEnabled: false,
-    backendRepo: '',
-    backendUrl: 'http://127.0.0.1:8780',
-    backendAutoStart: true,
-    backendProjectPrefix: 'dsh_',
-    backendFrontendDist: '',
   }
 }
 
@@ -86,12 +80,6 @@ export function normalizeSettings(raw: unknown, base: DramaSettings = defaultSet
     tosPrefix: cleanText(input.tosPrefix ?? base.tosPrefix, 200) || 'drama/',
     tosPublicBaseUrl: cleanText(input.tosPublicBaseUrl ?? base.tosPublicBaseUrl, 500),
     tosUseForVideoFrame: input.tosUseForVideoFrame !== false,
-    backendEnabled: input.backendEnabled === true,
-    backendRepo: cleanText(input.backendRepo ?? base.backendRepo, 1000),
-    backendUrl: (cleanText(input.backendUrl ?? base.backendUrl, 500) || 'http://127.0.0.1:8780').replace(/\/+$/, ''),
-    backendAutoStart: input.backendAutoStart !== false,
-    backendProjectPrefix: cleanText(input.backendProjectPrefix ?? base.backendProjectPrefix, 40) || 'dsh_',
-    backendFrontendDist: cleanText(input.backendFrontendDist ?? base.backendFrontendDist, 1000),
   }
 }
 
