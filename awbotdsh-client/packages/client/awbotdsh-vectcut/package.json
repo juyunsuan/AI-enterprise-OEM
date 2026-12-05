@@ -14,10 +14,20 @@
   "dsh": {
     "id": "awbotdsh-vectcut",
     "name": "AIPDD-VectCut",
-    "version": "0.1.0",
+    "version": "1.8.1",
     "permissions": "读取用户指定的本地媒体与字幕文件；在本地创建、保存和复制剪映/CapCut 草稿；不访问网络",
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-vectcut-*.tgz"
+        }
+      ]
     }
   },
   "scripts": {

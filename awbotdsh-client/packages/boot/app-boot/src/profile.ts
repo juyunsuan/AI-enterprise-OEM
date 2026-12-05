@@ -193,22 +193,21 @@ autoInstallPeers: false
  * 解析走运行时（app.asar/dsh 的依赖树），不需要启动时联网安装。
  */
 export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
-  '@aipdd/dsh-awbotdsh-drama': '0.1.0',
-  '@aipdd/dsh-awbotdsh-insight': '0.1.0',
-  '@aipdd/dsh-awbotdsh-knowledge': '0.3.0',
-  '@aipdd/dsh-awbotdsh-market': '0.1.0',
-  '@aipdd/dsh-awbotdsh-marketing': '0.1.0',
-  '@aipdd/dsh-awbotdsh-link': '0.1.0',
-  '@aipdd/dsh-awbotdsh-vectcut': '0.1.0',
-  '@aipdd/dsh-awbotdsh-aipdd': '0.1.0',
-  '@aipdd/dsh-awbotdsh-browser': '0.1.0',
-  '@aipdd/dsh-awbotdsh-mcp': '0.1.0',
-  '@aipdd/dsh-awbotdsh-welcome': '0.1.0',
+  '@aipdd/dsh-awbotdsh-drama': '1.8.1',
+  '@aipdd/dsh-awbotdsh-insight': '1.8.1',
+  '@aipdd/dsh-awbotdsh-knowledge': '1.8.1',
+  '@aipdd/dsh-awbotdsh-market': '1.8.1',
+  '@aipdd/dsh-awbotdsh-marketing': '1.8.1',
+  '@aipdd/dsh-awbotdsh-link': '1.8.1',
+  '@aipdd/dsh-awbotdsh-vectcut': '1.8.1',
+  '@aipdd/dsh-awbotdsh-aipdd': '1.8.1',
+  '@aipdd/dsh-awbotdsh-browser': '1.8.1',
+  '@aipdd/dsh-awbotdsh-mcp': '1.8.1',
   '@aipdd/dsh-awbotdsh-small-world': '0.3.0',
-  '@aipdd/dsh-awbotdsh-supply': '0.1.0',
-  '@aipdd/aipdd-ds-harness-remote': '0.1.0',
+  '@aipdd/dsh-awbotdsh-supply': '1.8.1',
+  '@aipdd/aipdd-ds-harness-remote': '1.8.1',
   // Computer Use is part of the default desktop automation surface; permissions stay per application.
-  '@deepseek-ai/dsh-cua-bundle': '1.8.0',
+  '@deepseek-ai/dsh-cua-bundle': '1.8.1',
 }
 
 export const DEFAULT_PROFILE_BUNDLES: readonly string[] = Object.keys(DEFAULT_PROFILE_PLUGINS)

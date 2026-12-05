@@ -3152,9 +3152,6 @@ importers:
       '@aipdd/dsh-awbotdsh-vectcut':
         specifier: workspace:*
         version: link:../../client/awbotdsh-vectcut
-      '@aipdd/dsh-awbotdsh-welcome':
-        specifier: workspace:*
-        version: link:../../client/awbotdsh-welcome
       '@deepseek-ai/dsh-agent-instructions':
         specifier: workspace:*
         version: link:../../context/agent-instructions
@@ -4136,27 +4133,6 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.13.3
-
-  packages/client/awbotdsh-welcome:
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: workspace:~
-        version: link:../../../vendor/cordis
-      '@deepseek-ai/dsh-client-ui-primitives':
-        specifier: workspace:*
-        version: link:../ui-primitives
-      '@deepseek-ai/dsh-client-ui-renderer':
-        specifier: workspace:*
-        version: link:../ui-renderer
-      '@deepseek-ai/dsh-client-ui-settings':
-        specifier: workspace:*
-        version: link:../ui-settings
-      '@deepseek-ai/dsh-client-ui-slots':
-        specifier: workspace:*
-        version: link:../ui-slots
-      react:
-        specifier: ^18.2.0
-        version: 18.3.1
 
   packages/client/config:
     devDependencies:

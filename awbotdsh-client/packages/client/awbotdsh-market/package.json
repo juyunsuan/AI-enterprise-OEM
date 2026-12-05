@@ -26,7 +26,18 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
-    "name": "AIPDD 技能"
+    "name": "AIPDD 技能",
+    "version": "1.8.1",
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-market-*.tgz"
+        }
+      ]
+    }
   },
   "scripts": {
     "bundle": "tsdown"

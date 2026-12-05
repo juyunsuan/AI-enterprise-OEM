@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-marketing",
     "name": "营销工具",
-    "version": "0.1.0",
+    "version": "1.8.1",
     "permissions": "在 $DSH_HOME/awbotdsh-marketing 保存本地营销数据；调用宿主已配置的文本模型完成 GEO 采集与解析；不保存任何模型密钥。",
     "client": {
       "inject": [
@@ -35,6 +35,16 @@
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-marketing-*.tgz"
+        }
+      ]
     }
   },
   "scripts": {

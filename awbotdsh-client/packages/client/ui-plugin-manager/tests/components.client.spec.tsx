@@ -1015,24 +1015,37 @@ describe('PluginManagerPage', () => {
     expect(within(detail).getAllByRole('listitem').filter(item => item.hasAttribute('data-plugin-row'))).toHaveLength(1)
   })
 
-  it('shows Computer Use permission guidance on the experimental plugins page', () => {
+  it('shows experimental permission guidance and enables the bundle from the More list', () => {
     const description = 'Review application access before use.'
     const { actions } = renderTab({ packages: [pkg({
-      name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: false,
-      meta: { title: 'Computer Use', description },
+      name: '@deepseek-ai/dsh-experimental-terminal-bundle', enabled: false, optional: true, installed: false,
+      meta: { title: 'Terminal Suite', description },
     })] })
     fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
     expect(screen.getByText(en.statusBeta)).toBeTruthy()
     expect(screen.getByText(description)).toBeTruthy()
-    fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'Computer Use') }))
-    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-cua-bundle', true)
+    fireEvent.click(screen.getByRole('switch', { name: en.enableToggle.replace('{name}', 'Terminal Suite') }))
+    expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith('@deepseek-ai/dsh-experimental-terminal-bundle', true)
+  })
+
+  it('hides the Computer Use bundle, whose status and enable action live on the RPA page', () => {
+    const visible = pkg({ name: '@deepseek-ai/dsh-experimental-terminal-bundle', optional: true, enabled: false, meta: { title: 'Terminal Suite' } })
+    renderTab({ packages: [visible, pkg({
+      name: '@deepseek-ai/dsh-cua-bundle', enabled: false, optional: true, installed: true,
+      meta: { title: 'Computer Use', description: 'Hidden from the manager lists.' },
+    })] })
+    expect(document.querySelector('[data-plugin-package="@deepseek-ai/dsh-cua-bundle"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.moreAction }))
+    expect(document.querySelector('[data-plugin-package="@deepseek-ai/dsh-cua-bundle"]')).toBeNull()
+    expect(screen.queryByText('Hidden from the manager lists.')).toBeNull()
+    expect(document.querySelector('[data-plugin-package="@deepseek-ai/dsh-experimental-terminal-bundle"]')).not.toBeNull()
   })
 
   it.each([
     ['@deepseek-ai/dsh-experimental-voice-input-bundle', true],
     ['@deepseek-ai/dsh-experimental-auto-review', true],
     ['@deepseek-ai/dsh-experimental-fixture-input', false],
-    ['@deepseek-ai/dsh-cua-bundle', true],
+    ['@deepseek-ai/dsh-timeline', true],
     ['@acme/dsh-local-tools', false],
   ] as const)('localizes Host metadata for %s across cards, details, switches, and uninstall confirmation', (name, experimental) => {
     const meta = {
@@ -1489,8 +1502,8 @@ describe('PluginManagerPage', () => {
       expect(card()).not.toBeNull()
     })
 
-    it.each([en, zh])('hides unsupported CUA by default and retains installed or selected entries for management', (dict) => {
-      const name = '@deepseek-ai/dsh-cua-bundle'
+    it.each([en, zh])('hides unsupported bundles by default and retains installed or selected entries for management', (dict) => {
+      const name = '@deepseek-ai/dsh-timeline'
       const entry = pkg({ name, installed: false, enabled: false, optional: true, listedByDefault: false,
         error: { code: 'unsupported-platform' } })
       const other = pkg({ name: '@deepseek-ai/dsh-experimental-session-titles-bundle', installed: false, optional: true, enabled: false })
@@ -1516,19 +1529,19 @@ describe('PluginManagerPage', () => {
       expect(actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, false)
     })
 
-    it.each([en, zh])('keeps disabled CUA on the secondary page with experimental labels', (dict) => {
-      const name = '@deepseek-ai/dsh-cua-bundle'
-      const entry = (enabled: boolean) => pkg({ name, official: true, enabled, meta: { title: 'Computer Use' } })
+    it.each([en, zh])('keeps a disabled optional bundle on the secondary page with experimental labels', (dict) => {
+      const name = '@deepseek-ai/dsh-timeline'
+      const entry = (enabled: boolean) => pkg({ name, official: true, enabled, meta: { title: 'Timeline' } })
       const b = renderTab({ packages: [entry(false)] })
       b.setLanguage(dict)
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: dict.moreAction }))
       const card = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
       expect(within(card).getByText(dict.statusBeta)).toBeTruthy()
-      fireEvent.click(within(card).getByRole('button', { name: dict.openDetail.replace('{name}', 'Computer Use') }))
+      fireEvent.click(within(card).getByRole('button', { name: dict.openDetail.replace('{name}', 'Timeline') }))
       const detail = document.querySelector('[data-plugin-detail]') as HTMLElement
       expect(within(detail).getByText(dict.statusBeta)).toBeTruthy()
-      fireEvent.click(within(detail).getByRole('switch', { name: dict.enableToggle.replace('{name}', 'Computer Use') }))
+      fireEvent.click(within(detail).getByRole('switch', { name: dict.enableToggle.replace('{name}', 'Timeline') }))
       expect(b.actions.setEnabled).toHaveBeenCalledExactlyOnceWith(name, true)
       b.set({ packages: [entry(true)] })
       fireEvent.click(screen.getByRole('button', { name: dict.backToPackage.replace('{name}', dict.moreTitle) }))
@@ -1536,7 +1549,7 @@ describe('PluginManagerPage', () => {
       fireEvent.click(screen.getByRole('button', { name: dict.backToList }))
       const enabledCard = document.querySelector(`[data-plugin-package="${name}"]`) as HTMLElement
       expect(within(enabledCard).getByText(dict.statusBeta)).toBeTruthy()
-      fireEvent.click(within(enabledCard).getByRole('switch', { name: dict.enableToggle.replace('{name}', 'Computer Use') }))
+      fireEvent.click(within(enabledCard).getByRole('switch', { name: dict.enableToggle.replace('{name}', 'Timeline') }))
       expect(b.actions.setEnabled).toHaveBeenLastCalledWith(name, false)
       b.set({ packages: [entry(false)] })
       expect(document.querySelector(`[data-plugin-package="${name}"]`)).toBeNull()

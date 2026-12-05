@@ -260,11 +260,12 @@ describe('initProfile', () => {
     initProfile(dir, [])
     const manifest = readProfileManifest('t', dir)
     expect(manifest.dependencies).toMatchObject({
+      // An existing profile keeps its pinned range; a newly added default uses the shipped version.
       '@aipdd/dsh-awbotdsh-browser': '0.1.0',
-      '@aipdd/dsh-awbotdsh-aipdd': '0.1.0',
+      '@aipdd/dsh-awbotdsh-aipdd': '1.8.1',
       custom: '^1',
     })
-    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-aipdd']).toBe('0.1.0')
+    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-aipdd']).toBe('1.8.1')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-our-free-model')
     expect(manifest.dsh?.profile?.bundles).toEqual([

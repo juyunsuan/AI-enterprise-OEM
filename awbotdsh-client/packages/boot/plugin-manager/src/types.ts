@@ -6,6 +6,7 @@ export type { PluginEntryId } from '@deepseek-ai/dsh-host-plugin-inventory/types
 import type { PluginEntryId } from '@deepseek-ai/dsh-host-plugin-inventory/types'
 import type {} from '@deepseek-ai/dsh-typert-protocol'
 import type { DetailFailureReason } from '@deepseek-ai/dsh-plugin-detail/types'
+import type { PluginUpdateSource, UpdateSourceFailure } from './update-sources.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
@@ -106,10 +107,13 @@ export interface BundleInfo {
   /**
    * How `updateBundle` replaces the bundle, absent when it cannot: `registry` for a third-party profile dependency saved
    * as a registry spec under its own name, whose newer versions `listVersions` reads; `git` for one saved as a Git spec
-   * pinned to a full commit, which updates to another commit of the same repository directory. Either needs a semver
-   * manifest version and no plugin management.
+   * pinned to a full commit, which updates to another commit of the same repository directory; `source` for one whose own
+   * manifest declares `dsh.update.sources`, which updates from the first source that offers a newer version. Either needs
+   * a semver manifest version and no plugin management.
    */
-  update?: 'registry' | 'git'
+  update?: 'registry' | 'git' | 'source'
+  /** The update sources the bundle's own manifest declares, in the order it wants them asked. */
+  updateSources?: PluginUpdateSource[]
   readOnlyReason?: ReadOnlyReason
   error?: ManagementError
   /** The rows the bundle's patch inserts, in declaration order; empty when the patch cannot be read. */
@@ -120,6 +124,24 @@ export interface BundleInfo {
 
 /** A registry to install from: an http(s) URL, or null for the one pnpm's own configuration names. */
 export type Registry = string | null
+
+/** One installed bundle whose declared sources offered a newer version. */
+export interface PluginUpdateEntry {
+  /** Package name of the installed bundle. */
+  name: string
+  /** Version currently installed in the profile. */
+  installed: string
+  /** Newest version a source offered. */
+  available: string
+  /** Which source kind answered. */
+  kind: PluginUpdateSource['kind']
+  /** Spec `updateBundle` installs: a tarball URL, or `name@version`. */
+  spec: string
+  /** Source-published SHA-256 hex, when the source carries one. */
+  sha256?: string | undefined
+  /** Reasons the sources tried before this one answered. */
+  skipped: UpdateSourceFailure[]
+}
 
 /** The registries the manager asks: the configured first one, its fallbacks in order, and what pnpm's own configuration names. */
 export interface PluginRegistries {
@@ -205,6 +227,8 @@ export type PluginInstallRequestId = Branded<'PluginInstallRequestId'>
 /** Bundle installation defaults to activation; callers that offer cancellation supply their request id. */
 export interface InstallBundleOptions {
   enabled?: boolean
+  /** Replace the profile's existing copy of this package instead of refusing an already-installed spec. */
+  replace?: boolean
   /** Save the resolved dependency version without a range; applies to any bundle installation. */
   saveExact?: boolean
   requestId?: PluginInstallRequestId

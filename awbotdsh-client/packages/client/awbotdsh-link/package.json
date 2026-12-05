@@ -27,6 +27,17 @@
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "version": "1.8.1",
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-link-*.tgz"
+        }
+      ]
     }
   },
   "scripts": {

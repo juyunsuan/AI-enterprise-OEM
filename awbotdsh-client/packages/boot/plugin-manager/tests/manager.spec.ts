@@ -2534,6 +2534,114 @@ it('refuses an update whose target does not match where the copy was installed f
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
 })
 
+const sourceBundle = (root: string, name: string, version: string): void => {
+  const path = join(root, 'node_modules', name)
+  mkdirSync(path, { recursive: true })
+  writeFileSync(join(path, 'package.json'), JSON.stringify({
+    name, version,
+    dsh: { bundle: { patch: './cordis.patch.yml' }, update: { sources: [{ kind: 'github', repo: 'acme/oem', asset: `${name}-*.tgz` }] } },
+  }))
+  writeFileSync(join(path, 'cordis.patch.yml'), JSON.stringify([{ insert: [] }]))
+}
+
+/** The version a pnpm spec carries: a tarball file name, else the trailing `@version`. */
+const specVersion = (spec: string): string =>
+  /-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.tgz$/.exec(spec)?.[1] ?? spec.slice(spec.lastIndexOf('@') + 1)
+
+function profileDepends(dir: string, entries: Record<string, string>): void {
+  const manifest = readProfileManifest('test', dir)
+  manifest.dependencies = { ...manifest.dependencies, ...entries }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+}
+
+it('updates a bundle from the sources its own manifest declares', async () => {
+  const { manager, dir } = await fixture()
+  const name = 'acme-source-plugin'
+  sourceBundle(dir, name, '1.0.0')
+  profileDepends(dir, { [name]: `${name}@1.0.0` })
+  const tarball = `https://github.com/acme/oem/releases/download/v1.3.0/${name}-1.3.0.tgz`
+  const digest = 'c'.repeat(64)
+  const pnpm = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async (_context, args) => {
+    if (args[0] === 'add') {
+      const spec = String(args[1])
+      sourceBundle(dir, name, specVersion(spec))
+      profileDepends(dir, { [name]: spec })
+    } else {
+      const manifest = readProfileManifest('test', dir)
+      delete (manifest.dependencies ?? {})[name]
+      writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    }
+    return { exitCode: 0, output: 'ok', truncated: false, logPath: join(dir, 'pnpm.log') }
+  })
+  onTestFinished(() => { pnpm.mockRestore(); vi.unstubAllGlobals() })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => String(url).includes('api.github.com')
+    ? new Response(JSON.stringify({ assets: [{ name: `${name}-1.3.0.tgz`, browser_download_url: tarball, digest: `sha256:${digest}` }] }), { status: 200 })
+    : new Response('{}', { status: 404 })))
+  const listed = (await manager.listBundles()).find(row => row.name === name)
+  expect(listed).toMatchObject({ update: 'source', version: '1.0.0', removable: true })
+  expect(listed?.updateSources).toEqual([{ kind: 'github', repo: 'acme/oem', asset: `${name}-*.tgz` }])
+  expect(await manager.listPluginUpdates()).toEqual([
+    { name, installed: '1.0.0', available: '1.3.0', kind: 'github', spec: tarball, sha256: digest, skipped: [] },
+  ])
+  // A source-declared bundle lists no registry versions; its own hosts answer instead.
+  expect(await manager.listVersions(name)).toMatchObject({ status: 'refused', problem: 'not-updatable' })
+  const result = await manager.updateBundle(name, '1.3.0')
+  expect(result).toMatchObject({ from: '1.0.0', to: '1.3.0', step: 'install', result: { application: 'applied' } })
+  expect(pnpm.mock.calls.map(call => call[1])).toContainEqual(expect.arrayContaining(['add', tarball]))
+  expect(readProfileManifest('test', dir).dependencies?.[name]).toBe(tarball)
+})
+
+it('refuses a source update the declared hosts cannot offer, and lists nothing when they are unreachable', async () => {
+  const { manager, dir } = await fixture()
+  const name = 'acme-quiet-plugin'
+  sourceBundle(dir, name, '1.0.0')
+  profileDepends(dir, { [name]: `${name}@1.0.0` })
+  const pnpm = vi.spyOn(operations, 'runProfilePnpm')
+  onTestFinished(() => { pnpm.mockRestore(); vi.unstubAllGlobals() })
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
+  expect(await manager.listPluginUpdates({ refresh: true })).toEqual([])
+  expect(await manager.updateBundle(name, '9.9.9')).toMatchObject({
+    step: 'check', result: { application: 'failed', error: { code: 'operation-error' } },
+  })
+  expect(pnpm).not.toHaveBeenCalled()
+  // A host that answers with the installed version is not an update either.
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    assets: [{ name: `${name}-1.0.0.tgz`, browser_download_url: 'https://gh/x.tgz' }],
+  }), { status: 200 })))
+  expect(await manager.listPluginUpdates({ refresh: true })).toEqual([])
+})
+
+it('installs a source update over an installation-shipped copy it cannot remove', async () => {
+  const { manager, dir } = await fixture()
+  const name = 'shipped-source-plugin'
+  const home = resolve(dir, '..', '..')
+  // The installation carries this copy, so the profile cannot remove it and the update installs over it.
+  const anchorPath = join(home, 'package.json')
+  const anchor = JSON.parse(readFileSync(anchorPath, 'utf8')) as { dependencies: Record<string, string> }
+  anchor.dependencies[name] = '1.0.0'
+  writeFileSync(anchorPath, JSON.stringify(anchor))
+  sourceBundle(home, name, '1.0.0')
+  profileDepends(dir, { [name]: `${name}@1.0.0` })
+  const tarball = `https://github.com/acme/oem/releases/download/v1.1.0/${name}-1.1.0.tgz`
+  const pnpm = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async (_context, args) => {
+    if (args[0] === 'add') {
+      sourceBundle(home, name, specVersion(String(args[1])))
+      profileDepends(dir, { [name]: String(args[1]) })
+    }
+    return { exitCode: 0, output: 'ok', truncated: false, logPath: join(dir, 'pnpm.log') }
+  })
+  onTestFinished(() => { pnpm.mockRestore(); vi.unstubAllGlobals() })
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    assets: [{ name: `${name}-1.1.0.tgz`, browser_download_url: tarball }],
+  }), { status: 200 })))
+  const before = (await manager.listBundles()).find(row => row.name === name)
+  expect(before).toMatchObject({ update: 'source', removable: false })
+  expect(await manager.updateBundle(name, '1.1.0')).toMatchObject({ to: '1.1.0', step: 'install', result: { application: 'applied' } })
+  // Nothing was removed, so pnpm only ever ran the replacement install.
+  expect(pnpm.mock.calls.map(call => call[1]?.[0])).toEqual(['add'])
+  expect(readProfileManifest('test', dir).dependencies?.[name]).toBe(tarball)
+})
+
 it('reports profile read, lock, and disposal failures with error codes', async () => {
   const { ctx, manager, dir } = await fixture('startup', false, undefined, { lockWaitMs: 0 })
   const manifest = join(dir, 'package.json')

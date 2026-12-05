@@ -20,7 +20,6 @@ export interface BrowserSettingsInjected {
   load: () => Promise<void>
   execute: (action: string, payload: Record<string, unknown> | undefined, success: string) => Promise<boolean>
   notify: (message: string) => void
-  openCua: () => void
 }
 
 export type BrowserSettingsProps =
@@ -30,7 +29,7 @@ export type BrowserSettingsProps =
 
 
 function BrowserSettings({
-  t, useBrowserSettings, load, execute, notify, openCua,
+  t, useBrowserSettings, load, execute, notify,
 }: BrowserSettingsProps): React.ReactElement {
   const snapshot = useBrowserSettings(value => value)
   const state = snapshot.data
@@ -361,7 +360,7 @@ function BrowserSettings({
               {state?.rpa?.channels?.desktop?.providerReady ? t('rpa.cuaProviderReady') : state?.rpa?.channels?.desktop?.permissionReady ? t('rpa.cuaPermissionReady') : state?.rpa?.channels?.desktop?.enabled ? t('rpa.cuaEnabled') : t('rpa.cuaDisabled')}
             </span>
             {!state?.rpa?.channels?.desktop?.enabled && <button className={`${css.btn} ${css.sm}`} disabled={busy === 'cua/enable'} onClick={() => void run('rpa.cuaEnabled', 'cua/enable')}>{t('rpa.cuaEnable')}</button>}
-            <button className={`${css.btn} ${css.sm}`} onClick={() => openCua()}>{t('rpa.cuaOpen')}</button>
+            <button className={`${css.btn} ${css.sm}`} onClick={() => void load()}>{t('rpa.cuaRecheck')}</button>
           </div>
         </section>
         <section className={css.card} data-browser-layout>
@@ -467,10 +466,6 @@ export function apply(ctx: Context): void {
       execute: (action: string, payload: Record<string, unknown> | undefined, success: string) =>
         controller.execute(action, payload, success),
       notify: (value: string) => controller.notify(value),
-      openCua: () => {
-        const navigation = (ctx as Context & { pluginNavigation?: { openBundle?(name: string): void } }).pluginNavigation
-        navigation?.openBundle?.('@deepseek-ai/dsh-cua-bundle')
-      },
     }),
   }, BrowserSettings))
   ctx.slots.inject('settings.section.icon', () => ctx.slots.register({

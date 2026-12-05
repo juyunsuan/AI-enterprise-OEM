@@ -70,7 +70,6 @@
     "@aipdd/dsh-awbotdsh-small-world": "workspace:*",
     "@aipdd/dsh-awbotdsh-vectcut": "workspace:*",
     "@aipdd/dsh-awbotdsh-aipdd": "workspace:*",
-    "@aipdd/dsh-awbotdsh-welcome": "workspace:*",
     "@deepseek-ai/dsh-agent-instructions": "workspace:*",
     "@deepseek-ai/dsh-agent-preset": "workspace:*",
     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",

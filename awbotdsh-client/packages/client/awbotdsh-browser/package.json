@@ -17,7 +17,7 @@
   "dsh": {
     "id": "awbotdsh-browser",
     "name": "Browser & RPA",
-    "version": "0.1.0",
+    "version": "1.8.1",
     "permissions": "Control the bundled fingerprint browser, local Chrome bridge, and managed extensions; run approved Automa workflows; use the native Computer Use provider when enabled; store screenshots and browser profiles under $DSH_HOME/awbotdsh-browser. No model keys are stored.",
     "client": {
       "inject": [
@@ -30,6 +30,16 @@
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-browser-*.tgz"
+        }
+      ]
     }
   },
   "scripts": {

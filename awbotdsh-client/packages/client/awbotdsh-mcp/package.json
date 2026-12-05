@@ -16,10 +16,20 @@
   "dsh": {
     "id": "awbotdsh-mcp",
     "name": "MCP 网关",
-    "version": "0.1.0",
+    "version": "1.8.1",
     "permissions": "在本地 Web 端口提供 /mcp 端点，把当前 DSH 全部工具与 Computer Use 能力暴露给外部 MCP 客户端；使用 $DSH_HOME/mcp-server.json 中的 bearer 令牌鉴权；不保存任何模型密钥。",
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-mcp-*.tgz"
+        }
+      ]
     }
   },
   "license": "MIT",

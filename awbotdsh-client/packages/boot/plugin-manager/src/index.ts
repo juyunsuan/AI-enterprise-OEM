@@ -40,10 +40,11 @@ import { approveBuilds, recordPendingBuilds } from './build-approval.ts'
 import { checkGitConnection, checkGithubConnection, type GithubConnectionFailure } from './github-connection.ts'
 import { chooseGitTransport, sshGitSpec } from './git-transport.ts'
 import { newerVersions, VERSION_FIELDS, VERSION_LIST_FIELDS, versionFacts } from './versions.ts'
+import { readUpdateSources, resolvePluginUpdate, type PluginUpdateSource } from './update-sources.ts'
 import type {
   BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListVersionsOptions, ManagementError,
   PackageResult, PluginChange, PluginEntryId, PluginInfo, PluginInstallCancellation, PluginInstallProgress, PluginInstallRequestId,
-  PluginRegistries, PluginSpecInspection, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry,
+  PluginRegistries, PluginSpecInspection, PluginUpdateEntry, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry,
   RegistryAttempt, UpdateBundleOptions,
   PluginOperation, PluginOperationId,
 } from './types.ts'
@@ -104,6 +105,9 @@ const INSPECT_FIELDS = ['name', 'version', 'description', 'dsh'] as const
 
 /** pnpm's colour escapes, which a JSON answer may be wrapped in. */
 const ANSI_SEQUENCE = /\x1b\[[0-9;]*m/g
+
+/** How long one bundle's source-declared update lookup stays reusable across views. */
+const SOURCE_UPDATE_TTL_MS = 5 * 60 * 1000
 
 /** Preserve the exact observed diagnostic, including non-Error failures. */
 function messageOf(error: unknown): string { return error instanceof Error ? error.message : String(error) }
@@ -170,6 +174,7 @@ function refused(problem: Extract<PluginSpecInspection, { status: 'refused' }>['
 type UpdateTarget<B> =
   | { kind: 'registry'; bundle: B; installed: string; parsed: Extract<ParsedInstallSpec, { kind: 'registry' }> }
   | { kind: 'git'; bundle: B; installed: string; source: string; origin: string }
+  | { kind: 'source'; bundle: B; installed: string; sources: readonly PluginUpdateSource[] }
 
 /** What an update installs: the target spec, the registry asked first when one is named, and whether the save is exact. */
 interface UpdatePlan {
@@ -184,10 +189,17 @@ interface UpdatePlan {
  * @param name The package name, for the refusal.
  * @returns The bundle, its installed version, and how it was installed; or the refusal's diagnostic.
  */
-function updateRefusal<B extends Pick<BundleInfo, 'name' | 'installed' | 'availability' | 'official' | 'version' | 'source' | 'readOnlyReason'>>(
+function updateRefusal<B extends Pick<BundleInfo, 'name' | 'installed' | 'availability' | 'official' | 'version' | 'source' | 'readOnlyReason' | 'updateSources'>>(
   bundle: B | undefined, name: string,
 ): UpdateTarget<B> | string {
-  if (bundle === undefined || !bundle.installed || bundle.availability !== 'profile' || bundle.official || bundle.source === undefined) {
+  if (bundle === undefined || !bundle.installed) return `${name} is not a third-party package installed in this profile`
+  // A bundle whose own manifest declares sources updates from them, whoever shipped it: the
+  // declaration is the package author saying where its releases live.
+  if (bundle.updateSources !== undefined && bundle.updateSources.length > 0
+    && bundle.version !== undefined && semver.valid(bundle.version) !== null && bundle.readOnlyReason === undefined) {
+    return { kind: 'source', bundle, installed: bundle.version, sources: bundle.updateSources }
+  }
+  if (bundle.availability !== 'profile' || bundle.official || bundle.source === undefined) {
     return `${name} is not a third-party package installed in this profile`
   }
   // A management bundle cannot be removed, so it cannot be replaced either.
@@ -365,6 +377,8 @@ export class PluginManager extends TypertRemoteService {
   private readonly abort = new AbortController()
   /** Installations by request id, from their call until it settles. */
   private readonly installs = new Map<PluginInstallRequestId, InstallControl>()
+  /** Each bundle's last source-declared update lookup, so repeated views do not re-ask every host. */
+  private readonly sourceUpdates = new Map<string, { at: number; entry: PluginUpdateEntry | undefined }>()
   private readonly detail: BundleDetailOptions
 
   constructor(ctx: Context, config: Config) {
@@ -568,6 +582,7 @@ export class PluginManager extends TypertRemoteService {
           continue
         }
         version = info.version
+        const updateSources = readUpdateSources(info)
         const listedByDefault = info.dsh?.bundle?.listedByDefault
         // The launcher ignores this display field, so an invalid value is a metadata diagnostic, not a load error.
         const listingDiagnostic = listedByDefault === undefined || typeof listedByDefault === 'boolean'
@@ -587,6 +602,7 @@ export class PluginManager extends TypertRemoteService {
         if (platformError?.code === 'unsupported-platform') listing = { listedByDefault: false }
         const error = platformError ?? targetError
         bundles.push({ name, official, availability, ...listing, ...target, ...(version === undefined ? {} : { version }),
+          ...updateSources.length === 0 ? {} : { updateSources },
           ...(info.description === undefined || info.description === '' ? {} : { description: info.description }),
           ...meta === undefined ? {} : { meta },
           ...sourceOf(info.name), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
@@ -689,6 +705,10 @@ export class PluginManager extends TypertRemoteService {
     const target = updateRefusal((await this.listBundles()).find(bundle => bundle.name === name), name)
     if (typeof target === 'string') return { status: 'refused', problem: 'not-updatable', reason: target, attempts: [] }
     if (target.kind === 'git') return { status: 'refused', problem: 'not-updatable', reason: `${name} is installed from Git, which lists no versions`, attempts: [] }
+    // A source-declared bundle is listed by `listPluginUpdates`, which asks its own hosts rather than a registry.
+    if (target.kind === 'source') {
+      return { status: 'refused', problem: 'not-updatable', reason: `${name} updates from the sources its package declares`, attempts: [] }
+    }
     const plan = registryPlan(this.registryFor(name, options?.registry), await this.registries())
     const listing = await this.askRegistries(name, VERSION_LIST_FIELDS, plan, target.parsed, signal)
     if (listing.status === 'refused') return listing
@@ -762,17 +782,26 @@ export class PluginManager extends TypertRemoteService {
     }
     const planned = target.kind === 'git'
       ? this.planGitUpdate(name, target.origin, options)
-      : await this.checkRegistryUpdate(name, version, options)
+      : target.kind === 'source'
+        ? await this.planSourceUpdate(target, version)
+        : await this.checkRegistryUpdate(name, version, options)
     if ('code' in planned) return refusedBefore(planned)
     const { spec, registry, saveExact } = planned
     const { enabled } = bundle
     // A lock timeout or disposal rejects instead of reporting; it reads as the failed step it is.
     const settled = (stage: ChangeResult['stage'], target: string, operation: Promise<ChangeResult>): Promise<ChangeResult> =>
       operation.catch((error: unknown) => ({ changed: false, application: 'failed', stage, target, error: managementError(error) }))
-    const installTarget = (): Promise<ChangeResult> => settled('install', spec, this.installBundle(spec, {
+    const installTarget = (replace = false): Promise<ChangeResult> => settled('install', spec, this.installBundle(spec, {
       saveExact, enabled, expected: { name, version },
       ...registry === undefined ? {} : { registry }, ...requestId === undefined ? {} : { requestId },
+      ...replace ? { replace: true } : {},
     }))
+    // A bundle the installation ships cannot be removed from the profile, so its newer version
+    // installs straight over the existing entry; the running copy needs a restart to change.
+    if (target.kind === 'source' && !bundle.removable) {
+      announce('installing')
+      return { from, to: version, step: 'install', result: await installTarget(true) }
+    }
     if (this.ownerContext.get('hmr') === undefined) {
       announce('installing')
       return { from, to: version, step: 'install', result: await installTarget() }
@@ -800,7 +829,9 @@ export class PluginManager extends TypertRemoteService {
     // A target that installed but failed to start is still a dependency; it goes before the removed version returns.
     if (result.stage === 'enable') await settled('remove', name, this.removeBundle(name))
     // The reinstallation carries no request id, so cancelling the update cannot leave the package removed.
-    const previous = target.kind === 'git' ? target.source : `${name}@${from}`
+    const previous = target.kind === 'git' ? target.source
+      : target.kind === 'source' ? target.bundle.source ?? `${name}@${from}`
+        : `${name}@${from}`
     const restore = await settled('install', previous, this.installBundle(previous, {
       saveExact, enabled, ...previousRegistry === undefined ? {} : { registry: previousRegistry },
     }))
@@ -872,6 +903,63 @@ export class PluginManager extends TypertRemoteService {
     catch (error) { return { code: 'operation-error', diagnostic: messageOf(error) } }
     if (compatibility !== undefined && !compatibility.exempted) return { code: 'incompatible-version', incompatible: [incompatiblePlugin(compatibility)] }
     return { spec, registry: checked.registry, saveExact: true }
+  }
+
+  /**
+   * The spec an update from a bundle's own declared sources installs: the first source that
+   * answers with a newer version, and only when it offers exactly the version asked for.
+   * @param target The source-backed update target.
+   * @param version The version the caller wants installed.
+   * @returns The install plan, or why no source could offer it.
+   */
+  private async planSourceUpdate(
+    target: Extract<UpdateTarget<BundleInfo>, { kind: 'source' }>, version: string,
+  ): Promise<UpdatePlan | ManagementError> {
+    const resolved = await resolvePluginUpdate(target.sources, target.bundle.name, target.installed, this.abort.signal)
+    const update = resolved.update
+    if (update === undefined) {
+      const tried = target.sources.map(source => source.kind).join(', ') || 'none'
+      return { code: 'operation-error', diagnostic: `no update source for ${target.bundle.name} offered ${version} (${tried} tried)` }
+    }
+    if (!semver.eq(update.version, version)) {
+      return { code: 'invalid-spec', diagnostic: `${target.bundle.name} sources offer ${update.version}, not ${version}` }
+    }
+    return { spec: update.spec, registry: undefined, saveExact: false }
+  }
+
+  /**
+   * Every installed bundle whose own manifest declares update sources, paired with the newer
+   * version those sources offer. Sources are asked in declared order; a bundle with nothing
+   * newer, or no reachable source, is left out, and the reasons a caller can show come back on
+   * each entry. Results are cached briefly so repeated views do not re-ask every host.
+   * @param options Force a fresh read past the cache.
+   * @returns The updatable bundles, ordered by package name.
+   */
+  @Remote
+  async listPluginUpdates(options?: { refresh?: boolean }): Promise<PluginUpdateEntry[]> {
+    const bundles = (await this.listBundles()).filter(
+      (bundle): bundle is BundleInfo & { updateSources: readonly PluginUpdateSource[]; version: string } =>
+        bundle.update === 'source' && bundle.updateSources !== undefined && bundle.version !== undefined,
+    )
+    const now = Date.now()
+    const entries: PluginUpdateEntry[] = []
+    await Promise.all(bundles.map(async bundle => {
+      const cached = options?.refresh === true ? undefined : this.sourceUpdates.get(bundle.name)
+      if (cached !== undefined && now - cached.at < SOURCE_UPDATE_TTL_MS) {
+        if (cached.entry !== undefined) entries.push(cached.entry)
+        return
+      }
+      const resolved = await resolvePluginUpdate(bundle.updateSources, bundle.name, bundle.version, this.abort.signal)
+      const entry = resolved.update === undefined ? undefined : {
+        name: bundle.name, installed: bundle.version, available: resolved.update.version,
+        kind: resolved.update.source.kind, spec: resolved.update.spec,
+        ...resolved.update.sha256 === undefined ? {} : { sha256: resolved.update.sha256 },
+        skipped: resolved.failures,
+      }
+      this.sourceUpdates.set(bundle.name, { at: Date.now(), entry })
+      if (entry !== undefined) entries.push(entry)
+    }))
+    return entries.sort((left, right) => left.name.localeCompare(right.name))
   }
 
   /**
@@ -987,8 +1075,10 @@ export class PluginManager extends TypertRemoteService {
       if (stopped()) throw new InstallCancelledError()
       const before = readProfileManifest('dsh', this.profile.dir).dependencies ?? {}
       // With HMR, an installed package is removed before another version is installed, so its plugins stop first.
+      // A replacement skips that refusal: the caller already decided the newer copy takes this one's place.
       const known = specPackageName(spec, before, this.profile.dir)
-      if (this.ownerContext.get('hmr') !== undefined && known !== undefined && Object.hasOwn(before, known)) {
+      if (this.ownerContext.get('hmr') !== undefined && options?.replace !== true
+        && known !== undefined && Object.hasOwn(before, known)) {
         throw new ManagementFailure('already-installed')
       }
       if (options?.approvedBuilds !== undefined) {

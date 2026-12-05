@@ -33,6 +33,16 @@
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-small-world-*.tgz"
+        }
+      ]
     }
   },
   "scripts": {

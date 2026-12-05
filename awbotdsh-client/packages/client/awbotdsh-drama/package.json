@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-drama",
     "name": "音视频",
-    "version": "0.1.0",
+    "version": "1.8.1",
     "permissions": "读取用户导入的小说与本地文本；调用宿主已配置的文本模型生成设定、分集、故事、剧本与分镜提示词；在 $DSH_HOME/awbotdsh-drama 保存项目与产物；不保存任何模型密钥。",
     "client": {
       "inject": [
@@ -33,6 +33,16 @@
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-drama-*.tgz"
+        }
+      ]
     }
   },
   "scripts": {

@@ -41,6 +41,17 @@
         "@deepseek-ai/dsh-client-ui-settings-plugins"
       ],
       "platform": "web"
+    },
+    "version": "1.8.1",
+    "update": {
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-aipdd-ds-harness-remote-*.tgz"
+        }
+      ]
     }
   },
   "dependencies": {
