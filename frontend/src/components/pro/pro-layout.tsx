@@ -352,11 +352,11 @@ export function EnterpriseProLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const refresh = () => setAccessNonce((value) => value + 1);
+    // 只响应站内初始化完成事件；窗口重新获得焦点不再刷新，
+    // 避免切回页面时整页 loading 卸载正在填写的表单与弹窗。
     window.addEventListener("access-setup:changed", refresh);
-    window.addEventListener("focus", refresh);
     return () => {
       window.removeEventListener("access-setup:changed", refresh);
-      window.removeEventListener("focus", refresh);
     };
   }, []);
 

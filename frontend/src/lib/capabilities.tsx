@@ -37,11 +37,9 @@ export function useCapabilities() {
     };
     refresh();
     window.addEventListener("access-setup:changed", refresh);
-    window.addEventListener("focus", refresh);
     return () => {
       alive = false;
       window.removeEventListener("access-setup:changed", refresh);
-      window.removeEventListener("focus", refresh);
     };
   }, []);
   return value;

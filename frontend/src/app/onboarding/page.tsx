@@ -53,10 +53,8 @@ export default function OnboardingPage() {
   useEffect(() => {
     const refresh = () => void load();
     window.addEventListener("access-setup:changed", refresh);
-    window.addEventListener("focus", refresh);
     return () => {
       window.removeEventListener("access-setup:changed", refresh);
-      window.removeEventListener("focus", refresh);
     };
   }, [load]);
 
