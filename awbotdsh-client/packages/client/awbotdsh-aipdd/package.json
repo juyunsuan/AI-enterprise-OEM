@@ -1,6 +1,6 @@
 {
   "name": "@aipdd/dsh-awbotdsh-aipdd",
-  "version": "1.8.1",
+  "version": "0.2.0",
   "description": "AIPDD 多模态与算力：AIPDD、火山 AI MediaKit、方舟 Seedance/Seedream、本系统算力广场与 NewAPI",
   "type": "module",
   "main": "lib/index.js",
@@ -23,7 +23,7 @@
   "dsh": {
     "id": "awbotdsh-aipdd",
     "name": "AIPDD 多模态",
-    "version": "1.8.1",
+    "version": "0.2.0",
     "permissions": "读取本机 AIPDD_API_KEY；按模型调用向 AIPDD 网关发送文本、图片、视频、语音、嵌入、决策与 ASR 请求；读取用户指定的本机图片/音频文件并保存生成产物；可选读取 VOLCENGINE_MEDIAKIT_API_KEY 使用 AI MediaKit 媒体编辑；可选读取 ARK_API_KEY 调用火山方舟 Seedance/Seedream；可选读取 AWBOTDSH 平台登录授权或 AWBOTDSH_PLATFORM_KEY 调用本系统算力广场；可选读取 NEWAPI_BASE_URL 与 NEWAPI_API_KEY 调用 NewAPI 算力",
     "bundle": {
       "patch": "./cordis.patch.yml"

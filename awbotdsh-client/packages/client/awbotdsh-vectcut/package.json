@@ -1,6 +1,6 @@
 {
   "name": "@aipdd/dsh-awbotdsh-vectcut",
-  "version": "1.8.1",
+  "version": "0.1.0",
   "description": "AIPDD-VectCut：纯本地视频剪辑草稿工具，可生成剪映/CapCut 草稿",
   "type": "module",
   "main": "lib/index.js",
@@ -14,7 +14,7 @@
   "dsh": {
     "id": "awbotdsh-vectcut",
     "name": "AIPDD-VectCut",
-    "version": "1.8.1",
+    "version": "0.1.0",
     "permissions": "读取用户指定的本地媒体与字幕文件；在本地创建、保存和复制剪映/CapCut 草稿；不访问网络",
     "bundle": {
       "patch": "./cordis.patch.yml"

@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-drama",
   "description": "AWBotDSH 音视频：小说导入、分集、故事、剧本、分镜提示词与项目工作台",
-  "version": "1.8.1",
+  "version": "0.2.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-drama",
     "name": "音视频",
-    "version": "1.8.1",
+    "version": "0.2.0",
     "permissions": "读取用户导入的小说与本地文本；调用宿主已配置的文本模型生成设定、分集、故事、剧本与分镜提示词；在 $DSH_HOME/awbotdsh-drama 保存项目与产物；不保存任何模型密钥。",
     "client": {
       "inject": [

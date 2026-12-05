@@ -1,6 +1,6 @@
 {
   "name": "@aipdd/dsh-awbotdsh-knowledge",
-  "version": "1.8.1",
+  "version": "0.4.0",
   "description": "AIPDD 知识库：本地知识沉淀与检索，可开关地连接 AWBot 平台线上知识库",
   "type": "module",
   "main": "./lib/index.js",
@@ -30,7 +30,7 @@
   "dsh": {
     "id": "awbotdsh-knowledge",
     "name": "AIPDD 知识库",
-    "version": "1.8.1",
+    "version": "0.4.0",
     "permissions": "读取选定会话；在配置的本地目录保存知识、来源和索引；按用户操作调用宿主模型；检测工具版本；使用专用环境分析本机二进制和已有流量文件、枚举Frida设备并保存结果；静态分析APK、DEX、.NET、文档宏与固件；按明确接口和过滤条件限量抓包，保存流量与分析产物；按用户拖入内容导入本地知识文件和附件；/kb study读取当前会话工作目录的支持文档与源代码，调用已配置模型整理并更新知识索引和图谱；按用户点击打开本机知识目录",
     "client": {
       "platform": "web",

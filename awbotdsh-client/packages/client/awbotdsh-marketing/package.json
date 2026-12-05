@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-marketing",
   "description": "AWBotDSH 营销工具：独立运行的 GEO、营销技能库、出海导航、多平台内容分发、AI 获客、达人建联与 Google 潜客",
-  "version": "1.8.1",
+  "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-marketing",
     "name": "营销工具",
-    "version": "1.8.1",
+    "version": "0.1.0",
     "permissions": "在 $DSH_HOME/awbotdsh-marketing 保存本地营销数据；调用宿主已配置的文本模型完成 GEO 采集与解析；不保存任何模型密钥。",
     "client": {
       "inject": [

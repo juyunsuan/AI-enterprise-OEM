@@ -266,11 +266,11 @@ describe('initProfile', () => {
     const manifest = readProfileManifest('t', dir)
     expect(manifest.dependencies).toMatchObject({
       // A default plugin's anchor follows the shipped version; a user-installed name keeps its own range.
-      '@aipdd/dsh-awbotdsh-browser': '1.8.1',
-      '@aipdd/dsh-awbotdsh-aipdd': '1.8.1',
+      '@aipdd/dsh-awbotdsh-browser': '0.2.0',
+      '@aipdd/dsh-awbotdsh-aipdd': '0.2.0',
       custom: '^1',
     })
-    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-aipdd']).toBe('1.8.1')
+    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-aipdd']).toBe('0.2.0')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-our-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-persona')
@@ -282,6 +282,21 @@ describe('initProfile', () => {
     const saved = readFileSync(join(dir, 'package.json'), 'utf8')
     initProfile(dir, [])
     expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(saved)
+  })
+
+  it('pins each product plugin to that package\u2019s own version, not the client release', () => {
+    const packagesRoot = join(import.meta.dirname, '../../../..', 'packages', 'client')
+    const pinned = Object.entries(DEFAULT_PROFILE_PLUGINS).filter(([name]) => name.startsWith('@aipdd/'))
+    expect(pinned.length).toBeGreaterThan(0)
+    for (const [name, version] of pinned) {
+      const dir = name.startsWith('@aipdd/dsh-') ? name.slice('@aipdd/dsh-'.length) : name.slice('@aipdd/'.length)
+      const manifest = JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as {
+        version?: string
+        dsh?: { version?: string }
+      }
+      expect(manifest.version, name).toBe(version)
+      expect(manifest.dsh?.version, `${name} dsh.version`).toBe(version)
+    }
   })
 })
 

@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-link",
   "description": "AWBotDSH 平台账号：登录、6 位连接码配对、主机状态与环境监测",
-  "version": "1.8.1",
+  "version": "0.2.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -28,7 +28,7 @@
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
-    "version": "1.8.1",
+    "version": "0.2.0",
     "update": {
       "sources": [
         {
