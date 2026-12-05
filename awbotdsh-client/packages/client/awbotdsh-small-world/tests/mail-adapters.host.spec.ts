@@ -121,10 +121,12 @@ describe('streamLines', () => {
         return ended
       },
       emit: (event: keyof typeof handlers, chunk?: unknown) => {
-        for (const handler of handlers[event]) handler(chunk)
+        for (const handler of handlers[event] ?? []) handler(chunk)
       },
       adapter: {
-        on: (event: string, handler: (chunk: unknown) => void) => { handlers[event].push(handler) },
+        on: ((event: string, handler: (chunk: unknown) => void) => {
+          handlers[event]?.push(handler)
+        }) as TcpSocket['on'],
         write: (chunk: string) => { written.push(chunk) },
         end: () => { ended = true },
       } satisfies TcpSocket,

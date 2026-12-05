@@ -64,7 +64,7 @@ describe('defaultModel', () => {
 })
 
 describe('createGeneration', () => {
-  const llm = (chunk: string, models: Array<{ model?: string }> = [{ model: 'chat' }]): MailLlm => ({
+  const llm = (chunk: string, models: Array<{ model?: string; id?: string }> = [{ model: 'chat' }]): MailLlm => ({
     stream: () => (async function* () {
       yield { type: 'text-delta', text: chunk }
     })(),
@@ -89,16 +89,20 @@ describe('createGeneration', () => {
   })
 
   it('summarizes with the persona prompt as the system message', async () => {
-    const stream = vi.fn(() => (async function* () {
-      yield { type: 'text-delta', text: '对方要报价。' }
-    })())
+    let requested: unknown
+    const stream = vi.fn((options: unknown) => {
+      requested = options
+      return (async function* () {
+        yield { type: 'text-delta', text: '对方要报价。' }
+      })()
+    })
     const generation = createGeneration(() => ({
       stream,
       listConfigurableProviders: () => [{ provider: 'deepseek' }],
       listModels: async () => [{ model: 'chat' }],
     }))
     expect(await generation.summarize(mail, persona, '')).toBe('对方要报价。')
-    const request = stream.mock.calls[0]?.[0] as { provider: string; system: string; messages: unknown[] }
+    const request = requested as { provider: string; system: string; messages: unknown[] }
     expect(request.provider).toBe('deepseek')
     expect(request.system).toContain('只输出结果文本')
     expect(request.messages).toHaveLength(1)

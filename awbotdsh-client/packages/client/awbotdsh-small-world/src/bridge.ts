@@ -5,6 +5,7 @@ import path from 'node:path'
 import { DeviceTokenVault } from './vault.js'
 import { ipv6GateFailure, type SmallWorldIpv6Gate } from './ipv6-gate.js'
 import { createPetAdapter } from './pet-adapter.js'
+import { createMailWiring, startMailTimer, type MailWiring } from './mail-wiring.js'
 import * as p2pCore from '@deepseek-ai/dsh-p2p-core'
 
 export interface SmallWorldRuntime {
@@ -147,6 +148,8 @@ export class SmallWorldSession {
   readonly runtime: Promise<SmallWorldRuntime>
   readonly initialization: Promise<SmallWorldRuntime>
   private readonly context: Context
+  private readonly vault: DeviceTokenVault
+  private mail?: MailWiring
   private disposed = false
   private disposal?: Promise<void>
 
@@ -155,6 +158,7 @@ export class SmallWorldSession {
     const moduleUrl = new URL('lib/runtime.js', RUNTIME_ROOT).href
     const loaded = import(moduleUrl) as Promise<{ Runtime: new (options: Record<string, unknown>) => SmallWorldRuntime }>
     const vault = new DeviceTokenVault(DATA_DIR)
+    this.vault = vault
     const pet = createPetAdapter(ctx, {
       sky: {
         baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'http://127.0.0.1:1690',
@@ -193,6 +197,41 @@ export class SmallWorldSession {
 
   get available(): boolean {
     return !this.disposed
+  }
+
+  /**
+   * 本地邮箱：账号、口令与处理记录都在插件数据目录里，不需要平台配对。
+   * 模型走宿主 `llm`，分身与知识条目走知识库对外服务；两者缺席时仍能收信，只是不生成内容。
+   */
+  private mailbox(): MailWiring {
+    if (this.mail !== undefined) return this.mail
+    const knowledge = this.context.get?.('awbotdshKnowledge') as {
+      personas?: () => Promise<Array<{ id: string; name: string; prompt: string }>>
+      knowledge?: (query: string) => string
+    } | undefined
+    this.mail = createMailWiring({
+      dataDir: this.vault.dataDir,
+      vault: this.vault,
+      llm: () => this.context.get?.('llm') as never,
+      knowledge: knowledge === undefined ? undefined : {
+        personas: async () => await (knowledge.personas?.() ?? Promise.resolve([])),
+        knowledge: async (query) => knowledge.knowledge?.(query) ?? '',
+      },
+    })
+    return this.mail
+  }
+
+  /** 到点收信的定时器；由插件生命周期持有。 */
+  startMailLoop(): () => void {
+    const wiring = this.mailbox()
+    return startMailTimer(wiring.engine, (message) => {
+      this.context.logger?.warn(`小世界邮箱定时处理失败：${message}`)
+    })
+  }
+
+  /** 面板的邮箱动作入口。 */
+  mailboxAction(action: string, input: Record<string, unknown>): Promise<unknown> {
+    return this.mailbox().engine.handle(action, input)
   }
 
   private async ipv6Gate(): Promise<SmallWorldIpv6Gate | null> {
@@ -236,7 +275,7 @@ export class SmallWorldSession {
       case 'small-world:theme-set': return runtime.setTheme(text(input.id))
       case 'small-world:theme-import': return runtime.importTheme(text(input.content))
       case 'small-world:theme-template': return runtime.themeTemplate()
-      case 'small-world:mailbox': return runtime.mailbox(text(input.mailAction), input)
+      case 'small-world:mailbox': return this.mailboxAction(text(input.mailAction), input)
       case 'small-world:live-start': {
         await this.requireIpv6()
         return runtime.startLive(input)
