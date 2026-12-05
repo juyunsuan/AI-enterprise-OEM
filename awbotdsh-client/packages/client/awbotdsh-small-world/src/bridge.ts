@@ -205,18 +205,18 @@ export class SmallWorldSession {
    */
   private mailbox(): MailWiring {
     if (this.mail !== undefined) return this.mail
-    const knowledge = this.context.get?.('awbotdshKnowledge') as {
+    const knowledge = this.context.get('awbotdshKnowledge') as {
       personas?: () => Promise<Array<{ id: string; name: string; prompt: string }>>
       knowledge?: (query: string) => string
     } | undefined
     this.mail = createMailWiring({
       dataDir: this.vault.dataDir,
       vault: this.vault,
-      llm: () => this.context.get?.('llm') as never,
-      knowledge: knowledge === undefined ? undefined : {
-        personas: async () => await (knowledge.personas?.() ?? Promise.resolve([])),
-        knowledge: async (query) => knowledge.knowledge?.(query) ?? '',
-      },
+      llm: () => this.context.get('llm') as never,
+      ...(knowledge === undefined ? {} : { knowledge: {
+        personas: () => knowledge.personas?.() ?? Promise.resolve([]),
+        knowledge: (query: string) => Promise.resolve(knowledge.knowledge?.(query) ?? ''),
+      } }),
     })
     return this.mail
   }
@@ -225,7 +225,7 @@ export class SmallWorldSession {
   startMailLoop(): () => void {
     const wiring = this.mailbox()
     return startMailTimer(wiring.engine, (message) => {
-      this.context.logger?.warn(`小世界邮箱定时处理失败：${message}`)
+      this.context.logger.warn(`小世界邮箱定时处理失败：${message}`)
     })
   }
 

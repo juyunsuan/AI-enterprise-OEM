@@ -108,8 +108,8 @@ export const MAIL_LIMITS = {
   intervalMinutes: { min: 5, max: 1440 },
 } as const
 
-const PROTOCOLS: readonly string[] = ['IMAP', 'POP3']
-const ENCRYPTIONS: readonly string[] = ['SSL', 'STARTTLS', 'NONE']
+const PROTOCOLS = ['IMAP', 'POP3'] as const
+const ENCRYPTIONS = ['SSL', 'STARTTLS', 'NONE'] as const
 const ACTIONS: readonly string[] = ['SUMMARY', 'DRAFT']
 const EMAIL = /^[^\s@,;]{1,254}@[^\s@,;]{1,253}$/
 

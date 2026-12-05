@@ -5,9 +5,9 @@
 
 /** 检索需要的条目字段；`archived` 的条目不参与命中。 */
 export interface LookupEntry {
-  title?: string
-  body?: string
-  archived?: boolean
+  title?: string | undefined
+  body?: string | undefined
+  archived?: boolean | undefined
 }
 
 /**
