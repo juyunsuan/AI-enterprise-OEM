@@ -84,7 +84,29 @@ let shuttingDown = false
  * development restart command. The installer handoff has its own before-quit branch.
  */
 let skipQuitConfirmation = false
-let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('userData'))
+let windowsLanguage: string | undefined
+let windowsLanguageRead = false
+/**
+ * Electron derives the default userData directory from app.name, which is only final
+ * once the packaged identity is applied, so an unpackaged launch cannot read it at import.
+ */
+function cachedWindowsLanguage(): string | undefined {
+  if (!windowsLanguageRead) {
+    windowsLanguageRead = true
+    try {
+      windowsLanguage = readDesktopLocaleCache(app.getPath('userData'))
+    } catch (error) {
+      // An unavailable userData directory must not block startup; fall back to the system locale.
+      console.warn('dsh desktop: locale cache unavailable', error)
+      windowsLanguage = undefined
+    }
+  }
+  return windowsLanguage
+}
+function rememberWindowsLanguage(id: string): void {
+  windowsLanguage = id
+  windowsLanguageRead = true
+}
 /**
  * Whether the backend has reached ready: false until the first ready, back to
  * false when a restart returns it to starting, frozen during shutdown so a
@@ -99,7 +121,7 @@ const rendererConsole = new RendererConsoleTail()
 app.setAppLogsPath()
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
-  return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
+  return resolveDesktopLocale(cachedWindowsLanguage() ?? app.getLocale())
 }
 /** Quit without the task confirmation; the caller has already decided the application must stop. */
 function quitWithoutConfirmation(): void {
@@ -443,9 +465,10 @@ async function main(): Promise<void> {
   const updatePresentation = (state: DesktopUpdateState) => ({ ...presentDesktopUpdate(state),
     ...(channelState?.error === undefined ? {} : { configurationError: channelState.error }) })
   const systemLanguages = app.getPreferredSystemLanguages()
-  let locale = windowsLanguage === undefined
-    ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(windowsLanguage)
-  windowsLanguage = locale.id
+  const cachedLocale = cachedWindowsLanguage()
+  let locale = cachedLocale === undefined
+    ? resolveDesktopStartupLocale(null, systemLanguages) : resolveDesktopLocale(cachedLocale)
+  rememberWindowsLanguage(locale.id)
   let mandatoryPolicy: DesktopMandatoryUpdatePolicy | undefined
   let mandatoryUI: DesktopMandatoryUpdateWindow | undefined
   let policyAuth: DesktopPolicyTestAuth | undefined
@@ -924,7 +947,7 @@ async function main(): Promise<void> {
     if (current.id === locale.id) return
     locale = current
     platformView.notifyLocaleChanged()
-    windowsLanguage = locale.id
+    rememberWindowsLanguage(locale.id)
     refreshApplicationMenu()
   })
   ipcMain.handle(DESKTOP_IPC.updatesChannelGet, (event) => {
@@ -1485,7 +1508,7 @@ async function main(): Promise<void> {
     nativeTheme.themeSource = state.themePreference
     locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)
     writeDesktopLocaleCache(app.getPath('userData'), locale.id)
-    windowsLanguage = locale.id
+    rememberWindowsLanguage(locale.id)
     refreshApplicationMenu()
     if (!enteredWorkspace && needsWelcome({ loggedIn: state.loggedIn, hasApiKey: state.hasApiKey })) {
       // A later login must retain its own activation policy instead of replaying startup focus.
