@@ -1,9 +1,10 @@
+- text: DeepSeek 账号
 - text: Radius example
 - status: r***@example.com
 - link "更多账号信息":
   - /url: https://platform.deepseek.com/
-- text: DeepSeek充值余额 ¥128.50 赠金余额 ¥12.00 AWcoin充值余额 1,536 更多
+- text: DeepSeek充值余额 ¥128.50 赠金余额 ¥12.00 更多
 - link "查询用量":
-  - /url: https://app.aipdd.work/#/cn/financial
+  - /url: https://platform.deepseek.com/usage
 - link "充值":
-  - /url: https://app.aipdd.work/#/cn/financial
+  - /url: https://platform.deepseek.com/top_up

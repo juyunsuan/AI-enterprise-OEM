@@ -414,17 +414,19 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
 
     const openGet = platform.served.at(-1)!
     const panel = (await settings.textContent()) ?? ''
-    const usage = await settings.getByRole('link', { name: '查询用量', exact: true }).getAttribute('href')
+    const deepseekUsage = await settings.locator('[data-account-card]').getByRole('link', { name: '查询用量', exact: true }).getAttribute('href')
+    const aipddUsage = await settings.locator('[data-aipdd-card]').getByRole('link', { name: '查询用量', exact: true }).getAttribute('href')
     observations.push(`open.get locale=${String(openGet.locale)} query=${openGet.query} served=true gets=${String(platform.gets.length - getsBefore)}`)
     observations.push(`open.balance bonus-row=${String(panel.includes('赠金余额'))} amount=${String(panel.includes('¥13.00'))} dated=${String(/\d{4}-\d{2}-\d{2}/.test(panel))}`)
     observations.push(`open.cards-while-open=${String(await noticeCards(page).count())} acks=${String(platform.acks.length)}`)
-    observations.push(`open.usage-link=${String(usage).replace(platform.origin, '{{origin}}')}`)
+    observations.push(`open.usage-link=${String(deepseekUsage).replace(platform.origin, '{{origin}}')},${String(aipddUsage)}`)
     expect(openGet.locale).toBe('zh_CN')
     expect(openGet.query).toBe('')
     expect(panel).toContain('赠金余额')
     expect(panel).toContain('¥13.00')
     expect(panel).not.toMatch(/\d{4}-\d{2}-\d{2}/)
-    expect(usage).toBe('https://app.aipdd.work/#/cn/financial')
+    expect(deepseekUsage).toBe(`${platform.origin}/usage`)
+    expect(aipddUsage).toBe('https://app.aipdd.work/#/cn/financial')
     expect(await noticeCards(page).count()).toBe(1)
     expect(platform.acks).toHaveLength(2)
 
@@ -491,7 +493,7 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
       route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Financial</title>' }))
     const [financial] = await Promise.all([
       page.waitForEvent('popup'),
-      topUpSettings.getByRole('link', { name: '充值', exact: true }).click(),
+      topUpSettings.locator('[data-aipdd-card]').getByRole('link', { name: '充值', exact: true }).click(),
     ])
     await expect.poll(() => financial.url(), { timeout: 30_000 }).toBe('https://app.aipdd.work/#/cn/financial')
     await financial.close()
@@ -570,9 +572,13 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     const failedLinks = failedSettings.getByRole('link', { name: '前往开放平台查看', exact: true })
     await expect.poll(() => failedLinks.count(), { timeout: 30_000 }).toBe(3)
     await expect.poll(() => platform.summaries.length, { timeout: 30_000 }).toBe(failedSummariesBefore + 1)
-    const failedHrefs = await failedLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href')))
+    const failedHrefs = (await failedLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))))
+      .map(href => String(href).replace(platform.origin, '{{origin}}'))
     observations.push(`failed.links count=${String(await failedLinks.count())} hrefs=${failedHrefs.join(',')}`)
-    expect(failedHrefs).toEqual(Array.from({ length: 3 }, () => 'https://app.aipdd.work/#/cn/financial'))
+    // The two failed DeepSeek wallet rows reach Platform usage; AWcoin reaches the financial page.
+    expect(failedHrefs).toEqual([
+      `${platform.origin}/usage`, `${platform.origin}/usage`, 'https://app.aipdd.work/#/cn/financial',
+    ])
     observations.push(`failed.reads gets=${String(platform.gets.length - failedGetsBefore)} summaries=${String(platform.summaries.length - failedSummariesBefore)}`)
     expect(platform.gets.length).toBe(failedGetsBefore + 1)
     expect(platform.summaries.length).toBe(failedSummariesBefore + 1)

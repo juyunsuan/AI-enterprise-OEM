@@ -40,13 +40,13 @@ Desktop 与普通 Web 客户端都挂载侧边栏账号菜单、账号设置、�
 
 余额沿用 Platform Web 的金额格式：两位小数和千分位分组，正金额截断至分，小于一分的正金额显示为 <0.01，负金额按舍入规则处理且显示绝对值至少为 0.01。Host 返回的原始余额字符串保持不变。
 
-Desktop 的用量、充值与引导充值操作在 48px 返回栏下方打开同一个隔离的原生 Platform 视图。Desktop 宿主只有一个这样的视图，打开新页面会销毁上一个，因此插件在 `shell.overlay` 注册一个共享宿主条目，账号欠费提示与 Desktop 引导充值页通过其 `PlatformPages` 请求通道申请页面，而不再各自挂载容器。新请求会在新页面显示前退掉上一个持有者，其身份安全的释放只清除本次请求，因此过期的持有者无法关闭它已不再持有的页面。在 Windows Electron 中，返回栏与原生视图都从 Desktop 顶栏下方开始，Application 和 Edit 菜单文字不会盖住“返回 DeepSeek Harness”。返回操作销毁视图并保留 Account 设置页，且先恢复焦点，再由任何被延后的 Modal 接管。页面层为[右栏关闭命令](../ui-sidebar-right/README.zh.md)声明快捷键弹窗 `platform`。从充值页返回时会等待任何已在进行的读取结束后再读取，因为充值可能改变账号持有的内容。账号欠费提示会重读资料、余额，并向扩展发布账号刷新事件；引导充值返回则只重读资料与余额。Account 设置页在每次进入时读取。替换页面、释放请求、插件卸载与从用量页返回均不读取。加载失败时保留返回操作，居中显示本地化错误提示和“重试”按钮。重试重新加载同一目标页面；渲染进程命令不接收账号 token。
+Desktop 的用量、充值与引导充值操作在 48px 返回栏下方打开同一个隔离的原生 Platform 视图。Desktop 宿主只有一个这样的视图，打开新页面会销毁上一个，因此插件在 `shell.overlay` 注册一个共享宿主条目，Account 设置页的 DeepSeek 操作、账号欠费提示与 Desktop 引导充值页通过其 `PlatformPages` 请求通道申请页面，而不再各自挂载容器。新请求会在新页面显示前退掉上一个持有者，其身份安全的释放只清除本次请求，因此过期的持有者无法关闭它已不再持有的页面。在 Windows Electron 中，返回栏与原生视图都从 Desktop 顶栏下方开始，Application 和 Edit 菜单文字不会盖住“返回 DeepSeek Harness”。返回操作销毁视图并保留 Account 设置页，且先恢复焦点，再由任何被延后的 Modal 接管。页面层为[右栏关闭命令](../ui-sidebar-right/README.zh.md)声明快捷键弹窗 `platform`。从充值页返回时会等待任何已在进行的读取结束后再读取，因为充值可能改变账号持有的内容。Account 设置页与账号欠费提示会重读资料、余额与 AIPDD 卡片状态，并向扩展发布账号刷新事件；引导充值返回则只重读资料与余额。替换页面、释放请求、插件卸载与从用量页返回均不读取。加载失败时保留返回操作，居中显示本地化错误提示和“重试”按钮。重试重新加载同一目标页面；渲染进程命令不接收账号 token。
 
 Chat 通过 `shell.overlay` 中的宿主把已绑定 Session 的实时欠费交给全局 `shell.quota-notice` 链，提示的生命周期因此长于上报它的 Chat 面板。账号条目认领 `ACCOUNT_QUOTA`：已存储账号凭证且存在共享宿主条目时，Modal 提供取消和去充值。只要通过该共享请求通道请求的页面正在显示，原生视图就会盖住本页，因此该条目既不绘制 Modal 也不绘制 Toast。在其它条目已打开页面的情况下新到达的欠费不会被保持：它仍受最新提示替换规则约束，返回后若该提示仍是最新一条就显示 Modal。该 Modal 报告的是原始请求的失败，而不是账号当前余额：返回时的重读是一次独立读取，返回本身既不证明支付成功，也不会自动撤下该提示。提示自身的去充值属于被保持的情形：它调用 `keepOpen()` 并通过共享请求通道申请 `top-up` 页面，使该提示与其页面在后续欠费期间保持挂载。存在共享宿主条目时，该条目会等待首个账号快照，而不是渲染一个可能被自身计时器丢弃的 Toast；快照报告未存储凭证，或账号流失败且无快照时，才由该条目自行渲染同一段中立警告 Toast，缺少该宿主条目时则立即渲染该 Toast，而不依赖 Chat 宿主回退。该条目持有保持与页面请求，并在自身卸载时释放二者，因此后续欠费会重新发布而不重放已丢弃的提示；关闭与退出登录也会清除保持和页面请求。关闭、取消、退出登录或离开该提示自己的内嵌页面都会撤下提示，且不会重试请求。
 
 账号菜单的“意见反馈”入口在系统浏览器中打开飞书问卷。每次点击都按当时的上下文取值：profile ready 且带 id 时的账号 UID、以 harness_version 表示的构建版本，以及 device_info。device_info 以 screen_resolution=宽x高 包含屏幕物理分辨率，尺寸乘以 devicePixelRatio 后四舍五入；屏幕尺寸不可用时省略此项。所有上下文字段同时设置 hide_*=1，配置的表单 URL 中这些字段的 stale prefill 参数先被清除，uid、device_info 与 harness_version 的隐藏参数不依赖配置 URL 的取值。URL 不携带 os_version、device_brand、app_locale 或独立的 screen_resolution 参数；配置 URL 中这些字段的 prefill 与 hide 参数会被移除。不传 token 或脱敏联系方式；未登录、profile 仍在加载或读取失败时都不填写 prefill_uid。普通浏览器中，或 Desktop 桥接没有 deviceInfo 读取器时，打开的表单以 navigator.userAgent 作为 device_info。Desktop 端暴露可选的 dshDesktop.deviceInfo 读取器，其字段格式由 [Desktop README](../../../apps/desktop/README.zh.md) 负责；该读取器的结果取代 user-agent，读取失败时仍打开表单，device_info 保留可获取的屏幕分辨率，而 device_info 描述的是上报的环境而非硬件型号。可在 ui-settings-account 插件配置 contactFormUrl，切换到另一个 HTTPS 问卷；问卷支持 Harness 来源选项前，contactSource 默认为空。
 
-账号资料与余额合并为同一张[设置卡片](../../../docs/web-styling.zh.md#corner-radii-and-settings-cards)。页面在卡片上方声明 `settings.account.top` 槽，awbotdsh-link 把平台设备绑定卡放在这里，不再单独占用设置页。用量与充值链接与标准 Button 尺寸一致；授权操作使用公共 Button。
+账号身份与余额共用同一张[设置卡片](../../../docs/web-styling.zh.md#corner-radii-and-settings-cards)，AIPDD 卡片使用同一材质与圆角。页面在两张卡片上方声明 `settings.account.top` 槽，awbotdsh-link 把平台设备绑定卡放在这里，不再单独占用设置页。用量与充值链接与标准 Button 尺寸一致；授权操作使用公共 Button。
 
 侧边栏账号菜单使用公共 Menu 的表面和背景模糊。已登录菜单沿用公共菜单项排版；未登录菜单使用自己的较宽菜单项。两种菜单的问卷入口均为“意见反馈”。设置菜单项显示外壳传入的有效组合键。关闭设置后，焦点回到侧栏账号入口。
 
@@ -81,7 +81,7 @@ Desktop preload 标记在账号凭证已存储后启用引导。进度属于本�
 
 账户状态流的终止错误会显示在登录对话框或账户设置中。插件卸载后不再报告延迟到达的错误。
 
-余额卡片分行展示 DeepSeek充值余额、赠金余额与 AWcoin充值余额。登录态下，赠金行在加载中、余额读取失败以及存在正额赠金时显示；读取成功但没有正额赠金时不显示该行。AWcoin 由 Host 用共享的 `AIPDD_API_KEY` 读取上游用户资料，`AIPDD_ACCOUNT_BASE_URL` 与 `AIPDD_BALANCE_PATH` 可覆盖探测；渲染进程只拿到数字余额。未登录 DeepSeek 时也显示 AWcoin 行及其财务页链接。“查询用量”“充值”以及所有余额不可用链接都在新标签页打开 `https://app.aipdd.work/#/cn/financial`，不再申请共享的原生 Platform 页面。不同币种分别显示；日期只在服务端自己的消息中出现。
+页面拆成两张卡片。DeepSeek 卡片展示账号身份、DeepSeek充值余额与赠金余额；它的“查询用量”“充值”以及读取失败回退链接使用 Host 提供的 Platform 地址，Desktop 仍走共享原生页面。AIPDD 卡片展示共享 AIPDD API Key 是否已配置、AWcoin充值余额，其“查询用量”“充值”在新标签页打开 `https://app.aipdd.work/#/cn/financial`。AWcoin 由 Host 用共享的 `AIPDD_API_KEY` 读取上游用户资料，`AIPDD_ACCOUNT_BASE_URL` 与 `AIPDD_BALANCE_PATH` 可覆盖探测；渲染进程只拿到数字余额。未登录 DeepSeek 时两张卡片都保留。不同币种分别显示；日期只在服务端自己的消息中出现。
 
 登录成功时，若其他提供方均未配置 API key，则将 `deepseek-account` 的第一个可用模型设为默认值，即使此前保存过默认选择。其他提供方只要配置了 key，就保留原默认值，即使其没有可用模型。会话内的显式选择保持不变。
 

@@ -5,7 +5,7 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 import type { AccountDetails, AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
-import { AccountSection, type AccountSectionInjected, type AccountSnapshot, type AwcoinBalance } from '../src/client/AccountSection.tsx'
+import { AccountSection, type AccountSectionInjected, type AccountSnapshot, type AipddKeyState, type AwcoinBalance } from '../src/client/AccountSection.tsx'
 import type { AccountMenuProps } from '../src/client/AccountMenu.tsx'
 import type { AccountNoticesProps } from '../src/client/AccountNotices.tsx'
 import type { AccountNotificationsOwnerProps } from '../src/client/account-ui.ts'
@@ -25,7 +25,7 @@ const themeOf = (colorScheme: 'light' | 'dark'): ThemeSnapshot => ({
 })
 
 function operationsOf(state: Omit<AccountView, 'links'>, details?: Partial<AccountDetails>,
-  awcoin?: AwcoinBalance, avatar?: AccountAvatarSnapshot): AccountSectionInjected {
+  awcoin?: AwcoinBalance, avatar?: AccountAvatarSnapshot, aipddKey?: AipddKeyState): AccountSectionInjected {
   return {
     hooks: {
       account: {
@@ -33,6 +33,7 @@ function operationsOf(state: Omit<AccountView, 'links'>, details?: Partial<Accou
           view: { ...state, links: { usageUrl: 'http://localhost:8081/usage', topUpUrl: 'http://localhost:8081/top_up' } },
           details, avatar,
           ...awcoin === undefined ? {} : { awcoin },
+          ...aipddKey === undefined ? {} : { aipddKey },
           failed: false,
         }),
         subscribe: () => () => {},
@@ -48,8 +49,8 @@ function operationsOf(state: Omit<AccountView, 'links'>, details?: Partial<Accou
 }
 
 function mount(state: Omit<AccountView, 'links'>, copy: typeof en | typeof zh = en, details?: Partial<AccountDetails>,
-  awcoin?: AwcoinBalance, avatar?: AccountAvatarSnapshot, top?: ReactNode) {
-  const operations = operationsOf(state, details, awcoin, avatar)
+  awcoin?: AwcoinBalance, avatar?: AccountAvatarSnapshot, top?: ReactNode, aipddKey?: AipddKeyState) {
+  const operations = operationsOf(state, details, awcoin, avatar, aipddKey)
   // AccountSection consumes no global hooks; the slot supplies them in the application.
   const globals = {} as GlobalStandardProps
   render(<AccountSection {...globals} {...operations}
@@ -77,10 +78,19 @@ async function accountMenu(operations: AccountSectionInjected, snapshot: () => A
 it.each([en, zh])('renders account cards without inventing profile or balance data', async (copy) => {
   mount({ status: 'credential-stored', attempt: null }, copy)
   expect(screen.getByText(copy.signedIn)).toBeTruthy()
-  expect(screen.getAllByText(copy.loading)).toHaveLength(4)
+  expect(screen.getAllByText(copy.loading)).toHaveLength(5)
+  expect(screen.getByText(copy.deepseekTitle)).toBeTruthy()
+  expect(screen.getByText(copy.aipddTitle)).toBeTruthy()
   expect(screen.getByText(copy.awcoinBalance)).toBeTruthy()
-  expect(screen.getByRole('link', { name: copy.usage }).getAttribute('href')).toBe(FINANCIAL)
-  expect(screen.getByRole('link', { name: copy.topUp }).getAttribute('href')).toBe(FINANCIAL)
+  expect(screen.getByText(copy.apiKey)).toBeTruthy()
+  // DeepSeek actions keep the Host Platform URLs; AIPDD actions use the financial page.
+  const cards = screen.getByRole('region', { name: copy.nav })
+  const hrefsIn = (selector: string, label: string) => [...cards.querySelector(selector)!.querySelectorAll('a')]
+    .filter(node => node.textContent?.includes(label)).map(node => node.getAttribute('href'))
+  expect(hrefsIn('[data-account-card]', copy.usage)).toEqual(['http://localhost:8081/usage'])
+  expect(hrefsIn('[data-account-card]', copy.topUp)).toEqual(['http://localhost:8081/top_up'])
+  expect(hrefsIn('[data-aipdd-card]', copy.usage)).toEqual([FINANCIAL])
+  expect(hrefsIn('[data-aipdd-card]', copy.topUp)).toEqual([FINANCIAL])
   expect(screen.queryByRole('button', { name: copy.signOut })).toBeNull()
   expect(document.body.textContent).not.toContain('209.00')
   await expect(`${screen.getByRole('region').textContent}\n`).toMatchFileSnapshot(`./expected/account-${copy === en ? 'en' : 'zh'}.txt`)
@@ -261,21 +271,72 @@ it.each([en, zh])('renders Platform profile and recharge wallet balances', async
   await expect(`${screen.getByRole('region').textContent}\n`).toMatchFileSnapshot(`./expected/details-${copy === en ? 'en' : 'zh'}.txt`)
 })
 
-it('keeps one settings card and renders the top slot above it', () => {
+it('splits DeepSeek and AIPDD into two cards below the top slot', () => {
   mount({ status: 'credential-stored', attempt: null }, en, undefined, { status: 'ready', value: 1 }, undefined,
-    <div data-testid="binding">设备绑定</div>)
+    <div data-testid="binding">设备绑定</div>, { status: 'ready', configured: true, masked: 'sk-****bbbb' })
   const region = screen.getByRole('region', { name: en.nav })
   expect(region.firstElementChild?.getAttribute('data-testid')).toBe('binding')
-  expect(screen.getByText(en.signedIn)).toBeTruthy()
-  expect(region.querySelectorAll(`.${css.balanceCard}`)).toHaveLength(1)
+  expect(region.querySelectorAll('[data-account-card]')).toHaveLength(1)
+  expect(region.querySelectorAll('[data-aipdd-card]')).toHaveLength(1)
+  expect(region.querySelector('[data-account-card]')!.contains(screen.getByText(en.balance))).toBe(true)
+  const aipdd = region.querySelector('[data-aipdd-card]')!
+  expect(aipdd.contains(screen.getByText(en.awcoinBalance))).toBe(true)
+  expect(aipdd.textContent).toContain(`${en.apiKeyConfigured} · sk-****bbbb`)
+})
+
+it.each([
+  [{ status: 'unavailable' } as AipddKeyState, 'apiKeyUnknown', undefined],
+  [{ status: 'ready', configured: true, masked: '' } as AipddKeyState, 'apiKeyConfigured', undefined],
+])('reports the AIPDD key state %s', (aipddKey, expected, awcoin) => {
+  mount({ status: 'credential-stored', attempt: null }, en, undefined, awcoin ?? { status: 'unavailable' }, undefined, undefined, aipddKey)
+  expect(screen.getByText(en[expected as keyof typeof en])).toBeTruthy()
+})
+
+it('routes DeepSeek actions to the shared native page and leaves AIPDD actions external', () => {
+  const operations = operationsOf({ status: 'credential-stored', attempt: null })
+  const openPlatformPage = vi.fn(() => () => {})
+  render(<AccountSection {...({} as GlobalStandardProps)} {...operations} openPlatformPage={openPlatformPage}
+    renderSlot={() => null}
+    useAccount={selector => selector(operations.hooks.account.getSnapshot())}
+    useTheme={selector => selector(operations.hooks.theme.getSnapshot())} close={() => {}}
+    t={key => key in en ? en[key as AccountKey] : key} />)
+  const region = screen.getByRole('region', { name: en.nav })
+  const usage = within(region.querySelector('[data-account-card]') as HTMLElement).getByRole('link', { name: en.usage })
+  const deepseekClick = new MouseEvent('click', { bubbles: true, cancelable: true })
+  usage.dispatchEvent(deepseekClick)
+  expect(deepseekClick.defaultPrevented).toBe(true)
+  expect(openPlatformPage).toHaveBeenCalledWith('usage', expect.any(Function))
+  const financial = within(region.querySelector('[data-aipdd-card]') as HTMLElement).getByRole('link', { name: en.topUp })
+  const aipddClick = new MouseEvent('click', { bubbles: true, cancelable: true })
+  financial.dispatchEvent(aipddClick)
+  expect(aipddClick.defaultPrevented).toBe(false)
+  expect(openPlatformPage).toHaveBeenCalledOnce()
+  cleanup()
+  // While a sign-in is still running there is no Platform session to embed, so the
+  // DeepSeek actions open in a tab like any other browser link.
+  const pending = operationsOf({ status: 'signed-out', attempt: { id: 'attempt' as SignInAttemptId, phase: 'waiting-browser' } })
+  const pendingOpen = vi.fn(() => () => {})
+  render(<AccountSection {...({} as GlobalStandardProps)} {...pending} openPlatformPage={pendingOpen}
+    renderSlot={() => null}
+    useAccount={selector => selector(pending.hooks.account.getSnapshot())}
+    useTheme={selector => selector(pending.hooks.theme.getSnapshot())} close={() => {}}
+    t={key => key in en ? en[key as AccountKey] : key} />)
+  const pendingUsage = within(screen.getByRole('region', { name: en.nav }).querySelector('[data-account-card]') as HTMLElement)
+    .getByRole('link', { name: en.usage })
+  const pendingClick = new MouseEvent('click', { bubbles: true, cancelable: true })
+  pendingUsage.dispatchEvent(pendingClick)
+  expect(pendingClick.defaultPrevented).toBe(false)
+  expect(pendingOpen).not.toHaveBeenCalled()
 })
 
 it.each([en, zh])('keeps the AWcoin balance and financial links on the signed-out page', async (copy) => {
-  mount({ status: 'signed-out', attempt: null }, copy, undefined, { status: 'ready', value: 1536 })
+  mount({ status: 'signed-out', attempt: null }, copy, undefined, { status: 'ready', value: 1536 }, undefined, undefined,
+    { status: 'ready', configured: false, masked: '' })
   expect(screen.getByText(copy.signedOutTitle)).toBeTruthy()
   expect(screen.getByText(copy.signedOutDescription)).toBeTruthy()
   expect(screen.queryByText(copy.balance)).toBeNull()
   expect(screen.getByText(copy.awcoinBalance)).toBeTruthy()
+  expect(screen.getByText(copy.apiKeyMissing)).toBeTruthy()
   expect(screen.getByText('1,536')).toBeTruthy()
   expect(screen.getByRole('link', { name: copy.usage }).getAttribute('href')).toBe(FINANCIAL)
   expect(screen.getByRole('link', { name: copy.topUp }).getAttribute('href')).toBe(FINANCIAL)
@@ -291,8 +352,8 @@ it('shows the profile while the balance is still loading', async () => {
     profile: { status: 'ready', value: { id: null, name: 'Ready User', contact: '138****0000' } },
   })
   expect(screen.getByText('Ready User')).toBeTruthy()
-  // The recharge, bonus, and AWcoin rows report their own pending read.
-  expect(screen.getAllByText(en.loading)).toHaveLength(3)
+  // The recharge, bonus, AWcoin, and API Key rows report their own pending read.
+  expect(screen.getAllByText(en.loading)).toHaveLength(4)
   expect(screen.queryByText(en.balanceUnavailable)).toBeNull()
   await expect(`${screen.getByRole('region').textContent}\n`).toMatchFileSnapshot('./expected/profile-before-balance.txt')
 })
@@ -359,8 +420,8 @@ it.each([en, zh])('renders positive bonus wallets separately from recharge balan
   })
   expect(screen.getByText(copy.balance).parentElement!.textContent).toBe(`${copy.balance}¥209.00$20.07`)
   expect(screen.getByText(copy.bonusBalance).parentElement!.textContent).toBe(`${copy.bonusBalance}¥5.00<$0.01`)
-  // Identity divider, bonus divider, AWcoin divider, and the row above the financial links.
-  expect(screen.getByRole('region').querySelectorAll(`.${css.divider}`)).toHaveLength(4)
+  // Bonus divider, the divider above the DeepSeek actions, plus two in the AIPDD card.
+  expect(screen.getByRole('region').querySelectorAll(`.${css.divider}`)).toHaveLength(5)
   await expect(`${screen.getByRole('region').textContent}\n`)
     .toMatchFileSnapshot(`./expected/bonus-${copy === en ? 'en' : 'zh'}.txt`)
 })
@@ -371,8 +432,8 @@ it.each([[], [{ currency: 'CNY' as const, balance: '0.00' }, { currency: 'USD' a
       balance: { status: 'ready', value: [{ currency: 'CNY', balance: '0' }], bonusWallets },
     })
     expect(screen.queryByText(en.bonusBalance)).toBeNull()
-    // The divider above the bonus row goes with it; the identity, AWcoin, and links dividers stay.
-    expect(screen.getByRole('region').querySelectorAll(`.${css.divider}`)).toHaveLength(3)
+    // The divider above the bonus row goes with it; the rest of both cards stay.
+    expect(screen.getByRole('region').querySelectorAll(`.${css.divider}`)).toHaveLength(4)
     expect(screen.getByText('¥0.00')).toBeTruthy()
     expect(screen.queryByText('¥-1.00')).toBeNull()
   },
@@ -445,10 +506,12 @@ it('shows unavailable details and keeps external Platform links usable in a brow
     profile: { status: 'failed' }, balance: { status: 'failed' },
   }, { status: 'unavailable' })
   expect(screen.getByText(en.profileUnavailable)).toBeTruthy()
-  // Both failed wallet rows reach the financial page, beside the AWcoin fallback.
+  // Both failed wallet rows reach Platform usage; the AWcoin fallback reaches the financial page.
   const unavailable = screen.getAllByRole('link', { name: en.balanceUnavailable })
   expect(unavailable).toHaveLength(3)
-  for (const link of unavailable) expect(link.getAttribute('href')).toBe(FINANCIAL)
+  expect(unavailable.map(link => link.getAttribute('href'))).toEqual([
+    'http://localhost:8081/usage', 'http://localhost:8081/usage', FINANCIAL,
+  ])
   for (const name of [en.usage, en.topUp, en.balanceUnavailable]) {
     const event = new MouseEvent('click', { bubbles: true, cancelable: true })
     screen.getAllByRole('link', { name })[0]!.dispatchEvent(event)

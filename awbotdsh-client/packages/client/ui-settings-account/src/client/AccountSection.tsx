@@ -1,11 +1,11 @@
 /** Account settings renders safe Host state and explicit login actions. */
 import { Big } from 'big.js'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Button, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { AccountDetails, AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsRuntime, PropsLocale, PropsRenderSlots, InjectFace, HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { PlatformPages } from './platform-pages.ts'
+import type { PlatformPage, PlatformPages } from './platform-pages.ts'
 import { formatAwcoin, formatBalance } from './formatBalance.ts'
 import { AccountAvatar } from './AccountAvatar.tsx'
 import type { AccountAvatarSnapshot } from './account-avatar.ts'
@@ -18,6 +18,12 @@ export type AwcoinBalance =
   | { status: 'ready'; value: number }
   | { status: 'unavailable' }
 
+/** Whether the shared AIPDD API Key is configured on this Host. */
+export type AipddKeyState =
+  | { status: 'loading' }
+  | { status: 'ready'; configured: boolean; masked: string }
+  | { status: 'unavailable' }
+
 /** Safe account snapshot shared by the settings page and launcher. */
 export interface AccountSnapshot {
   /** Latest Host state, absent until the stream responds. */
@@ -26,6 +32,8 @@ export interface AccountSnapshot {
   details: Partial<AccountDetails> | undefined
   /** AIPDD upstream AWcoin balance; absent until the first read starts. */
   awcoin?: AwcoinBalance
+  /** Shared AIPDD API Key presence; absent until the first read starts. */
+  aipddKey?: AipddKeyState
   /** Shared picture load; absent until a profile supplies a picture or after sign-out. */
   avatar: AccountAvatarSnapshot | undefined
   /** Whether the state stream failed. */
@@ -100,12 +108,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 export type AccountSectionProps =
   PropsRuntime<'settings.section'> & PropsLocale<'settings.account'> & PropsRenderSlots<'settings.account.top'>
   & InjectFace<AccountSectionInjected>
-/** Both balance links and the unavailable fallback open the platform financial page. */
+/** Both AIPDD actions and the AWcoin fallback open the platform financial page. */
 const FINANCIAL_URL = 'https://app.aipdd.work/#/cn/financial'
 /** @param props - localized actions and the shared account and theme subscriptions. @returns account settings UI. */
-export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, avatarFailed }: AccountSectionProps) {
-  const { view: state, details, avatar, awcoin, failed: streamFailed } = useAccount(value => value)
+export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, openPlatformPage, avatarFailed }: AccountSectionProps) {
+  const { view: state, details, avatar, awcoin, aipddKey, failed: streamFailed } = useAccount(value => value)
   const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
+  // The shared host owns the native view; this page holds only its own request,
+  // and only while it is the latest owner.
+  const releasePage = useRef<(() => void) | undefined>(undefined)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const profile = details?.profile?.status === 'ready' ? details.profile.value : undefined
@@ -122,13 +133,37 @@ export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, av
     setFailed(false)
     try { await action() } catch { setFailed(true) } finally { setBusy(false) }
   }
+  useEffect(() => () => { releasePage.current?.(); releasePage.current = undefined }, [])
+  useEffect(() => {
+    if (signedIn) return
+    releasePage.current?.()
+    releasePage.current = undefined
+  }, [signedIn])
   /**
-   * A wallet read that failed still reaches the platform financial page, so the user can
-   * inspect the balance the Harness could not load.
+   * DeepSeek destinations stay the Host-provided Platform URLs: an embedded page on
+   * Desktop, a new tab elsewhere. The AIPDD card never uses this channel.
+   * @param page - Platform destination the click requests.
+   * @returns the anchor click handler.
+   */
+  const openPlatform = (page: PlatformPage) => (event: MouseEvent<HTMLAnchorElement>): void => {
+    if (openPlatformPage === undefined || !signedIn) return
+    event.preventDefault()
+    releasePage.current?.()
+    releasePage.current = openPlatformPage(page, () => { releasePage.current = undefined })
+  }
+  /**
+   * One DeepSeek destination: the Host-provided Platform URL, shown in the shared native
+   * view on Desktop and in a new tab elsewhere.
    * @param label - localized link copy.
    * @param className - link treatment for the row that renders it.
-   * @returns the platform financial anchor.
+   * @param page - Platform destination the click requests.
+   * @param href - Host-provided Platform URL.
+   * @returns the Platform anchor.
    */
+  const platformLink = (label: string, className: string | undefined, page: PlatformPage, href: string | undefined) => (
+    <a className={className} href={href} target="_blank" rel="noreferrer" onClick={openPlatform(page)}>{label}</a>
+  )
+  /** The AIPDD card leaves for the platform financial page in a normal tab. */
   const financialLink = (label: string, className: string | undefined) => (
     <a className={className} href={FINANCIAL_URL} target="_blank" rel="noreferrer">{label}</a>
   )
@@ -146,7 +181,20 @@ export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, av
           : <span className={css.unavailable}>{t('loading')}</span>}
     </div>
   )
-  const moreRow = (
+  const keyRow = (
+    <div className={css.row}>
+      <span>{t('apiKey')}</span>
+      {aipddKey?.status === 'ready'
+        ? aipddKey.configured
+          ? <span className={css.plainValue}>{aipddKey.masked === '' ? t('apiKeyConfigured') : `${t('apiKeyConfigured')} · ${aipddKey.masked}`}</span>
+          : <span className={css.unavailable}>{t('apiKeyMissing')}</span>
+        : aipddKey?.status === 'unavailable'
+          ? <span className={css.unavailable}>{t('apiKeyUnknown')}</span>
+          : <span className={css.unavailable}>{t('loading')}</span>}
+    </div>
+  )
+  /** The AIPDD card's actions both lead to the platform financial page. */
+  const aipddMoreRow = (
     <div className={css.row}>
       <span className={css.secondary}>{t('more')}</span>
       <div className={css.links}>
@@ -155,29 +203,49 @@ export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, av
       </div>
     </div>
   )
+  /** The DeepSeek card keeps the Platform's own usage and top-up addresses. */
+  const deepseekMoreRow = (
+    <div className={css.row}>
+      <span className={css.secondary}>{t('more')}</span>
+      <div className={css.links}>
+        {platformLink(t('usage'), css.linkButton, 'usage', state?.links.usageUrl)}
+        {platformLink(t('topUp'), `${css.linkButton} ${css.primary}`, 'top-up', state?.links.topUpUrl)}
+      </div>
+    </div>
+  )
   const top = renderSlot('settings.account.top', {})
+  const aipddCard = (
+    <div className={css.balanceCard} data-aipdd-card>
+      <span className={css.cardTitle}>{t('aipddTitle')}</span>
+      {keyRow}
+      <div className={css.divider} />
+      {awcoinRow}
+      <div className={css.divider} />
+      {aipddMoreRow}
+    </div>
+  )
   if (!signedIn && !active) return (
     <section className={css.section} aria-label={t('nav')}>
       {top}
-      <div className={css.signedOutContent}>
-        <div className={css.signedOutCopy}>
-          <span className={css.signedOutTitle}>{t('signedOutTitle')}</span>
-          <span className={css.signedOutDescription} role="status">
-            {t('signedOutDescription')}
-          </span>
+      <div className={css.balanceCard}>
+        <span className={css.cardTitle}>{t('deepseekTitle')}</span>
+        <div className={css.signedOutContent}>
+          <div className={css.signedOutCopy}>
+            <span className={css.signedOutTitle}>{t('signedOutTitle')}</span>
+            <span className={css.signedOutDescription} role="status">
+              {t('signedOutDescription')}
+            </span>
+          </div>
         </div>
       </div>
-      <div className={css.balanceCard}>
-        {awcoinRow}
-        <div className={css.divider} />
-        {moreRow}
-      </div>
+      {aipddCard}
     </section>
   )
   return (
     <section className={css.section} aria-label={t('nav')}>
       {top}
       <div className={css.balanceCard} data-account-card>
+        <span className={css.cardTitle}>{t('deepseekTitle')}</span>
         <div className={css.identityRow}>
           <div className={css.identity}>
             <span className={css.avatar} data-avatar-status={signedIn ? avatar?.status : undefined}>
@@ -209,7 +277,7 @@ export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, av
             </span>)}</span>
             : !signedIn || details?.balance === undefined
               ? <span className={css.unavailable}>{t(!signedIn ? 'balanceSignedOut' : 'loading')}</span>
-              : financialLink(t('balanceUnavailable'), css.unavailableLink)}
+              : platformLink(t('balanceUnavailable'), css.unavailableLink, 'usage', state.links.usageUrl)}
         </div>
         {signedIn && showBonusRow && <>
           <div className={css.divider} />
@@ -222,15 +290,14 @@ export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, av
                 </span>)}</span>
                 : details?.balance === undefined
                   ? <span className={css.unavailable}>{t('loading')}</span>
-                  : financialLink(t('balanceUnavailable'), css.unavailableLink)}
+                  : platformLink(t('balanceUnavailable'), css.unavailableLink, 'usage', state.links.usageUrl)}
             </span>
           </div>
         </>}
         <div className={css.divider} />
-        {awcoinRow}
-        <div className={css.divider} />
-        {moreRow}
+        {deepseekMoreRow}
       </div>
+      {aipddCard}
     </section>
   )
 }

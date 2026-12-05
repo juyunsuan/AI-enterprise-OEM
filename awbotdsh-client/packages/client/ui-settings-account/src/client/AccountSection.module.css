@@ -209,3 +209,16 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.cardTitle {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.plainValue {
+  font-size: 13px;
+  line-height: 22px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
