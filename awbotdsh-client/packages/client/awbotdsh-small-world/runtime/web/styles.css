@@ -83,8 +83,7 @@ button.ghost, .link-button { background: transparent; color: var(--sw-primary-in
 .sw-search { display: flex; align-items: center; flex: 1 1 auto; max-width: 620px; height: 40px; padding: 0 4px 0 14px; border-radius: 999px; background: var(--sw-surface); border: 1px solid var(--sw-border); }
 .sw-search input { flex: 1; border: 0; outline: 0; background: transparent; color: var(--sw-text); min-width: 0; }
 .sw-search button { padding: 6px 14px; }
-.sw-theme { display: flex; align-items: center; gap: 6px; color: var(--sw-muted); font-size: 12px; }
-.sw-theme select { border: 1px solid var(--sw-border); background: var(--sw-surface); color: var(--sw-text); border-radius: 999px; padding: 6px 10px; }
+.sw-lang { border: 1px solid var(--sw-border); background: var(--sw-surface); color: var(--sw-text); border-radius: 999px; padding: 6px 10px; font-size: 12px; }
 .sw-account { background: var(--sw-surface); color: var(--sw-text); border: 1px solid var(--sw-border); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; max-width: 1320px; margin: 0 auto; padding: 24px; }
 .sw-content { min-width: 0; }
@@ -215,7 +214,6 @@ pre { white-space: pre-wrap; word-break: break-word; }
   .sw-home-grid, .sw-split { grid-template-columns: 1fr; }
   .sw-side { border-right: 0; padding-right: 0; }
   .sw-card { padding: 16px; }
-  .sw-theme { display: none; }
   .ad-grid { grid-template-columns: 1fr; }
 }
 /* 灵宠 */

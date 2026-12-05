@@ -55,7 +55,9 @@ h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.01em; }
 
 .tabs { margin-bottom: 24px; }
 .tabs > div { width: fit-content; }
-.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; }
+/* 管理页卡片高度不一，按列瀑布流排布，短卡片不会在下方留出空白行。 */
+.grid { columns: 2; column-gap: 20px; }
+.grid > * { break-inside: avoid; margin-bottom: 20px; }
 .card,
 .worldCard {
   min-width: 0;
@@ -238,7 +240,7 @@ h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.01em; }
 
 @media (width <= 840px) {
   .page { padding: 24px; }
-  .grid,
+  .grid { columns: 1; }
   .worldGrid { grid-template-columns: minmax(0, 1fr); }
   .liveStudio, .mailLayout { grid-template-columns: minmax(0, 1fr); }
   .mailAccounts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

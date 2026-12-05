@@ -26,8 +26,6 @@ function applyTheme(name) {
   const theme = THEMES[name] ? name : 'forest'
   document.documentElement.dataset.theme = theme
   localStorage.setItem('sw-theme', theme)
-  const select = $('theme-select')
-  if (select) select.value = theme
 }
 function showPage(page, push = true) {
   const target = PAGE_META[page] ? page : 'home'
@@ -155,7 +153,7 @@ function renderRail() {
 }
 function renderHomeGuest() {
   const avatar = $('home-avatar'); const name = $('home-name'); const meta = $('home-meta'); const tags = $('home-tags'); const actions = $('home-actions'); const guest = $('home-guest'); const stats = $('home-stats')
-  avatar.textContent = 'SW'; name.textContent = '我的详情'; meta.textContent = '登录后查看你的本地身份、关系与贡献'; clear(tags); clear(actions); clear(guest); clear(stats)
+  avatar.textContent = 'SW'; name.textContent = '我的详情'; meta.textContent = ''; clear(tags); clear(actions); clear(guest); clear(stats)
   tags.append(tag('访客'))
   actions.append(h('button', { type: 'button', onclick: () => showPage('account') }, '登录 / 注册'))
   guest.append(h('div', { class: 'sw-empty-state' }, h('strong', {}, '这是你的独立小世界'), h('p', {}, '账号、内容、关系和聊天都只保存在主人本地设备，与 AIworkin 的成员映射也只存本机。'), h('button', { type: 'button', onclick: () => showPage('account') }, '开始使用')))
@@ -733,12 +731,8 @@ async function loadWorldMeta() {
     root.dataset.template = meta.template
     root.dataset.density = meta.density
     root.dataset.width = meta.width
-    const select = $('theme-select')
-    if (select && Array.isArray(meta.themeSet) && meta.themeSet.length) {
-      const allowed = new Set(meta.themeSet)
-      for (const option of [...select.options]) option.hidden = !allowed.has(option.value)
-      if (select.options[select.selectedIndex] && select.options[select.selectedIndex].hidden) applyTheme(meta.themeSet[0])
-    }
+    const current = localStorage.getItem('sw-theme') || 'forest'
+    if (Array.isArray(meta.themeSet) && meta.themeSet.length && !meta.themeSet.includes(current)) applyTheme(meta.themeSet[0])
     const bar = $('stories-bar')
     if (bar) bar.hidden = !meta.storiesEnabled
     document.title = data.name ? data.name + ' · 小世界' : document.title
@@ -1067,7 +1061,6 @@ document.addEventListener('click', (event) => {
   const target = event.target.closest('[data-goto]')
   if (target) showPage(target.dataset.goto)
 })
-$('theme-select').onchange = (event) => applyTheme(event.target.value)
 $('feed-more').onclick = () => loadFeed().catch((error) => show(error.message))
 $('story-form').onsubmit = async (event) => {
   event.preventDefault()
