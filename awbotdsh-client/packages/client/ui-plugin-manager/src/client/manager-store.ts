@@ -24,6 +24,7 @@ import type {
   PluginInstallRequestId,
   PluginRegistries,
   PluginSpecInspection,
+  PluginUpdateEntry,
   PluginUpdateProgress,
   PluginUpdateResult,
   PluginUpdateStep,
@@ -389,9 +390,39 @@ export interface UpdateState {
   readonly outputOpen: boolean
 }
 
+/**
+ * The result of asking every installed bundle's own declared update sources. Read in the
+ * background when the tab loads, so the header can say how many plugins can be updated
+ * before the person clicks anything.
+ */
+export interface UpdatesState {
+  readonly phase: 'idle' | 'checking' | 'done'
+  /** Bundles a source offered a newer version for, in Host order. */
+  readonly entries: readonly PluginUpdateEntry[]
+  /** The Host's words when the read failed; previous entries stay visible. */
+  readonly error: string | null
+  /** When the read last settled, or null before the first one. */
+  readonly checkedAt: number | null
+}
+
+/** One plugin inside a bulk update started from the header. */
+export interface BulkUpdateItem {
+  readonly name: string
+  readonly from: string
+  readonly to: string
+  readonly state: 'pending' | 'running' | 'done' | 'failed'
+  /** Why it failed, or what the Host reported when the answer was lost. */
+  readonly reason: string | null
+}
+
+/** The bulk update the header action drives. */
+export interface BulkUpdateState {
+  readonly phase: 'running' | 'done'
+  readonly items: readonly BulkUpdateItem[]
+}
+
 /** What the tab renders. */
-export interface PluginManagerState {
-  /** `unavailable` when the Host runs without a managed profile; `error` keeps the last packages. */
+export interface PluginManagerState {  /** `unavailable` when the Host runs without a managed profile; `error` keeps the last packages. */
   readonly status: 'idle' | 'loading' | 'ready' | 'error' | 'unavailable'
   /**
    * Manual refresh feedback: `refreshing` until reads settle and the 400 ms minimum elapses;
@@ -410,6 +441,10 @@ export interface PluginManagerState {
   /** Version checks by package name; a package never checked has no entry. */
   readonly versions: Readonly<Record<string, VersionCheck>>
   readonly update: UpdateState | null
+  /** Source-declared updates read in the background; empty until the first read settles. */
+  readonly updates: UpdatesState
+  /** The bulk update the header action runs, or null while none has run. */
+  readonly bulk: BulkUpdateState | null
 }
 
 /** The registration-side face the tab's slot entry injects. */
@@ -442,6 +477,12 @@ export interface PluginManagerFace {
   ensure: () => void
   /** Read the Host again, then check every registry package for newer versions. */
   refresh: () => void
+  /** Ask the installed bundles' own declared sources for newer versions again. */
+  checkUpdates: () => void
+  /** Update every bundle a declared source offered a newer version for, one after another. */
+  updateAllSources: () => void
+  /** Fold the finished bulk update run. */
+  dismissBulk: () => void
   openInstall: () => void
   /** Open the local package chooser, then the install dialog with the selected path. */
   openLocalInstall: () => void
@@ -614,6 +655,11 @@ export function sortPackages(packages: readonly PackageView[]): PackageView[] {
   return [...packages].sort((a, b) => shortName(a.name).localeCompare(shortName(b.name)))
 }
 
+/**
+ * The first source check has run neither, so the header shows no count yet.
+ */
+const IDLE_UPDATES: UpdatesState = { phase: 'idle', entries: [], error: null, checkedAt: null }
+
 const IDLE_INSTALL: InstallState = {
   open: false, spec: '', registries: null, registry: OFFICIAL_REGISTRY, registryOpen: false, registryError: false, attempts: null,
   phase: 'idle', inputError: null, subject: null, runs: [], detailsOpen: false, logPath: null,
@@ -708,6 +754,7 @@ export class PluginManagerController {
     this.store = createSnapshotStore<PluginManagerState>({
       status: 'idle', refreshStatus: 'idle', packages: [], busy: [], notice: null,
       install: IDLE_INSTALL, confirm: null, highlight: null, versions: {}, update: null,
+      updates: IDLE_UPDATES, bulk: null,
     })
   }
 
@@ -767,6 +814,12 @@ export class PluginManagerController {
       configForm: id => this.ctx.configForms.get(id),
       ensure: () => { if (this.getSnapshot().status === 'idle') void this.load() },
       refresh: () => { void this.refresh() },
+      /** Read the declared update sources again, past the Host's short cache. */
+      checkUpdates: () => { void this.checkUpdates(true) },
+      /** Update every bundle a declared source offered a newer version for. */
+      updateAllSources: () => { void this.updateAllSources() },
+      /** Fold the finished bulk run and forget its items. */
+      dismissBulk: () => { if (!this.disposed) this.patch({ bulk: null }) },
       openInstall: () => {
         this.ctx.get('productAnalytics')?.track('plugin_add_button_click', {})
         this.openDialog()
@@ -971,6 +1024,59 @@ export class PluginManagerController {
     for (const pkg of this.getSnapshot().packages.filter(item => item.update === 'registry')) await this.checkVersions(pkg.name)
   }
 
+  /**
+   * Ask the Host which installed bundles own a newer version at a source they declare. The read
+   * is one call whatever the bundle count; a failure keeps the previous entries and records the
+   * reason, because the list itself is still usable.
+   * @param refresh - ask past the Host's short cache, after an update or a manual refresh.
+   */
+  async checkUpdates(refresh = false): Promise<void> {
+    if (this.disposed || this.getSnapshot().updates.phase === 'checking') return
+    this.patch({ updates: { ...this.getSnapshot().updates, phase: 'checking' } })
+    const answer = await this.ctx.remote.pluginManager.listPluginUpdates(refresh)
+    if (!answer.ok) {
+      const { entries, checkedAt } = this.getSnapshot().updates
+      this.patch({ updates: { phase: 'done', entries, checkedAt, error: answer.error.message } })
+      return
+    }
+    this.patch({ updates: { phase: 'done', entries: answer.value, error: null, checkedAt: Date.now() } })
+  }
+
+  /**
+   * Update every bundle the source check found, one at a time, so a slow or failing host cannot
+   * start parallel pnpm runs against the same profile. Each item reports its own outcome, and the
+   * list and the count are read again when the run ends.
+   */
+  async updateAllSources(): Promise<void> {
+    const { updates, bulk } = this.getSnapshot()
+    if (this.disposed || bulk !== null || updates.entries.length === 0) return
+    let items: BulkUpdateItem[] = updates.entries.map(entry => ({
+      name: entry.name, from: entry.installed, to: entry.available, state: 'pending', reason: null,
+    }))
+    const publish = (phase: BulkUpdateState['phase']): void => {
+      this.patch({ bulk: { phase, items } })
+    }
+    publish('running')
+    // Disposal mid-run is safe: `patch` publishes nothing once the controller is gone.
+    for (const entry of updates.entries) {
+      items = items.map(item => item.name === entry.name ? { ...item, state: 'running' } : item)
+      publish('running')
+      const answer = await this.ctx.remote.pluginManager.updateBundle(entry.name, entry.available, {})
+      const reason = !answer.ok ? answer.error.message
+        : answer.value.result.application !== 'applied'
+          ? answer.value.result.error?.diagnostic ?? answer.value.result.application
+          : null
+      items = items.map(item => item.name === entry.name
+        ? { ...item, state: reason === null ? 'done' : 'failed', reason }
+        : item)
+      publish('running')
+    }
+    publish('done')
+    // Read the fresh versions first, so the list rebuild cannot start a second cached read.
+    await this.checkUpdates(true)
+    await this.load()
+  }
+
   /** Hand the confirmed update to the Host, keep its outcome, then read the package and a registry package's versions again. */
   private async runUpdate(): Promise<void> {
     const update = this.getSnapshot().update
@@ -1110,6 +1216,7 @@ export class PluginManagerController {
     try {
       await this.load()
       if (this.getSnapshot().status !== 'error') await this.checkAllVersions()
+      await this.checkUpdates(true)
     } catch (_error) {
       // A rejected transport request leaves the cached cards available for retry.
       this.patch({ status: 'error' })
@@ -1165,6 +1272,7 @@ export class PluginManagerController {
           packages: sortPackages(bundles.value.map(bundle => packageView(bundle, plugins.value))),
         })
         this.dropStaleVersions()
+        void this.checkUpdates()
       } while (this.shouldRerun())
     } finally {
       this.inFlight = undefined

@@ -86,7 +86,12 @@ const READY: PluginManagerState = {
   update: null,
   confirm: null,
   highlight: null,
+  updates: { phase: 'idle', entries: [], error: null, checkedAt: null },
+  bulk: null,
 }
+
+/** One source-declared update the header action can install. */
+const UPDATABLE_ENTRY = { name: 'dsh-better-sidebar', installed: '0.16.0', available: '0.17.0', kind: 'github' as const, spec: 'https://github.com/acme/oem/releases/download/v0.17.0/acme-dsh-better-sidebar-0.17.0.tgz', skipped: [] }
 
 /**
  * Slot entries a test supplies: what each slot cell renders, by `<slot>:<cell>`
@@ -145,6 +150,9 @@ function renderTab(
     dismissNotice: vi.fn(),
     checkVersions: vi.fn(),
     ensureVersions: vi.fn(),
+    checkUpdates: vi.fn(),
+    updateAllSources: vi.fn(),
+    dismissBulk: vi.fn(),
     openUpdate: vi.fn(),
     openGitUpdate: vi.fn(),
     runUpdate: vi.fn(),
@@ -313,6 +321,41 @@ describe('PluginManagerPage', () => {
     set({ highlight: 'dsh-better-sidebar' })
     expect(navigation.getSnapshot().tab).toBe('discover')
     expect(screen.getByRole('tabpanel', { name: 'Discover' })).toBeTruthy()
+  })
+
+  it('offers the header update action sized by the source-declared updates it found', () => {
+    const { actions, set } = renderTab({ packages: [pkg()] })
+    const button = screen.getByRole('button', { name: en.updateAll })
+    expect(button.hasAttribute('disabled')).toBe(true)
+    expect(within(button).getByText(en.upToDate)).toBeTruthy()
+    set({ updates: { phase: 'done', entries: [UPDATABLE_ENTRY], error: null, checkedAt: Date.now() } })
+    expect(within(button).getByText(en.updateAllCount.replace('{count}', '1'))).toBeTruthy()
+    expect(button.hasAttribute('disabled')).toBe(false)
+    fireEvent.click(button)
+    expect(actions.updateAllSources).toHaveBeenCalledOnce()
+    // While a check is in flight the action waits instead of starting a second read.
+    set({ updates: { phase: 'checking', entries: [UPDATABLE_ENTRY], error: null, checkedAt: null } })
+    expect(screen.getByRole('button', { name: en.updateAll }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('reports a running and a finished bulk update, and folds the result away', () => {
+    const { actions, set } = renderTab({
+      packages: [pkg()],
+      updates: { phase: 'done', entries: [UPDATABLE_ENTRY], error: null, checkedAt: Date.now() },
+      bulk: { phase: 'running', items: [{ name: 'dsh-better-sidebar', from: '0.16.0', to: '0.17.0', state: 'running', reason: null }] },
+    })
+    expect(within(screen.getByRole('button', { name: en.updateAll })).getByText(
+      en.bulkUpdating.replace('{done}', '0').replace('{total}', '1'),
+    )).toBeTruthy()
+    set({ bulk: { phase: 'done', items: [
+      { name: 'dsh-a', from: '1.0.0', to: '1.1.0', state: 'done', reason: null },
+      { name: 'dsh-b', from: '1.0.0', to: '1.1.0', state: 'failed', reason: 'pnpm failed' },
+    ] } })
+    expect(screen.getByText(en.bulkFailed.replace('{failed}', '1').replace('{done}', '1'))).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.bulkDismiss }))
+    expect(actions.dismissBulk).toHaveBeenCalledOnce()
+    set({ bulk: { phase: 'done', items: [{ name: 'dsh-a', from: '1.0.0', to: '1.1.0', state: 'done', reason: null }] } })
+    expect(screen.getByText(en.bulkSucceeded.replace('{count}', '1'))).toBeTruthy()
   })
 
   it('keeps the header controls in the scrolling page without remounting them', () => {

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { BundleInfo, ChangeResult, ManagementError, PluginEntryId, PluginInfo, PluginInstallRequestId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { BundleInfo, ChangeResult, ManagementError, PluginEntryId, PluginInfo, PluginInstallRequestId, PluginUpdateEntry, PluginUpdateResult } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
 import type { PluginTab } from '../src/client/tab-ledger.ts'
@@ -45,6 +45,8 @@ const REGISTRIES = { registry: null, fallbackRegistries: [MIRROR], resolved: OFF
 const INSPECTED = { status: 'accepted' as const, kind: 'registry' as const, name: 'dsh-better-sidebar', version: '1.0.0', bundle: true, registry: null }
 
 const APPLIED: ChangeResult = { changed: true, application: 'applied', stage: 'enable', target: 'dsh-better-sidebar' }
+/** One settled bulk-update answer: the Host replaced the copy and reported the versions. */
+const UPDATE_RESULT: PluginUpdateResult = { from: '1.0.0', to: '1.1.0', step: 'install', result: APPLIED }
 
 /** A change the Host could not apply, with the refusal it names. */
 function failed(
@@ -94,6 +96,8 @@ function bench(overrides: Partial<Record<string, ReturnType<typeof vi.fn>>> = {}
     removeBundle: vi.fn(() => Promise.resolve(ok(APPLIED))),
     setBundleEnabled: vi.fn(() => Promise.resolve(ok(APPLIED))),
     setPluginEnabled: vi.fn(() => Promise.resolve(ok(APPLIED))),
+    listPluginUpdates: vi.fn(() => Promise.resolve(ok([]))),
+    updateBundle: vi.fn(() => Promise.resolve(ok(UPDATE_RESULT))),
     ...overrides,
   }
   const probe = { fastest: overrides.fastest ?? vi.fn(() => Promise.resolve(ok(null))) }
@@ -2455,4 +2459,85 @@ it.each(['bundle', 'row'] as const)('publishes %s activity before dispatch and s
   const count = observations.length
   await f.controller.load()
   expect(observations).toHaveLength(count)
+})
+
+const SOURCE_ENTRY: PluginUpdateEntry = {
+  name: 'dsh-better-sidebar', installed: '0.16.0', available: '0.17.0', kind: 'github',
+  spec: 'https://github.com/acme/oem/releases/download/v0.17.0/acme-dsh-better-sidebar-0.17.0.tgz', skipped: [],
+}
+
+it('reads declared update sources on load, overlaps no read, and keeps entries when a later read fails', async () => {
+  const listPluginUpdates = vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY])))
+  const { controller, face, state } = bench({ listPluginUpdates })
+  expect(state().updates).toEqual({ phase: 'idle', entries: [], error: null, checkedAt: null })
+  await controller.load()
+  expect(state().updates.entries).toEqual([SOURCE_ENTRY])
+  expect(state().updates.phase).toBe('done')
+  expect(listPluginUpdates).toHaveBeenCalledWith(false)
+  const held = deferred<ReturnType<typeof ok<PluginUpdateEntry[]>>>()
+  listPluginUpdates.mockReturnValueOnce(held.promise)
+  face.checkUpdates()
+  expect(state().updates.phase).toBe('checking')
+  // A read in flight is never started twice.
+  face.checkUpdates()
+  expect(listPluginUpdates).toHaveBeenCalledTimes(2)
+  held.resolve(refused('gateway/internal', 'offline'))
+  await vi.waitFor(() => { expect(state().updates.error).toBe('offline') })
+  expect(state().updates.entries).toEqual([SOURCE_ENTRY])
+  expect(state().updates.phase).toBe('done')
+})
+
+it('updates each source-offered plugin in turn and reports every outcome', async () => {
+  const failed = { ...SOURCE_ENTRY, name: 'dsh-a' }
+  const listPluginUpdates = vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY, failed])))
+  const updateBundle = vi.fn(async (name: string) => name === SOURCE_ENTRY.name
+    ? ok(UPDATE_RESULT)
+    : refused('gateway/internal', 'pnpm failed'))
+  const { controller, face, state } = bench({ listPluginUpdates, updateBundle })
+  await controller.load()
+  expect(state().bulk).toBeNull()
+  face.updateAllSources()
+  await vi.waitFor(() => { expect(state().bulk?.phase).toBe('done') })
+  expect(state().bulk?.items).toEqual([
+    { name: SOURCE_ENTRY.name, from: '0.16.0', to: '0.17.0', state: 'done', reason: null },
+    { name: 'dsh-a', from: '0.16.0', to: '0.17.0', state: 'failed', reason: 'pnpm failed' },
+  ])
+  expect(updateBundle).toHaveBeenNthCalledWith(1, SOURCE_ENTRY.name, '0.17.0', {})
+  expect(listPluginUpdates).toHaveBeenCalledWith(true)
+})
+
+it('reads a refused Host update as that item\'s failure reason', async () => {
+  const listPluginUpdates = vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY])))
+  const updateBundle = vi.fn(() => Promise.resolve(ok({
+    ...UPDATE_RESULT,
+    result: { ...APPLIED, application: 'failed' as const, error: { code: 'operation-error' as const, diagnostic: 'profile lock held' } },
+  })))
+  const { controller, face, state } = bench({ listPluginUpdates, updateBundle })
+  await controller.load()
+  face.updateAllSources()
+  await vi.waitFor(() => { expect(state().bulk?.phase).toBe('done') })
+  expect(state().bulk?.items[0]).toMatchObject({ state: 'failed', reason: 'profile lock held' })
+})
+
+it('refuses a second bulk run, starts nothing without entries, and folds the result away', async () => {
+  const held = deferred<ReturnType<typeof ok<PluginUpdateResult>>>()
+  const updateBundle = vi.fn(() => held.promise)
+  const { controller, face, state, plugins } = bench({
+    listPluginUpdates: vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY]))), updateBundle,
+  })
+  await controller.load()
+  face.updateAllSources()
+  face.updateAllSources()
+  await vi.waitFor(() => { expect(updateBundle).toHaveBeenCalledOnce() })
+  expect(state().bulk?.phase).toBe('running')
+  held.resolve(ok(UPDATE_RESULT))
+  await vi.waitFor(() => { expect(state().bulk?.phase).toBe('done') })
+  face.dismissBulk()
+  expect(state().bulk).toBeNull()
+  const idle = bench({ listPluginUpdates: vi.fn(() => Promise.resolve(ok([]))), updateBundle: vi.fn() })
+  await idle.controller.load()
+  idle.face.updateAllSources()
+  await vi.waitFor(() => { expect(idle.state().updates.phase).toBe('done') })
+  expect(idle.state().bulk).toBeNull()
+  expect(idle.plugins.updateBundle).not.toHaveBeenCalled()
 })

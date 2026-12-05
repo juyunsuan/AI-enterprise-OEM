@@ -44,8 +44,8 @@ import { readUpdateSources, resolvePluginUpdate, type PluginUpdateSource } from 
 import type {
   BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListVersionsOptions, ManagementError,
   PackageResult, PluginChange, PluginEntryId, PluginInfo, PluginInstallCancellation, PluginInstallProgress, PluginInstallRequestId,
-  PluginRegistries, PluginSpecInspection, PluginUpdateEntry, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry,
-  RegistryAttempt, UpdateBundleOptions,
+  PluginRegistries, PluginSpecInspection, PluginUpdateEntry, PluginUpdateResult, PluginUpdateStep, PluginVersion,
+  PluginVersionList, Registry, RegistryAttempt, UpdateBundleOptions,
   PluginOperation, PluginOperationId,
 } from './types.ts'
 export type * from './types.ts'
@@ -932,19 +932,19 @@ export class PluginManager extends TypertRemoteService {
    * version those sources offer. Sources are asked in declared order; a bundle with nothing
    * newer, or no reachable source, is left out, and the reasons a caller can show come back on
    * each entry. Results are cached briefly so repeated views do not re-ask every host.
-   * @param options Force a fresh read past the cache.
+   * @param refresh Force a fresh read past the cache.
    * @returns The updatable bundles, ordered by package name.
    */
   @Remote
-  async listPluginUpdates(options?: { refresh?: boolean }): Promise<PluginUpdateEntry[]> {
+  async listPluginUpdates(refresh?: boolean): Promise<PluginUpdateEntry[]> {
     const bundles = (await this.listBundles()).filter(
       (bundle): bundle is BundleInfo & { updateSources: readonly PluginUpdateSource[]; version: string } =>
         bundle.update === 'source' && bundle.updateSources !== undefined && bundle.version !== undefined,
     )
     const now = Date.now()
     const entries: PluginUpdateEntry[] = []
-    await Promise.all(bundles.map(async bundle => {
-      const cached = options?.refresh === true ? undefined : this.sourceUpdates.get(bundle.name)
+    await Promise.all(bundles.map(async (bundle) => {
+      const cached = refresh === true ? undefined : this.sourceUpdates.get(bundle.name)
       if (cached !== undefined && now - cached.at < SOURCE_UPDATE_TTL_MS) {
         if (cached.entry !== undefined) entries.push(cached.entry)
         return

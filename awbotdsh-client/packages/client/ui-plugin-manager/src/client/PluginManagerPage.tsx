@@ -1699,6 +1699,16 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     open: (row) => { setView({ kind: 'row', name: pkg.name, rowId: row.rowId, ...pkgOrigin }) },
   })
   const updates = updatesNote(mine, state.versions, t)
+  // The header action reads each bundle's own declared sources: the count is what can be
+  // updated now, and the bulk run reports its own outcome per plugin.
+  const updatable = state.updates.entries.length
+  const bulk = state.bulk
+  const bulkRunning = bulk?.phase === 'running'
+  const bulkDoneCount = bulk === null ? 0 : bulk.items.filter(item => item.state === 'done').length
+  const bulkFailed = bulk === null ? 0 : bulk.items.filter(item => item.state === 'failed').length
+  const updateAllLabel = bulkRunning
+    ? t('bulkUpdating', { done: bulkDoneCount, total: bulk.items.length })
+    : updatable === 0 ? t('upToDate') : t('updateAllCount', { count: updatable })
   const updatePkg = state.update === null ? undefined : state.packages.find(pkg => pkg.name === state.update?.packageName)
   const packageBusy = (pkg: PackageView): boolean => bundleBusy(state, pkg.name)
   const packageCard = (pkg: PackageView): ReactNode => (
@@ -1767,6 +1777,27 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                 </div>
                 <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar" hidden={!onInstalled}>
                   {updates === undefined ? null : <span className={css.updatesNote} data-tone={updates.tone}>{updates.text}</span>}
+                  {bulk === null || bulk.phase === 'running' ? null : (
+                    <span className={css.updatesNote} data-tone={bulkFailed > 0 ? 'error' : 'success'} data-plugin-bulk-result>
+                      {bulkFailed > 0
+                        ? t('bulkFailed', { failed: bulkFailed, done: bulkDoneCount })
+                        : t('bulkSucceeded', { count: bulkDoneCount })}
+                      <Button variant="ghost" size="sm" className={css.bulkDismiss} aria-label={t('bulkDismiss')} onClick={props.dismissBulk}>
+                        <IconCloseOutlineMedium size={11} aria-hidden="true" />
+                      </Button>
+                    </span>
+                  )}
+                  <Tooltip label={state.updates.error ?? t('updateAllHint')} delayMs={500} focusDelayMs={500} side="bottom" portal
+                    disabled={!loaded || (state.updates.error === null && updatable === 0)}>
+                    <Button variant="outline" size="sm" className={css.addButton} aria-label={t('updateAll')}
+                      aria-busy={bulkRunning || state.updates.phase === 'checking'}
+                      disabled={!loaded || refreshing || bulkRunning || state.updates.phase === 'checking' || updatable === 0}
+                      onClick={props.updateAllSources}
+                      icon={bulkRunning || state.updates.phase === 'checking'
+                        ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
+                      <span className={css.toolbarLabel}>{updateAllLabel}</span>
+                    </Button>
+                  </Tooltip>
                   <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
                     <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
                       disabled={!loaded || refreshing} onClick={props.refresh}

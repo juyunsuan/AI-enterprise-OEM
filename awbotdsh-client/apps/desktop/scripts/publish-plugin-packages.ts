@@ -52,7 +52,7 @@ const INDEX_FILE = 'plugins-index.json'
  * @returns the records that ship an update declaration, in manifest order.
  */
 export function selectPublishable(records: readonly PackageRecord[], packagesRoot: string): PackageRecord[] {
-  return records.filter(record => {
+  return records.filter((record) => {
     const path = join(packagesRoot, record.file)
     if (!existsSync(path)) return false
     const manifest = readTarballManifest(path)
@@ -94,10 +94,11 @@ function sha256File(path: string): string {
  */
 function readTarballManifest(tarball: string): { name?: string; dsh?: { bundle?: unknown; update?: unknown } } | undefined {
   try {
-    const listing = execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
+    // Windows builds of GNU tar read a drive-qualified path as a remote host without this flag.
+    const listing = execFileSync('tar', ['--force-local', '-tzf', tarball], { encoding: 'utf8' })
     const entry = listing.split('\n').find(line => /(?:^|\/)package\/package\.json$/u.test(line))
     if (entry === undefined) return undefined
-    const body = execFileSync('tar', ['-xzOf', tarball, entry], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
+    const body = execFileSync('tar', ['--force-local', '-xzOf', tarball, entry], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
     return JSON.parse(body) as { name?: string; dsh?: { bundle?: unknown; update?: unknown } }
   } catch {
     return undefined

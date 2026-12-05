@@ -160,7 +160,10 @@ async function resolveGithub(source: GithubUpdateSource, signal: AbortSignal): P
   // Release assets are newest-last by upload order, but a re-upload can break that; sort by
   // parsed version so the release that actually carries the highest version answers.
   const ranked = matches
-    .map(asset => ({ name: String(asset.name), version: TARBALL_VERSION.exec(String(asset.name))?.[1], sha256: digestSha256(asset.digest), url: asset.browser_download_url }))
+    .map(asset => ({
+      name: String(asset.name), version: TARBALL_VERSION.exec(String(asset.name))?.[1],
+      sha256: digestSha256(asset.digest), url: asset.browser_download_url,
+    }))
     .filter((entry): entry is { name: string; version: string; sha256: string | undefined; url: unknown } =>
       typeof entry.version === 'string' && semver.valid(entry.version) !== null)
     .sort((left, right) => semver.rcompare(left.version, right.version))

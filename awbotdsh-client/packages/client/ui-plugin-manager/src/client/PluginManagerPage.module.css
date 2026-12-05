@@ -1891,6 +1891,16 @@ label.registryOption {
   color: var(--dsw-alias-state-error-primary);
 }
 
+.updatesNote[data-tone='success'] {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+/* The dismiss affordance inside the bulk update result sentence. */
+.bulkDismiss {
+  margin-left: 4px;
+  vertical-align: -2px;
+}
+
 /* A bundle's Versions section: one summary row that unfolds into the newer versions or the registries asked. */
 .versionPanel {
   container-type: inline-size;
