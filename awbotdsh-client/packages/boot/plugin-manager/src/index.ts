@@ -40,7 +40,7 @@ import { approveBuilds, recordPendingBuilds } from './build-approval.ts'
 import { checkGitConnection, checkGithubConnection, type GithubConnectionFailure } from './github-connection.ts'
 import { chooseGitTransport, sshGitSpec } from './git-transport.ts'
 import { newerVersions, VERSION_FIELDS, VERSION_LIST_FIELDS, versionFacts } from './versions.ts'
-import { readUpdateSources, resolvePluginUpdate, type PluginUpdateSource } from './update-sources.ts'
+import { describeUpdateSource, readUpdateSources, resolvePluginUpdate, type PluginUpdateSource } from './update-sources.ts'
 import type {
   BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListVersionsOptions, ManagementError,
   PackageResult, PluginChange, PluginEntryId, PluginInfo, PluginInstallCancellation, PluginInstallProgress, PluginInstallRequestId,
@@ -566,8 +566,12 @@ export class PluginManager extends TypertRemoteService {
       // Installation-owned copies remain protected even if a profile also declares their names.
       const owned = installed && !shipped
       const removable = owned || (enabled && !installed && !shipped)
-      const sourceOf = (packageName?: string): { source?: string } =>
-        owned ? { source: dependencySpec(name, recorded[name] as string, this.profile.dir, packageName) } : {}
+      const sourceOf = (packageName?: string, declared: readonly PluginUpdateSource[] = []): { source?: string } => {
+        if (owned) return { source: dependencySpec(name, recorded[name] as string, this.profile.dir, packageName) }
+        // 安装包自带的插件，代码来源是它自己声明的发布位置；只有随包走的插件仍显示为内置。
+        const origin = declared.map(source => describeUpdateSource(source)).find(label => label !== undefined)
+        return origin === undefined ? {} : { source: origin }
+      }
       const readOnlyReason = this.protectsManager(name) ? 'management-required' as const : undefined
       let availability: BundleInfo['availability'] = 'missing'
       let version: string | undefined
@@ -605,7 +609,7 @@ export class PluginManager extends TypertRemoteService {
           ...updateSources.length === 0 ? {} : { updateSources },
           ...(info.description === undefined || info.description === '' ? {} : { description: info.description }),
           ...meta === undefined ? {} : { meta },
-          ...sourceOf(info.name), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
+          ...sourceOf(info.name, updateSources), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
           ...(readOnlyReason === undefined ? {} : { readOnlyReason }),
           ...this.declaredRows(name, info),
           ...error === undefined ? {} : { error } })

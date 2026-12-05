@@ -41,6 +41,9 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-experimental-agent-team-profile',
   '@aipdd/dsh-awbotdsh-free-model',
   '@aipdd/dsh-our-free-model',
+  // 数字分身并入 @aipdd/dsh-awbotdsh-knowledge，欢迎页并入 @aipdd/dsh-awbotdsh-link。
+  '@aipdd/dsh-awbotdsh-persona',
+  '@aipdd/dsh-awbotdsh-welcome',
 ])
 
 /** The bundle list a `dsh plugin` init uses for a name with no shipped template. */

@@ -1472,6 +1472,24 @@ it('omits installation-owned plain packages from the bundle inventory', async ()
   expect((await manager.listBundles()).some(row => row.name === 'installation-plain')).toBe(false)
 })
 
+it('names an installation-owned bundle\u0027s declared release repository as its code source', async () => {
+  const { manager, dir, profile } = await fixture()
+  const shipped = (name: string, sources: unknown[]): void => {
+    const root = join(dir, 'node_modules', name)
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name, version: '1.8.1', dsh: { bundle: { patch: './cordis.patch.yml' }, update: { sources } } }))
+    writeFileSync(join(root, 'cordis.patch.yml'), '[]')
+  }
+  shipped('released-here', [{ kind: 'github', repo: 'acme/oem', release: 'latest' }])
+  shipped('carried-by-client', [{ kind: 'bundled' }])
+  writeFileSync(profile.installAnchor, JSON.stringify({ name: 'installation', dependencies: { 'released-here': '1.8.1', 'carried-by-client': '1.8.1' } }))
+  const listed = await manager.listBundles()
+  expect(listed.find(row => row.name === 'released-here')).toMatchObject({
+    availability: 'installation', version: '1.8.1', source: 'github:acme/oem', removable: false,
+  })
+  expect(listed.find(row => row.name === 'carried-by-client')).not.toHaveProperty('source')
+})
+
 it('does not delete a bundle retained by a higher-priority overlay', async () => {
   const { ctx, manager, overlayPath, dir } = await fixture()
   const entry = [...ctx.loader.entries()].find(row => row.id === 'include:managed')!

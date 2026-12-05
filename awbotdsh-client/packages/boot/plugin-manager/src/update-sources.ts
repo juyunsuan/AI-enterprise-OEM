@@ -86,6 +86,27 @@ export function readUpdateSources(manifest: unknown): PluginUpdateSource[] {
   return sources
 }
 
+/**
+ * Name where one declared source keeps a plugin's code, as the bundle detail states it.
+ * @param source - one source read from a bundle manifest.
+ * @returns a `github:<repo>` label, a registry or index URL, or undefined when the plugin
+ * only moves with the client package that carries it.
+ */
+export function describeUpdateSource(source: PluginUpdateSource): string | undefined {
+  switch (source.kind) {
+    case 'bundled':
+      return undefined
+    case 'github':
+      return source.release === undefined || source.release === 'latest'
+        ? `github:${source.repo}`
+        : `github:${source.repo}@${source.release}`
+    case 'npm':
+      return source.registry ?? DEFAULT_NPM_REGISTRY
+    case 'index':
+      return source.url
+  }
+}
+
 /** One declared entry as a typed source, or undefined when it cannot be read. */
 function normalizeSource(entry: unknown): PluginUpdateSource | undefined {
   if (entry === null || typeof entry !== 'object') return undefined

@@ -252,22 +252,29 @@ describe('initProfile', () => {
     writeProfileManifest(dir, {
       dependencies: {
         '@aipdd/dsh-awbotdsh-free-model': '0.1.0',
+        '@aipdd/dsh-awbotdsh-persona': '0.1.0',
+        '@aipdd/dsh-awbotdsh-welcome': '0.1.0',
         '@aipdd/dsh-awbotdsh-browser': '0.1.0',
         custom: '^1',
       },
-      dsh: { profile: { bundles: ['@aipdd/dsh-awbotdsh-free-model', '@aipdd/dsh-awbotdsh-browser', 'custom'] } },
+      dsh: { profile: { bundles: [
+        '@aipdd/dsh-awbotdsh-free-model', '@aipdd/dsh-awbotdsh-persona', '@aipdd/dsh-awbotdsh-welcome',
+        '@aipdd/dsh-awbotdsh-browser', 'custom',
+      ] } },
     })
     initProfile(dir, [])
     const manifest = readProfileManifest('t', dir)
     expect(manifest.dependencies).toMatchObject({
-      // An existing profile keeps its pinned range; a newly added default uses the shipped version.
-      '@aipdd/dsh-awbotdsh-browser': '0.1.0',
+      // A default plugin's anchor follows the shipped version; a user-installed name keeps its own range.
+      '@aipdd/dsh-awbotdsh-browser': '1.8.1',
       '@aipdd/dsh-awbotdsh-aipdd': '1.8.1',
       custom: '^1',
     })
     expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-aipdd']).toBe('1.8.1')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-our-free-model')
+    expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-persona')
+    expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-welcome')
     expect(manifest.dsh?.profile?.bundles).toEqual([
       '@aipdd/dsh-awbotdsh-browser', 'custom',
       ...DEFAULT_PROFILE_BUNDLES.filter(name => name !== '@aipdd/dsh-awbotdsh-browser'),
@@ -299,6 +306,39 @@ describe('resolveBundleDir', () => {
     expect(resolveBundleDir('t', 'in-box', anchor, profileDir)).toContain('in-box')
     expect(resolveBundleDir('t', 'local-only', anchor, profileDir)).toContain('local-only')
     expect(() => resolveBundleDir('t', 'absent', anchor, profileDir)).toThrow('cannot resolve profile bundle')
+  })
+
+  it('loads a profile copy only when its own manifest declares newer release sources', () => {
+    const anchor = stageInstallation({ 'declared-bundle': { patch: '[]\n' } })
+    const profileDir = tmp()
+    writeFileSync(join(profileDir, 'package.json'), '{}')
+    const shippedDir = join(dirname(anchor), 'node_modules', 'declared-bundle')
+    const localDir = join(profileDir, 'node_modules', 'declared-bundle')
+    mkdirSync(localDir, { recursive: true })
+    const writeCopy = (dir: string, manifest: object): void => {
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'declared-bundle', type: 'module', ...manifest }))
+    }
+    const declares = { bundle: { patch: './cordis.patch.yml' }, update: { sources: [{ kind: 'github', repo: 'acme/oem' }] } }
+    writeCopy(shippedDir, { version: '1.8.1', dsh: { bundle: { patch: './cordis.patch.yml' } } })
+    writeCopy(localDir, { version: '1.8.2', dsh: declares })
+    expect(resolveBundleDir('t', 'declared-bundle', anchor, profileDir)).toBe(localDir)
+    // 声明了源却没有更新、更新却没声明源、清单读不出、没有版本、不可比较的版本号、空的源列表、
+    // 以及安装包那份读不出清单：这些都保持安装包优先。
+    for (const [version, dsh, label] of [
+      ['1.8.1', declares, 'same version'],
+      ['2.0.0', { bundle: { patch: './cordis.patch.yml' } }, 'undeclared newer'],
+      ['2.0.0', undefined, 'unreadable manifest'],
+      [undefined, declares, 'no version'],
+      ['not-a-version', declares, 'uncomparable version'],
+      ['2.0.0', { ...declares, update: { sources: [] } }, 'no declared source'],
+    ] as const) {
+      if (label === 'unreadable manifest') writeFileSync(join(localDir, 'package.json'), '{')
+      else writeCopy(localDir, { ...version === undefined ? {} : { version }, ...dsh === undefined ? {} : { dsh } })
+      expect(resolveBundleDir('t', 'declared-bundle', anchor, profileDir), label).toBe(shippedDir)
+    }
+    writeCopy(localDir, { version: '2.0.0', dsh: declares })
+    writeFileSync(join(shippedDir, 'package.json'), '{')
+    expect(resolveBundleDir('t', 'declared-bundle', anchor, profileDir)).toBe(shippedDir)
   })
 
   it('resolves a package whose exports map omits ./package.json', () => {

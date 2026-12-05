@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readUpdateSources, resolvePluginUpdate, type PluginUpdateSource } from '../src/update-sources.ts'
+import { describeUpdateSource, readUpdateSources, resolvePluginUpdate, type PluginUpdateSource } from '../src/update-sources.ts'
 
 function respond(body: unknown, ok = true): Response {
   return new Response(JSON.stringify(body), { status: ok ? 200 : 500 })
@@ -165,5 +165,19 @@ describe('resolvePluginUpdate', () => {
     vi.stubGlobal('fetch', fetchMock)
     expect(await resolvePluginUpdate([], 'pkg', '1.0.0', signal)).toEqual({ failures: [] })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('describeUpdateSource', () => {
+  it.each([
+    [{ kind: 'github', repo: 'acme/oem' }, 'github:acme/oem'],
+    [{ kind: 'github', repo: 'acme/oem', release: 'latest' }, 'github:acme/oem'],
+    [{ kind: 'github', repo: 'acme/oem', release: 'v2.0.0' }, 'github:acme/oem@v2.0.0'],
+    [{ kind: 'npm', registry: 'https://r.test' }, 'https://r.test'],
+    [{ kind: 'npm' }, 'https://registry.npmjs.org/'],
+    [{ kind: 'index', url: 'https://cdn/index.json' }, 'https://cdn/index.json'],
+    [{ kind: 'bundled' }, undefined],
+  ] as const)('names %j as %s', (source, expected) => {
+    expect(describeUpdateSource(source)).toBe(expected)
   })
 })

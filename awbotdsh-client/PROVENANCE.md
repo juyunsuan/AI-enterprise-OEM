@@ -21,9 +21,9 @@
 - **平台对接**：与 oem-enterprise 平台的连接码配对、主机心跳、逐台对话与定时任务、按设备授权模型；
   Remote 插件（`aipdd-ds-harness-remote`）。
 - **AIPDD 插件组**：`awbotdsh-aipdd`（模型服务）、`awbotdsh-browser`（指纹窗口 / Chrome 扩展桥接 /
-  RPA）、`awbotdsh-mcp`（本地 MCP 网关，暴露全部工具与 Computer Use）、`awbotdsh-vectcut`（本地剪辑草稿）、
-  `awbotdsh-drama`、`awbotdsh-knowledge`、`awbotdsh-market`、
-  `awbotdsh-persona`、`awbotdsh-link`、`awbotdsh-hello`、`awbotdsh-small-world`。
+  RPA，含原 Computer Use 操控入口）、`awbotdsh-mcp`（本地 MCP 网关，暴露全部工具）、`awbotdsh-vectcut`（本地剪辑草稿）、
+  `awbotdsh-drama`、`awbotdsh-knowledge`（含数字分身）、`awbotdsh-market`、`awbotdsh-link`（含欢迎页与平台对接）、
+  `awbotdsh-small-world`、`awbotdsh-insight`、`awbotdsh-marketing`、`awbotdsh-supply`。
 - **升级提醒**：应用菜单「检查更新…」与启动/回前台/唤醒时的提醒，读 GitHub Release 资产清单，
   发布口径见平台仓 [`docs/客户端发布与升级提醒约定.md`](../docs/客户端发布与升级提醒约定.md)。
 
