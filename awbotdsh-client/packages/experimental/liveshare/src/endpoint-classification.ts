@@ -168,6 +168,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'pluginManager/installBundle': 'owner-only', // owner plugin management
   'pluginManager/listBundles': 'owner-only', // owner plugin management
   'pluginManager/listPlugins': 'owner-only', // owner plugin management
+  'pluginManager/listPluginUpdates': 'owner-only', // owner plugin management
   'pluginManager/listVersionExemptions': 'owner-only', // owner plugin management
   'pluginManager/listVersions': 'owner-only', // owner plugin management
   'pluginManager/readBundleDetail': 'owner-only', // owner plugin management

@@ -2466,15 +2466,18 @@ const SOURCE_ENTRY: PluginUpdateEntry = {
   spec: 'https://github.com/acme/oem/releases/download/v0.17.0/acme-dsh-better-sidebar-0.17.0.tgz', skipped: [],
 }
 
+/** Whatever the Host answers to an update read: the entries or a refusal. */
+type UpdatesAnswer = ReturnType<typeof ok<PluginUpdateEntry[]>> | ReturnType<typeof refused>
+
 it('reads declared update sources on load, overlaps no read, and keeps entries when a later read fails', async () => {
-  const listPluginUpdates = vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY])))
+  const listPluginUpdates = vi.fn((): Promise<UpdatesAnswer> => Promise.resolve(ok([SOURCE_ENTRY])))
   const { controller, face, state } = bench({ listPluginUpdates })
   expect(state().updates).toEqual({ phase: 'idle', entries: [], error: null, checkedAt: null })
   await controller.load()
   expect(state().updates.entries).toEqual([SOURCE_ENTRY])
   expect(state().updates.phase).toBe('done')
   expect(listPluginUpdates).toHaveBeenCalledWith(false)
-  const held = deferred<ReturnType<typeof ok<PluginUpdateEntry[]>>>()
+  const held = deferred<UpdatesAnswer>()
   listPluginUpdates.mockReturnValueOnce(held.promise)
   face.checkUpdates()
   expect(state().updates.phase).toBe('checking')
@@ -2522,7 +2525,7 @@ it('reads a refused Host update as that item\'s failure reason', async () => {
 it('refuses a second bulk run, starts nothing without entries, and folds the result away', async () => {
   const held = deferred<ReturnType<typeof ok<PluginUpdateResult>>>()
   const updateBundle = vi.fn(() => held.promise)
-  const { controller, face, state, plugins } = bench({
+  const { controller, face, state } = bench({
     listPluginUpdates: vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY]))), updateBundle,
   })
   await controller.load()

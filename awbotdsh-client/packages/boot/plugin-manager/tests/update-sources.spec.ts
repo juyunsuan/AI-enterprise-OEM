@@ -46,7 +46,7 @@ describe('readUpdateSources', () => {
 
 describe('resolvePluginUpdate', () => {
   it('reads the version and digest off the newest matching GitHub asset', async () => {
-    const fetchMock = vi.fn(async () => respond({ tag_name: 'v1.8.2', assets: [
+    const fetchMock = vi.fn(async (_url: string) => respond({ tag_name: 'v1.8.2', assets: [
       { name: 'aipdd-dsh-awbotdsh-drama-1.8.1.tgz', browser_download_url: 'https://gh/1.8.1.tgz' },
       { name: 'aipdd-dsh-awbotdsh-drama-1.8.2.tgz', browser_download_url: 'https://gh/1.8.2.tgz', digest: `sha256:${'A'.repeat(64)}` },
       { name: 'notes.txt', browser_download_url: 'https://gh/notes' },
@@ -59,7 +59,7 @@ describe('resolvePluginUpdate', () => {
   })
 
   it('names one release tag when the source pins one', async () => {
-    const fetchMock = vi.fn(async () => respond({ assets: [{ name: 'pkg-2.0.0.tgz', browser_download_url: 'https://gh/2.tgz' }] }))
+    const fetchMock = vi.fn(async (_url: string) => respond({ assets: [{ name: 'pkg-2.0.0.tgz', browser_download_url: 'https://gh/2.tgz' }] }))
     vi.stubGlobal('fetch', fetchMock)
     const { update } = await resolvePluginUpdate([{ kind: 'github', repo: 'acme/oem', release: 'v2.0.0' }], 'pkg', '1.0.0', signal)
     expect(update?.version).toBe('2.0.0')
@@ -95,7 +95,7 @@ describe('resolvePluginUpdate', () => {
   })
 
   it('encodes a scoped npm name and takes the highest version', async () => {
-    const fetchMock = vi.fn(async () => respond({ 'dist-tags': { latest: '1.5.0' }, versions: { '1.4.0': {}, '1.5.1': {} } }))
+    const fetchMock = vi.fn(async (_url: string) => respond({ 'dist-tags': { latest: '1.5.0' }, versions: { '1.4.0': {}, '1.5.1': {} } }))
     vi.stubGlobal('fetch', fetchMock)
     const { update } = await resolvePluginUpdate([{ kind: 'npm', registry: 'https://r.test' }], '@acme/plugin', '1.4.0', signal)
     expect(update).toMatchObject({ version: '1.5.1', spec: '@acme/plugin@1.5.1' })
@@ -103,7 +103,7 @@ describe('resolvePluginUpdate', () => {
   })
 
   it('asks npm when an npm source names no registry', async () => {
-    const fetchMock = vi.fn(async () => respond({ 'dist-tags': { latest: '2.0.0' } }))
+    const fetchMock = vi.fn(async (_url: string) => respond({ 'dist-tags': { latest: '2.0.0' } }))
     vi.stubGlobal('fetch', fetchMock)
     const { update } = await resolvePluginUpdate([{ kind: 'npm' }], 'plain-pkg', '1.0.0', signal)
     expect(update?.spec).toBe('plain-pkg@2.0.0')
@@ -112,7 +112,7 @@ describe('resolvePluginUpdate', () => {
 
   it('falls through an unreachable source to the next one', async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      if (String(url).includes('api.github.com')) throw new Error('offline')
+      if (url.includes('api.github.com')) throw new Error('offline')
       return respond({ 'dist-tags': { latest: '2.1.0' } })
     })
     vi.stubGlobal('fetch', fetchMock)

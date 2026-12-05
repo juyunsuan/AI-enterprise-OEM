@@ -2568,13 +2568,13 @@ it('updates a bundle from the sources its own manifest declares', async () => {
       profileDepends(dir, { [name]: spec })
     } else {
       const manifest = readProfileManifest('test', dir)
-      delete (manifest.dependencies ?? {})[name]
+      delete manifest.dependencies?.[name]
       writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
     }
     return { exitCode: 0, output: 'ok', truncated: false, logPath: join(dir, 'pnpm.log') }
   })
   onTestFinished(() => { pnpm.mockRestore(); vi.unstubAllGlobals() })
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => String(url).includes('api.github.com')
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('api.github.com')
     ? new Response(JSON.stringify({ assets: [{ name: `${name}-1.3.0.tgz`, browser_download_url: tarball, digest: `sha256:${digest}` }] }), { status: 200 })
     : new Response('{}', { status: 404 })))
   const listed = (await manager.listBundles()).find(row => row.name === name)
@@ -2599,7 +2599,7 @@ it('refuses a source update the declared hosts cannot offer, and lists nothing w
   const pnpm = vi.spyOn(operations, 'runProfilePnpm')
   onTestFinished(() => { pnpm.mockRestore(); vi.unstubAllGlobals() })
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })))
-  expect(await manager.listPluginUpdates({ refresh: true })).toEqual([])
+  expect(await manager.listPluginUpdates(true)).toEqual([])
   expect(await manager.updateBundle(name, '9.9.9')).toMatchObject({
     step: 'check', result: { application: 'failed', error: { code: 'operation-error' } },
   })
@@ -2608,7 +2608,7 @@ it('refuses a source update the declared hosts cannot offer, and lists nothing w
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
     assets: [{ name: `${name}-1.0.0.tgz`, browser_download_url: 'https://gh/x.tgz' }],
   }), { status: 200 })))
-  expect(await manager.listPluginUpdates({ refresh: true })).toEqual([])
+  expect(await manager.listPluginUpdates(true)).toEqual([])
 })
 
 it('installs a source update over an installation-shipped copy it cannot remove', async () => {

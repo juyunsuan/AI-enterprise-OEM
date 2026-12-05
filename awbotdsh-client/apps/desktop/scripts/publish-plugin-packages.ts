@@ -21,6 +21,11 @@ import { parseArgs } from 'node:util'
 import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { DESKTOP_PACKAGES_DIR, DESKTOP_PACKAGE_SET_FILE } from '../src/core-package-set.ts'
 
+/** The Desktop targets a package set can be prepared for. */
+type BuildTarget = Parameters<typeof desktopTargetBuildPaths>[0]
+
+const BUILD_TARGETS = ['mac-arm64', 'mac-x64', 'win-x64'] as const satisfies readonly BuildTarget[]
+
 /** The package-set manifest `prepare-package-set` writes. */
 interface PackageRecord {
   name: string
@@ -106,9 +111,17 @@ function readTarballManifest(tarball: string): { name?: string; dsh?: { bundle?:
 }
 
 /** Resolve the package-set directory of one built target. */
-function packagesRootFor(target: string): string {
+function packagesRootFor(target: BuildTarget): string {
   const paths = desktopTargetBuildPaths(target)
   return join(paths.packageSet, DESKTOP_PACKAGES_DIR)
+}
+
+/** Name the target to publish, rejecting an unknown one before anything is uploaded. */
+function selectedTarget(requested: string | undefined): BuildTarget {
+  if (requested === undefined) return 'win-x64'
+  const found = BUILD_TARGETS.find(name => name === requested)
+  if (found === undefined) throw new Error(`plugin publish: unsupported target ${requested}`)
+  return found
 }
 
 /** The repository slug the release belongs to. */
@@ -125,7 +138,7 @@ function main(): void {
     allowPositionals: true,
     options: { release: { type: 'string' }, set: { type: 'string' }, check: { type: 'boolean', default: false } },
   })
-  const target = positionals[0] ?? 'win-x64'
+  const target = selectedTarget(positionals[0])
   if (positionals.length > 1) throw new Error('plugin publish: expected at most one target')
   const release = values.release?.trim()
   if (release === undefined || release === '') throw new Error('plugin publish: --release <tag> is required')
@@ -149,7 +162,7 @@ function main(): void {
   }
   const files = [...publishable.map(record => join(packagesRoot, record.file)), indexPath]
   const missing = files.filter(file => !existsSync(file) || statSync(file).size === 0)
-  if (missing.length > 0) throw new Error(`plugin publish: missing or empty asset(s): ${missing.map(basename).join(', ')}`)
+  if (missing.length > 0) throw new Error(`plugin publish: missing or empty asset(s): ${missing.map(file => basename(file)).join(', ')}`)
   execFileSync('gh', ['release', 'upload', release, ...files, '--clobber'], { stdio: 'inherit' })
   console.log(`plugin publish: uploaded ${files.length} asset(s) to ${release}`)
 }
