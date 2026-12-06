@@ -1,6 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { analyzeComments, commentSignalTools } from '../src/media-comments.ts'
 import { InsightService } from '../src/service.ts'
+
+function runContext(signal: AbortSignal): ToolRunContext {
+  return {
+    callId: 'call-media-comments' as ToolCallId,
+    rootCallId: 'call-media-comments' as ToolCallId,
+    name: 'media_comments',
+    arguments: {},
+    signal,
+    token: Symbol('media-comments') as ToolExecutionToken,
+    deferContext() {},
+    concludeTurn() {},
+  }
+}
 
 describe('comment signal analysis', () => {
   it('counts demand words, questions and sorts top comments by likes', () => {
@@ -32,7 +47,7 @@ describe('comment signal tool and service', () => {
   it('routes the tool through the service', async () => {
     const analyze = vi.fn(async () => ({ total: 1 }))
     const tool = commentSignalTools({ analyzeComments: analyze })[0]!
-    const output = await tool.execute({ platform: 'dy', id: 'a1' }, { signal: new AbortController().signal })
+    const output = await tool.execute({ platform: 'dy', id: 'a1' }, runContext(new AbortController().signal))
     expect(analyze).toHaveBeenCalledWith({ platform: 'dy', id: 'a1', url: undefined, cursor: undefined, signal: expect.any(AbortSignal) })
     expect(output).toEqual({ total: 1 })
   })

@@ -57,7 +57,7 @@ function sourceRow (over: Partial<InsightSource>): InsightSource {
 function emptyDb (over: Partial<InsightDatabase>): InsightDatabase {
   return {
     version: 1,
-    counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0 },
+    counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 },
     sources: [],
     subscriptions: [],
     runs: [],
@@ -65,6 +65,7 @@ function emptyDb (over: Partial<InsightDatabase>): InsightDatabase {
     products: [],
     reports: [],
     favorites: [],
+    prospects: [],
     ...over
   }
 }

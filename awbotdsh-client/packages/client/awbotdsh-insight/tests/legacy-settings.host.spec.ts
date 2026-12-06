@@ -29,7 +29,7 @@ import {
   storeFile,
 } from '../src/settings.ts'
 import { InsightStore } from '../src/store.ts'
-import type { InsightContent, InsightDatabase, InsightSource } from '../src/types.ts'
+import type { InsightContent, InsightDatabase, InsightSettings, InsightSource } from '../src/types.ts'
 
 function seedSource(overrides: Partial<InsightSource> = {}): InsightSource {
   const now = new Date(0).toISOString()
@@ -148,7 +148,7 @@ describe('normalizeSettings', () => {
   })
 
   it('normalizes the model selection and keeps base values when absent', () => {
-    const base = {
+    const base: InsightSettings = {
       appearance: 'follow',
       parserSelection: { provider: 'deepseek', model: 'reasoner' },
       collectionEnabled: false,

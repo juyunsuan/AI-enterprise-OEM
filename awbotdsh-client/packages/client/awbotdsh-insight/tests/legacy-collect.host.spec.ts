@@ -49,7 +49,7 @@ const settings: InsightSettings = {
 function emptyDb(overrides: Partial<InsightDatabase> = {}): InsightDatabase {
   return {
     version: 1,
-    counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0 },
+    counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 },
     sources: [],
     subscriptions: [],
     runs: [],
@@ -57,6 +57,7 @@ function emptyDb(overrides: Partial<InsightDatabase> = {}): InsightDatabase {
     products: [],
     reports: [],
     favorites: [],
+    prospects: [],
     ...overrides,
   }
 }
@@ -653,7 +654,7 @@ describe('InsightCollector', () => {
     const db = countersOf({
       sources: [sourceOf(), sourceOf({ id: 2, name: '另一页', urlTemplate: 'https://example.com/other' })],
       subscriptions: [subscriptionOf({ sourceIds: [1, 2] })],
-      counters: { sources: 2, subscriptions: 1, runs: 0, contents: 0, products: 0, reports: 0 },
+      counters: { sources: 2, subscriptions: 1, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 },
     })
     const { collector, store } = makeCollector({ db })
     const result = await collector.collectNow({ scope: 'trend', subscriptionId: 1 })
@@ -755,7 +756,7 @@ describe('InsightCollector', () => {
     const db = countersOf({
       sources: [sourceOf()],
       products: [productOf(1, { title: '针织开衫', url: 'https://shop.example/item/1' })],
-      counters: { sources: 1, subscriptions: 0, runs: 0, contents: 0, products: 1, reports: 0 },
+      counters: { sources: 1, subscriptions: 0, runs: 0, contents: 0, products: 1, reports: 0, prospects: 0 },
     })
     const { collector } = makeCollector({ db })
     const result = await collector.collectNow({ scope: 'trend' })
@@ -865,7 +866,7 @@ describe('InsightCollector', () => {
   })
 
   it('imports trend rows with an explicit purpose and source attribution', async () => {
-    const db = countersOf({ sources: [sourceOf({ id: 3, name: '商品源' })], counters: { sources: 3, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0 } })
+    const db = countersOf({ sources: [sourceOf({ id: 3, name: '商品源' })], counters: { sources: 3, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 } })
     const { collector, store } = makeCollector({ db })
     const bySource = await collector.importText({
       scope: 'trend',
@@ -884,7 +885,7 @@ describe('InsightCollector', () => {
   })
 
   it('rejects imports that cannot be attributed or parsed', async () => {
-    const db = countersOf({ sources: [sourceOf({ id: 3, scope: 'trend' })], counters: { sources: 3, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0 } })
+    const db = countersOf({ sources: [sourceOf({ id: 3, scope: 'trend' })], counters: { sources: 3, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 } })
     const { collector } = makeCollector({ db })
     await expect(collector.importText({ scope: 'trend', sourceId: 42, text: '[]' })).rejects.toThrow('数据源 #42 不存在')
     await expect(collector.importText({ scope: 'hotspot', sourceId: 3, text: '[]' })).rejects.toThrow('该数据源不属于当前工具')
@@ -913,7 +914,7 @@ describe('InsightCollector', () => {
   })
 
   it('imports a url through a configured source', async () => {
-    const db = countersOf({ sources: [sourceOf({ id: 5, name: '采集源' })], counters: { sources: 5, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0 } })
+    const db = countersOf({ sources: [sourceOf({ id: 5, name: '采集源' })], counters: { sources: 5, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 } })
     const { collector, store } = makeCollector({ db })
     const result = await collector.importUrl({ scope: 'trend', sourceId: 5, url: 'https://example.com/page' })
     expect(result.sourceName).toBe('采集源')
@@ -945,7 +946,7 @@ describe('InsightCollector', () => {
         subscriptionOf({ id: 2, name: '每周趋势', frequency: 'weekly', lastRunAt: iso(-9 * DAY) }),
         subscriptionOf({ id: 3, name: '未到期', frequency: 'daily', lastRunAt: iso(-60_000) }),
       ],
-      counters: { sources: 1, subscriptions: 3, runs: 0, contents: 0, products: 0, reports: 0 },
+      counters: { sources: 1, subscriptions: 3, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 },
     })
     const { collector, store } = makeCollector({ db })
     await collector.tick(NOW)
@@ -1058,7 +1059,7 @@ describe('InsightCollector', () => {
       db: countersOf({
         sources: [sourceOf()],
         runs,
-        counters: { sources: 1, subscriptions: 0, runs: 2001, contents: 0, products: 0, reports: 0 },
+        counters: { sources: 1, subscriptions: 0, runs: 2001, contents: 0, products: 0, reports: 0, prospects: 0 },
       }),
     })
     await batchCollector.collector.importText({ scope: 'trend', text: '[{"title":"批次","url":"https://shop.example/trim"}]' })
@@ -1069,7 +1070,7 @@ describe('InsightCollector', () => {
     const contentCollector = makeCollector({
       db: countersOf({
         contents,
-        counters: { sources: 0, subscriptions: 0, runs: 0, contents: 20_000, products: 0, reports: 0 },
+        counters: { sources: 0, subscriptions: 0, runs: 0, contents: 20_000, products: 0, reports: 0, prospects: 0 },
       }),
     })
     await contentCollector.collector.importText({ scope: 'hotspot', text: '[{"title":"新内容","url":"https://example.com/new"}]' })
@@ -1082,7 +1083,7 @@ describe('InsightCollector', () => {
       db: countersOf({
         sources: [sourceOf()],
         products,
-        counters: { sources: 1, subscriptions: 0, runs: 0, contents: 0, products: 20_000, reports: 0 },
+        counters: { sources: 1, subscriptions: 0, runs: 0, contents: 0, products: 20_000, reports: 0, prospects: 0 },
       }),
     })
     await productCollector.collector.collectNow({ scope: 'trend' })
@@ -1094,7 +1095,7 @@ describe('InsightCollector', () => {
     const file = join(root, 'store.json')
     await writeFile(file, JSON.stringify({
       version: 1,
-      counters: { sources: 1, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0 },
+      counters: { sources: 1, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 },
       sources: [{
         id: 1,
         name: null,

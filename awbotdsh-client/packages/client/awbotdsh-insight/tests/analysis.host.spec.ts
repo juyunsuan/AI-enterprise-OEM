@@ -100,7 +100,7 @@ describe('insight analysis', () => {
     expect(elements[0]?.tag).toBe('针织')
     const analysis = buildAnalysis({
       version: 1,
-      counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 2, reports: 0 },
+      counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 2, reports: 0, prospects: 0 },
       sources: [],
       subscriptions: [],
       runs: [],
@@ -108,6 +108,7 @@ describe('insight analysis', () => {
       products,
       reports: [],
       favorites: [],
+      prospects: [],
     } satisfies InsightDatabase, 'trend', 30, now)
     expect(analysis.colors.map(color => color.hex)).toContain('#aabbcc')
     expect(analyzeColors([product(1, { colors: ['黑色'] })], now, 30)[0]?.hex).toBe('#000000')
@@ -131,7 +132,7 @@ describe('insight analysis', () => {
     const elements = analyzeElements(products, now, 30)
     const analysis = buildAnalysis({
       version: 1,
-      counters: { sources: 0, subscriptions: 0, runs: 0, contents: 1, products: 1, reports: 0 },
+      counters: { sources: 0, subscriptions: 0, runs: 0, contents: 1, products: 1, reports: 0, prospects: 0 },
       sources: [],
       subscriptions: [],
       runs: [],
@@ -139,6 +140,7 @@ describe('insight analysis', () => {
       products,
       reports: [],
       favorites: [],
+      prospects: [],
     } satisfies InsightDatabase, 'trend', 30, now)
     expect(analysis.quadrant[0]?.concept).toBe(elements[0]?.tag)
     expect(analysis.quadrant[0]?.contentCount).toBe(1)
