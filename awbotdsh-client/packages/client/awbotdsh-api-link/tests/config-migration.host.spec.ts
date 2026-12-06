@@ -4,7 +4,7 @@
  * 这两处都是"看起来成功、实际没生效"的位置：解析漏了就读不到旧值，
  * 挂载顺序错了就会话仍按默认端点，用户外部 MCP 客户端连不上且没有报错。
  */
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'

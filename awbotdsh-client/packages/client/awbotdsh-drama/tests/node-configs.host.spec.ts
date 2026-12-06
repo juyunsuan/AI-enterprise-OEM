@@ -26,7 +26,7 @@ describe('sanitizeConfigs', () => {
     const result = sanitizeConfigs({
       video: { video: { prompt: 'ok', nested: { a: 1 }, list: [1], bad: Number.NaN, n: 5, on: true } },
     })
-    expect(result.video.video).toEqual({ prompt: 'ok', n: 5, on: true })
+    expect(result.video!.video!).toEqual({ prompt: 'ok', n: 5, on: true })
   })
 
   it('非对象输入回空而不是抛错', () => {
@@ -38,9 +38,9 @@ describe('sanitizeConfigs', () => {
   it('超长文本截断，键名限长', () => {
     const long = '字'.repeat(5000)
     const result = sanitizeConfigs({ video: { video: { prompt: long } } })
-    expect(String(result.video.video.prompt).length).toBe(4000)
+    expect(String(result.video!.video!.prompt).length).toBe(4000)
     const wideKey = 'k'.repeat(200)
-    expect(Object.keys(sanitizeConfigs({ video: { video: { [wideKey]: 1 } } }).video.video)[0]).toHaveLength(80)
+    expect(Object.keys(sanitizeConfigs({ video: { video: { [wideKey]: 1 } } }).video!.video!)[0]!).toHaveLength(80)
   })
 
   it('节点、kind 与字段数量都有上限，防止前端塞爆磁盘', () => {
@@ -54,7 +54,7 @@ describe('configs 落盘', () => {
   it('保存后能按项目读回，且写入的是清洗后的值', async () => {
     await saveConfigs(workspace, '123', { video: { video: { prompt: '春天的茶园', junk: { a: 1 } } } })
     const loaded = await loadConfigs(workspace, '123')
-    expect(loaded.video.video).toEqual({ prompt: '春天的茶园' })
+    expect(loaded.video!.video!).toEqual({ prompt: '春天的茶园' })
   })
 
   it('文件缺失或内容损坏时回空对象而不是抛错', async () => {
