@@ -19,8 +19,6 @@ const ITEM_LABELS: Record<string, string> = {
   vectcut: 'VectCut 本地引擎',
   'vectcut-editor': '剪映 / CapCut',
   'key-aipdd': 'AIPDD 媒体凭据',
-  'key-volc': '火山 MediaKit',
-  'key-drama': '短剧 API Key',
   'client-runtime': '客户端运行壳',
   disk: '磁盘空间',
   memory: '内存',

@@ -176,7 +176,7 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
   const runtimePorts = await readRuntimePorts(dshHome)
   const rendererProbeUrl = runtimePorts.find(state => state.kind === 'renderer')?.url || PLUGIN_RENDERER_URL
 
-  const [python, uv, ffmpeg, ffprobe, ytdlp, chromeInstalled, editors, aipddKey, mediaKitKey, dramaKey] = await Promise.all([
+  const [python, uv, ffmpeg, ffprobe, ytdlp, chromeInstalled, editors, aipddKey] = await Promise.all([
     detectPython(run, platform),
     run('uv', ['--version'], { timeoutMs: 4000 }),
     run(ffmpegCommand, ['-version'], { timeoutMs: 4000 }),
@@ -185,8 +185,6 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
     findChrome(home, platform, env).then(found => configuredChrome || found),
     findEditors(home, platform, env),
     hasCredential('AIPDD_API_KEY'),
-    hasCredential('VOLCENGINE_MEDIAKIT_API_KEY').then(async (hit) => hit || await hasCredential('VOLCENGINE_API_KEY')),
-    hasCredential('AIPDD_DRAMA_API_KEY'),
   ])
   const [chromeCdp, rendererHealth, faceswapHealth] = await Promise.all([
     probe(localProbeUrl(chromeUrl, '/json/version'), 1600),
@@ -328,12 +326,6 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
     : item('key-aipdd', 'credentials', 'warn', false,
       text('AIPDD_API_KEY 未配置，图片/视频/语音阶段不可用', 'AIPDD_API_KEY is missing; image/video/speech stages are unavailable'),
       { hint: text('在「设置 → 模型 → AIPDD」或凭据管理里配置；只检查是否存在，不读取值', 'Configure it under Settings → Models → AIPDD; only existence is checked, never the value') }))
-  items.push(mediaKitKey
-    ? item('key-volc', 'credentials', 'ok', false, text('火山 MediaKit 凭据已配置（可选）', 'Volcengine MediaKit credential is configured (optional)'))
-    : item('key-volc', 'credentials', 'info', false, text('火山 MediaKit 未配置（可选，缺失时成片增强回退本机 FFmpeg）', 'Volcengine MediaKit is not configured (optional; enhancement falls back to local FFmpeg)')))
-  items.push(dramaKey
-    ? item('key-drama', 'credentials', 'ok', false, text('插件后端 API Key 已配置', 'Plugin backend API key is configured'))
-    : item('key-drama', 'credentials', 'info', false, text('插件后端 API Key 未配置（内部后端可选）', 'Plugin backend API key is not configured (optional for the internal backend)')))
 
   const electron = String(process.versions.electron || '')
   items.push(item('client-runtime', 'runtime', electron ? 'ok' : 'info', false,
