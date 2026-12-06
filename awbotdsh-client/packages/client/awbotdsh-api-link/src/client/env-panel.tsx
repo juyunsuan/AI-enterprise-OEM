@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react'
-import type { EnvCheckItem, EnvReport, EnvStatus, PortReport } from './env-types.js'
+import type { EnvCheckItem, EnvReport, EnvStatus, OllamaState, PortReport } from './env-types.js'
 
 const ITEM_LABELS: Record<string, string> = {
   node: 'Node.js',
@@ -25,6 +25,7 @@ const ITEM_LABELS: Record<string, string> = {
   disk: '磁盘空间',
   memory: '内存',
   'client-update': '客户端 / 插件更新',
+  ollama: 'Ollama（本地大模型）',
   'ipv6-stack': 'IPv6 协议栈',
   'ipv6-address': 'IPv6 全局地址',
   'ipv6-route': 'IPv6 默认路由',
@@ -87,6 +88,10 @@ const monoStyle: CSSProperties = {
   wordBreak: 'break-all', fontFamily: 'ui-monospace,SFMono-Regular,Consolas,monospace',
 }
 const hintStyle: CSSProperties = { fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-tertiary,#6b7280)' }
+const inputStyle: CSSProperties = {
+  flex: '1 1 220px', minWidth: 0, border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', borderRadius: 8,
+  padding: '7px 10px', font: 'inherit', fontSize: 13, background: 'var(--dsw-alias-bg-layer-2,#fff)', color: 'inherit',
+}
 const tagStyle: CSSProperties = {
   fontSize: 10, fontWeight: 500, borderRadius: 4, padding: '1px 5px',
   background: 'var(--dsw-alias-bg-layer-1,#eef2f7)', color: 'var(--dsw-alias-label-tertiary,#6b7280)',
@@ -196,6 +201,160 @@ async function readReport(force: boolean): Promise<EnvReport> {
   if (!response.ok) throw new Error(data?.error || `HTTP ${response.status}`)
   if (!data || !Array.isArray(data.items) || typeof data.overall !== 'string') throw new Error('环境检测结果格式无效')
   return data
+}
+
+type OllamaBusy = '' | 'start' | 'connect' | 'disconnect' | 'pull'
+
+/**
+ * 本地大模型（Ollama）卡片：拉取模型，并把选中的模型接入 DSH 模型选择。
+ * 接入写入 `llm-pi-ai` 的免密钥 OpenAI 兼容路由，模型选择里显示为「本地 · Ollama」。
+ */
+function OllamaCard({ refreshToken }: { refreshToken: string }): ReactElement {
+  const [state, setState] = useState<OllamaState | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [busy, setBusy] = useState<OllamaBusy>('')
+  const [pullName, setPullName] = useState('')
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  const apply = (next: OllamaState): void => {
+    setState(next)
+    setSelected(current => {
+      const keep = current.filter(model => next.models.includes(model))
+      return keep.length ? keep : next.connected.filter(model => next.models.includes(model))
+    })
+  }
+
+  const load = (): void => {
+    setError('')
+    void fetch('/api/platform/link/env/ollama', { cache: 'no-store' }).then(async (response) => {
+      const data = await response.json().catch(() => null) as (OllamaState & { error?: string }) | null
+      if (!response.ok || !data) throw new Error(data?.error || `HTTP ${response.status}`)
+      apply(data)
+    }).catch((reason: unknown) => {
+      setError(`读取 Ollama 状态失败：${reason instanceof Error ? reason.message : String(reason)}`)
+    })
+  }
+
+  useEffect(load, [refreshToken])
+
+  const post = (
+    action: 'start' | 'pull' | 'connect' | 'disconnect',
+    body: unknown,
+    done: (data: { detail?: string }) => string,
+  ): void => {
+    setBusy(action)
+    setError('')
+    setMessage('')
+    void fetch(`/api/platform/link/env/ollama/${action}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(async (response) => {
+      const data = await response.json().catch(() => null) as { state?: OllamaState; detail?: string; error?: string } | null
+      if (!response.ok || !data) throw new Error(data?.error || `HTTP ${response.status}`)
+      if (data.state) apply(data.state)
+      setMessage(done(data))
+    }).catch((reason: unknown) => {
+      setError(`操作失败：${reason instanceof Error ? reason.message : String(reason)}`)
+    }).finally(() => {
+      setBusy('')
+    })
+  }
+
+  const toggle = (model: string): void => {
+    setSelected(current => current.includes(model) ? current.filter(item => item !== model) : [...current, model])
+  }
+
+  const installed = state?.installed === true
+  const running = state?.running === true
+  return (
+    <section style={{ ...rowStyle, flexDirection: 'column', alignItems: 'stretch', gap: 10 }} data-env-item="ollama-local">
+      <div style={{ display: 'flex', gap: 12, justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={mainStyle}>
+          <div style={nameLineStyle}>
+            <span>本地大模型（Ollama）</span>
+            {installed ? <span style={tagStyle}>{state.version}</span> : null}
+          </div>
+          <div style={detailStyle}>
+            {state === null
+              ? '正在读取 Ollama 状态…'
+              : !installed
+                ? '未检测到 Ollama。请先在上方「Ollama」一行一键安装最新版，或手动安装后刷新。'
+                : running
+                  ? `服务运行中 · ${state.models.length} 个本地模型`
+                  : '已安装，但本机服务未运行。'}
+          </div>
+          {installed ? <div style={monoStyle}>{state.path}</div> : null}
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {installed && !running ? (
+            <button type="button" style={buttonStyle} disabled={busy !== ''} onClick={() => post('start', {}, () => 'Ollama 服务已启动')}>
+              {busy === 'start' ? '启动中…' : '启动服务'}
+            </button>
+          ) : null}
+          <button type="button" style={buttonStyle} disabled={busy !== ''} onClick={load}>刷新模型</button>
+        </div>
+      </div>
+      {error ? <div style={{ ...detailStyle, color: STATUS_COLOR.missing }}>{error}</div> : null}
+      {message ? <div style={{ ...detailStyle, color: STATUS_COLOR.ok }}>{message}</div> : null}
+      {running ? (
+        <>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {state.models.length === 0
+              ? <span style={hintStyle}>还没有本地模型；在下方输入模型名拉取。</span>
+              : state.models.map((model) => {
+                  const on = selected.includes(model)
+                  return (
+                    <button
+                      key={model}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggle(model)}
+                      style={{ ...chipStyle, cursor: 'pointer', fontWeight: on ? 600 : 400, borderColor: on ? 'var(--dsw-alias-brand-primary,#2563eb)' : undefined }}
+                    >
+                      {model}
+                    </button>
+                  )
+                })}
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              type="button"
+              style={buttonStyle}
+              disabled={busy !== '' || selected.length === 0}
+              onClick={() => post('connect', { models: selected }, () => `已接入 ${selected.length} 个模型到模型选择`)}
+            >
+              {busy === 'connect' ? '接入中…' : '接入选中模型'}
+            </button>
+            {state.connected.length ? (
+              <button type="button" style={buttonStyle} disabled={busy !== ''} onClick={() => post('disconnect', {}, () => '已断开本地模型接入')}>
+                {busy === 'disconnect' ? '断开中…' : '断开接入'}
+              </button>
+            ) : null}
+            <span style={hintStyle}>已接入：{state.connected.length ? state.connected.join('、') : '无'}</span>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              style={inputStyle}
+              value={pullName}
+              placeholder="拉取模型，例如 qwen2.5:7b"
+              onChange={(event) => setPullName(event.target.value)}
+            />
+            <button
+              type="button"
+              style={buttonStyle}
+              disabled={busy !== '' || pullName.trim() === ''}
+              onClick={() => post('pull', { model: pullName.trim() }, (data) => `已拉取 ${pullName.trim()}${data.detail ? `：${data.detail}` : ''}`)}
+            >
+              {busy === 'pull' ? '拉取中…' : '拉取模型'}
+            </button>
+          </div>
+          <div style={hintStyle}>接入后，模型选择里会出现「本地 · Ollama / 模型名」；Ollama 服务停止时这些模型不可用。</div>
+        </>
+      ) : null}
+    </section>
+  )
 }
 
 function detailOf(item: EnvCheckItem): string {
@@ -384,6 +543,7 @@ export function EnvPanel(): ReactElement {
               </section>
             )
           })}
+          <OllamaCard refreshToken={report.checkedAt} />
         </>
       ) : null}
       </>}

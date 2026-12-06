@@ -5,6 +5,7 @@ import { installTool, type InstallResult } from './env-install.js'
 import { listPorts, type PortReport } from './env-ports.js'
 import { dshHome } from './env-probe.js'
 import { scanEnvironment } from './env-scanner.js'
+import { pullOllamaModel, scanOllama, startOllamaServer, type OllamaState } from './ollama.js'
 import type { EnvReport, Ipv6Check, Ipv6EnableOutcome, Ipv6Gate } from './env-types.js'
 
 const CACHE_MS = 20_000
@@ -72,6 +73,23 @@ export class EnvironmentMonitor {
     const result = await installTool(id, signal)
     this.cached = null
     return { result, report: await this.scan(true) }
+  }
+
+  /** 本机 Ollama 状态（安装、运行、模型、已接入模型）。 */
+  async ollama(): Promise<OllamaState> {
+    return scanOllama()
+  }
+
+  /** 拉起 Ollama 服务并返回最新状态。 */
+  async startOllama(): Promise<OllamaState> {
+    return startOllamaServer()
+  }
+
+  /** 拉取本地模型；返回命令行最后一行为进度说明。 */
+  async pullOllama(model: string): Promise<{ model: string; detail: string; state: OllamaState }> {
+    const detail = await pullOllamaModel(model)
+    this.cached = null
+    return { model, detail, state: await scanOllama() }
   }
 
   ports(): Promise<PortReport> {

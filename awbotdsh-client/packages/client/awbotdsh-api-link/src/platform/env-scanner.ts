@@ -9,6 +9,7 @@ import {
 } from './env-probe.js'
 import { readRuntimePorts } from './env-ports.js'
 import { scanIpv6 } from './env-ipv6.js'
+import { OLLAMA_BASE_URL, listOllamaModels, locateOllama } from './ollama.js'
 
 export interface ScanOptions {
   dshHome?: string
@@ -21,6 +22,7 @@ export interface ScanOptions {
   hasCredential?: CredentialProbe
   release?: (repo: string) => Promise<{ tag: string; url: string } | null>
   ipv6?: () => Promise<Ipv6Check>
+  ollamaModels?: () => Promise<string[]>
 }
 
 interface PythonHit {
@@ -342,6 +344,62 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
     text(`物理内存 ${memoryGb.toFixed(1)} GB`, `Physical memory ${memoryGb.toFixed(1)} GB`),
     { ...(memoryGb < 4 ? { hint: text('视频生成、HyperFrames 渲染与 Python 后端建议至少 4GB 内存', 'At least 4GB RAM is recommended for video generation, HyperFrames and the Python backend') } : {}) }))
 
+  const ollamaRunner = async (command: string, args: string[], timeoutMs: number): Promise<string> => {
+    try {
+      return firstLine(await run(command, args, { timeoutMs }))
+    } catch {
+      return ''
+    }
+  }
+  const ollamaFound = await locateOllama({ platform, env, home, run: ollamaRunner })
+  const ollamaRunning = ollamaFound ? await probe(`${OLLAMA_BASE_URL}/api/version`, 1200) : false
+  const ollamaModels = ollamaRunning ? await (options.ollamaModels ?? (() => listOllamaModels()))() : []
+  const ollamaRelease = ollamaFound ? await releaseLookup('ollama/ollama') : null
+  if (ollamaFound === null) {
+    items.push(item('ollama', 'runtime', 'info', false,
+      text('未检测到 Ollama（可选，本地大模型运行环境）', 'Ollama was not found (optional local LLM runtime)'),
+      {
+        hint: text(
+          '安装最新版 Ollama 后，可在本页拉取模型并把它们接入模型选择',
+          'Install the latest Ollama, then pull models on this page and add them to model selection',
+        ),
+        ...(platform === 'win32'
+          ? { installable: 'ollama' as const }
+          : { updateUrl: 'https://ollama.com/download' }),
+      }))
+  } else {
+    const newer = ollamaRelease !== null && isNewer(ollamaRelease.tag, ollamaFound.version)
+    items.push(item('ollama', 'runtime', 'ok', false,
+      text(
+        ollamaRunning
+          ? `Ollama ${ollamaFound.version} 运行中 · ${ollamaModels.length} 个本地模型`
+          : `Ollama ${ollamaFound.version} 已安装，服务未运行`,
+        ollamaRunning
+          ? `Ollama ${ollamaFound.version} is running with ${ollamaModels.length} local model(s)`
+          : `Ollama ${ollamaFound.version} is installed but its service is not running`,
+      ),
+      {
+        version: ollamaFound.version,
+        path: ollamaFound.path,
+        ...(newer
+          ? {
+              upgradeable: 'ollama' as const,
+              hint: text(
+                `GitHub 已有新版 ${ollamaRelease.tag}，可一键升级`,
+                `A newer GitHub release ${ollamaRelease.tag} is available; upgrade in one click`,
+              ),
+            }
+          : !ollamaRunning
+            ? {
+                hint: text(
+                  '在本页点「启动服务」，或打开 Ollama 应用后重新检测',
+                  'Start the service on this page, or open the Ollama app and rescan',
+                ),
+              }
+            : {}),
+      }))
+  }
+
   const installedVersion = String(env.DSH_CLIENT_VERSION || '').trim()
   const releaseRepo = String(env.AWBOTDSH_RELEASE_REPOSITORY || 'liujh0729-jpg/AI-enterprise-OEM').trim()
   const release = await releaseLookup(releaseRepo)
@@ -426,10 +484,10 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
 
   const summary = { ok: 0, warn: 0, missing: 0, info: 0 }
   const installers: Record<string, EnvCheckItem['installable']> = {
-    node: 'node', python: 'python', uv: 'uv', ffmpeg: 'ffmpeg', ffprobe: 'ffmpeg',
+    node: 'node', python: 'python', uv: 'uv', ffmpeg: 'ffmpeg', ffprobe: 'ffmpeg', ollama: 'ollama',
   }
   const upgrades: Record<string, EnvCheckItem['upgradeable']> = {
-    ffmpeg: 'ffmpeg', ffprobe: 'ffmpeg', uv: 'uv',
+    ffmpeg: 'ffmpeg', ffprobe: 'ffmpeg', uv: 'uv', ollama: 'ollama',
   }
   for (const row of items) {
     const installer = installers[row.id]

@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process'
-import { chmod, copyFile, cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { execFile, spawn } from 'node:child_process'
+import { open, chmod, copyFile, cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { dshHome, prependInstalledTools, toolsDir } from './env-probe.js'
@@ -22,6 +22,26 @@ async function download(url: string, destination: string, signal: AbortSignal): 
   const bytes = Buffer.from(await response.arrayBuffer())
   if (bytes.byteLength > MAX_DOWNLOAD) throw new Error(`安装包超过 600MB：${url}`)
   await writeFile(destination, bytes)
+}
+
+/** 流式下载大安装包：Ollama 安装器约 1GB，不能整包读进内存。 */
+async function downloadStreaming(url: string, destination: string, signal: AbortSignal, maxBytes: number): Promise<void> {
+  const response = await fetch(url, { signal, redirect: 'follow', cache: 'no-store' })
+  if (!response.ok || !response.body) throw new Error(`下载失败（HTTP ${response.status}）：${url}`)
+  const declared = Number(response.headers.get('content-length') || 0)
+  if (declared > maxBytes) throw new Error(`安装包超过 ${Math.round(maxBytes / 1024 ** 3)}GB：${url}`)
+  const handle = await open(destination, 'w')
+  try {
+    let total = 0
+    for await (const chunk of response.body) {
+      const bytes = chunk as Uint8Array
+      total += bytes.byteLength
+      if (total > maxBytes) throw new Error(`安装包超过 ${Math.round(maxBytes / 1024 ** 3)}GB：${url}`)
+      await handle.write(bytes)
+    }
+  } finally {
+    await handle.close()
+  }
 }
 
 async function extract(archive: string, directory: string): Promise<void> {
@@ -171,10 +191,38 @@ async function installYtDlp(signal: AbortSignal): Promise<InstallResult> {
   }
 }
 
+/** 安装最新版 Ollama（Windows 官方安装器），随后拉起本机服务。 */
+async function installOllama(signal: AbortSignal): Promise<InstallResult> {
+  if (process.platform !== 'win32') {
+    throw new Error('一键安装 Ollama 目前仅支持 Windows；请从 https://ollama.com/download 安装后重新检测')
+  }
+  const temp = join(dshHome(), 'awbotdsh-link', 'downloads', `ollama-${Date.now()}`)
+  const setup = join(temp, 'OllamaSetup.exe')
+  await mkdir(temp, { recursive: true })
+  try {
+    await downloadStreaming('https://ollama.com/download/OllamaSetup.exe', setup, signal, 2 * 1024 ** 3)
+    await exec(setup, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], {
+      windowsHide: true,
+      timeout: 15 * 60_000,
+    })
+    const directory = join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama')
+    const binary = join(directory, 'ollama.exe')
+    if (!await stat(binary).then(info => info.isFile()).catch(() => false)) {
+      throw new Error('Ollama 安装完成但未找到 ollama.exe：请手动打开 Ollama 后再重新检测')
+    }
+    spawn(binary, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+    const version = await versionOf(binary, ['--version'])
+    return { id: 'ollama', path: binary, version, detail: `Ollama 已安装到 ${directory}` }
+  } finally {
+    await rm(temp, { recursive: true, force: true }).catch(() => undefined)
+  }
+}
+
 export async function installTool(id: string, signal: AbortSignal): Promise<InstallResult> {
   if (id === 'node' || id === 'ffmpeg' || id === 'uv') return installArchive(id, signal)
   if (id === 'python') return installPython(signal)
   if (id === 'hyperframes') return installHyperframes(signal)
   if (id === 'yt-dlp') return installYtDlp(signal)
+  if (id === 'ollama') return installOllama(signal)
   throw new Error(`没有一键安装器：${id}`)
 }

@@ -11,10 +11,21 @@ export interface EnvCheckItem {
   path?: string
   detail: { zh: string; en: string }
   hint?: { zh: string; en: string }
-  installable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'hyperframes' | 'yt-dlp'
-  upgradeable?: 'node' | 'ffmpeg' | 'uv' | 'python'
+  installable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'hyperframes' | 'yt-dlp' | 'ollama'
+  upgradeable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'ollama'
   updateUrl?: string
   repair?: 'ipv6-enable'
+}
+
+/** 本机 Ollama 状态；`connected` 是本页接入模型选择后记录的模型名。 */
+export interface OllamaState {
+  installed: boolean
+  version: string
+  path: string
+  running: boolean
+  baseUrl: string
+  models: string[]
+  connected: string[]
 }
 
 export interface EnvReport {

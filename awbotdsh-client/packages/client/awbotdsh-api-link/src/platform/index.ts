@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { anyKeyConfigured, awcoinBalance, clearKey, describeKey, saveKey, testKey } from './api-key.ts'
 import { EnvironmentMonitor } from './env-monitor.js'
+import { OLLAMA_PROVIDER_ID, normalizeOllamaModels, ollamaProviderProfile, writeOllamaManifest } from './ollama.js'
 import type { PortReport } from './env-ports.js'
 import { prependInstalledTools } from './env-probe.js'
 import { envCheckTools } from './env-tools.js'
@@ -1113,6 +1114,35 @@ export async function apply(ctx: any): Promise<void> {
             const id = String(data.id || '').trim()
             if (!id) throw new Error('缺少安装项 id')
             result = { ok: true, ...(await envMonitor.install(id, AbortSignal.timeout(15 * 60_000))) }
+          }
+          else if (action === 'env/ollama') result = await envMonitor.ollama()
+          else if (action === 'env/ollama/start') result = await envMonitor.startOllama()
+          else if (action === 'env/ollama/pull') {
+            const model = String(data.model || '').trim()
+            if (!model) throw new Error('请填写要拉取的模型名，例如 qwen2.5:7b')
+            result = await envMonitor.pullOllama(model)
+          }
+          else if (action === 'env/ollama/connect') {
+            if (!pluginCtx) throw new Error('本地模型配置服务未就绪')
+            const models = normalizeOllamaModels(data.models ?? data.model)
+            if (!models.length) throw new Error('至少选择一个已下载的本地模型')
+            await pluginCtx.settings.mutate('llm-pi-ai', [{
+              op: 'set',
+              path: ['providers', OLLAMA_PROVIDER_ID],
+              value: ollamaProviderProfile(models),
+            }])
+            await writeOllamaManifest(models)
+            result = { ok: true, state: await envMonitor.ollama() }
+          }
+          else if (action === 'env/ollama/disconnect') {
+            if (pluginCtx) {
+              await pluginCtx.settings.mutate('llm-pi-ai', [{
+                op: 'unset',
+                path: ['providers', OLLAMA_PROVIDER_ID],
+              }]).catch(() => undefined)
+            }
+            await writeOllamaManifest([])
+            result = { ok: true, state: await envMonitor.ollama() }
           }
           else return sendJson(res, 404, { error: '接口不存在' })
           return sendJson(res, 200, result)

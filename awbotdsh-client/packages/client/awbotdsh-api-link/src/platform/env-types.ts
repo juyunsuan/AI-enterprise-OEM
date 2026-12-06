@@ -17,9 +17,9 @@ export interface EnvCheckItem {
   detail: BilingualText
   hint?: BilingualText
   /** Install action shown as a button in the settings page. */
-  installable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'hyperframes' | 'yt-dlp'
+  installable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'hyperframes' | 'yt-dlp' | 'ollama'
   /** Upgrade action for an already working item; the user chooses when to apply it. */
-  upgradeable?: 'node' | 'ffmpeg' | 'uv' | 'python'
+  upgradeable?: 'node' | 'ffmpeg' | 'uv' | 'python' | 'ollama'
   /** Release page for a client/plugin update; the user chooses whether to open it. */
   updateUrl?: string
   /** Repair action shown as a button in the settings page. */
