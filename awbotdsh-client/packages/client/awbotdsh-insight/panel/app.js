@@ -343,7 +343,8 @@
     S.busy = true
     S.error = ''
     render()
-    api('bigdata/' + action, body).then(function () {
+    // 这些动作都是写入：必须 POST；不带 body 时 api() 会退化成 GET，路由只认 POST。
+    api('bigdata/' + action, body || {}).then(function () {
       S.busy = false
       S.bdDatasets = null
       render()

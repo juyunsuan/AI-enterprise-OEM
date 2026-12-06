@@ -8,6 +8,7 @@
     "snapshots/session/headless.snapshot.ts",
     "apps/web/tests/awbotdsh-drama.e2e.ts",
     "apps/web/tests/awbotdsh-api-link.e2e.ts",
+    "apps/web/tests/awbotdsh-insight-bigdata.e2e.ts",
     "apps/web/tests/home-whale.e2e.ts",
     "apps/web/tests/sidebar-drawer.e2e.ts",
     "apps/web/tests/session-panel-layout.e2e.ts",
