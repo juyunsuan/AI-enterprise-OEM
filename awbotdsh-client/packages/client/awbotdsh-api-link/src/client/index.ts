@@ -20,7 +20,7 @@ import { Welcome } from './welcome.js'
 export const inject = ['slots', 'locale']
 
 async function api(action: string, payload: Record<string, unknown> = {}): Promise<any> {
-  const res = await fetch('/api/link/' + action, {
+  const res = await fetch('/api/platform/link/' + action, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method: action, ...payload }),

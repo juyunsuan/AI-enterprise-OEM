@@ -122,7 +122,7 @@ function PortsPanel(): ReactElement {
   const load = (): void => {
     setPhase('loading')
     setError('')
-    void fetch('/api/link/env/ports', { cache: 'no-store' }).then(async (response) => {
+    void fetch('/api/platform/link/env/ports', { cache: 'no-store' }).then(async (response) => {
       const data = await response.json().catch(() => null) as (PortReport & { error?: string }) | null
       if (!response.ok || !data) throw new Error(data?.error || `HTTP ${response.status}`)
       setReport(data)
@@ -188,7 +188,7 @@ function PortsPanel(): ReactElement {
 }
 
 async function readReport(force: boolean): Promise<EnvReport> {
-  const response = await fetch('/api/link/env/' + (force ? 'scan' : 'state'), {
+  const response = await fetch('/api/platform/link/env/' + (force ? 'scan' : 'state'), {
     method: force ? 'POST' : 'GET',
     cache: 'no-store',
   })
@@ -256,7 +256,7 @@ export function EnvPanel(): ReactElement {
     setInstallMode(upgrade ? 'upgrade' : 'install')
     setError('')
     setMessage('')
-    void fetch('/api/link/env/install', {
+    void fetch('/api/platform/link/env/install', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ id }),
@@ -281,7 +281,7 @@ export function EnvPanel(): ReactElement {
     setRepairing(true)
     setError('')
     setMessage('')
-    void fetch('/api/link/env/ipv6-enable', {
+    void fetch('/api/platform/link/env/ipv6-enable', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: '{}',

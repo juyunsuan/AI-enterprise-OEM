@@ -1072,14 +1072,15 @@ export async function apply(ctx: any): Promise<void> {
   if (store.status().paired) void store.startHeartbeat()
 
   ctx.inject(['webServer'], (child: any) => {
-    child.webServer.register({
+    // 统一前缀为主，旧路径保留兼容。
+    for (const routePath of ['/api/platform/link', '/api/link']) child.webServer.register({
       kind: 'prefix',
-      path: '/api/link',
+      path: routePath,
       auth: 'required',
       handler: async (req: any, res: any, peer?: any) => {
         try {
           const url = new URL(req.url || '/', 'http://local')
-          const action = url.pathname.slice('/api/link/'.length)
+          const action = url.pathname.slice(routePath.length + 1)
           if ((action.startsWith('env/') || action.startsWith('key-') || action === 'awcoin-balance')
             && peer?.principal?.kind !== 'owner') {
             return sendJson(res, 403, { error: '仅宿主所有者可访问该接口' })

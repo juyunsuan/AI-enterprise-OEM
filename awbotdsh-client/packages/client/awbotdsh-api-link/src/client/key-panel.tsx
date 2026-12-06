@@ -15,7 +15,7 @@ interface KeyStatus {
 type KeyPanelProps = PropsLocale<typeof NS>
 
 async function call (action: string, payload: Record<string, unknown> = {}): Promise<KeyStatus> {
-  const response = await fetch('/api/link/' + action, {
+  const response = await fetch('/api/platform/link/' + action, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method: action, ...payload }),

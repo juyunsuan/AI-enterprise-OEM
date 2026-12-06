@@ -91,13 +91,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   // `webServer` 上没有 Context 类型面（与 awbotdsh-link 同一情况），按注入面的实际形状收口。
   ctx.inject(['webServer'], (child: any) => {
-    child.webServer.register({
+    // 统一前缀是主路径，旧路径继续挂着：客户端与外部脚本已经在用，改名只会变成故障。
+    for (const routePath of ['/api/platform/media-api', '/api/media-api']) child.webServer.register({
       kind: 'prefix',
-      path: '/api/media-api',
+      path: routePath,
       auth: 'required',
       handler: async (req: unknown, res: unknown, peer?: { principal?: { kind?: string } }) => {
         const url = new URL(String((req as { url?: string }).url || '/'), 'http://local')
-        const action = url.pathname.slice('/api/media-api/'.length)
+        const action = url.pathname.slice(routePath.length + 1)
         // 设置写入与平台读取只允许宿主所有者，避免同机访客借道代持凭据。
         if (peer?.principal?.kind !== 'owner') return sendJson(res, 403, { error: '仅宿主所有者可访问该接口' })
         try {

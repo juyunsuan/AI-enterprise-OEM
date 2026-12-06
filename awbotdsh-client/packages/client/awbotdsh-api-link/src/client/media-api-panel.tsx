@@ -44,7 +44,7 @@ type PanelProps = PropsLocale<typeof NS>
 
 async function call(action: string, payload: Record<string, unknown> = {}): Promise<StatusView> {
   const query = action === 'status' && payload.fresh === true ? '?fresh=1' : ''
-  const response = await fetch(`/api/media-api/${action}${query}`, {
+  const response = await fetch(`/api/platform/media-api/${action}${query}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
