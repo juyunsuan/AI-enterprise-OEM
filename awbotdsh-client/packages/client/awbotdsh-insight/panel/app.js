@@ -7,10 +7,12 @@
 
   var S = {
     locale: 'zh',
+    hostTheme: 'dark',
+    appearance: 'follow',
     view: IS_SETTINGS ? 'tool' : 'home',
     tool: IS_SETTINGS ? 'settings' : '',
     scope: 'hotspot',
-    tab: { hotspot: 'board', trend: 'board', bigdata: 'overview', intel: 'feed' },
+    tab: { hotspot: 'board', trend: 'board', bigdata: 'overview', intel: 'feed', prospect: 'mine' },
     days: { hotspot: 7, trend: 30 },
     state: null,
     loading: true,
@@ -23,6 +25,18 @@
     bdDatasets: null,
     corpusStatus: null,
     intelStatus: null,
+    prospect: {
+      state: null,
+      dataset: '',
+      filters: {},
+      scene: '',
+      limit: 100,
+      mining: false,
+      error: '',
+      results: null,
+      saving: false,
+      busyId: 0
+    },
     intel: {
       feed: null,
       digest: null,
@@ -74,7 +88,19 @@
       ['feed', 'tab.intelFeed'],
       ['digest', 'tab.intelDigest'],
       ['creators', 'tab.intelCreators']
+    ],
+    prospect: [
+      ['mine', 'prospect.tabMine'],
+      ['pool', 'prospect.tabPool']
     ]
+  }
+
+  /** 插件外观：follow 跟随客户端，或由本插件设置强制浅/深。 */
+  function applyTheme () {
+    var effective = S.appearance === 'light' || S.appearance === 'dark'
+      ? S.appearance
+      : (S.hostTheme === 'light' ? 'light' : 'dark')
+    document.documentElement.dataset.theme = effective
   }
 
   function t (key, vars) {
@@ -289,16 +315,22 @@
   }
 
   function header () {
+    var inSettings = S.view === 'tool' && S.tool === 'settings'
     return h('div', { class: 'topbar' },
       h('div', { class: 'brand' },
         h('div', { class: 'logo', 'aria-hidden': 'true' }, 'AI'),
         h('div', null,
           h('h1', null, t('title')),
-          h('p', null, S.tool === 'settings' ? t('settings.title') : t('subtitle')))),
+          h('p', null, inSettings ? t('settings.title') : t('subtitle')))),
       h('div', { class: 'topnav' },
         S.view === 'tool' && !IS_SETTINGS
           ? h('button', { class: 'btn small', onclick: backToHome }, '← ' + t('home.back'))
           : null,
+        h('button', {
+          class: 'btn small' + (inSettings ? ' primary' : ''),
+          'aria-current': inSettings ? 'page' : undefined,
+          onclick: function () { openTool('settings') }
+        }, t('nav.settings')),
         h('button', { class: 'btn small', disabled: S.busy, onclick: function () { loadState(false) } }, t('common.refresh'))))
   }
 
@@ -306,7 +338,25 @@
     S.view = 'tool'
     S.tool = tool
     if (tool === 'settings') {
-      loadState(false)
+      // 设置页读洞察状态（模型目录/播放器设置）；从大数据等其它范围进来时要重新取一份。
+      if (S.state && S.state.settings) {
+        loadState(false)
+        return
+      }
+      S.loading = true
+      render()
+      apiGet('state', { scope: 'hotspot' }).then(function (state) {
+        S.state = state
+        S.appearance = state && state.settings && (state.settings.appearance === 'light' || state.settings.appearance === 'dark') ? state.settings.appearance : 'follow'
+        applyTheme()
+        S.error = ''
+        S.loading = false
+        render()
+      }).catch(function (error) {
+        S.loading = false
+        reportError(error)
+        render()
+      })
       return
     }
     if (S.scope !== tool) {
@@ -918,6 +968,14 @@
         S.corpusStatus = results[2]
         return { intel: true }
       })
+    } else if (S.scope === 'prospect') {
+      request = apiGet('prospect/state').then(function (state) {
+        S.prospect.state = state
+        if (!S.prospect.dataset && state.datasets && state.datasets.length) {
+          S.prospect.dataset = state.datasets[0].dataset
+        }
+        return state
+      })
     } else {
       request = Promise.all([
         apiGet('state', { scope: S.scope, days: S.days[S.scope] }),
@@ -929,6 +987,8 @@
     }
     return request.then(function (state) {
       S.state = state
+      S.appearance = state && state.settings && (state.settings.appearance === 'light' || state.settings.appearance === 'dark') ? state.settings.appearance : 'follow'
+      applyTheme()
       S.error = ''
       S.loading = false
       if (S.view === 'tool' && S.tool !== 'settings' && S.tab[S.scope] === 'items') {
@@ -963,11 +1023,11 @@
     if (S.loading) return h('div', { class: 'page' }, h('div', { class: 'panel' }, t('common.loading')))
     var bigdataOff = !!S.corpusStatus && !S.corpusStatus.enabled
     var tools = [
+      { tag: 'P2P', title: t('nav.prospect'), desc: t('prospect.desc'), id: 'prospect' },
       { tag: 'HOTSPOT', title: t('nav.hotspot'), desc: t('hotspot.desc'), id: 'hotspot' },
       { tag: 'TREND', title: t('nav.trend'), desc: t('trend.desc'), id: 'trend' },
       { tag: 'INTEL', title: t('nav.intel'), desc: t('intel.desc'), id: 'intel' },
-      { tag: 'BIG DATA', title: t('nav.bigdata'), desc: t('bigdata.desc') + (bigdataOff ? t('bigdata.offHint') : ''), id: 'bigdata' },
-      { tag: 'SETTINGS', title: t('nav.settings'), desc: t('home.settingsDesc'), id: 'settings' }
+      { tag: 'BIG DATA', title: t('nav.bigdata'), desc: t('bigdata.desc') + (bigdataOff ? t('bigdata.offHint') : ''), id: 'bigdata' }
     ]
     return h('div', { class: 'page' },
       hero(t('title'), t('subtitle'), [], null),
@@ -1023,6 +1083,20 @@
   }
 
   function heroForScope () {
+    if (S.scope === 'prospect') {
+      var pstate = S.prospect.state || {}
+      var stats = pstate.stats || {}
+      var bd = pstate.bigdata || {}
+      return hero(t('prospect.title'), t('prospect.desc'), [
+        (stats.total || 0) + ' ' + t('prospect.poolCount'),
+        (stats.hot || 0) + ' ' + t('prospect.hotCount'),
+        bd.enabled ? (bd.allowed ? t('prospect.dutyReady') : t('prospect.dutyPending')) : t('prospect.dutyOff')
+      ], [
+        h('button', { class: 'btn primary', onclick: function () { S.tab.prospect = 'mine'; render() } }, t('prospect.tabMine')),
+        h('button', { class: 'btn', onclick: function () { S.tab.prospect = 'pool'; render() } }, t('prospect.tabPool')),
+        h('button', { class: 'btn ghost', onclick: function () { openTool('bigdata') } }, t('prospect.openBigdata'))
+      ])
+    }
     if (S.scope === 'intel') {
       var status = S.intelStatus || {}
       var intelPills = [
@@ -1070,6 +1144,7 @@
   }
 
   function tabContent () {
+    if (S.scope === 'prospect') return prospectTab()
     if (S.scope === 'intel') return intelTab()
     if (S.scope === 'bigdata') return bigdataTab()
     var tab = S.tab[S.scope]
@@ -1857,6 +1932,18 @@
     var providerIds = providers.map(function (provider) { return provider.id })
     var selectedProvider = providers.filter(function (provider) { return provider.id === selection.provider })[0]
     var models = selectedProvider ? selectedProvider.models : []
+    var appearancePanel = h('div', { class: 'panel' },
+      h('h3', null, t('settings.appearance')),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' },
+          h('label', null, t('settings.appearance')),
+          h('select', { id: 'set-appearance', onchange: function (event) {
+            S.appearance = event.target.value
+            applyTheme()
+          } }, ['follow', 'light', 'dark'].map(function (value) {
+            return h('option', { value: value, selected: (settings.appearance || 'follow') === value }, t('appearance.' + value))
+          })),
+          h('div', { class: 'muted' }, t('settings.appearanceHint')))))
     var modelPanel = h('div', { class: 'panel' },
       h('h3', null, t('settings.model')),
       h('div', { class: 'notice' }, t('settings.modelHint')),
@@ -1890,6 +1977,9 @@
           h('div', { class: 'check' }, h('input', { id: 'set-auto', type: 'checkbox', checked: settings.autoCollectEnabled !== false }))),
         h('div', { class: 'field' }, h('label', null, t('settings.maxItems')),
           h('input', { id: 'set-max', type: 'number', min: '1', max: String((meta.limits && meta.limits.maxItemsPerRunLimit) || 50), value: String(settings.maxItemsPerRun || 10) })),
+        h('div', { class: 'field full' }, h('label', null, t('settings.mediaApi')),
+          h('div', { class: 'check' }, h('input', { id: 'set-media', type: 'checkbox', checked: settings.mediaApiEnabled === true }))),
+        h('div', { class: 'notice full' }, t('settings.mediaApiHint')),
         h('div', { class: 'field' }, h('button', { class: 'btn primary', onclick: saveSettings }, t('common.save')))))
     var dataPanel = h('div', { class: 'panel' },
       h('h3', null, t('settings.dataDir')),
@@ -1900,11 +1990,12 @@
     var agentPanel = h('div', { class: 'panel' },
       h('h3', null, t('settings.agent')),
       h('div', { class: 'notice' }, t('settings.agentHint')),
-      h('div', { class: 'muted' }, 'insight_overview · insight_list_sources · insight_save_source · insight_remove_source · insight_list_subscriptions · insight_save_subscription · insight_remove_subscription · insight_list_runs · insight_collect · insight_import_items · insight_import_url · insight_list_hotspots · insight_get_hotspot · insight_search_contents · insight_trend_metrics · insight_generate_report · insight_intel_feed · insight_intel_digest · insight_intel_creators'),
+      h('div', { class: 'muted' }, 'insight_overview · insight_list_sources · insight_save_source · insight_remove_source · insight_list_subscriptions · insight_save_subscription · insight_remove_subscription · insight_list_runs · insight_collect · insight_import_items · insight_import_url · insight_list_hotspots · insight_get_hotspot · insight_search_contents · insight_analyze_comments · insight_trend_metrics · insight_generate_report · insight_intel_feed · insight_intel_digest · insight_intel_creators · insight_prospect_datasets · insight_prospect_mine · insight_prospect_leads'),
       h('div', { style: 'height:10px' }),
       h('div', null, badge('awbotdsh-insight', 'sky')))
     return h('div', { class: 'page' },
-      h('div', { class: 'settings-grid' }, modelPanel, collectionPanel),
+      h('div', { class: 'settings-grid' }, appearancePanel, modelPanel),
+      h('div', { class: 'settings-grid' }, collectionPanel),
       h('div', { class: 'settings-grid' }, dataPanel, agentPanel))
   }
 
@@ -1912,15 +2003,353 @@
     var provider = document.getElementById('set-provider').value
     var model = document.getElementById('set-model').value
     var payload = {
+      appearance: document.getElementById('set-appearance') ? document.getElementById('set-appearance').value : S.appearance,
       parserSelection: provider && model ? { provider: provider, model: model } : null,
       collectionEnabled: document.getElementById('set-collection').checked,
       autoCollectEnabled: document.getElementById('set-auto').checked,
-      maxItemsPerRun: Number(document.getElementById('set-max').value) || 10
+      maxItemsPerRun: Number(document.getElementById('set-max').value) || 10,
+      mediaApiEnabled: document.getElementById('set-media').checked
     }
     api('settings', payload).then(function () {
       toast(t('msg.saved'), 'ok')
       return loadState(true)
     }).catch(reportError)
+  }
+
+  function prospectTab () {
+    return S.tab.prospect === 'pool' ? prospectPoolTab() : prospectMineTab()
+  }
+
+  function prospectDataset () {
+    var state = S.prospect.state || {}
+    return (state.datasets || []).filter(function (item) { return item.dataset === S.prospect.dataset })[0] || null
+  }
+
+  function prospectMineTab () {
+    var state = S.prospect.state
+    if (!state) return h('div', { class: 'panel' }, t('common.loading'))
+    var bd = state.bigdata || {}
+    if (!bd.enabled) {
+      return h('div', { class: 'panel' },
+        h('h3', null, t('prospect.title')),
+        h('div', { class: 'notice warn' }, t('prospect.needBigdata')),
+        h('div', { class: 'toolbar' }, h('button', { class: 'btn primary', onclick: function () { openTool('bigdata') } }, t('prospect.openBigdata'))))
+    }
+    var datasets = state.datasets || []
+    if (!datasets.length) {
+      return h('div', { class: 'panel' },
+        h('h3', null, t('prospect.title')),
+        h('div', { class: 'notice warn' }, t('prospect.noDatasets')),
+        h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: function () { loadState(true) } }, t('common.refresh'))))
+    }
+    var dataset = prospectDataset() || datasets[0]
+    return h('div', null,
+      bd.allowed ? null : h('div', { class: 'notice warn' }, (bd.guidance_zh || t('prospect.dutyPending'))),
+      h('div', { class: 'panel' },
+        h('h3', null, t('prospect.mineTitle')),
+        h('div', { class: 'form-grid' },
+          h('div', { class: 'field' },
+            h('label', null, t('prospect.dataset')),
+            h('select', { onchange: function (event) {
+              S.prospect.dataset = event.target.value
+              S.prospect.filters = {}
+              S.prospect.results = null
+              render()
+            } }, datasets.map(function (item) {
+              return h('option', { value: item.dataset, selected: item.dataset === S.prospect.dataset }, item.label + ' (' + item.dataset + ')')
+            }))),
+          h('div', { class: 'field' },
+            h('label', null, t('prospect.limit')),
+            h('input', { type: 'number', min: 1, max: 2000, value: String(S.prospect.limit), onchange: function (event) {
+              S.prospect.limit = Math.max(1, Math.min(2000, Number(event.target.value) || 100))
+            } })),
+          h('div', { class: 'field full' },
+            h('label', null, t('prospect.scene')),
+            h('input', { type: 'text', value: S.prospect.scene, placeholder: t('prospect.scenePlaceholder'), onchange: function (event) { S.prospect.scene = event.target.value.trim() } }))),
+        (dataset.filter_fields || []).length ? h('div', null,
+          h('h4', { class: 'section-title' }, t('prospect.filters')),
+          h('div', { class: 'form-grid' }, dataset.filter_fields.map(function (field) {
+            return h('div', { class: 'field' },
+              h('label', null, field.label || field.key),
+              h('input', {
+                type: field.value_type === 'number' ? 'number' : 'text',
+                value: S.prospect.filters[field.key] === undefined ? '' : String(S.prospect.filters[field.key]),
+                onchange: function (event) {
+                  var value = event.target.value.trim()
+                  if (value === '') delete S.prospect.filters[field.key]
+                  else S.prospect.filters[field.key] = value
+                }
+              }))
+          }))) : null,
+        h('div', { class: 'toolbar', style: 'margin-top:12px' },
+          h('button', { class: 'btn primary', disabled: S.prospect.mining, onclick: function () { void mineProspects() } }, S.prospect.mining ? t('prospect.mining') : t('prospect.mine')),
+          h('button', { class: 'btn ghost', onclick: function () {
+            S.prospect.filters = {}
+            S.prospect.results = null
+            render()
+          } }, t('prospect.clearFilters')))),
+      S.prospect.error ? h('div', { class: 'notice error' }, S.prospect.error) : null,
+      S.prospect.results ? prospectMineResults() : null)
+  }
+
+  function prospectMineResults () {
+    var result = S.prospect.results
+    var rows = result.rows || []
+    return h('div', { class: 'panel' },
+      h('div', { class: 'toolbar' },
+        h('h3', { style: 'margin:0' }, t('prospect.results', { total: result.total || rows.length })),
+        h('div', { class: 'spacer' }),
+        rows.length ? h('button', { class: 'btn primary', disabled: S.prospect.saving, onclick: function () { void saveProspectRows(rows) } }, t('prospect.saveAll')) : null),
+      h('p', { class: 'muted' }, t('prospect.servedBy', { by: result.served_by || 'local' })),
+      rows.length ? table([
+        {
+          title: t('prospect.name'),
+          class: 'cell-wrap',
+          render: function (row) {
+            return h('div', null,
+              h('div', { class: 'cell-strong' }, row.name),
+              h('div', { class: 'muted' }, row.company || row.industry || '—'))
+          }
+        },
+        { title: t('prospect.platform'), render: function (row) { return row.platform || '—' } },
+        { title: t('prospect.region'), render: function (row) { return [row.country, row.city].filter(Boolean).join(' · ') || '—' } },
+        { title: t('prospect.email'), render: function (row) { return row.email || '—' } },
+        { title: t('prospect.phone'), render: function (row) { return row.phone || '—' } },
+        {
+          title: t('common.actions'),
+          render: function (row) {
+            return h('button', { class: 'btn small', disabled: S.prospect.saving, onclick: function () { void saveProspectRows([row]) } }, t('prospect.saveOne'))
+          }
+        }
+      ], rows) : h('div', { class: 'notice' }, t('prospect.noResults')))
+  }
+
+  async function mineProspects () {
+    if (S.prospect.mining) return
+    S.prospect.mining = true
+    S.prospect.error = ''
+    render()
+    try {
+      S.prospect.results = await api('prospect/mine', {
+        dataset: S.prospect.dataset,
+        filters: S.prospect.filters,
+        limit: S.prospect.limit,
+        scene: S.prospect.scene
+      })
+    } catch (error) {
+      S.prospect.results = null
+      S.prospect.error = error && error.message ? error.message : String(error)
+    } finally {
+      S.prospect.mining = false
+      render()
+    }
+  }
+
+  async function saveProspectRows (rows) {
+    if (S.prospect.saving || !rows || !rows.length) return
+    S.prospect.saving = true
+    render()
+    try {
+      var result = await api('prospect/save', { rows: rows })
+      toast(t('prospect.saved', { created: result.created || 0, skipped: result.skipped || 0 }), 'ok')
+      await loadState(true)
+      S.tab.prospect = 'pool'
+      render()
+    } catch (error) {
+      reportError(error)
+    } finally {
+      S.prospect.saving = false
+      render()
+    }
+  }
+
+  function prospectLevelBadge (level) {
+    return badge(t('prospect.level.' + level), level === 'HOT' ? 'green' : level === 'WARM' ? 'orange' : 'gray')
+  }
+
+  function prospectStatusBadge (status) {
+    var tone = status === 'QUALIFIED' ? 'green' : status === 'REPLIED' ? 'sky' : status === 'CONTACTED' ? 'orange' : status === 'IGNORED' ? 'gray' : 'gray'
+    return badge(t('prospect.status.' + status), tone)
+  }
+
+  function prospectPoolTab () {
+    var state = S.prospect.state
+    if (!state) return h('div', { class: 'panel' }, t('common.loading'))
+    var prospects = state.prospects || []
+    var stats = state.stats || {}
+    return h('div', null,
+      h('div', { class: 'stat-grid' },
+        statCard(t('prospect.poolCount'), stats.total || 0),
+        statCard(t('prospect.hotCount'), stats.hot || 0),
+        statCard(t('prospect.contactedCount'), stats.contacted || 0),
+        statCard(t('prospect.qualifiedCount'), stats.qualified || 0)),
+      h('div', { class: 'panel' },
+        h('div', { class: 'toolbar' },
+          h('h3', { style: 'margin:0' }, t('prospect.tabPool')),
+          h('div', { class: 'spacer' }),
+          h('button', { class: 'btn', onclick: function () { void loadState(true) } }, t('common.refresh')),
+          prospects.length ? h('button', { class: 'btn', onclick: function () { exportProspects(prospects) } }, t('prospect.export')) : null),
+        prospects.length ? table([
+          {
+            title: t('prospect.name'),
+            class: 'cell-wrap',
+            render: function (row) {
+              return h('div', null,
+                h('div', { class: 'cell-strong' }, row.name),
+                h('div', { class: 'muted' }, row.company || row.datasetLabel || row.dataset))
+            }
+          },
+          { title: t('prospect.contact'), render: function (row) { return row.email || row.phone || '—' } },
+          { title: t('prospect.score'), render: function (row) { return h('div', null, h('strong', null, String(row.score || 0) + ' '), prospectLevelBadge(row.level)) } },
+          { title: t('prospect.status'), render: function (row) { return prospectStatusBadge(row.status) } },
+          {
+            title: t('common.actions'),
+            render: function (row) {
+              return h('div', { class: 'toolbar', style: 'margin:0' },
+                h('button', { class: 'btn small primary', onclick: function () { openProspectDetail(row.id) } }, t('prospect.detail')),
+                h('button', { class: 'btn small danger', disabled: S.prospect.busyId === row.id, onclick: function () { void removeProspect(row.id) } }, t('common.delete')))
+            }
+          }
+        ], prospects) : h('div', { class: 'notice' }, t('prospect.emptyPool')))
+    )
+  }
+
+  function findProspect (id) {
+    var state = S.prospect.state || {}
+    return (state.prospects || []).filter(function (row) { return row.id === Number(id) })[0] || null
+  }
+
+  function openProspectDetail (id) {
+    var row = findProspect(id)
+    if (!row) return
+    var state = S.prospect.state || {}
+    var meta = state.meta || {}
+    var channels = meta.channels || []
+    var statuses = meta.statuses || []
+    var body = h('div', null,
+      h('div', { class: 'form-grid' },
+        kvField(t('prospect.company'), row.company),
+        kvField(t('prospect.jobTitle'), row.title),
+        kvField(t('prospect.platform'), row.platform),
+        kvField(t('prospect.industry'), row.industry),
+        kvField(t('prospect.region'), [row.country, row.city].filter(Boolean).join(' · ')),
+        kvField(t('prospect.email'), row.email),
+        kvField(t('prospect.phone'), row.phone),
+        kvField(t('prospect.website'), row.website || row.profileUrl),
+        kvField(t('prospect.dataset'), row.datasetLabel || row.dataset),
+        kvField(t('prospect.scene'), row.scene)),
+      row.notes ? h('div', { class: 'notice' }, h('strong', null, t('prospect.notes')), h('div', null, row.notes)) : null,
+      row.scoreReason ? h('div', { class: 'notice' }, h('strong', null, t('prospect.scoreReason')), h('div', null, row.scoreReason), row.opening ? h('div', { style: 'margin-top:6px' }, h('strong', null, t('prospect.opening')), ' ', row.opening) : null, row.risk ? h('div', { class: 'muted', style: 'margin-top:6px' }, h('strong', null, t('prospect.risk')), ' ', row.risk) : null) : null,
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' },
+          h('label', null, t('prospect.status')),
+          h('select', { id: 'p-status' }, statuses.map(function (item) {
+            return h('option', { value: item.value, selected: item.value === row.status }, item.label)
+          }))),
+        h('div', { class: 'field full' },
+          h('label', null, t('prospect.outreachChannel')),
+          h('select', { id: 'p-channel' }, channels.map(function (item) {
+            return h('option', { value: item.value }, item.label)
+          }))),
+        h('div', { class: 'field full' },
+          h('label', null, t('prospect.outreachGoal')),
+          h('input', { id: 'p-goal', type: 'text', placeholder: t('prospect.outreachGoalPlaceholder') }))),
+      row.outreachText ? h('div', { class: 'notice' }, h('strong', null, t('prospect.outreachText')), h('div', null, row.outreachText)) : null)
+    showModal(row.name, body, [
+      { label: t('prospect.scoreNow'), onClick: function (close) { close(); void scoreProspect(row.id) } },
+      { label: t('prospect.generateOutreach'), kind: 'primary', onClick: function (close) {
+        var channelNode = document.getElementById('p-channel')
+        var goalNode = document.getElementById('p-goal')
+        var channel = channelNode ? channelNode.value : 'EMAIL'
+        var goal = goalNode ? goalNode.value : ''
+        close()
+        void outreachProspect(row.id, channel, goal)
+      } },
+      { label: t('common.save'), onClick: function (close) {
+        var statusNode = document.getElementById('p-status')
+        var status = statusNode ? statusNode.value : row.status
+        close()
+        void updateProspect(row.id, status)
+      } }
+    ], true)
+  }
+
+  function kvField (label, value) {
+    return h('div', { class: 'field' }, h('label', null, label), h('div', { class: 'muted' }, value || '—'))
+  }
+
+  async function scoreProspect (id) {
+    S.prospect.busyId = id
+    try {
+      await api('prospect/score', { id: id, scene: S.prospect.scene })
+      await loadState(true)
+      toast(t('prospect.scored'), 'ok')
+      openProspectDetail(id)
+    } catch (error) {
+      reportError(error)
+    } finally {
+      S.prospect.busyId = 0
+      render()
+    }
+  }
+
+  async function outreachProspect (id, channel, goal) {
+    S.prospect.busyId = id
+    try {
+      await api('prospect/outreach', { id: id, channel: channel, goal: goal })
+      await loadState(true)
+      toast(t('prospect.outreachReady'), 'ok')
+      openProspectDetail(id)
+    } catch (error) {
+      reportError(error)
+    } finally {
+      S.prospect.busyId = 0
+      render()
+    }
+  }
+
+  async function updateProspect (id, status) {
+    try {
+      await api('prospect/update', { id: id, status: status })
+      await loadState(true)
+      toast(t('msg.saved'), 'ok')
+    } catch (error) {
+      reportError(error)
+    }
+  }
+
+  async function removeProspect (id) {
+    if (!window.confirm(t('prospect.deleteConfirm'))) return
+    S.prospect.busyId = id
+    render()
+    try {
+      await api('prospect/remove', { id: id })
+      await loadState(true)
+      toast(t('msg.deleted'), 'ok')
+    } catch (error) {
+      reportError(error)
+    } finally {
+      S.prospect.busyId = 0
+      render()
+    }
+  }
+
+  function exportProspects (rows) {
+    var header = [t('prospect.name'), t('prospect.company'), t('prospect.jobTitle'), t('prospect.platform'), t('prospect.email'), t('prospect.phone'), t('prospect.country'), t('prospect.city'), t('prospect.industry'), t('prospect.score'), t('prospect.level'), t('prospect.status'), t('prospect.scene'), t('prospect.notes'), t('prospect.dataset')]
+    var lines = [header]
+    rows.forEach(function (row) {
+      lines.push([row.name, row.company, row.title, row.platform, row.email, row.phone, row.country, row.city, row.industry, row.score, row.level, row.status, row.scene, row.notes, row.datasetLabel || row.dataset])
+    })
+    var csv = '\ufeff' + lines.map(function (line) {
+      return line.map(function (cell) { return '"' + String(cell === null || cell === undefined ? '' : cell).replace(/"/g, '""') + '"' }).join(',')
+    }).join('\n')
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    var url = URL.createObjectURL(blob)
+    var link = h('a', { href: url, download: 'prospects.csv' })
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(function () { URL.revokeObjectURL(url) }, 1000)
   }
 
   // __APPEND_END__
@@ -1932,6 +2361,11 @@
     if (data.type === 'awbotdsh-insight:locale') {
       S.locale = data.locale === 'en' ? 'en' : 'zh'
       render()
+      return
+    }
+    if (data.type === 'awbotdsh:theme' && (data.appearance === 'light' || data.appearance === 'dark')) {
+      S.hostTheme = data.appearance
+      applyTheme()
     }
   })
 

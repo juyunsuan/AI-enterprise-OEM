@@ -28,10 +28,12 @@ export function reportsDir(): string {
 
 export function defaultSettings(): InsightSettings {
   return {
+    appearance: 'follow',
     parserSelection: null,
     collectionEnabled: true,
     autoCollectEnabled: true,
     maxItemsPerRun: 10,
+    mediaApiEnabled: false,
   }
 }
 
@@ -52,12 +54,14 @@ export function normalizeSettings(raw: unknown, base: InsightSettings = defaultS
   const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const max = Number(input.maxItemsPerRun)
   return {
+    appearance: input.appearance === 'light' || input.appearance === 'dark' || input.appearance === 'follow' ? input.appearance : base.appearance,
     parserSelection: input.parserSelection === undefined ? base.parserSelection : selectionOf(input.parserSelection),
     collectionEnabled: input.collectionEnabled === undefined ? base.collectionEnabled : input.collectionEnabled === true,
     autoCollectEnabled: input.autoCollectEnabled === undefined ? base.autoCollectEnabled : input.autoCollectEnabled === true,
     maxItemsPerRun: Number.isFinite(max)
       ? Math.min(COLLECTION_LIMITS.maxItemsPerRunLimit, Math.max(1, Math.floor(max)))
       : base.maxItemsPerRun,
+    mediaApiEnabled: input.mediaApiEnabled === undefined ? base.mediaApiEnabled : input.mediaApiEnabled === true,
   }
 }
 

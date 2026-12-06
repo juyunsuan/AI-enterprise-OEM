@@ -1,6 +1,6 @@
 {
   "name": "@aipdd/dsh-awbotdsh-insight",
-  "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、营销数据小工具",
+  "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、潜客数据挖掘、营销数据小工具",
   "version": "0.1.0",
   "type": "module",
   "main": "lib/index.js",
@@ -21,7 +21,7 @@
     "id": "awbotdsh-insight",
     "name": "智慧分析",
     "version": "0.1.0",
-    "permissions": "在 $DSH_HOME/awbotdsh-insight 保存本地分析数据、报告与共享队列；通过宿主已配置的网页搜索/抓取与文本模型处理公开页面；加入共享大数据网络后从官方 Origin 与成员节点下载/做种分片（可退出）；需要新鲜度时经官方通道调用平台营销数据接口；电商情报只基于本机采集与共享层同步的数据，不访问第三方数据站；成员令牌、peer_key、配对密钥与 AIPDD API Key 只存宿主凭据服务，不保存任何密钥明文到状态库。",
+    "permissions": "在 $DSH_HOME/awbotdsh-insight 保存本地分析数据、报告与共享队列；通过宿主已配置的网页搜索/抓取与文本模型处理公开页面；可选经接口能力插件按次计费调用小红书/抖音/微信公众号媒体接口；加入共享大数据网络后从官方 Origin 与成员节点下载/做种分片（可退出）；需要新鲜度时经官方通道调用平台营销数据接口；电商情报只基于本机采集与共享层同步的数据，不访问第三方数据站；成员令牌、peer_key、配对密钥与 AIPDD API Key 只存宿主凭据服务，不保存任何密钥明文到状态库。",
     "client": {
       "inject": [
         "@deepseek-ai/dsh-client-locale",

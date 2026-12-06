@@ -20,11 +20,16 @@ export interface TextSelection {
   model: string
 }
 
+export type InsightAppearance = 'follow' | 'light' | 'dark'
+
 export interface InsightSettings {
+  appearance: InsightAppearance
   parserSelection: TextSelection | null
   collectionEnabled: boolean
   autoCollectEnabled: boolean
   maxItemsPerRun: number
+  /** 小红书/抖音/公众号的社媒搜索源改走 awbotdsh-api-link 的媒体接口；按次计费，默认关闭。 */
+  mediaApiEnabled: boolean
 }
 
 export interface InsightSource {
@@ -139,6 +144,41 @@ export interface InsightFavorite {
   createdAt: string
 }
 
+export type ProspectStatus = 'NEW' | 'CONTACTED' | 'REPLIED' | 'QUALIFIED' | 'IGNORED'
+export type ProspectLevel = 'HOT' | 'WARM' | 'COLD'
+
+/** 潜客数据挖掘：从共享大数据行沉淀下来的本地潜客。 */
+export interface InsightProspect {
+  id: number
+  dataset: string
+  datasetLabel: string
+  sourceRowId: string
+  name: string
+  company: string
+  title: string
+  platform: string
+  country: string
+  city: string
+  industry: string
+  email: string
+  phone: string
+  website: string
+  profileUrl: string
+  followers: number
+  score: number
+  level: ProspectLevel
+  scoreReason: string
+  opening: string
+  risk: string
+  outreachText: string
+  status: ProspectStatus
+  scene: string
+  notes: string
+  payload: Record<string, unknown>
+  createdAt: string
+  updatedAt: string
+}
+
 export interface InsightCounters {
   sources: number
   subscriptions: number
@@ -146,6 +186,7 @@ export interface InsightCounters {
   contents: number
   products: number
   reports: number
+  prospects: number
 }
 
 export type InsightCounterKey = keyof InsightCounters
@@ -160,6 +201,7 @@ export interface InsightDatabase {
   products: InsightProduct[]
   reports: InsightReport[]
   favorites: InsightFavorite[]
+  prospects: InsightProspect[]
 }
 
 export interface InsightHotspotMember {

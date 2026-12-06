@@ -13,6 +13,7 @@ export const inject = ['slots', 'locale']
 
 const SLOT_ID = 'awbotdsh-insight'
 const LOCALE_MESSAGE = 'awbotdsh-insight:locale'
+const THEME_MESSAGE = 'awbotdsh:theme'
 const READY_MESSAGE = 'awbotdsh-insight:ready'
 
 interface PanelInjected {
@@ -28,18 +29,32 @@ function connectFrame(ctx: Context, frame: HTMLIFrameElement): () => void {
       locale: ctx.locale.getLocale().active,
     }, window.location.origin)
   }
+  const sendTheme = (): void => {
+    frame.contentWindow?.postMessage({
+      type: THEME_MESSAGE,
+      appearance: typeof document !== 'undefined' && document.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light',
+      source: 'client',
+    }, window.location.origin)
+  }
+  const themeObserver = typeof MutationObserver === 'undefined' || typeof document === 'undefined'
+    ? null
+    : new MutationObserver(sendTheme)
+  themeObserver?.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
   const receive = (event: MessageEvent<unknown>): void => {
     if (event.source !== frame.contentWindow || event.origin !== window.location.origin) return
     if (typeof event.data !== 'object' || event.data === null) return
-    if ('type' in event.data && event.data.type === READY_MESSAGE) sendLocale()
+    if ('type' in event.data && event.data.type === READY_MESSAGE) { sendLocale(); sendTheme() }
   }
   window.addEventListener('message', receive)
   frame.addEventListener('load', sendLocale)
+  frame.addEventListener('load', sendTheme)
   const unsubscribe = ctx.locale.subscribe(sendLocale)
   sendLocale()
   return () => {
     window.removeEventListener('message', receive)
     frame.removeEventListener('load', sendLocale)
+    frame.removeEventListener('load', sendTheme)
+    themeObserver?.disconnect()
     unsubscribe()
   }
 }

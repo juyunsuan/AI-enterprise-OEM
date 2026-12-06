@@ -148,7 +148,7 @@ export function insightTools(service: InsightService): ToolDefinition[] {
     }),
     defineTool({
       name: 'insight_collect',
-      description: '立即执行采集。中文：可指定数据源或订阅；未指定时采集本工具全部启用源头。使用宿主网页搜索/抓取与模型抽取，只处理公开页面；失败会返回可执行原因。英文：Run collection now through the host web tools and model extraction; returns per-source results and actionable errors.',
+      description: '立即执行采集。中文：可指定数据源或订阅；未指定时采集本工具全部启用源头。默认用宿主网页搜索/抓取与模型抽取，只处理公开页面；在设置开启「媒体接口采集」后，小红书/抖音/微信公众号的热点搜索源改走媒体接口（按次计费，空结果与续页同样计费，定时任务会持续扣积分或 AWcoin）。失败会返回可执行原因。英文：Run collection now; hotspot searches on the three covered platforms may use the billed media API when the user enabled it. Returns per-source results and actionable errors.',
       parameters: {
         scope: { type: 'string' as const, enum: ['hotspot', 'trend'], required: true, description: '工具归属。' },
         sourceId: { type: 'number' as const, description: '只采集这个数据源。' },

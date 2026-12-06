@@ -4,11 +4,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import { createPanelHost, readJsonBody } from '@aipdd/dsh-awbotdsh-host-kit'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
+import { isP2PError } from './bigdata/errors.ts'
 import type { InsightScope } from './types.ts'
 import type { InsightService } from './service.ts'
 import type { CorpusScope } from './corpus/constants.ts'
 import type { CorpusService } from './corpus/service.ts'
 import type { IntelService } from './intel/service.ts'
+import type { ProspectService } from './prospect/service.ts'
 
 const MAX_BODY = 4 * 1024 * 1024
 type Handler = WebRoute['handler']
@@ -39,7 +41,7 @@ function numeric (value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-export function registerRoutes (ctx: Context, service: InsightService, intel?: IntelService, corpus?: CorpusService): void {
+export function registerRoutes (ctx: Context, service: InsightService, intel?: IntelService, corpus?: CorpusService, prospect?: ProspectService): void {
   const guard = (res: ServerResponse, peer: Peer): boolean => {
     if (host.isOwner(peer)) return true
     send(res, 403, { error: '仅宿主所有者可访问「智慧分析」' })
@@ -135,6 +137,7 @@ export function registerRoutes (ctx: Context, service: InsightService, intel?: I
             }
           }
           if (corpus && action === 'corpus/status') return reply(200, corpus.status())
+          if (prospect && action === 'prospect/state') return reply(200, prospect.state())
           return reply(404, { error: '接口不存在' })
         }
         if (req.method !== 'POST') {
@@ -178,9 +181,18 @@ export function registerRoutes (ctx: Context, service: InsightService, intel?: I
           const target: CorpusScope = raw === 'trend' ? 'trend' : 'hotspot'
           return reply(200, action === 'corpus/contribute' ? await corpus.contribute(target) : await corpus.sync(target))
         }
+        if (prospect && action === 'prospect/mine') return reply(200, await prospect.mine(body))
+        if (prospect && action === 'prospect/save') return reply(200, await prospect.save(body))
+        if (prospect && action === 'prospect/score') return reply(200, await prospect.score(body))
+        if (prospect && action === 'prospect/outreach') return reply(200, await prospect.outreach(body))
+        if (prospect && action === 'prospect/update') return reply(200, await prospect.update(body))
+        if (prospect && action === 'prospect/remove') return reply(200, await prospect.remove(body))
         return reply(404, { error: '接口不存在' })
       } catch (error) {
-        reply(400, { error: error instanceof Error ? error.message : String(error) })
+        const message = error instanceof Error ? error.message : String(error)
+        reply(400, isP2PError(error)
+          ? { error: `${message} ${error.guidance('zh')}`, code: error.code }
+          : { error: message })
       }
     },
   }

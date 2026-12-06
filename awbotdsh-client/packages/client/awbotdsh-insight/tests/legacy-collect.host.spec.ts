@@ -43,6 +43,7 @@ const settings: InsightSettings = {
   collectionEnabled: true,
   autoCollectEnabled: true,
   maxItemsPerRun: 10,
+  mediaApiEnabled: false,
 }
 
 function emptyDb(overrides: Partial<InsightDatabase> = {}): InsightDatabase {

@@ -24,6 +24,12 @@ const openTool = (name: string): void => {
   action.click()
 }
 
+const openSettings = (): void => {
+  const button = [...document.querySelectorAll<HTMLElement>('.topnav button')].find(node => node.textContent === '设置')
+  if (!button) throw new Error('settings button missing')
+  button.click()
+}
+
 beforeEach(() => {
   document.body.innerHTML = '<div id="app"></div><div id="modal-root"></div><div id="toast-root"></div>'
   vi.stubGlobal('fetch', vi.fn(async () => json({})))
@@ -47,7 +53,7 @@ describe('insight panel', () => {
     await flush()
 
     expect(document.body.textContent).toContain('智慧分析')
-    expect(toolTitles()).toEqual(['热点分析', '趋势分析', '电商情报', '大数据', '设置'])
+    expect(toolTitles()).toEqual(['潜客数据挖掘', '热点分析', '趋势分析', '电商情报', '大数据'])
 
     openTool('热点分析')
     await flush()
@@ -57,9 +63,9 @@ describe('insight panel', () => {
     if (!back) throw new Error('back button missing')
     back.click()
     await flush()
-    expect(toolTitles()).toEqual(['热点分析', '趋势分析', '电商情报', '大数据', '设置'])
+    expect(toolTitles()).toEqual(['潜客数据挖掘', '热点分析', '趋势分析', '电商情报', '大数据'])
 
-    openTool('设置')
+    openSettings()
     await flush()
     expect(document.body.textContent).toContain('智慧分析设置')
   })
@@ -119,5 +125,26 @@ describe('insight panel', () => {
     expect(document.body.textContent).toContain('冬日穿搭测试')
     expect(document.body.textContent).toContain('本机采集源 · 1')
     expect(document.body.textContent).toContain('本机 1 条')
+  })
+
+  it('opens prospect mining and explains the shared-data requirement', async () => {
+    vi.spyOn(window, 'setInterval').mockReturnValue(0 as never)
+    const panelDir = [resolve(process.cwd(), 'panel'), resolve(process.cwd(), 'packages/client/awbotdsh-insight/panel')]
+      .find(candidate => existsSync(join(candidate, 'app.js')))
+    if (!panelDir) throw new Error('panel directory not found for the panel suite')
+    const locales = await readFile(join(panelDir, 'locales.js'), 'utf8')
+    const app = await readFile(join(panelDir, 'app.js'), 'utf8')
+    window.eval(locales)
+    window.eval(app)
+    await flush()
+    openTool('潜客数据挖掘')
+    await flush()
+    expect(document.body.textContent).toContain('潜客数据挖掘（共享大数据）')
+    expect(document.body.textContent).toContain('共享大数据模块未启用')
+    const poolTab = [...document.querySelectorAll<HTMLElement>('button.tab')].find(node => node.textContent === '潜客池')
+    if (!poolTab) throw new Error('prospect pool tab missing')
+    poolTab.click()
+    await flush()
+    expect(document.body.textContent).toContain('潜客池还是空的')
   })
 })

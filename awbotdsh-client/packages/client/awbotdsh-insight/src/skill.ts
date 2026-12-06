@@ -1,6 +1,6 @@
 export const INSIGHT_SKILL_NAME = 'awbotdsh-insight'
-export const INSIGHT_SKILL_DESCRIPTION = '独立的本机智慧分析工作流：配置采集源、抓取或导入公开数据、计算热点分层与趋势指标、生成快报；可选接入共享大数据分片、平台官方数据通道与电商情报'
-export const INSIGHT_SKILL_WHEN_TO_USE = '用户要分析内容热点、流行趋势、元素/色彩/价格带，或要求把公开页面数据整理成研判报告时使用；需要跨成员共享的企业/行业数据查询、平台营销数据（线索、SEO、BI、GEO），或从已采集内容做电商精选/日报/达人库时也使用。'
+export const INSIGHT_SKILL_DESCRIPTION = '独立的本机智慧分析工作流：配置采集源、抓取或导入公开数据、计算热点分层与趋势指标、生成快报；基于共享大数据分片挖掘潜客；可选接入平台官方数据通道与电商情报'
+export const INSIGHT_SKILL_WHEN_TO_USE = '用户要分析内容热点、流行趋势、元素/色彩/价格带，或要求把公开页面数据整理成研判报告时使用；要从共享大数据分片挖掘企业/买家/商务人士/达人/POI 潜客并评分触达时，或需要平台营销数据（线索、SEO、BI、GEO）、从已采集内容做电商精选/日报/达人库时也使用。'
 
 export const INSIGHT_SKILL_CONTENT = `# 智慧分析（本机独立运行）
 
@@ -18,11 +18,19 @@ export const INSIGHT_SKILL_CONTENT = `# 智慧分析（本机独立运行）
 - \`insight_trend_metrics\`：元素、色彩、价格带、红蓝海四象限。
 - \`insight_generate_report\`：生成并保存快报/趋势报告。
 
+## 媒体接口采集（按次计费）
+
+- 用户在「设置」开启「媒体接口采集」后，小红书、抖音、微信公众号的热点搜索源改走 awbotdsh-api-link 的媒体接口（\`awbotdshMediaApi\`），不再抓页面；结果带平台真实互动量，截图/页面结构变化不再影响采集。
+- 计费口径：每次成功查询计一次，**空结果计一次、游标续页每页再计一次**；定时订阅会持续消耗平台积分或用户自己的 AWcoin。调用前先说明费用，不要连续翻页。
+- 未开启开关、平台不在三平台内、或客户端未安装接口能力插件时，自动保持网页搜索；接口调用失败时如实报错，不静默改走网页搜索掩盖扣费。
+- 公众号评论只返回精选评论；本通道只做公开内容搜索，不绕过登录、不采集私信。
+- 需要看受众反馈时用 \`insight_analyze_comments\`：一次调用起读取一条内容的公开评论，返回评论数、需求词频、提问占比与高赞样本。规则统计不是情绪判断；公众号只回精选评论、抖音只认 aweme_id；结果不落库，续页再计一次费。
+
 ## 热点分析流程
 
 1. 调 \`insight_overview(scope="hotspot")\` 确认是否已有数据源与数据。
 2. 没有数据源时先配：\`insight_save_source\`，例如
-   - 社媒搜索页：kind=platformSearch，platform=xiaohongshu，keyword=护肤；
+   - 社媒搜索页：kind=platformSearch，platform=xiaohongshu，keyword=护肤（公众号用 platform=weixin）；
    - 自定义网站：kind=customSite，urlTemplate=https://example.com/search?q={keyword}，keyword=护肤。
 3. 需要定时就跑 \`insight_save_subscription\`（purpose="hotspot"，sourceIds 指向数据源）；只跑一次可直接 \`insight_collect(scope="hotspot") \`。
 4. 用户已有一批数据时优先 \`insight_import_items\`，热点表头：title,url,platform,author,summary,likes,comments,shares,views,publishedAt。
@@ -45,6 +53,13 @@ export const INSIGHT_SKILL_CONTENT = `# 智慧分析（本机独立运行）
 - \`bigdata_shard_status\` 排查持有/声明/下载队列/完整性；\`bigdata_network_stats\` 只看聚合规模。
 - 贡献数据用 \`bigdata_report\`：必须给 \`provenance\`（source_type、一句话 collection_method、source_urls、legal_confirm=true）；先入本机收件箱，回流开关默认关。
 - 不得实现或建议“暂停做种/仅空闲做种”；需要降负担时只下调 QPS、带宽或磁盘配额。
+
+## 潜客数据挖掘（P2P 业务）
+
+- 这是原营销工具「AI 获客」的替代：业务数据只来自共享大数据分片，不访问企业平台、不伪造字段。
+- 流程：\`insight_prospect_datasets\` 看数据集与 P2P 义务状态 → \`insight_prospect_mine({dataset, filters, limit, scene})\` 挖掘候选 → \`insight_prospect_leads({action:"save", rows})\` 沉淀 → \`action:"score"\` 评分 → \`action:"outreach"\` 生成触达话术 → \`action:"update"\` 更新状态。
+- 查询同受 \`P2P_NO_LICENSE\` 闸门约束；未完成分片存储与做种义务时如实说明并给可行动指引，不得改用其它通道凑数据。
+- 联系方式与评分只基于数据行已有字段；缺失就留空或说明，不补造邮箱、电话与职位。
 
 ## 平台官方数据（营销工具）
 

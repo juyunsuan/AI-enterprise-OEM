@@ -15,6 +15,7 @@ import {
   type CollectDeps,
 } from './collect.ts'
 import type { LlmRunner } from './llm.ts'
+import { collectFromMedia, mediaPlatformOf, type MediaApiBridge } from './media-collect.ts'
 import type { InsightStore } from './store.ts'
 import type {
   InsightDatabase,
@@ -32,6 +33,8 @@ export interface CollectorDeps {
   llm: LlmRunner
   store: InsightStore
   readSettings: () => InsightSettings
+  /** awbotdsh-api-link 的媒体接口；插件未安装时返回 null。 */
+  media?: () => MediaApiBridge | null
   logger?: { info(message: string): void; warn(message: string): void }
 }
 
@@ -358,12 +361,25 @@ export class InsightCollector {
         if (!source.keyword.trim()) {
           throw new Error('该数据源没有关键词或 URL 模板，无法搜索采集；请在数据源里补充关键词')
         }
-        rows = await collectFromSearch(deps, {
-          query: `${source.keyword} ${platformLabel(source.platform)}`.trim(),
-          platform: source.platform,
-          purpose,
-          limit,
-        })
+        // 三平台的热点搜索源可改走媒体接口；其余平台或未开启时保持网页搜索。
+        const mediaApi = purpose === 'hotspot'
+          && this.deps.readSettings().mediaApiEnabled
+          && mediaPlatformOf(source.platform) !== null
+          ? this.deps.media?.() ?? null
+          : null
+        rows = mediaApi
+          ? await collectFromMedia(mediaApi, {
+            platform: source.platform,
+            keyword: source.keyword,
+            limit,
+            signal,
+          })
+          : await collectFromSearch(deps, {
+            query: `${source.keyword} ${platformLabel(source.platform)}`.trim(),
+            platform: source.platform,
+            purpose,
+            limit,
+          })
       } else {
         if (!url) {
           throw new Error('该数据源没有可抓取的 URL：请填写站点地址或含 {keyword} 的 URL 模板')

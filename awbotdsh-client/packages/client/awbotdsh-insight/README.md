@@ -11,8 +11,11 @@
 - **全域内容热点分析**：配置关键词搜索页/话题页/博主主页/自定义网站源头，采集公开内容的标题、摘要与互动展示值；按关键词聚合成热点，计算热度分与阶段（萌芽/上升/峰值/衰退），提供大盘、榜单、详情、内容库与 AI 快报。
 - **流行趋势分析**：配置电商列表页/店铺页/自定义网站源头，采集商品价格、销量、评价与元素/色彩标签；计算元素热度、色彩占比、价格带、上新占比与红蓝海四象限。
 - **采集方式**：宿主网页搜索/抓取 + 宿主模型抽取公开页面；也可粘贴 CSV/JSON 或抓取单个公开链接。按 URL 幂等去重，每一轮都留下采集批次。
+- **媒体接口采集（可选，按次计费）**：设置里开启后，小红书 / 抖音 / 微信公众号的热点搜索源改走 `awbotdsh-api-link` 的媒体接口（`awbotdshMediaApi`），直接得到平台返回的标题、作者与互动量，不再依赖页面结构；默认关闭，每次成功查询计一次（空结果与续页同样计费），定时订阅会持续消耗积分或 AWcoin。接口能力插件未安装或开关关闭时保持网页搜索。
+- **评论信号分析**：`insight_analyze_comments` 读取一条内容的公开评论，返回需求词频、提问占比与高赞样本，帮助判断受众痛点。规则统计不是情绪判断；公众号只回精选评论、抖音只认 aweme_id；结果不落库，续页另计费。
 - **本机定时**：订阅可设为每天/每周；插件进程存活时每分钟检查一次，到点采集。
 - **Agent 可调用**：注册 `insight_*` 工具与 `awbotdsh-insight` 技能，模型可完成“查现状 → 配数据源 → 采集/导入 → 出热点/趋势 → 生成报告”的完整流程。
+- **潜客数据挖掘（P2P 业务）**：原营销工具「AI 获客」迁入。按共享大数据集与字段白名单查询企业 / 买家 / 商务人士 / 达人 / POI 行，映射为候选潜客并沉淀到本机潜客池，再做 AI 意向评分、触达话术、状态管理与 CSV 导出；查询同受分片存储与做种义务闸门约束，不降级、不伪造。
 - **共享大数据（P2P 分片）**：按 Origin 协议 v1 接入数据集 Registry/Manifest；分片以不可变 SQLite 文件下载、逐片与整片双重校验；本机持有并通过完整性复核、做种监听在线、心跳新鲜后才解锁 `bigdata_*` 查询——分片的存储与运营由成员自己承担，无贡献不得索取。支持贡献回流（provenance 强制声明）、服务统计、结果水印台账与吊销。
 - **官方数据小工具**：把平台营销工具的只读数据能力拆成 12 个 `insight_*` 细粒度工具（获客线索/看板、SEO 关键词与聚类、排名历史、竞品概览、BI 数据集与问数、内容库、分发内容、营销上下文、GEO 报告），走官方通道并使用与供需插件共用的 AIPDD API Key；全部延迟加载，避免挤占上下文。
 - **电商情报（本机 + 共享）**：从已采集内容做精选/热点排序、电商日报与达人库聚合；热度 = `10×log10(1+赞+3×评+5×转) × 时间衰减`。提供 `insight_intel_feed/digest/creators` 三个延迟加载工具，不访问第三方数据站。
@@ -64,6 +67,7 @@ pnpm --filter @aipdd/dsh-awbotdsh-insight bundle  # lib/index.js + lib/client.js
 - `src/service.ts` / `src/collector.ts`：作用域校验、采集、导入、去重与调度。
 - `src/analysis.ts` / `src/report.ts`：热点与趋势计算、AI/规则报告。
 - `src/intel/`：电商情报的排序、日报与达人聚合（`/api/insight/intel/*`、`insight_intel_*`）。
+- `src/prospect/`：潜客数据挖掘（`/api/insight/prospect/*`、`insight_prospect_*`），业务数据来自 P2P 分片。
 - `src/corpus/`：共享数据层贡献与同步（`/api/insight/corpus/*`），把本机行写入 P2P 数据集并把共享行导回本机库。
 - `src/routes.ts`：`/insight` 面板与 `/api/insight/*` 接口。
 - `src/client/`：侧栏面板与设置页入口。
@@ -79,7 +83,7 @@ MIT
 
 #### What the model sees
 
-Sixteen local `insight_*` tools expose the collection/analysis workflow; five `bigdata_*` tools expose dataset listing, gated queries, shard status, contribution and network aggregates; twelve `insight_*` data tools proxy the platform marketing read APIs (acquisition, SEO, BI, content, distribution, marketing context, GEO report). inspect sources, subscriptions, runs and analysis; save or delete sources and subscriptions; collect or import rows; list and inspect hotspots; search collected rows; read trend metrics; and generate a report. A runtime skill, `awbotdsh-insight`, teaches the same order (inspect → configure → collect/import → analyze → report) and the public-page/no-fabrication constraints. Tool results carry compact summaries and actionable errors; the report tool returns at most 12,000 characters and marks truncation.
+Sixteen local `insight_*` tools expose the collection/analysis workflow; five `bigdata_*` tools expose dataset listing, gated queries, shard status, contribution and network aggregates; three `insight_prospect_*` tools mine shared datasets and manage the local prospect pool; twelve `insight_*` data tools proxy the platform marketing read APIs (acquisition, SEO, BI, content, distribution, marketing context, GEO report). inspect sources, subscriptions, runs and analysis; save or delete sources and subscriptions; collect or import rows; list and inspect hotspots; search collected rows; read trend metrics; and generate a report. A runtime skill, `awbotdsh-insight`, teaches the same order (inspect → configure → collect/import → analyze → report) and the public-page/no-fabrication constraints. Tool results carry compact summaries and actionable errors; the report tool returns at most 12,000 characters and marks truncation.
 
 #### Token effect
 
@@ -94,6 +98,7 @@ Tool declarations remain stable for a plugin version, so routine collection and 
 <a id="known-limitations-and-deferred-work"></a>
 
 - Web collection requires a usable host `ctx.web` search or fetch provider. Login walls and unknown page structures fail with an actionable message; the plugin never bypasses authentication.
+- The optional media API channel is off by default and billed per successful call (empty results and each cursor page count as calls). Scheduled subscriptions keep spending points or the user's own AWcoin while enabled; the plugin performs no automatic fallback to web search after a failed media call, so a charged failure stays visible.
 - Hotspot grouping uses explicit keywords and a keyword union-find. It does not perform vector clustering, so one broad keyword can merge unrelated items; users can split them by supplying narrower keywords.
 - Color analysis accepts hex values and a fixed set of common color names. Image-based dominant-color extraction is not included; import or extraction must supply colors, or values stay empty rather than guessed.
 - AI reports use the host model gateway. Without a configured model the plugin writes a rule-based Markdown report; it does not produce PPTX, PDF, or slide decks.

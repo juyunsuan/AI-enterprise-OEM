@@ -31,6 +31,8 @@ import {
 import { buildAnalysis, clampDays } from './analysis.ts'
 import { InsightCollector, type RunSummary } from './collector.ts'
 import { createLlmRunner, type LlmRunner, type ModelCatalog } from './llm.ts'
+import { analyzeComments } from './media-comments.ts'
+import { mediaPlatformOf, type MediaApiBridge } from './media-collect.ts'
 import { generateReport } from './report.ts'
 import { loadSettings, normalizeSettings, pluginRoot, reportsDir, saveSettings, storeFile } from './settings.ts'
 import { InsightStore } from './store.ts'
@@ -118,7 +120,7 @@ export class InsightService {
   private readonly collector: InsightCollector
 
   private constructor(
-    ctx: Context,
+    private readonly ctx: Context,
     private readonly store: InsightStore,
     settings: InsightSettings,
   ) {
@@ -129,6 +131,7 @@ export class InsightService {
       llm: this.llm,
       store,
       readSettings: () => this.settings,
+      media: () => (ctx.get('awbotdshMediaApi') as MediaApiBridge | undefined) ?? null,
       logger: {
         info: (message) => { ctx.logger.info(message) },
         warn: (message) => { ctx.logger.warn(message) },
@@ -198,9 +201,55 @@ export class InsightService {
       collectionEnabled: body.collectionEnabled === undefined ? current.collectionEnabled : body.collectionEnabled === true,
       autoCollectEnabled: body.autoCollectEnabled === undefined ? current.autoCollectEnabled : body.autoCollectEnabled === true,
       maxItemsPerRun: body.maxItemsPerRun === undefined ? current.maxItemsPerRun : body.maxItemsPerRun,
+      mediaApiEnabled: body.mediaApiEnabled === undefined ? current.mediaApiEnabled : body.mediaApiEnabled === true,
     }, current)
     this.settings = await saveSettings(next)
     return { settings: this.getSettings(), meta: this.meta(), models: await this.models() }
+  }
+
+  /**
+   * 读取一条内容的公开评论并做规则式需求信号统计；不落库、不调用模型。
+   * @param input - 平台、id/url、可选游标与取消信号。
+   * @returns 评论统计、高赞样本、成本说明与平台方言提示。
+   */
+  async analyzeComments(input: {
+    platform: unknown
+    id?: unknown
+    url?: unknown
+    cursor?: unknown
+    signal?: AbortSignal
+  }): Promise<unknown> {
+    const bridge = (this.ctx.get('awbotdshMediaApi') as MediaApiBridge | undefined) ?? null
+    if (!bridge) {
+      throw new Error('媒体接口不可用：请安装并启用「接口能力」插件（awbotdsh-api-link），'
+        + '并在「设置 → 接口能力」确认平台已配对、开关已打开')
+    }
+    const code = mediaPlatformOf(String(input.platform ?? ''))
+    if (!code) throw new Error('platform 只接受 xhs / dy / wx')
+    const id = String(input.id ?? '').trim()
+    const url = String(input.url ?? '').trim()
+    const cursor = String(input.cursor ?? '').trim()
+    if (!id && !url) throw new Error('需要 id 或 url 才能读取评论')
+    const args: Record<string, unknown> = {}
+    if (id) args.id = id
+    if (url) args.url = url
+    if (cursor) args.cursor = cursor
+    const reply = await bridge.call(
+      'media_comments',
+      code,
+      'comments',
+      args,
+      undefined,
+      input.signal ?? AbortSignal.timeout(90_000),
+    ) as any
+    const signal = analyzeComments(reply)
+    const dialect = Array.isArray(reply?.dialect?.notices) ? reply.dialect.notices as string[] : []
+    return {
+      platform: code,
+      ...signal,
+      costNote: typeof reply?.cost_note === 'string' ? reply.cost_note : '',
+      notices: [...signal.notices, ...dialect],
+    }
   }
 
   private sourcesOf(db: InsightDatabase, scope: InsightScope): InsightSource[] {

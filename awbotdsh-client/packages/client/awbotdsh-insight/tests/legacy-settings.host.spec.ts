@@ -135,10 +135,12 @@ describe('settings paths', () => {
 describe('normalizeSettings', () => {
   it('returns defaults for structurally invalid input', () => {
     expect(defaultSettings()).toEqual({
+      appearance: 'follow',
       parserSelection: null,
       collectionEnabled: true,
       autoCollectEnabled: true,
       maxItemsPerRun: 10,
+      mediaApiEnabled: false,
     })
     for (const raw of [null, undefined, 'not-an-object', 42]) {
       expect(normalizeSettings(raw)).toEqual(defaultSettings())
@@ -151,6 +153,7 @@ describe('normalizeSettings', () => {
       collectionEnabled: false,
       autoCollectEnabled: false,
       maxItemsPerRun: 7,
+      mediaApiEnabled: true,
     }
     expect(normalizeSettings({}, base)).toEqual(base)
     expect(normalizeSettings({ parserSelection: { provider: ' x ', model: ' y ' } }, base))
@@ -170,6 +173,9 @@ describe('normalizeSettings', () => {
     expect(normalizeSettings({ maxItemsPerRun: 0 }, base).maxItemsPerRun).toBe(1)
     expect(normalizeSettings({ maxItemsPerRun: -3 }, base).maxItemsPerRun).toBe(1)
     expect(normalizeSettings({ maxItemsPerRun: '3.7' }, base).maxItemsPerRun).toBe(3)
+    expect(normalizeSettings({ mediaApiEnabled: 'yes' }, base).mediaApiEnabled).toBe(false)
+    expect(normalizeSettings({ mediaApiEnabled: true }, base).mediaApiEnabled).toBe(true)
+    expect(normalizeSettings({ mediaApiEnabled: undefined }, base).mediaApiEnabled).toBe(false)
   })
 })
 
@@ -189,10 +195,12 @@ describe('loadSettings / saveSettings', () => {
       maxItemsPerRun: 500,
     }), 'utf8')
     expect(await loadSettings()).toEqual({
+      appearance: 'follow',
       parserSelection: { provider: 'deepseek', model: 'chat' },
       collectionEnabled: false,
       autoCollectEnabled: true,
       maxItemsPerRun: COLLECTION_LIMITS.maxItemsPerRunLimit,
+      mediaApiEnabled: false,
     })
   })
 
@@ -202,21 +210,24 @@ describe('loadSettings / saveSettings', () => {
       collectionEnabled: true,
       autoCollectEnabled: false,
       maxItemsPerRun: 12,
+      mediaApiEnabled: true,
     })
     expect(saved).toEqual({
+      appearance: 'follow',
       parserSelection: { provider: 'deepseek', model: 'chat' },
       collectionEnabled: true,
       autoCollectEnabled: false,
       maxItemsPerRun: 12,
+      mediaApiEnabled: true,
     })
     expect(JSON.parse(await readFile(settingsFile(), 'utf8'))).toEqual(saved)
     expect(await loadSettings()).toEqual(saved)
   })
 
   it('recovers when the first rename hits a locked target', async () => {
-    await saveSettings({ parserSelection: null, collectionEnabled: true, autoCollectEnabled: true, maxItemsPerRun: 9 })
+    await saveSettings({ parserSelection: null, collectionEnabled: true, autoCollectEnabled: true, maxItemsPerRun: 9, mediaApiEnabled: false })
     fsControl.failRenameTimes = 1
-    const saved = await saveSettings({ parserSelection: { provider: 'p', model: 'm' }, collectionEnabled: false, autoCollectEnabled: false, maxItemsPerRun: 4 })
+    const saved = await saveSettings({ parserSelection: { provider: 'p', model: 'm' }, collectionEnabled: false, autoCollectEnabled: false, maxItemsPerRun: 4, mediaApiEnabled: false })
     expect(saved.maxItemsPerRun).toBe(4)
     expect(await loadSettings()).toEqual(saved)
     expect(fsControl.failRenameTimes).toBe(0)
@@ -227,7 +238,7 @@ describe('InsightStore', () => {
   function emptyDb(): InsightDatabase {
     return {
       version: 1,
-      counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0 },
+      counters: { sources: 0, subscriptions: 0, runs: 0, contents: 0, products: 0, reports: 0, prospects: 0 },
       sources: [],
       subscriptions: [],
       runs: [],
@@ -235,6 +246,7 @@ describe('InsightStore', () => {
       products: [],
       reports: [],
       favorites: [],
+      prospects: [],
     }
   }
 
@@ -271,6 +283,7 @@ describe('InsightStore', () => {
     expect(db.products).toEqual([])
     expect(db.reports).toEqual([])
     expect(db.favorites).toEqual([])
+    expect(db.prospects).toEqual([])
   })
 
   it('resets to an empty database for non-object or corrupt content', async () => {
@@ -400,5 +413,15 @@ describe('constants helpers', () => {
     expect(resolveUrlTemplate('https://s.example.com/q?kw={keyword}', ' 早C晚A '))
       .toBe('https://s.example.com/q?kw=%E6%97%A9C%E6%99%9AA')
     expect(resolveUrlTemplate(' https://example.com/fixed ', '针织')).toBe('https://example.com/fixed')
+  })
+})
+
+describe('insight appearance setting', () => {
+  it('defaults to follow and accepts only known values', () => {
+    expect(defaultSettings().appearance).toBe('follow')
+    expect(normalizeSettings({ appearance: 'light' }).appearance).toBe('light')
+    expect(normalizeSettings({ appearance: 'dark' }).appearance).toBe('dark')
+    expect(normalizeSettings({ appearance: 'purple' }).appearance).toBe('follow')
+    expect(normalizeSettings({}).appearance).toBe('follow')
   })
 })

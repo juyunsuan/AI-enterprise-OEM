@@ -76,13 +76,14 @@ export function defaultPurposeForKind(kind: InsightSourceKind, scope: InsightSco
   return 'hotspot'
 }
 
-export const SOCIAL_PLATFORMS = ['xiaohongshu', 'toutiao', 'douyin', 'shipinhao', 'weibo', 'bilibili', 'zhihu'] as const
+export const SOCIAL_PLATFORMS = ['xiaohongshu', 'toutiao', 'douyin', 'weixin', 'shipinhao', 'weibo', 'bilibili', 'zhihu'] as const
 export const ECOM_PLATFORMS = ['taobao', 'tmall', 'jd', 'pinduoduo', '1688', 'douyinxiao'] as const
 
 export const PLATFORM_LABELS: Record<string, string> = {
   xiaohongshu: '小红书',
   toutiao: '头条',
   douyin: '抖音',
+  weixin: '微信公众号',
   shipinhao: '视频号',
   weibo: '微博',
   bilibili: 'B站',

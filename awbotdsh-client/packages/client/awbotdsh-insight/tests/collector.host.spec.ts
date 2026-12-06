@@ -13,6 +13,7 @@ const settings: InsightSettings = {
   collectionEnabled: true,
   autoCollectEnabled: true,
   maxItemsPerRun: 10,
+  mediaApiEnabled: false,
 }
 
 let root = ''
@@ -166,5 +167,99 @@ describe('insight collector', () => {
     expect(subscriptionDue(subscription({ frequency: 'weekly', lastRunAt: new Date(NOW - 6 * 86_400_000).toISOString() }), NOW)).toBe(false)
     expect(subscriptionDue(subscription({ frequency: 'manual' }), NOW)).toBe(false)
     expect(subscriptionDue(subscription({ status: 'paused' }), NOW)).toBe(false)
+  })
+
+  it('uses the media API for covered hotspot sources when enabled', async () => {
+    if (!store) throw new Error('store missing')
+    const now = new Date(NOW).toISOString()
+    await store.mutate((db) => {
+      db.sources.push({
+        id: 9,
+        name: '小红书护肤',
+        scope: 'hotspot',
+        purpose: 'hotspot',
+        kind: 'platformSearch',
+        platform: 'xiaohongshu',
+        keyword: '护肤',
+        urlTemplate: '',
+        siteUrl: '',
+        pageObject: 'search',
+        loginRequired: false,
+        status: 'active',
+        note: '',
+        createdAt: now,
+        updatedAt: now,
+      })
+    })
+    const calls: string[] = []
+    const service = new InsightCollector({
+      web: {
+        fetch: async () => { throw new Error('web fetch must not run when media is enabled') },
+        search: async () => { throw new Error('web search must not run when media is enabled') },
+      },
+      llm: llmStub(),
+      store,
+      readSettings: () => ({ ...settings, mediaApiEnabled: true }),
+      media: () => ({
+        call: async (tool, platform) => {
+          calls.push(`${tool}:${String(platform)}`)
+          return {
+            items: [{
+              note_id: 'abc123',
+              note_card: { display_title: '秋冬护肤步骤', user: { nickname: '小A' }, interact_info: { liked_count: '1.2万' } },
+            }],
+            cost_note: '本次消耗 1 次调用积分',
+          }
+        },
+      }),
+    })
+    const result = await service.collectNow({ scope: 'hotspot' })
+    expect(result.inserted).toBe(1)
+    expect(calls).toEqual(['media_search:xhs'])
+    const content = store.snapshot().contents[0]
+    expect(content?.title).toBe('秋冬护肤步骤')
+    expect(content?.likes).toBe(12_000)
+    expect(content?.url).toBe('https://www.xiaohongshu.com/explore/abc123')
+  })
+
+  it('falls back to web search when media is enabled but the API plugin is absent', async () => {
+    if (!store) throw new Error('store missing')
+    const now = new Date(NOW).toISOString()
+    await store.mutate((db) => {
+      db.sources.push({
+        id: 10,
+        name: '抖音话题',
+        scope: 'hotspot',
+        purpose: 'hotspot',
+        kind: 'platformSearch',
+        platform: 'douyin',
+        keyword: '穿搭',
+        urlTemplate: '',
+        siteUrl: '',
+        pageObject: 'search',
+        loginRequired: false,
+        status: 'active',
+        note: '',
+        createdAt: now,
+        updatedAt: now,
+      })
+    })
+    let searched = ''
+    const service = new InsightCollector({
+      web: {
+        fetch: async () => ({ statusCode: 200, truncated: false, body: { kind: 'text', content: '' } }),
+        search: async (request) => {
+          searched = request.query
+          return { sources: [{ url: 'https://example.com/dy-1', title: '穿搭合集', snippet: '1.2万赞' }] }
+        },
+      },
+      llm: llmStub(),
+      store,
+      readSettings: () => ({ ...settings, mediaApiEnabled: true }),
+      media: () => null,
+    })
+    const result = await service.collectNow({ scope: 'hotspot' })
+    expect(searched).toContain('穿搭')
+    expect(result.inserted).toBe(1)
   })
 })

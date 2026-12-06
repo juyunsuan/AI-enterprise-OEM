@@ -45,6 +45,9 @@ const datasetsPayload = {
 
 const insightState = {
   scope: 'hotspot',
+  settings: { appearance: 'light', collectionEnabled: true, autoCollectEnabled: true, maxItemsPerRun: 10, mediaApiEnabled: false },
+  modelCatalog: { providers: [], defaultSelection: null },
+  meta: { limits: { maxItemsPerRunLimit: 50 } },
   counts: { contents: 0, products: 0, activeSources: 0 },
   analysis: { contents: 0, days: 7, hotspots: [], stageDistribution: [], platformDistribution: [], newContent24h: 0 },
 }
@@ -69,7 +72,7 @@ async function settle(assertion: () => void): Promise<void> {
 }
 
 beforeAll(async () => {
-  document.body.innerHTML = '<div id="app"></div>'
+  document.body.innerHTML = '<div id="app"></div><div id="modal-root"></div><div id="toast-root"></div>'
   const locales = await readFile(resolve(panelDir, 'locales.js'), 'utf8')
   const app = await readFile(resolve(panelDir, 'app.js'), 'utf8')
   vi.stubGlobal('fetch', vi.fn((input: string | URL) => stubFetch(String(input))))
@@ -107,5 +110,29 @@ describe('bigdata panel tab', () => {
       if (!document.body.textContent?.includes('demo/city/aaaa/r1')) throw new Error('holdings not rendered yet')
     })
     expect(document.body.textContent).toContain('下载队列')
+  })
+})
+
+describe('insight appearance', () => {
+  it('settings switches the theme and saves the appearance choice', async () => {
+    const calls: Array<{ url: string; body: unknown }> = []
+    vi.stubGlobal('fetch', vi.fn((input: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined })
+      return stubFetch(String(input))
+    }))
+    const settingsButton = [...document.querySelectorAll('button')].find(node => node.textContent === '设置')!
+    settingsButton.click()
+    await vi.waitFor(() => { expect(document.querySelector('#set-appearance')).toBeTruthy() })
+    expect(document.documentElement.dataset.theme).toBe('light')
+    const select = document.querySelector('#set-appearance') as HTMLSelectElement
+    expect(select.value).toBe('light')
+    select.value = 'dark'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    const save = [...document.querySelectorAll('button')].find(node => node.textContent === '保存')!
+    save.click()
+    await vi.waitFor(() => {
+      expect(calls.some(call => call.url.includes('/api/insight/settings') && (call.body as { appearance?: string } | undefined)?.appearance === 'dark')).toBe(true)
+    })
   })
 })
