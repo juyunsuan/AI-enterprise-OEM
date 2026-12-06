@@ -2,8 +2,8 @@
   "plugins": [
     {
       "name": "@aipdd/aipdd-ds-harness-remote",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-aipdd-ds-harness-remote-0.2.0.tgz",
-      "version": "0.2.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-aipdd-ds-harness-remote-0.2.1.tgz",
+      "version": "0.2.1",
       "description": "AIPDD 品牌化的 DSH Remote Host 插件（复用 ds-harness-remote）",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [

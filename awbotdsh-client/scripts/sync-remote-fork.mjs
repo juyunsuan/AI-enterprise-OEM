@@ -9,20 +9,47 @@
  * Branding is part of the copy: the fork exports the upstream name/module id,
  * while the DSH loader expects the AIPDD package id.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const brand = "@aipdd/aipdd-ds-harness-remote";
 const root = resolve(import.meta.dirname, "..", "..");
-const source = join(root, "services", "ds-harness-remote", "packages", "plugin", "dist");
-const target = join(
+const forkPlugin = join(root, "services", "ds-harness-remote", "packages", "plugin");
+const source = join(forkPlugin, "dist");
+const wrapper = join(
   root,
   "awbotdsh-client",
   "packages",
   "client",
   "aipdd-ds-harness-remote",
-  "dist",
 );
+const target = join(wrapper, "dist");
+
+/**
+ * Mirror the fork's locale resources into the wrapper package.
+ *
+ * The wrapper's `locale/` used to be copied by hand, and only the JSON files made it:
+ * each JSON declares `meta.detail`, so the shipped package pointed at Markdown files it
+ * did not contain, and the plugin market answered "详细介绍文件无效". Copying the whole
+ * directory and then asserting every declared detail exists keeps the two trees honest.
+ */
+function mirrorLocale() {
+  const from = join(forkPlugin, "locale");
+  if (!existsSync(from)) throw new Error(`Missing fork locale directory: ${from}`);
+  cpSync(from, join(wrapper, "locale"), { recursive: true, force: true });
+  const names = readdirSync(from);
+  for (const name of names.filter((entry) => entry.endsWith(".json"))) {
+    const meta = JSON.parse(readFileSync(join(from, name), "utf8"))?.meta;
+    const detail = meta && typeof meta.detail === "string" ? meta.detail : undefined;
+    if (detail === undefined) continue;
+    if (!names.includes(detail.replace(/^locale\//, ""))) {
+      throw new Error(
+        `Fork locale resource is inconsistent: ${name} declares meta.detail "${detail}" but ${from} has no such file.`,
+      );
+    }
+  }
+  console.log(`synced locale (${names.length} resources) -> ${join(wrapper, "locale")}`);
+}
 
 function built(file) {
   const path = join(source, file);
@@ -51,3 +78,4 @@ branded("index.js", [['var name = "ds-harness-remote";', `var name = "${brand}";
 branded("client.js", [
   ['var clientModuleId = "ds-harness-remote"', `var clientModuleId = "${brand}"`],
 ]);
+mirrorLocale();

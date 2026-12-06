@@ -212,7 +212,7 @@ export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
   '@aipdd/dsh-awbotdsh-media-api': '0.2.0',
   '@aipdd/dsh-awbotdsh-small-world': '0.4.0',
   '@aipdd/dsh-awbotdsh-supply': '0.1.0',
-  '@aipdd/aipdd-ds-harness-remote': '0.2.0',
+  '@aipdd/aipdd-ds-harness-remote': '0.2.1',
   // Computer Use is part of the default desktop automation surface; permissions stay per application.
   '@deepseek-ai/dsh-cua-bundle': '1.8.1',
 }
