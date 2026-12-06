@@ -1,6 +1,7 @@
 {
   "extends": "../../../tsconfig.base.client.json",
   "compilerOptions": {
+    "tsBuildInfoFile": "node_modules/.tmp/tsconfig.tsbuildinfo",
     "rootDir": "src",
     "outDir": "lib/types",
     "types": [

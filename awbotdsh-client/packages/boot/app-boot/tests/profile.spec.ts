@@ -267,10 +267,10 @@ describe('initProfile', () => {
     expect(manifest.dependencies).toMatchObject({
       // A default plugin's anchor follows the shipped version; a user-installed name keeps its own range.
       '@aipdd/dsh-awbotdsh-browser': '0.2.0',
-      '@aipdd/dsh-awbotdsh-aipdd': '0.2.0',
+      '@aipdd/dsh-awbotdsh-aipdd': '0.2.1',
       custom: '^1',
     })
-    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-aipdd']).toBe('0.2.0')
+    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-aipdd']).toBe('0.2.1')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-our-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-persona')

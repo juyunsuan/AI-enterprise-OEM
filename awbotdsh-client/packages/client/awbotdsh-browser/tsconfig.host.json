@@ -3,7 +3,7 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "lib/types",
-    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo",
+    "tsBuildInfoFile": "node_modules/.tmp/tsconfig.host.tsbuildinfo",
     "types": [
       "node"
     ]
