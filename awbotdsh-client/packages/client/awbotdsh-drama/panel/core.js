@@ -201,6 +201,7 @@
   ]
 
   DP.app = document.getElementById('app')
+  DP.configLayer = document.getElementById('config-layer')
   DP.locale = 'zh'
 
   DP.t = function (key, params) {
@@ -385,6 +386,9 @@
   }
 
   DP.render = function () {}
+  /** 配置层容器与默认实现：config.js 会覆盖 renderConfig；缺它时画布照常工作。 */
+  DP.configLayer = null
+  DP.renderConfig = function () {}
 
   DP.notify = function (kind, key, params) {
     DP.state.message = { kind: kind, key: key, params: params || {} }

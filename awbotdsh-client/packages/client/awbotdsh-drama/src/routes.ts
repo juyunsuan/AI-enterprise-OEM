@@ -15,7 +15,7 @@ type DramaHandler = WebRoute['handler']
 
 const host = createPanelHost({
   packageRoot: new URL('../', import.meta.url),
-  staticFiles: ['panel.css', 'locales.js', 'core.js', 'canvas.js', 'app.js', 'events.js', 'icon.svg'],
+  staticFiles: ['panel.css', 'locales.js', 'core.js', 'canvas.js', 'config.js', 'app.js', 'events.js', 'icon.svg'],
   csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src http: https:; connect-src 'self'; frame-ancestors 'self'",
 })
 const { staticFiles: STATIC_FILES, sendJson: send } = host

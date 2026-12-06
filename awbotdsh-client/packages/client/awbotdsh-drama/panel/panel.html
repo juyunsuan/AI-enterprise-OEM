@@ -8,9 +8,12 @@
 </head>
 <body>
   <div id="app" class="app" aria-live="polite"></div>
+  <!-- 配置层在重绘区域之外：整页 innerHTML 重写不能抹掉正在输入的字段 -->
+  <div id="config-layer" class="dp-config" role="complementary"></div>
   <script src="/drama/locales.js"></script>
   <script src="/drama/core.js"></script>
   <script src="/drama/canvas.js"></script>
+  <script src="/drama/config.js"></script>
   <script src="/drama/app.js"></script>
   <script src="/drama/events.js"></script>
 </body>

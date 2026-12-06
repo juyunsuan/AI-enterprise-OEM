@@ -340,3 +340,19 @@ a:hover { text-decoration: underline; }
   .project-top .p-title { max-width: 160px; }
   .cv-minimap { display: none; }
 }
+
+/* 画布节点参数配置层：独立稳定层，固定尺寸，长文本省略号截断。 */
+.dp-config { position: fixed; right: 16px; top: 72px; width: 320px; max-height: calc(100vh - 96px); overflow-y: auto; display: none; background: #282828; border: 1px solid rgba(255,255,255,.08); border-radius: 14px; box-shadow: 0 10px 24px rgba(0,0,0,.28); padding: 16px; z-index: 20 }
+.dp-config.is-on { display: block }
+.dp-config-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px }
+.dp-config-head strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dp-config-close { background: none; border: 0; color: rgba(255,255,255,.6); font-size: 16px; line-height: 1; cursor: pointer }
+.dp-config-body { display: flex; flex-direction: column; gap: 12px }
+.dp-config-empty { font-size: 12px; color: rgba(255,255,255,.55) }
+.dp-field { display: flex; flex-direction: column; gap: 4px }
+.dp-field-label { font-size: 12px; color: rgba(255,255,255,.72); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.dp-field-input { width: 100%; box-sizing: border-box; font-size: 12px; padding: 6px 8px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04); color: #fff }
+.dp-field-choices { display: flex; flex-wrap: wrap; gap: 6px }
+.dp-choice { font-size: 12px; padding: 4px 8px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.04); color: rgba(255,255,255,.78); cursor: pointer }
+.dp-choice.is-on { border-color: rgba(255,255,255,.5); background: rgba(255,255,255,.14); color: #fff }
+.dp-field-hint { font-size: 11px; line-height: 1.5; color: rgba(255,255,255,.5); overflow: hidden; text-overflow: ellipsis }

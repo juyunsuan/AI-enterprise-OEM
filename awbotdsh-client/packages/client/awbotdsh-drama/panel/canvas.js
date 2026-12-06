@@ -338,6 +338,7 @@
     }
     DP.state.selectedNode = id
     DP.applyViewport()
+    DP.renderConfig(DP.state.detail)
   }
 
   DP.renderCanvasAfter = function () {
@@ -373,6 +374,7 @@
         var pos = DP.nodePos(DP.NODE_MAP[id])
         DP.state.drag = { id: id, startX: event.clientX, startY: event.clientY, x: pos.x, y: pos.y, moved: false }
         DP.state.selectedNode = id
+        DP.renderConfig(DP.state.detail)
         node.classList.add('dragging')
         return
       }

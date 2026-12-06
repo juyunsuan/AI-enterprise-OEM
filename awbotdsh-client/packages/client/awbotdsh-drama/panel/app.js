@@ -273,6 +273,8 @@
     DP.app.innerHTML = html + (state.importOpen ? renderImport() : '')
     if (state.currentId && state.projectTab === 'canvas' && state.view !== 'settings') {
       setTimeout(function () { DP.renderCanvasAfter() }, 0)
+      // 配置层在 #app 之外，主渲染只通知它按当前选中项增量刷新。
+      DP.renderConfig(state.detail)
     }
   }
 
