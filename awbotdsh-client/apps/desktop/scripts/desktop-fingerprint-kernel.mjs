@@ -432,9 +432,32 @@ export async function freezeDesktopFingerprintKernelInput(environment, platform,
     const frozen = await inspectDesktopFingerprintKernel(temporary, platform, arch)
     if (JSON.stringify(frozen) !== JSON.stringify(input)) fail('frozen kernel differs from the validated input')
     verifyDestination(requestedTarget, canonicalTarget)
-    renameSync(temporary, canonicalTarget)
+    await renameRetrying(temporary, canonicalTarget)
     return frozen
   } finally { rmSync(temporary, { recursive: true, force: true }) }
+}
+
+/**
+ * Move a freshly written kernel tree into place.
+ *
+ * Windows scanners (antivirus, the Search indexer) can hold handles on a tree
+ * that was just copied, making the directory move fail with EPERM/EBUSY for a
+ * few seconds. Retry for a bounded window instead of failing the whole build;
+ * the tree was already verified before this point, so retrying changes nothing.
+ * @param {string} source Verified staging directory.
+ * @param {string} destination Final target-owned directory.
+ */
+async function renameRetrying(source, destination) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      renameSync(source, destination)
+      return
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null ? error.code : undefined
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(code) || attempt >= 120) throw error
+      await new Promise(resolvePromise => { setTimeout(resolvePromise, 250) })
+    }
+  }
 }
 
 /**
@@ -481,7 +504,7 @@ export async function prepareDesktopFingerprintKernel(environment, platform, arc
     try { renameSync(temporaryEvidence, evidencePath) }
     catch (error) { rmSync(temporaryEvidence, { force: true }); throw error }
     rmSync(canonicalTarget, { recursive: true, force: true })
-    renameSync(temporary, canonicalTarget)
+    await renameRetrying(temporary, canonicalTarget)
     return staged
   }
   catch (error) {
