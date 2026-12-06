@@ -53,6 +53,10 @@ export interface ComputeCall {
   readonly form?: FormData | undefined
   readonly signal: AbortSignal
   readonly timeoutMs?: number | undefined
+  /** Total attempts including the first; callers that bill per request cap it at 2. */
+  readonly attempts?: number | undefined
+  /** Extra request headers, merged over the auth defaults; lower-cased on send. */
+  readonly headers?: Readonly<Record<string, string>> | undefined
 }
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
@@ -66,6 +70,9 @@ async function request(source: ComputeSourceConfig, path: string, init: ComputeC
     authorization: `Bearer ${source.key}`,
   }
   if (source.id === 'plaza') headers['x-api-key'] = source.key
+  for (const [name, value] of Object.entries(init.headers ?? {})) {
+    headers[name.toLowerCase()] = value
+  }
   let method = init.method ?? 'POST'
   let body: BodyInit | undefined
   if (init.json !== undefined) {
@@ -83,7 +90,7 @@ async function request(source: ComputeSourceConfig, path: string, init: ComputeC
         headers,
         redirect: 'manual',
         ...(body === undefined ? {} : { body }),
-      }, { signal: init.signal, timeoutMs })
+      }, { signal: init.signal, timeoutMs, ...(init.attempts === undefined ? {} : { attempts: init.attempts }) })
       if (!REDIRECT_STATUSES.has(response.status)) return response
       const location = response.headers.get('location')
       await response.body?.cancel().catch(() => undefined)

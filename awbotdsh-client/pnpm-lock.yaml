@@ -3143,6 +3143,9 @@ importers:
       '@aipdd/dsh-awbotdsh-mcp':
         specifier: workspace:*
         version: link:../../client/awbotdsh-mcp
+      '@aipdd/dsh-awbotdsh-media-api':
+        specifier: workspace:*
+        version: link:../../client/awbotdsh-media-api
       '@aipdd/dsh-awbotdsh-small-world':
         specifier: workspace:*
         version: link:../../client/awbotdsh-small-world
@@ -4035,6 +4038,55 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+
+  packages/client/awbotdsh-media-api:
+    dependencies:
+      '@deepseek-ai/dsh-credentials':
+        specifier: workspace:*
+        version: link:../../credentials/credentials
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@aipdd/dsh-awbotdsh-aipdd':
+        specifier: workspace:~
+        version: link:../awbotdsh-aipdd
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-client-locale':
+        specifier: workspace:*
+        version: link:../locale
+      '@deepseek-ai/dsh-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@deepseek-ai/dsh-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../ui-renderer
+      '@deepseek-ai/dsh-client-ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@deepseek-ai/dsh-client-ui-slots':
+        specifier: workspace:*
+        version: link:../ui-slots
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: workspace:*
+        version: link:../../host/webserver
+      '@deepseek-ai/dsh-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@deepseek-ai/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@deepseek-ai/dsh-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.13.3
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
 
   packages/client/awbotdsh-small-world:
     dependencies:

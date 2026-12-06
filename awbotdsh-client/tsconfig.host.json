@@ -320,6 +320,7 @@
     { "path": "./packages/client/awbotdsh-drama/tsconfig.host.json" },
     { "path": "./packages/client/awbotdsh-insight/tsconfig.host.json" },
     { "path": "./packages/client/awbotdsh-supply/tsconfig.host.json" },
+    { "path": "./packages/client/awbotdsh-media-api/tsconfig.host.json" },
     { "path": "./packages/client/awbotdsh-marketing/tsconfig.host.json" },
     { "path": "./packages/client/awbotdsh-small-world/tsconfig.host.json" },
     { "path": "./packages/client/awbotdsh-mcp" },

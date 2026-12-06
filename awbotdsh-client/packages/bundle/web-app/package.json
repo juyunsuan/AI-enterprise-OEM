@@ -65,6 +65,7 @@
     "@aipdd/dsh-awbotdsh-link": "workspace:*",
     "@aipdd/dsh-awbotdsh-market": "workspace:*",
     "@aipdd/dsh-awbotdsh-mcp": "workspace:*",
+    "@aipdd/dsh-awbotdsh-media-api": "workspace:*",
     "@aipdd/dsh-awbotdsh-supply": "workspace:*",
     "@aipdd/dsh-awbotdsh-marketing": "workspace:*",
     "@aipdd/dsh-awbotdsh-small-world": "workspace:*",

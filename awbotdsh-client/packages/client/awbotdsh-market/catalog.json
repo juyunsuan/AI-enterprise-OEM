@@ -195,6 +195,26 @@
       ]
     },
     {
+      "name": "@aipdd/dsh-awbotdsh-media-api",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-media-api-0.2.0.tgz",
+      "version": "0.2.0",
+      "description": "AWBotDSH 新媒体接口：平台 API 广场积分通道与上游 AWcoin 直连，12 个新媒体查询接口",
+      "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
+      "tags": [
+        "内置",
+        "数据查询"
+      ],
+      "builtin": true,
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-media-api-*.tgz"
+        }
+      ]
+    },
+    {
       "name": "@aipdd/dsh-awbotdsh-small-world",
       "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v0.3.0/aipdd-dsh-awbotdsh-small-world-0.4.0.tgz",
       "version": "0.4.0",

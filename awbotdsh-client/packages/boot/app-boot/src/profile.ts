@@ -209,6 +209,7 @@ export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
   '@aipdd/dsh-awbotdsh-aipdd': '0.2.0',
   '@aipdd/dsh-awbotdsh-browser': '0.2.0',
   '@aipdd/dsh-awbotdsh-mcp': '0.1.0',
+  '@aipdd/dsh-awbotdsh-media-api': '0.2.0',
   '@aipdd/dsh-awbotdsh-small-world': '0.4.0',
   '@aipdd/dsh-awbotdsh-supply': '0.1.0',
   '@aipdd/aipdd-ds-harness-remote': '0.2.0',

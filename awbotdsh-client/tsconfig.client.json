@@ -68,6 +68,8 @@
     { "path": "./packages/client/awbotdsh-market/tsconfig.host.json" },
     { "path": "./packages/client/awbotdsh-link/tsconfig.client.json" },
     { "path": "./packages/client/awbotdsh-link/tsconfig.host.json" },
+    { "path": "./packages/client/awbotdsh-media-api/tsconfig.client.json" },
+    { "path": "./packages/client/awbotdsh-media-api/tsconfig.host.json" },
     { "path": "./packages/client/awbotdsh-vectcut" },
     { "path": "./packages/client/awbotdsh-aipdd" },
     { "path": "./packages/client/awbotdsh-browser/tsconfig.client.json" },

@@ -3,6 +3,7 @@ import type {} from '@deepseek-ai/dsh-skill'
 import * as api from './api.js'
 import * as compute from './compute-client.js'
 import { resolveComputeSource } from './compute-sources.js'
+import { responseAttempts } from './self-heal.js'
 import * as volc from './volcengine.js'
 import { AIPDD_SKILL_CONTENT, AIPDD_SKILL_DESCRIPTION, AIPDD_SKILL_NAME } from './skill.js'
 import { aipddTools } from './tools.js'
@@ -15,6 +16,8 @@ export interface AipddMediaService {
     readonly response: typeof compute.computeResponse
     readonly resolveSource: typeof resolveComputeSource
     readonly listModels: typeof compute.listComputeModels
+    /** Attempts a self-healed response took, so per-request billed callers can disclose retries. */
+    readonly attempts: typeof responseAttempts
   }
 }
 
@@ -41,6 +44,7 @@ export function apply(ctx: Context): void {
       response: compute.computeResponse,
       resolveSource: resolveComputeSource,
       listModels: compute.listComputeModels,
+      attempts: responseAttempts,
     },
   }))
   for (const definition of aipddTools(ctx)) ctx.effect(() => ctx.tools.register(definition))
