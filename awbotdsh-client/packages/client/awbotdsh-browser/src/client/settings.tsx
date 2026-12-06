@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconGlobeOutlineRegular, SegmentedTabs, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
 import { BROWSER_ERROR_KEYS, NS, en, zh, type BrowserKey } from './locales.ts'
 import css from './settings.module.css'
 import {
@@ -143,17 +143,24 @@ function BrowserSettings({
         <div className={`${css.status}${openCount ? '' : ` ${css.off}`}`}>{t('header.running', { count: openCount })}</div>
       </div>
 
-      <div className={css.tabs} role="tablist">
-        {tabs.map(item => (
-          <button key={item.id} role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)}>
-            {t(item.key)}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        items={tabs.map(item => ({
+          value: item.id,
+          label: t(item.key),
+          id: `browser-settings-tab-${item.id}`,
+          panelId: `browser-settings-panel-${item.id}`,
+        })) as [SegmentedTab<Tab>, ...SegmentedTab<Tab>[]]}
+        value={tab}
+        onChange={setTab}
+        label={t('settings.title')}
+        size="sm"
+        className={css.segmented}
+      />
 
       {snapshot.error && <div className={css.toast} role="alert">{errorKey ? t(errorKey) : snapshot.error}</div>}
       {!snapshot.error && snapshot.message && <div className={css.toast} role="status">{snapshot.message}</div>}
 
+      <div role="tabpanel" id={`browser-settings-panel-${tab}`} aria-labelledby={`browser-settings-tab-${tab}`}>
       {tab === 'windows' && <>
         <section className={css.card} data-browser-layout>
           <div className={css.cardHead}>
@@ -162,33 +169,59 @@ function BrowserSettings({
               <p className={css.cardDesc}>{t('noise.hint')}</p>
             </div>
           </div>
-          <div className={css.form}>
-            <input className={css.input} value={name} onChange={event => setName(event.target.value)} placeholder={t('window.name')} />
-            <input className={`${css.input} ${css.seed}`} value={seed} onChange={event => setSeed(event.target.value)} placeholder={t('window.seed')} inputMode="numeric" />
-            <select className={css.select} value={proxyEnabled ? 'proxy' : 'direct'} onChange={event => setProxyEnabled(event.target.value === 'proxy')}>
-              <option value="direct">{t('proxy.direct')}</option>
-              <option value="proxy">{t('proxy.proxy')}</option>
-            </select>
-            <button className={`${css.btn} ${css.primary}`} disabled={busy === 'window.created'} onClick={() => void create()}>{t('window.create')}</button>
+          <div className={css.grid}>
+            <div className={css.field}>
+              <span className={css.label}>{t('window.name')}</span>
+              <input className={css.input} value={name} onChange={event => setName(event.target.value)} placeholder={t('window.name')} />
+            </div>
+            <div className={css.field}>
+              <span className={css.label}>{t('window.seed')}</span>
+              <input className={css.input} value={seed} onChange={event => setSeed(event.target.value)} placeholder={t('window.seed')} inputMode="numeric" />
+            </div>
+            <div className={css.field}>
+              <span className={css.label}>{t('edit.network')}</span>
+              <select className={css.select} value={proxyEnabled ? 'proxy' : 'direct'} onChange={event => setProxyEnabled(event.target.value === 'proxy')}>
+                <option value="direct">{t('proxy.direct')}</option>
+                <option value="proxy">{t('proxy.proxy')}</option>
+              </select>
+            </div>
+            <div className={css.field}>
+              <span className={css.label}>{t('edit.canvas')}</span>
+              <select className={css.select} value={canvas} onChange={event => setCanvas(event.target.value as 'off' | 'light' | 'strict')} aria-label={t('edit.canvas')}>
+                <option value="off">{t('noise.canvasOff')}</option>
+                <option value="light">{t('noise.canvasLight')}</option>
+                <option value="strict">{t('noise.canvasStrict')}</option>
+              </select>
+            </div>
+            <div className={css.field}>
+              <span className={css.label}>{t('edit.audio')}</span>
+              <select className={css.select} value={audio} onChange={event => setAudio(event.target.value as 'off' | 'light' | 'strict')} aria-label={t('edit.audio')}>
+                <option value="off">{t('noise.audioOff')}</option>
+                <option value="light">{t('noise.audioLight')}</option>
+                <option value="strict">{t('noise.audioStrict')}</option>
+              </select>
+            </div>
           </div>
-          {proxyEnabled && <div className={css.form} style={{ marginTop: 8 }}>
-            <input className={css.input} value={proxyHost} onChange={event => setProxyHost(event.target.value)} placeholder={t('proxy.host')} />
-            <input className={`${css.input} ${css.seed}`} value={proxyPort} onChange={event => setProxyPort(event.target.value)} placeholder={t('proxy.port')} inputMode="numeric" />
-            <input className={css.input} value={proxyUser} onChange={event => setProxyUser(event.target.value)} placeholder={t('proxy.username')} />
-            <input className={css.input} type="password" value={proxyPassword} onChange={event => setProxyPassword(event.target.value)} placeholder={t('proxy.password')} />
+          {proxyEnabled && <div className={css.grid} style={{ marginTop: 12 }}>
+            <div className={css.field}>
+              <span className={css.label}>{t('edit.proxyHost')}</span>
+              <input className={css.input} value={proxyHost} onChange={event => setProxyHost(event.target.value)} placeholder={t('proxy.host')} />
+            </div>
+            <div className={css.field}>
+              <span className={css.label}>{t('proxy.port')}</span>
+              <input className={css.input} value={proxyPort} onChange={event => setProxyPort(event.target.value)} placeholder={t('proxy.port')} inputMode="numeric" />
+            </div>
+            <div className={css.field}>
+              <span className={css.label}>{t('proxy.username')}</span>
+              <input className={css.input} value={proxyUser} onChange={event => setProxyUser(event.target.value)} placeholder={t('proxy.username')} />
+            </div>
+            <div className={css.field}>
+              <span className={css.label}>{t('proxy.password')}</span>
+              <input className={css.input} type="password" value={proxyPassword} onChange={event => setProxyPassword(event.target.value)} placeholder={t('proxy.password')} />
+            </div>
           </div>}
-          <div className={css.form} style={{ marginTop: 8 }}>
-            <span className={css.label}>{t('noise.label')}</span>
-            <select className={css.select} value={canvas} onChange={event => setCanvas(event.target.value as 'off' | 'light' | 'strict')} aria-label={t('edit.canvas')}>
-              <option value="off">{t('noise.canvasOff')}</option>
-              <option value="light">{t('noise.canvasLight')}</option>
-              <option value="strict">{t('noise.canvasStrict')}</option>
-            </select>
-            <select className={css.select} value={audio} onChange={event => setAudio(event.target.value as 'off' | 'light' | 'strict')} aria-label={t('edit.audio')}>
-              <option value="off">{t('noise.audioOff')}</option>
-              <option value="light">{t('noise.audioLight')}</option>
-              <option value="strict">{t('noise.audioStrict')}</option>
-            </select>
+          <div className={css.actions} style={{ marginTop: 14, justifyContent: 'flex-end' }}>
+            <button className={`${css.btn} ${css.primary}`} disabled={busy === 'window.created'} onClick={() => void create()}>{t('window.create')}</button>
           </div>
         </section>
         <section className={css.card} data-browser-layout>
@@ -419,6 +452,8 @@ function BrowserSettings({
           {state?.kernelError && <p className={css.reportError}>{state.kernelError}</p>}
         </section>
       </>}
+
+      </div>
 
       {editing && <div className={css.dialog} role="dialog" aria-modal="true" aria-label={t('edit.title')} onMouseDown={event => { if (event.target === event.currentTarget) setEditing(null) }}>
         <div className={css.dialogCard}>
