@@ -194,6 +194,7 @@ const ACCESS_SETUP_ALLOWED_PATHS = [
   "/points",
   "/model-settings",
   "/model-plaza",
+  "/api-plaza",
   "/developer/keys",
   "/identity",
   "/account",

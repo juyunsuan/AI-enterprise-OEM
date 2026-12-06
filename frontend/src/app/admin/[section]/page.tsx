@@ -31,6 +31,7 @@ import { PointsTab } from "../_components/points-tab";
 import { ServicePackagesTab } from "../_components/service-packages-tab";
 import { ServiceMarketAdminTab } from "../_components/service-market-tab";
 import { ModelPlazaAdminTab } from "../_components/model-plaza-admin-tab";
+import { ApiPlazaAdminTab } from "../_components/api-plaza-admin-tab";
 import { HardwareAdminTab } from "../_components/hardware-admin-tab";
 import { WechatMpTab } from "../_components/wechat-mp-tab";
 import { MiniProgramTab } from "../_components/miniprogram-tab";
@@ -100,6 +101,7 @@ export default function AdminSectionPage() {
       {section === "service-packages" ? <ServicePackagesTab /> : null}
       {section === "service-market" ? <ServiceMarketAdminTab /> : null}
       {section === "model-plaza" ? <ModelPlazaAdminTab /> : null}
+      {section === "api-plaza" ? <ApiPlazaAdminTab /> : null}
       {section === "hardware" ? <HardwareAdminTab /> : null}
       {section === "features" ? <FeaturesTab /> : null}
       {section === "skill-generator" ? <SkillGeneratorTab /> : null}

@@ -179,6 +179,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "billing",
   },
   {
+    key: "api-plaza",
+    name: "API 广场",
+    icon: "appstore",
+    desc: "按次接口的上架目录与定价：小红书 / 抖音 / 微信公众号的新媒体查询接口按次出售，管理员自设售价（元/次）与上游成本（AWcoin/元/次），背靠背扣用户积分；含全站用量台账、对账与计费策略。",
+    group: "billing",
+  },
+  {
     key: "entitlements",
     name: "权益配额",
     icon: "credential",
@@ -413,6 +420,7 @@ export const enterpriseRoute: EnterpriseRoute = {
       routes: [
         { path: "/developer/keys", name: "API Key 管理", icon: "key" },
         { path: "/model-plaza", name: "模型广场", icon: "appstore" },
+        { path: "/api-plaza", name: "API 广场", icon: "api" },
         { path: "/model-settings", name: "模型设置", icon: "setting" },
         { path: "/developer/api-mcp-skill", name: "API-MCP-Skill", icon: "book" },
       ],
@@ -446,6 +454,7 @@ export const enterpriseRoute: EnterpriseRoute = {
 const ADMIN_HIDDEN_INTEGRATION_PATHS = [
   "/developer/keys",
   "/model-plaza",
+  "/api-plaza",
   "/model-settings",
 ];
 
@@ -1026,6 +1035,11 @@ export const PAGE_META: Record<
     title: "模型广场",
     description:
       "平台统一上架的可用模型目录：按输入/输出分别标价（图像/语音按次），支持在线试用、查看我的调用用量与成本，并给出 OpenAI 兼容接入地址与 API Key 管理入口。",
+  },
+  "/api-plaza": {
+    title: "API 广场",
+    description:
+      "平台统一上架的按次接口目录：小红书 / 抖音 / 微信公众号的新媒体查询接口按次计费（空结果与游标续页同样各算一次），支持在线试用、查看我的调用用量与结算状态，并给出与上游同路径的对外接入地址与调用示例。",
   },
   "/model-settings": {
     title: "模型设置",

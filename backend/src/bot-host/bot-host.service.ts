@@ -1,6 +1,8 @@
 import { randomBytes, randomInt, createHash } from 'node:crypto';
 import QRCode from 'qrcode';
 import { Prisma } from '../../generated/prisma';
+import { AccountCrypto } from '../account/account-crypto';
+import { resolveSiteUrl } from '../common/site-url';
 import {
   BOT_COMMAND_DEFAULT_TIMEOUT_SEC,
   BOT_COMMAND_STATUS_LABELS,
@@ -1874,6 +1876,60 @@ export class BotHostService {
       channels: channels.filter(
         (row): row is NonNullable<typeof row> => row !== null,
       ),
+      // 客户端按这一段决定「API 广场积分通道」是否可用；不可用时带原因，
+      // 客户端必须如实提示，不得静默改用 AWcoin 直连。
+      apiPlaza: await this.apiPlazaAccess(host),
+    };
+  }
+
+  /**
+   * API 广场积分通道凭据：AWBotDSH 用平台签发的 `ek_` Key 调本站 `/v1/media/**`，按平台积分扣费。
+   *
+   * 明文 Key 只在本次响应里出现，与模型渠道凭据同一先例；板块开关不在这里判
+   * （本服务拿不到开关服务），关闭时由网关回 403，客户端把原因透出来即可。
+   */
+  async apiPlazaAccess(host: { userId: string }) {
+    const blank = { enabled: false, baseUrl: '', apiKey: '', reason: '' };
+    const row = await this.prisma.apiKey.findFirst({
+      where: { userId: host.userId, status: 'ACTIVE' },
+      orderBy: { id: 'desc' },
+    });
+    if (!row) {
+      return {
+        ...blank,
+        reason:
+          '账号还没有可用的 API Key，请在「模型服务 → API Key 管理」签发一把',
+      };
+    }
+    if (
+      row.pointsQuota !== null &&
+      row.pointsQuota !== undefined &&
+      Number(row.pointsQuota) <= 0
+    ) {
+      return {
+        ...blank,
+        reason: `API Key「${row.name || `#${row.id}`}」的积分额度为 0，请在「API Key 管理」调高或置空`,
+      };
+    }
+    let plain = '';
+    try {
+      plain = row.keyCipher ? new AccountCrypto().decrypt(row.keyCipher) : '';
+    } catch {
+      plain = '';
+    }
+    if (!plain) {
+      return {
+        ...blank,
+        reason:
+          'API Key 无法解密（EXTERNAL_CRED_KEY 变更过），请在「API Key 管理」重置一把',
+      };
+    }
+    const siteUrl = await resolveSiteUrl(this.prisma);
+    return {
+      enabled: true,
+      baseUrl: siteUrl ? `${siteUrl}/v1` : '/v1',
+      apiKey: plain,
+      reason: '',
     };
   }
 

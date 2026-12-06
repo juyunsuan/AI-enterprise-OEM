@@ -9,7 +9,7 @@
 |---|---|---:|---|
 | `access` | access | 2 | `access.md` |
 | `acquisition` | AI 获客 | 44 | `acquisition.md` |
-| `admin` | 平台管理后台 | 167 | `admin.md` |
+| `admin` | 平台管理后台 | 179 | `admin.md` |
 | `agent` | 智能体记忆 | 5 | `agent.md` |
 | `agent-dispatch` | agent-dispatch | 4 | `agent-dispatch.md` |
 | `ai` | AI 能力 | 26 | `ai.md` |
@@ -19,6 +19,7 @@
 | `aliyun-call` | 阿里云智能外呼 | 14 | `aliyun-call.md` |
 | `aliyun-mail` | 阿里云邮件推送 | 12 | `aliyun-mail.md` |
 | `api-keys` | 平台密钥 | 10 | `api-keys.md` |
+| `api-plaza` | api-plaza | 6 | `api-plaza.md` |
 | `appointments` | 预约与忙闲 | 8 | `appointments.md` |
 | `apps` | apps | 3 | `apps.md` |
 | `asset` | 资产交易 | 11 | `asset.md` |

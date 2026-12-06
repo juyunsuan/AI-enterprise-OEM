@@ -64,6 +64,7 @@ import { registerScrmPublic } from '../wecom-scrm/scrm-callback';
 import { registerScrmSidebarPublic } from '../wecom-scrm/scrm-sidebar.service';
 import { registerGapsPublic } from '../gaps/gaps.public';
 import { registerModelPlazaPublic } from '../model-plaza/model-plaza.public';
+import { registerApiPlazaPublic } from '../api-plaza/api-plaza.public';
 import { registerHardwarePublic } from '../hardware/hardware.public';
 import { registerRpaChromePublic } from '../rpa/rpa-chrome.public';
 import {
@@ -548,6 +549,8 @@ export function createApp(services: Services) {
   registerGapsPublic(app, services);
   // 模型广场对外网关：OpenAI 兼容的 /v1/*，自带 Key 鉴权与积分结算，不走统一信封。
   registerModelPlazaPublic(app, services);
+  // API 广场对外网关：/v1/media/** 与上游同路径同契约，站内积分按次结算，同样不走统一信封。
+  registerApiPlazaPublic(app, services);
   // 智能硬件设备通道：/api/public/hardware/**，只认设备令牌，免登录、不进功能开关（关板块不掐心跳）。
   registerHardwarePublic(app, services);
   // 本地 Chrome 插件设备通道：/api/public/rpa-chrome/**，同样只认设备令牌（x-chrome-token）。

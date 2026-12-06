@@ -136,6 +136,7 @@ export * from "./distribution";
 export * from "./rich-text";
 export * from "./help";
 export * from "./model-plaza";
+export * from "./api-plaza";
 export * from "./im";
 export * from "./community";
 export * from "./video-templates";

@@ -17,6 +17,18 @@
 | `AdminAiCode_export` | POST | `/enterprise/admin/ai-code/sessions/:id/export` | 导出 | 写 | admin(平台管理员) | id |  |  | data |
 | `AdminAiCode_revert` | POST | `/enterprise/admin/ai-code/sessions/:id/revert` | REVERT | 写 | admin(平台管理员) | id |  | path | data |
 | `AdminAiCode_unlock` | POST | `/enterprise/admin/ai-code/unlock` | UNLOCK | 写 | admin(平台管理员) |  |  | password | data |
+| `AdminAp_listCatalog` | GET | `/enterprise/admin/api-plaza/catalog` | 列表目录 | 读 | admin(平台管理员) |  | page, pageSize, keyword, platform, operation, enabled |  | data |
+| `AdminAp_saveCatalog` | POST | `/enterprise/admin/api-plaza/catalog` | 保存目录 | 写 | admin(平台管理员) |  |  | id, upstreamId, provider, platform, operation, name, summary, docUrl, tags, locator, idField, listKey, upstreamPath, billingUnit, priceRmb, costAwcoin, costRmb, minimumRmb, freeCallsDaily, enabled, sort, remark | data |
+| `AdminAp_removeCatalog` | DELETE | `/enterprise/admin/api-plaza/catalog/:id` | 删除目录 | 写 | admin(平台管理员) | id |  |  | data |
+| `AdminAp_toggleCatalog` | POST | `/enterprise/admin/api-plaza/catalog/:id/toggle` | 启停目录 | 写 | admin(平台管理员) | id |  | enabled | data |
+| `AdminAp_batchPrice` | POST | `/enterprise/admin/api-plaza/catalog/batch-price` | 批次价格 | 写 | admin(平台管理员) |  |  | priceRmb, costAwcoin, costRmb, freeCallsDaily, platforms, operations, enabled | data |
+| `AdminAp_overview` | GET | `/enterprise/admin/api-plaza/overview` | 概览 | 读 | admin(平台管理员) |  |  |  | data |
+| `AdminAp_policy` | GET | `/enterprise/admin/api-plaza/policy` | 策略 | 读 | admin(平台管理员) |  |  |  | data |
+| `AdminAp_savePolicy` | PUT | `/enterprise/admin/api-plaza/policy` | 保存策略 | 写 | admin(平台管理员) |  |  | dailyBudgetRmb, perUserDailyCalls, allowDshPointsChannel, reconcileDays, reconcileBatch | data |
+| `AdminAp_reconcile` | POST | `/enterprise/admin/api-plaza/reconcile` | RECONCILE | 写 | admin(平台管理员) |  |  |  | data |
+| `AdminAp_seed` | POST | `/enterprise/admin/api-plaza/seed` | SEED | 写 | admin(平台管理员) |  |  |  | data |
+| `AdminAp_upstreams` | GET | `/enterprise/admin/api-plaza/upstreams` | UPSTREAMS | 读 | admin(平台管理员) |  |  |  | data |
+| `AdminAp_usageList` | GET | `/enterprise/admin/api-plaza/usage` | 用量列表 | 读 | admin(平台管理员) |  | page, pageSize, source, platform, operation, settleState, from, to, userId |  | data |
 | `BrandMallAdmin_expressList` | GET | `/enterprise/admin/brand-mall/express/list` | EXPRESS列表 | 读 | admin(平台管理员) |  |  |  | data |
 | `BrandMallAdmin_removeExpress` | POST | `/enterprise/admin/brand-mall/express/remove` | 删除EXPRESS | 写 | admin(平台管理员) |  |  | id | data |
 | `BrandMallAdmin_saveExpress` | POST | `/enterprise/admin/brand-mall/express/save` | 保存EXPRESS | 写 | admin(平台管理员) |  |  | shopId, id, name, code, phone, enabled, sortOrder | data |

@@ -1,0 +1,198 @@
+import {
+  MEDIA_MATRIX,
+  buildUpstreamPayload,
+  countItems,
+  matrixOf,
+  nextCursorOf,
+  type TrialInput,
+} from './api-plaza.matrix';
+
+function input(over: Partial<TrialInput> = {}): TrialInput {
+  return {
+    keyword: '',
+    id: '',
+    url: '',
+    parentId: '',
+    commentId: '',
+    type: '',
+    cursor: '',
+    includeVideoUrl: false,
+    ...over,
+  };
+}
+
+function payload(
+  platform: string,
+  operation: string,
+  over: Partial<TrialInput> = {},
+) {
+  const item = matrixOf(platform, operation);
+  if (!item) throw new Error(`矩阵缺少 ${platform}/${operation}`);
+  return buildUpstreamPayload(item, input(over));
+}
+
+describe('新媒体接口矩阵', () => {
+  it('严格覆盖 4 操作 × 3 平台，路径与上游一致', () => {
+    expect(MEDIA_MATRIX).toHaveLength(12);
+    expect(new Set(MEDIA_MATRIX.map((row) => row.upstreamPath)).size).toBe(12);
+    expect(matrixOf('xhs', 'search')?.upstreamPath).toBe(
+      '/v1/media/xhs/search',
+    );
+    expect(matrixOf('xhs', 'detail')?.upstreamPath).toBe('/v1/media/xhs/note');
+    expect(matrixOf('xhs', 'account_list')?.upstreamPath).toBe(
+      '/v1/media/xhs/user/notes',
+    );
+    expect(matrixOf('dy', 'detail')?.upstreamPath).toBe('/v1/media/dy/post');
+    expect(matrixOf('dy', 'account_list')?.upstreamPath).toBe(
+      '/v1/media/dy/user/posts',
+    );
+    expect(matrixOf('wx', 'detail')?.upstreamPath).toBe('/v1/media/wx/article');
+    expect(matrixOf('wx', 'account_list')?.upstreamPath).toBe(
+      '/v1/media/wx/account/articles',
+    );
+  });
+
+  it('每个接口都带「按次计费、空结果与续页各算一次」的口径提示', () => {
+    for (const item of MEDIA_MATRIX) {
+      expect(item.notices[0]).toContain('按次计费');
+      expect(item.notices[0]).toContain('续页');
+    }
+  });
+});
+
+describe('归一入参 → 上游请求体（方言映射）', () => {
+  it('搜索只带关键词，公众号额外带 type', () => {
+    expect(payload('xhs', 'search', { keyword: ' 周末徒步 ' })).toEqual({
+      keyword: '周末徒步',
+    });
+    expect(payload('wx', 'search', { keyword: 'AI', type: 'account' })).toEqual(
+      {
+        keyword: 'AI',
+        type: 'account',
+      },
+    );
+  });
+
+  it('非公众号搜索拒绝 type，避免把参数发给不认识它的上游', () => {
+    expect(() =>
+      payload('xhs', 'search', { keyword: 'a', type: 'account' }),
+    ).toThrow();
+  });
+
+  it('小红书详情按 note_id 或 url 二选一', () => {
+    expect(payload('xhs', 'detail', { id: 'n-1' })).toEqual({ note_id: 'n-1' });
+    expect(payload('xhs', 'detail', { url: 'https://xhslink.com/a' })).toEqual({
+      url: 'https://xhslink.com/a',
+    });
+    expect(
+      payload('xhs', 'detail', { id: 'n-1', includeVideoUrl: true }),
+    ).toEqual({
+      note_id: 'n-1',
+      include_video_url: true,
+    });
+  });
+
+  it('公众号只认链接，抖音评论只认 ID', () => {
+    expect(() => payload('wx', 'detail', { id: 'x' })).toThrow();
+    expect(() => payload('wx', 'comments')).toThrow();
+    expect(() =>
+      payload('dy', 'comments', { url: 'https://v.douyin.com/x' }),
+    ).toThrow();
+    expect(payload('dy', 'comments', { id: '7123' })).toEqual({
+      aweme_id: '7123',
+    });
+  });
+
+  it('账号列表用各平台自己的账号字段名', () => {
+    expect(payload('xhs', 'account_list', { id: 'user-9' })).toEqual({
+      user_id: 'user-9',
+    });
+    expect(payload('dy', 'account_list', { id: 'MS4wLjAB' })).toEqual({
+      sec_user_id: 'MS4wLjAB',
+    });
+    expect(payload('wx', 'account_list', { id: 'gh_1234567890ab' })).toEqual({
+      username: 'gh_1234567890ab',
+    });
+  });
+
+  it('评论的 parent_id 通用，comment_id 只对公众号开放', () => {
+    expect(payload('xhs', 'comments', { id: 'n-1', parentId: 'c-1' })).toEqual({
+      note_id: 'n-1',
+      parent_id: 'c-1',
+    });
+    expect(
+      payload('wx', 'comments', {
+        url: 'https://mp.weixin.qq.com/s/a',
+        commentId: '6789',
+      }),
+    ).toEqual({
+      url: 'https://mp.weixin.qq.com/s/a',
+      comment_id: '6789',
+    });
+    expect(() =>
+      payload('xhs', 'comments', { id: 'n-1', commentId: 'c' }),
+    ).toThrow();
+  });
+
+  it('续页原样带上游返回的游标，其它参数保持不变', () => {
+    expect(
+      payload('dy', 'search', { keyword: '海边日落', cursor: 'next-1' }),
+    ).toEqual({
+      keyword: '海边日落',
+      cursor: 'next-1',
+    });
+  });
+
+  it('缺定位参数时本地就拒，绝不带着空请求打上游（上游失败也可能已扣费）', () => {
+    expect(() => payload('xhs', 'search')).toThrow();
+    expect(() => payload('xhs', 'detail')).toThrow();
+    expect(() => payload('dy', 'account_list')).toThrow();
+  });
+});
+
+describe('结果计量与游标', () => {
+  it('按各平台的列表键取条数', () => {
+    expect(
+      countItems({ data: { items: [1, 2] } }, matrixOf('xhs', 'search')!),
+    ).toBe(2);
+    expect(
+      countItems({ data: { notes: [1] } }, matrixOf('xhs', 'account_list')!),
+    ).toBe(1);
+    expect(
+      countItems(
+        { data: { aweme_list: [1, 2, 3] } },
+        matrixOf('dy', 'account_list')!,
+      ),
+    ).toBe(3);
+    expect(
+      countItems({ data: { articles: [1] } }, matrixOf('wx', 'account_list')!),
+    ).toBe(1);
+    expect(
+      countItems({ data: { comments: [] } }, matrixOf('dy', 'comments')!),
+    ).toBe(0);
+  });
+
+  it('详情类没有列表键：有内容算 1 条，空对象算 0 条', () => {
+    expect(
+      countItems(
+        { data: { note_id: 'n-1', title: 'a' } },
+        matrixOf('xhs', 'detail')!,
+      ),
+    ).toBe(1);
+    expect(countItems({ data: {} }, matrixOf('xhs', 'detail')!)).toBe(0);
+    expect(countItems({}, matrixOf('xhs', 'detail')!)).toBe(0);
+    expect(countItems(null, matrixOf('xhs', 'detail')!)).toBe(0);
+  });
+
+  it('空结果仍是 0 条但照样计一次费（口径由计费层保证，这里只如实报数）', () => {
+    const parsed = { request_id: 'r-1', data: { items: [] } };
+    expect(countItems(parsed, matrixOf('xhs', 'search')!)).toBe(0);
+    expect(nextCursorOf(parsed)).toBe('');
+  });
+
+  it('游标只在字符串时采用，原样回传', () => {
+    expect(nextCursorOf({ next_cursor: 'cursor-2' })).toBe('cursor-2');
+    expect(nextCursorOf({ next_cursor: 12 })).toBe('');
+    expect(nextCursorOf(null)).toBe('');
+  });
+});

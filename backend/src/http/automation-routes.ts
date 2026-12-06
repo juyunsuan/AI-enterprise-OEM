@@ -1596,6 +1596,9 @@ export function registerAutomationRoutes(
     // 模型广场：用户侧目录/试用/用量，平台侧上游与目录维护共用同一个控制器。
     moduleHandlers('Mp_', c.modelPlazaController),
     moduleHandlers('AdminMp_', c.modelPlazaController),
+    // API 广场：按次接口目录与背靠背计量，用户侧 Ap_ / 平台侧 AdminAp_ 同一控制器。
+    moduleHandlers('Ap_', c.apiPlazaController),
+    moduleHandlers('AdminAp_', c.apiPlazaController),
     // 智能硬件：用户侧 Hw_（广场/设备/工具/授权）与平台管理端 AdminHw_ 共用一个控制器。
     moduleHandlers('Hw_', c.hardwareController),
     moduleHandlers('AdminHw_', c.hardwareController),

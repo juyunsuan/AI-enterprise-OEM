@@ -62,6 +62,7 @@ import { scrmEndpoints } from "./wecom-scrm";
 import { enterpriseGapEndpoints } from "./enterprise-gaps";
 import { aiEndpoints } from "./ai";
 import { modelPlazaEndpoints, modelPlazaAdminEndpoints } from "./model-plaza";
+import { apiPlazaEndpoints, apiPlazaAdminEndpoints } from "./api-plaza";
 import { hardwareEndpoints } from "./hardware";
 import { taskCenterEndpoints } from "./task-center";
 import { taskAssignmentEndpoints } from "./task-assignment";
@@ -15664,6 +15665,8 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof aiEndpoints &
   typeof modelPlazaEndpoints &
   typeof modelPlazaAdminEndpoints &
+  typeof apiPlazaEndpoints &
+  typeof apiPlazaAdminEndpoints &
   typeof hardwareEndpoints &
   typeof taskCenterEndpoints &
   typeof taskAssignmentEndpoints &
@@ -15753,6 +15756,8 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...aiEndpoints,
   ...modelPlazaEndpoints,
   ...modelPlazaAdminEndpoints,
+  ...apiPlazaEndpoints,
+  ...apiPlazaAdminEndpoints,
   ...hardwareEndpoints,
   ...taskCenterEndpoints,
   ...taskAssignmentEndpoints,

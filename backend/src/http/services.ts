@@ -523,6 +523,12 @@ import { ModelUsageService } from '../model-plaza/usage.service';
 import { ModelRelayService } from '../model-plaza/relay.service';
 import { ModelPlazaController } from '../model-plaza/model-plaza.controller';
 import { PlatformDefaultsService } from '../model-plaza/platform-defaults.service';
+// API 广场：按次计费的第三方接口目录 + 背靠背计量 + 与上游同契约的对外网关。
+import { ApiCatalogService } from '../api-plaza/catalog.service';
+import { ApiCallService } from '../api-plaza/call.service';
+import { ApiUsageService } from '../api-plaza/usage.service';
+import { ApiReconcileService } from '../api-plaza/reconcile.service';
+import { ApiPlazaController } from '../api-plaza/api-plaza.controller';
 import { HardwareService } from '../hardware/hardware.service';
 import { HardwareController } from '../hardware/hardware.controller';
 import { AiEvalService } from '../ai/ai-eval.service';
@@ -3051,6 +3057,37 @@ export function createServices() {
     platformDefaultsService,
     requireAdmin,
   );
+  const apiUsageService = new ApiUsageService(prismaService, pointsService);
+  const apiCatalogService = new ApiCatalogService(
+    prismaService,
+    pointsService,
+    pointsSettingsService,
+    apiUsageService,
+  );
+  const apiCallService = new ApiCallService(
+    prismaService,
+    pointsService,
+    pointsSettingsService,
+    modelUpstreamService,
+    apiUsageService,
+  );
+  const apiReconcileService = new ApiReconcileService(
+    prismaService,
+    apiUsageService,
+    modelUpstreamService,
+  );
+  const apiPlazaController = new ApiPlazaController(
+    prismaService,
+    apiCatalogService,
+    apiCallService,
+    apiUsageService,
+    apiReconcileService,
+    modelUpstreamService,
+    pointsService,
+    pointsSettingsService,
+    requireAdmin,
+    (code: string, userId: string) => featureToggleService.isOpen(code, userId),
+  );
   // 智能硬件控制器（服务实例已在 Agent 工具装配前创建）。
   const hardwareController = new HardwareController(
     hardwareService,
@@ -4417,9 +4454,16 @@ export function createServices() {
       usage: modelUsageService,
       relay: modelRelayService,
     },
+    // API 广场：按次接口目录、背靠背计量执行、对账收敛与对外网关。
+    apiPlaza: {
+      controller: apiPlazaController,
+      catalog: apiCatalogService,
+      calls: apiCallService,
+      usage: apiUsageService,
+      reconcile: apiReconcileService,
+    },
     // 智能硬件：设备通道（根 app 公开路由）与机器通道/MCP（business）都从这里取服务实例。
-    hardware: hardwareService,
-    // 本地 Chrome 插件 RPA：设备通道在根 app（只认设备令牌），会话引擎给界面与 Agent/MCP 共用。
+    hardware: hardwareService, // 本地 Chrome 插件 RPA：设备通道在根 app（只认设备令牌），会话引擎给界面与 Agent/MCP 共用。
     rpaChrome: {
       device: rpaChromeDeviceService,
       agent: chromeAgentService,
@@ -4575,6 +4619,7 @@ export function createServices() {
       pointsBillingController,
       pointsAccessController,
       modelPlazaController,
+      apiPlazaController,
       hardwareController,
       acquisitionController,
       scrmController,

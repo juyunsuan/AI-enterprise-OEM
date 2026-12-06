@@ -237,6 +237,8 @@ export const FEATURE_SEED: FeatureSeedNode[] = [
     true,
   ),
   menu('model-plaza', 'open-integration', '模型广场', '/model-plaza', 15),
+  // API 广场：按次计费的第三方接口目录（新媒体查询），紧跟模型广场
+  menu('api-plaza', 'open-integration', 'API 广场', '/api-plaza', 16),
   menu('model-settings', 'open-integration', '模型设置', '/model-settings', 20),
   // API 文档 / MCP Server / Skill 下载三页签合一，沿用原 MCP Server 的排序位置
   menu(
@@ -401,6 +403,8 @@ export const FEATURE_API_PREFIXES: Record<string, string[]> = {
   'my-packages': [],
   // 模型广场：站内目录/试用/用量 + 对外 OpenAI 兼容网关（/v1 在根 app 上，由网关内自行校验开关）
   'model-plaza': ['/enterprise/model-plaza'],
+  // API 广场：站内目录/试用/用量；对外 /v1/media/** 在根 app 上，由网关内自行校验开关
+  'api-plaza': ['/enterprise/api-plaza', '/enterprise/admin/api-plaza'],
   // model-settings 的后端落在 /enterprise/content/* 里（与内容创作共通道），只做菜单显隐不单独拦截
   'model-settings': [],
   // API-MCP-Skill：MCP 服务端端点（contracts MCP_ENDPOINT_PATH = /api/v1/mcp）关掉即整个
