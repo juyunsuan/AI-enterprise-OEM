@@ -1,6 +1,0 @@
-- insert:
-    - id: awbotdsh-mcp
-      name: '@aipdd/dsh-awbotdsh-mcp'
-      config:
-        path: /mcp
-        consent: elicit

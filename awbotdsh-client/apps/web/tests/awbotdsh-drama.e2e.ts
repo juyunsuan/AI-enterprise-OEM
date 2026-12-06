@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { FiberState } from '@deepseek-ai/cordis'
+// 类型增强：ctx.aipddMedia 由 api-link 入口声明；本测试按目录加载插件，不经过任何导入链。
+import type {} from '@aipdd/dsh-awbotdsh-api-link'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
@@ -22,7 +24,7 @@ describe('web e2e: AWBotDSH drama integration', () => {
       profile: {
         packages: [
           {
-            dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-aipdd/', import.meta.url)),
+            dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-api-link/', import.meta.url)),
             enabled: true,
           },
           {

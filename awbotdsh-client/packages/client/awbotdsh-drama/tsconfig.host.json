@@ -15,6 +15,6 @@
     { "path": "../../host/webserver" },
     { "path": "../awbotdsh-host-kit" },
     { "path": "../../skill/skill" },
-    { "path": "../awbotdsh-aipdd" }
+    { "path": "../awbotdsh-api-link/tsconfig.host.json" }
   ]
 }

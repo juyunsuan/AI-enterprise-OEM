@@ -44,6 +44,12 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // 数字分身并入 @aipdd/dsh-awbotdsh-knowledge，欢迎页并入 @aipdd/dsh-awbotdsh-link。
   '@aipdd/dsh-awbotdsh-persona',
   '@aipdd/dsh-awbotdsh-welcome',
+  // 2026-12-06：四个平台接入相关包合并为 @aipdd/dsh-awbotdsh-api-link。
+  // 不写进退役集合的话，老 profile 里的残留条目会继续尝试加载并报「包不可用」。
+  '@aipdd/dsh-awbotdsh-link',
+  '@aipdd/dsh-awbotdsh-aipdd',
+  '@aipdd/dsh-awbotdsh-media-api',
+  '@aipdd/dsh-awbotdsh-mcp',
 ])
 
 /** The bundle list a `dsh plugin` init uses for a name with no shipped template. */

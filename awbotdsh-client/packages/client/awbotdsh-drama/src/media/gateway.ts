@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type { AipddMediaService } from '@aipdd/dsh-awbotdsh-aipdd'
+import type { AipddMediaService } from '@aipdd/dsh-awbotdsh-api-link'
 
 /**
  * The AIPDD multimodal gateway is another plugin's service, so it is optional:

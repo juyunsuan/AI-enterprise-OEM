@@ -1,4 +1,0 @@
-# 入口 id 即 DSH settings 命名空间：`media-api` 承载 billing / enabled / showCost 三项 volatile 设置。
-- insert:
-    - id: media-api
-      name: '@aipdd/dsh-awbotdsh-media-api'

@@ -20,25 +20,6 @@
       ]
     },
     {
-      "name": "@aipdd/dsh-awbotdsh-aipdd",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-aipdd-0.2.1.tgz",
-      "version": "0.2.1",
-      "description": "AIPDD 多模态与算力：AIPDD、火山 AI MediaKit、方舟 Seedance/Seedream、本系统算力广场与 NewAPI",
-      "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
-      "tags": [
-        "内置"
-      ],
-      "builtin": true,
-      "sources": [
-        {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-dsh-awbotdsh-aipdd-*.tgz"
-        }
-      ]
-    },
-    {
       "name": "@aipdd/dsh-awbotdsh-browser",
       "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-browser-0.2.0.tgz",
       "version": "0.2.0",
@@ -118,26 +99,6 @@
       ]
     },
     {
-      "name": "@aipdd/dsh-awbotdsh-link",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-link-0.2.0.tgz",
-      "version": "0.2.0",
-      "description": "AWBotDSH 平台账号：登录、6 位连接码配对、主机状态与环境监测",
-      "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
-      "tags": [
-        "内置",
-        "平台连接"
-      ],
-      "builtin": true,
-      "sources": [
-        {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-dsh-awbotdsh-link-*.tgz"
-        }
-      ]
-    },
-    {
       "name": "@aipdd/dsh-awbotdsh-market",
       "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-market-0.2.1.tgz",
       "version": "0.2.1",
@@ -172,45 +133,6 @@
           "repo": "liujh0729-jpg/AI-enterprise-OEM",
           "release": "latest",
           "asset": "aipdd-dsh-awbotdsh-marketing-*.tgz"
-        }
-      ]
-    },
-    {
-      "name": "@aipdd/dsh-awbotdsh-mcp",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-mcp-0.1.0.tgz",
-      "version": "0.1.0",
-      "description": "AWBotDSH MCP 网关：将 DSH 全部工具与 Computer Use 能力通过本地 /mcp 端点暴露给外部 Agent",
-      "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
-      "tags": [
-        "内置"
-      ],
-      "builtin": true,
-      "sources": [
-        {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-dsh-awbotdsh-mcp-*.tgz"
-        }
-      ]
-    },
-    {
-      "name": "@aipdd/dsh-awbotdsh-media-api",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-media-api-0.2.0.tgz",
-      "version": "0.2.0",
-      "description": "AWBotDSH 新媒体接口：平台 API 广场积分通道与上游 AWcoin 直连，12 个新媒体查询接口",
-      "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
-      "tags": [
-        "内置",
-        "数据查询"
-      ],
-      "builtin": true,
-      "sources": [
-        {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-dsh-awbotdsh-media-api-*.tgz"
         }
       ]
     },
@@ -292,6 +214,28 @@
       "tags": [
         "技能",
         "插件市场"
+      ]
+    },
+    {
+      "name": "@aipdd/dsh-awbotdsh-api-link",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-api-link-0.1.0.tgz",
+      "version": "0.1.0",
+      "description": "AWBotDSH 平台接入：配对与远程连接码、平台模型渠道同步、AIPDD 多模态、API 广场新媒体接口、MCP 网关",
+      "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
+      "tags": [
+        "平台接入",
+        "AIPDD",
+        "API 广场",
+        "MCP"
+      ],
+      "builtin": true,
+      "sources": [
+        {
+          "kind": "github",
+          "repo": "liujh0729-jpg/AI-enterprise-OEM",
+          "release": "latest",
+          "asset": "aipdd-dsh-awbotdsh-api-link-*.tgz"
+        }
       ]
     }
   ]

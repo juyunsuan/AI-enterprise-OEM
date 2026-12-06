@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@aipdd/dsh-awbotdsh-aipdd'
+import type {} from '@aipdd/dsh-awbotdsh-api-link'
 import type {} from '@deepseek-ai/dsh-skill'
 import { registerRoutes } from './routes.js'
 import { DramaService } from './service.js'

@@ -1,0 +1,8 @@
+# 入口 id 即 DSH settings 命名空间：`awbotdsh-api-link` 承载配对、模型渠道、
+# 接口能力（billing / enabled / showCost）与 MCP 挂载（path / consent）的可配置项。
+- insert:
+    - id: awbotdsh-api-link
+      name: '@aipdd/dsh-awbotdsh-api-link'
+      config:
+        path: /mcp
+        consent: elicit
