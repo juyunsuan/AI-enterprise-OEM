@@ -8,11 +8,17 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 
-/** Remote bundle 的插件定义形状；无类型发布，故只声明装配所需的最小面。 */
+/**
+ * Remote bundle 的插件定义形状；无类型发布，故只声明装配所需的最小面。
+ *
+ * `inject` 必须可选：fork 的 bundle 不导出顶层 inject，而是在 apply 内部
+ * 按需 ctx.inject。把它当必选展开 undefined 会让整个插件在加载期就判异常。
+ */
 type RemotePlugin = {
   readonly name: string
-  readonly inject: readonly string[]
-  readonly apply: (ctx: Context) => void | Promise<void>
+  readonly inject?: readonly string[]
+  readonly Config?: unknown
+  readonly apply: (ctx: Context, config?: unknown) => void | Promise<void>
 }
 
 /**
@@ -21,5 +27,11 @@ type RemotePlugin = {
  */
 export async function mountRemote(ctx: Context): Promise<void> {
   const module = await import('@aipdd/aipdd-ds-harness-remote' as string) as unknown as RemotePlugin
-  ctx.plugin({ name: module.name, inject: [...module.inject], apply: module.apply })
+  // Config 来自无类型的构建产物，无法在这里约束成 schema；边界已收敛到本文件。
+  ctx.plugin({
+    name: module.name,
+    ...(Array.isArray(module.inject) ? { inject: [...module.inject] } : {}),
+    ...(module.Config === undefined ? {} : { Config: module.Config }),
+    apply: module.apply,
+  } as never, undefined as never)
 }
