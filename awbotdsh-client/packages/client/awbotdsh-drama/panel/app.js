@@ -197,11 +197,41 @@
       (state.message ? '<div class="project-toast"><div class="message ' + DP.esc(state.message.kind) + '">' + DP.esc(DP.messageText(state.message)) + '</div></div>' : '') + '</div></div>'
   }
 
+  /** 媒体模型下拉：取值集合来自媒体网关目录，自动档为空值。 */
+  function mediaModelOptions(kind, current) {
+    var catalog = state.mediaModels || {}
+    var groups = (catalog.media && catalog.media.groups) || {}
+    var list = groups[kind] || []
+    var seen = {}
+    var options = ['<option value="">' + DP.t('settings.modelAuto') + '</option>']
+    list.forEach(function (model) {
+      if (!model || !model.id || seen[model.id]) return
+      seen[model.id] = true
+      options.push('<option value="' + DP.esc(model.id) + '"' + (model.id === current ? ' selected' : '') + '>' + DP.esc(model.id) + '</option>')
+    })
+    if (current && !seen[current]) {
+      options.push('<option value="' + DP.esc(current) + '" selected>' + DP.esc(current + ' ' + DP.t('settings.modelCurrent')) + '</option>')
+    }
+    return options.join('')
+  }
+
+  /** 目录读取中或为空时给出可操作的提示，说明模型从哪里来。 */
+  function mediaModelHint() {
+    var catalog = state.mediaModels
+    if (catalog === null) return DP.t('settings.modelCatalogLoading')
+    var groups = (catalog.media && catalog.media.groups) || {}
+    var empty = !(groups.image && groups.image.length) && !(groups.video && groups.video.length) && !(groups.audio && groups.audio.length)
+    if (catalog.error) return DP.t('settings.modelCatalogHint') + ' · ' + DP.runtimeText(catalog.error)
+    return empty ? DP.t('settings.modelCatalogHint') : ''
+  }
+
   function renderSettings() {
     var data = state.data || {}
     var settings = data.settings || {}
     var tos = data.tos || {}
     var models = state.models || { providers: [] }
+    var modelHint = mediaModelHint()
+    DP.loadMediaModels(false)
     var selected = settings.textSelection ? settings.textSelection.provider + '|' + settings.textSelection.model : 'auto'
     var options = ['<option value="auto">' + DP.t('settings.followDefault') + (data.defaultSelection ? DP.t('settings.defaultSelection', { model: DP.esc(data.defaultSelection.provider + ' / ' + data.defaultSelection.model) }) : '') + '</option>']
     ;(models.providers || []).forEach(function (provider) {
@@ -218,9 +248,10 @@
       }).join('') + '</select></div></div>' +
       '<div class="row2"><div class="field"><label>' + DP.t('settings.episodes') + '</label><input id="set-episodes" type="number" min="1" max="200" value="' + DP.esc(settings.targetEpisodes || 12) + '" /></div>' +
       '<div class="field"><label>' + DP.t('settings.beats') + '</label><input id="set-beats" type="number" min="4" max="80" value="' + DP.esc(settings.targetBeats || 18) + '" /></div></div>' +
-      '<div class="row3"><div class="field"><label>' + DP.t('settings.imageModel') + '</label><input id="set-image-model" value="' + DP.esc(settings.imageModel || '') + '" placeholder="' + DP.esc(DP.t('settings.imageModelPlaceholder')) + '" /></div>' +
-      '<div class="field"><label>' + DP.t('settings.videoModel') + '</label><input id="set-video-model" value="' + DP.esc(settings.videoModel || '') + '" placeholder="' + DP.esc(DP.t('settings.videoModelPlaceholder')) + '" /></div>' +
-      '<div class="field"><label>' + DP.t('settings.ttsModel') + '</label><input id="set-tts-model" value="' + DP.esc(settings.ttsModel || '') + '" placeholder="' + DP.esc(DP.t('settings.ttsModelPlaceholder')) + '" /></div></div>' +
+      '<div class="row3"><div class="field"><label>' + DP.t('settings.imageModel') + '</label><select id="set-image-model">' + mediaModelOptions('image', settings.imageModel || '') + '</select></div>' +
+      '<div class="field"><label>' + DP.t('settings.videoModel') + '</label><select id="set-video-model">' + mediaModelOptions('video', settings.videoModel || '') + '</select></div>' +
+      '<div class="field"><label>' + DP.t('settings.ttsModel') + '</label><select id="set-tts-model">' + mediaModelOptions('audio', settings.ttsModel || '') + '</select></div></div>' +
+      (modelHint ? '<div class="hint" style="margin-top:-6px">' + DP.esc(modelHint) + '</div>' : '') +
       '<div class="row2"><div class="field"><label>' + DP.t('settings.ttsVoice') + '</label><input id="set-tts-voice" value="' + DP.esc(settings.ttsVoice || 'alloy') + '" /></div>' +
       '<div class="field"><label>' + DP.t('settings.mediaConcurrency') + '</label><input id="set-media-concurrency" type="number" min="1" max="8" value="' + DP.esc(settings.mediaConcurrency || 2) + '" /></div></div>' +
       '<div class="field"><label>' + DP.t('settings.workspace') + '</label><input id="set-workspace" value="' + DP.esc(settings.workspaceDir || data.workspaceDir || '') + '" /></div>' +

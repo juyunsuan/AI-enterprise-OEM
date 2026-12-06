@@ -338,6 +338,9 @@
     data: null,
     detail: null,
     models: null,
+    mediaModels: null,
+    mediaModelsAt: 0,
+    mediaModelsLoading: false,
     message: null,
     projectTab: 'canvas',
     configs: {},
@@ -398,6 +401,24 @@
   DP.setMessage = function (kind, text) {
     DP.state.message = text ? { kind: kind, text: text } : null
     DP.render()
+  }
+
+  /** 媒体网关的模型目录（图片/视频/语音）：设置页用下拉选择，不让人手输。 */
+  DP.loadMediaModels = function (force) {
+    var now = Date.now()
+    if (!force && DP.state.mediaModels !== null && now - DP.state.mediaModelsAt < 60_000) return
+    if (DP.state.mediaModelsLoading) return
+    DP.state.mediaModelsLoading = true
+    DP.api('/media-models').then(function (data) {
+      DP.state.mediaModels = data || { media: { groups: {} } }
+      DP.state.mediaModelsAt = Date.now()
+    }).catch(function (error) {
+      DP.state.mediaModels = { media: { groups: {} }, error: error.message }
+      DP.state.mediaModelsAt = Date.now()
+    }).then(function () {
+      DP.state.mediaModelsLoading = false
+      if (DP.state.view === 'settings') DP.render()
+    })
   }
 
   DP.refresh = function () {
