@@ -39,6 +39,21 @@ const UNIFIED_PALETTE: ThemePalette = {
   error: '#ea4335',
 }
 
+/** 客户端浅色样式：白底、细边框、黑色主按钮，与宿主其他设置页一致。 */
+const LIGHT_PALETTE: ThemePalette = {
+  background: '#ffffff',
+  surface: '#ffffff',
+  mutedSurface: '#f5f6f7',
+  foreground: '#0f1115',
+  foregroundMuted: '#61666b',
+  border: 'rgba(0, 0, 0, .12)',
+  primary: '#0f1115',
+  primarySoft: 'rgba(15, 17, 21, .06)',
+  success: '#15803d',
+  warning: '#b45309',
+  error: '#dc2626',
+}
+
 export function useDarkMode(): boolean {
   const [dark, setDark] = useState(() => typeof document !== 'undefined'
     && (document.body.hasAttribute('data-ds-dark-theme') || document.documentElement.style.colorScheme === 'dark'))
@@ -73,8 +88,11 @@ export function projectPalette(theme: ThemePackage | undefined): ThemePalette {
   return { ...UNIFIED_PALETTE, primary: accent }
 }
 
-export function themeStyle(theme: ThemePackage | undefined, _dark: boolean): CSSProperties {
-  const palette = projectPalette(theme)
+export function themeStyle(theme: ThemePackage | undefined, dark: boolean): CSSProperties {
+  const palette = dark ? projectPalette(theme) : LIGHT_PALETTE
+  const primaryHover = dark ? palette.primary : '#2b2f36'
+  const shadowPanel = dark ? '0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25)' : '0 1px 2px rgba(15, 17, 21, .06), 0 10px 30px rgba(15, 17, 21, .08)'
+  const shadowProminent = dark ? '0 18px 50px rgba(0, 0, 0, .45)' : '0 18px 50px rgba(15, 17, 21, .16)'
   const values: Record<string, string> = {
     '--sw-background': palette.background,
     '--sw-surface': palette.surface,
@@ -92,8 +110,8 @@ export function themeStyle(theme: ThemePackage | undefined, _dark: boolean): CSS
     '--dsw-radius-md': '10px',
     '--dsw-radius-lg': '14px',
     '--dsw-radius-xl': '18px',
-    '--dsw-elevation-panel': '0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .25)',
-    '--dsw-elevation-prominent': '0 18px 50px rgba(0, 0, 0, .45)',
+    '--dsw-elevation-panel': shadowPanel,
+    '--dsw-elevation-prominent': shadowProminent,
     '--dsw-alias-bg-base': palette.background,
     '--dsw-alias-bg-layer-1': palette.background,
     '--dsw-alias-bg-layer-2': palette.mutedSurface,
@@ -116,7 +134,7 @@ export function themeStyle(theme: ThemePackage | undefined, _dark: boolean): CSS
     '--dsw-alias-border-l3': palette.border,
     '--dsw-alias-border-l4': palette.border,
     '--dsw-alias-button-primary-fill': palette.primary,
-    '--dsw-alias-button-primary-hover': palette.primary,
+    '--dsw-alias-button-primary-hover': primaryHover,
     '--dsw-alias-button-primary-dimmed': palette.primarySoft,
     '--dsw-alias-interactive-bg-hover': palette.primarySoft,
     '--dsw-alias-interactive-bg-hover-solid': palette.mutedSurface,

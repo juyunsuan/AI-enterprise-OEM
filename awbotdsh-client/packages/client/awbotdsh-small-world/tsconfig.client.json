@@ -11,6 +11,7 @@
     { "path": "../../../vendor/cordis" },
     { "path": "../locale/tsconfig.client.json" },
     { "path": "../ui-renderer" },
+    { "path": "../ui-settings/tsconfig.client.json" },
     { "path": "../ui-sidebar" },
     { "path": "../ui-slots" },
     { "path": "../ui-primitives" }

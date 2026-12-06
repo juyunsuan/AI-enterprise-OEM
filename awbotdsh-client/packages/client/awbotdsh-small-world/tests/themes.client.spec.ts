@@ -23,14 +23,13 @@ const theme: ThemePackage = {
 }
 
 describe('small-world theme projection', () => {
-  it('projects the unified dark surface with the theme accent in light host mode', () => {
+  it('uses the client light surface in light host mode, ignoring custom dark accents', () => {
     const style = themeStyle(theme, false) as Record<string, string>
-    expect(style['--sw-background']).toBe('#0a0c12')
-    expect(style['--dsw-alias-card-fill']).toBe('#15161d')
-    expect(style['--dsw-alias-label-primary-foreground']).toBe('#15161d')
-    expect(style['--dsw-alias-button-primary-fill']).toBe('#a5b4fc')
-    expect(style.colorScheme).toBe('dark')
-    expect(theme.modes.light.background).toBe('#f7f9fc')
+    expect(style['--sw-background']).toBe('#ffffff')
+    expect(style['--dsw-alias-card-fill']).toBe('#ffffff')
+    expect(style['--dsw-alias-label-primary-foreground']).toBe('#ffffff')
+    expect(style['--dsw-alias-button-primary-fill']).toBe('#0f1115')
+    expect(style.colorScheme).toBe('light')
   })
 
   it('projects the same unified dark surface in dark host mode', () => {
@@ -42,11 +41,11 @@ describe('small-world theme projection', () => {
     expect(style.colorScheme).toBe('dark')
   })
 
-  it('uses the unified blue palette before themes load', () => {
+  it('uses the client light palette before themes load', () => {
     const style = themeStyle(undefined, false) as Record<string, string>
-    expect(style['--sw-background']).toBe('#0a0c12')
-    expect(style['--dsw-alias-card-fill']).toBe('#15161d')
-    expect(style['--dsw-alias-button-primary-fill']).toBe('#5ba0ff')
-    expect(style.colorScheme).toBe('dark')
+    expect(style['--sw-background']).toBe('#ffffff')
+    expect(style['--dsw-alias-card-fill']).toBe('#ffffff')
+    expect(style['--dsw-alias-button-primary-fill']).toBe('#0f1115')
+    expect(style.colorScheme).toBe('light')
   })
 })

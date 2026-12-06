@@ -39,8 +39,10 @@
       <button id="rail-toggle" class="sw-menu" type="button" aria-label="打开导航">☰</button>
       <div class="sw-heading"><strong id="page-title">我的详情</strong><span id="page-subtitle">本地优先的独立世界</span></div>
       <form id="world-search" class="sw-search"><input name="q" placeholder="搜索公开世界、博客、相册、秘境" maxlength="200" required><button type="submit">搜索</button></form>
-      <select id="lang-select" class="sw-lang" aria-label="选择语言"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="ja">日本語</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select>
-      <button id="account-toggle" class="sw-account" type="button">登录</button>
+      <div class="sw-header-actions">
+        <select id="lang-select" class="sw-lang" aria-label="选择语言"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="ja">日本語</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select>
+        <button id="account-toggle" class="sw-account" type="button">登录</button>
+      </div>
     </header>
     <main class="sw-main">
       <div class="sw-content">
@@ -233,9 +235,8 @@
         </section>
       </div>
       <aside class="sw-right">
-        <section class="sw-card" id="rail-profile"></section>
         <section class="sw-card" id="rail-world"></section>
-        <section class="sw-card" id="rail-links"><h2>快捷入口</h2><div class="sw-link-list"><button class="link-button" type="button" data-goto="worlds">三千世界搜索</button><button class="link-button" type="button" data-goto="points">积分与签到</button><button class="link-button" type="button" data-goto="rss">RSS 订阅</button><a href="/about">数据与责任</a></div></section>
+        <section class="sw-card" id="rail-links"><h2>快捷入口</h2><div class="sw-link-list"><button class="link-button" type="button" data-goto="worlds">三千世界搜索</button><button class="link-button" type="button" data-goto="points">积分与签到</button><button class="link-button" type="button" data-goto="rss">RSS 订阅</button></div></section>
       </aside>
     </main>
   </div>

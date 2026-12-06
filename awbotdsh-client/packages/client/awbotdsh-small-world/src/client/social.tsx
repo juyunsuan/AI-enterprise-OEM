@@ -2,6 +2,7 @@ import { createElement as h, useEffect, useRef, useState, type ChangeEvent, type
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, Input, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { NS, type SmallWorldKey } from './locales.js'
+import { BotGlyph, ChannelGlyph, ChatGlyph, ContactsGlyph, ProfileGlyph } from './nav-icons.js'
 import styles from './social.module.css'
 
 type Translator = PropsLocale<typeof NS>['t']
@@ -161,16 +162,16 @@ function Loading() { return h('div', { className: styles.loading }, h('span', { 
 
 type SocialSection = 'chats' | 'channels' | 'contacts' | 'bots' | 'profile'
 
-export function SocialPanel({ request, t, onNavigate }: { request: SocialRequest; t: Translator; onNavigate?: (tab: 'world' | 'mailbox' | 'drive' | 'live') => void }) {
+export function SocialPanel({ request, t }: { request: SocialRequest; t: Translator }) {
   const [section, setSection] = useState<SocialSection>('chats')
   const [chatTarget, setChatTarget] = useState<string | null>(null)
   const openChat = (conversationId: string) => { setChatTarget(conversationId); setSection('chats') }
-  const navigation: { key: SocialSection; label: string; mark: string }[] = [
-    { key: 'chats', label: t('chats'), mark: '聊' },
-    { key: 'channels', label: t('channelFeed'), mark: '频' },
-    { key: 'contacts', label: t('contacts'), mark: '人' },
-    { key: 'bots', label: t('bots'), mark: 'B' },
-    { key: 'profile', label: t('profile'), mark: '我' },
+  const navigation: { key: SocialSection; label: string; glyph: ReactNode }[] = [
+    { key: 'chats', label: t('chats'), glyph: <ChatGlyph /> },
+    { key: 'channels', label: t('channelFeed'), glyph: <ChannelGlyph /> },
+    { key: 'contacts', label: t('contacts'), glyph: <ContactsGlyph /> },
+    { key: 'bots', label: t('bots'), glyph: <BotGlyph /> },
+    { key: 'profile', label: t('profile'), glyph: <ProfileGlyph /> },
   ]
   const titles: Record<SocialSection, string> = { chats: t('chats'), channels: t('channelFeed'), contacts: t('contacts'), bots: t('bots'), profile: t('profile') }
   return h('section', { className: styles.social },
@@ -185,21 +186,14 @@ export function SocialPanel({ request, t, onNavigate }: { request: SocialRequest
           className: section === item.key ? styles.navButtonActive : styles.navButton,
           'aria-current': section === item.key ? 'page' : undefined,
           onClick: () => { setSection(item.key) },
-        }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, item.mark), h('span', null, item.label)))),
-        onNavigate ? h('div', { className: styles.navGroup },
-          h('span', { className: styles.navCaption }, t('quickTools')),
-          h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('world') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '博'), t('openWorld')),
-          h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('mailbox') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '邮'), t('openMailbox')),
-          h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('drive') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '盘'), t('assets')),
-          h('button', { type: 'button', className: styles.navButton, onClick: () =>{  onNavigate('live') } }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, '播'), t('openLive')),
-        ) : null),
+        }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, item.glyph), h('span', null, item.label)))),
       h('div', { className: styles.workspace },
         h('div', { className: styles.workspaceHead }, h('h2', null, titles[section]), h('span', { className: styles.muted }, t('localMessages'))),
         section === 'chats' ? h(ChatPanel, { request, t, initialConversationId: chatTarget })
           : section === 'channels' ? h(ChannelHome, { request, t })
             : section === 'contacts' ? h(FollowingPanel, { request, t })
               : section === 'bots' ? h(BotPanel, { request, t, onChat: openChat })
-                : h(ProfilePanel, { request, t }))))
+                : h(ProfilePanel, { request, t })))))
 }
 
 function ChannelHome({ request, t }: { request: SocialRequest; t: Translator }) {

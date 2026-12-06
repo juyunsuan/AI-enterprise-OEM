@@ -1,15 +1,21 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="forest">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIworkin 主人私信 · 小世界</title><link rel="stylesheet" href="/styles.css">
+<title>AIworkin 主人私信 · 小世界</title>
+<script>try{var t=localStorage.getItem('sw-theme');if(['forest','ocean','sunset','midnight'].indexOf(t)>-1)document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="/styles.css">
 </head>
-<body>
-<header><div><h1>AIworkin 主人私信</h1><p class="muted">仅 loopback 控制接口；私信正文只在当前内存中展示，不写入 SQLite、日志或备份。</p></div><a href="/">返回世界</a></header>
-<main>
-<section><h2>连接</h2><p id="status" class="muted">正在读取连接状态…</p><form id="connect-form"><label>AIworkin 访问令牌 <input name="token" type="password" autocomplete="off" required></label><button type="submit">连接并测试</button></form><button id="disconnect" class="secondary" type="button">断开连接</button><p id="notice" class="muted"></p></section>
-<section><h2>会话</h2><div id="threads"></div><pre id="detail" class="muted"></pre><button id="mark-read" class="secondary" type="button" hidden>标记已读</button><form id="reply-form" hidden><label>收件人用户 ID <input name="toUserId" required></label><label>主题 <input name="subject" required></label><label>正文 <textarea name="body" rows="4" required></textarea></label><button type="submit">回复</button></form></section>
+<body class="sw-doc">
+<header class="sw-doc-header">
+  <div class="sw-doc-brand"><span class="sw-brand-mark">S</span><div class="sw-doc-title"><h1>AIworkin 主人私信</h1><p>仅 loopback 控制接口；私信正文只在当前内存中展示，不写入 SQLite、日志或备份。</p></div></div>
+  <a class="button secondary sm" href="/">返回世界</a>
+</header>
+<main class="sw-doc-main">
+<section><h2>连接</h2><p id="status" class="muted">正在读取连接状态…</p><form id="connect-form" class="sw-doc-form"><label>AIworkin 访问令牌 <input name="token" type="password" autocomplete="off" required></label><div class="sw-doc-actions"><button type="submit">连接并测试</button><button id="disconnect" class="secondary" type="button">断开连接</button></div></form><p id="notice" class="muted"></p></section>
+<section><h2>会话</h2><div id="threads"></div><pre id="detail" class="muted"></pre><div class="sw-doc-actions"><button id="mark-read" class="secondary" type="button" hidden>标记已读</button></div><form id="reply-form" class="sw-doc-form" hidden><label>收件人用户 ID <input name="toUserId" required></label><label>主题 <input name="subject" required></label><label>正文 <textarea name="body" rows="4" required></textarea></label><div class="sw-doc-actions"><button type="submit">回复</button></div></form></section>
 </main>
+<footer class="sw-doc-footer">HTTP 不提供 TLS 级机密性。私信只在当前内存中展示。</footer>
 <script src="/locales.js"></script>
 <script src="/mail.js"></script>
 </body>

@@ -2,15 +2,17 @@ import { createElement as h, useCallback, useEffect, useRef, useState, type CSSP
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconLoadingOutlineMedium, Input, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconLoadingOutlineMedium, Input, SegmentedControl, SegmentedTabs, Tag, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
 import { en, NS, zh } from './locales.js'
 import { projectPalette, themeStyle, useDarkMode, type ThemePackage, type ThemeState } from './themes.js'
 import styles from './index.module.css'
 import { SocialPanel } from './social.js'
 import { DrivePanel } from './drive.js'
 import { normalizeHome, type Home } from './home.js'
+import { DriveGlyph, LiveGlyph, MailGlyph, SocialGlyph, WorldGlyph } from './nav-icons.js'
 
 const API = '/api/awbotdsh/small-world'
 const VISIBILITY = [['PUBLIC', 'public'], ['FOLLOWERS', 'followers'], ['FRIENDS', 'friends']] as const
@@ -39,6 +41,7 @@ type Ipv6Gate = {
 
 type LiveInfo = { active?: boolean; sessionId?: string | null; title?: string; viewers?: number; topology?: string; message?: string }
 type ActionResult = { result?: unknown }
+type MainTab = 'social' | 'world' | 'mailbox' | 'drive' | 'live'
 
 async function request(action?: string, input: Record<string, unknown> = {}): Promise<{ status?: Status; result?: unknown }> {
   const response = await fetch(API, action
@@ -50,9 +53,7 @@ async function request(action?: string, input: Record<string, unknown> = {}): Pr
 }
 
 function Icon({ size = 18 }: { size?: number }) {
-  return h('svg', { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, 'aria-hidden': true },
-    h('circle', { cx: 12, cy: 12, r: 9 }),
-    h('path', { d: 'M3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9S14.4 18.5 12 21c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3Z' }))
+  return h(WorldGlyph, { size })
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -158,12 +159,52 @@ function WorldView({ home, status, t, onOpenVisitor }: {
   </div>
 }
 
+type LiveCapture = { stream: MediaStream; notice: 'audio-only' | 'video-only' | null }
+
+// Camera start failures are frequently transient (device still held by the
+// previous capture) or constraint-specific, so walk down to the simplest
+// feasible capture before reporting an error.
+async function captureLiveMedia(): Promise<LiveCapture> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('MEDIA_UNSUPPORTED')
+  const attempts: MediaStreamConstraints[] = [
+    { audio: true, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 25 } } },
+    { audio: true, video: true },
+    { video: true },
+    { audio: true },
+  ]
+  let firstError: unknown
+  for (let index = 0; index < attempts.length; index += 1) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(attempts[index])
+      const hasVideo = stream.getVideoTracks().length > 0
+      const hasAudio = stream.getAudioTracks().length > 0
+      return { stream, notice: hasVideo ? (hasAudio ? null : 'video-only') : 'audio-only' }
+    } catch (cause) {
+      firstError ??= cause
+      if (index < attempts.length - 1) await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+  }
+  throw firstError
+}
+
+function liveFailureText(cause: unknown, t: Translator): string {
+  if (cause instanceof Error && cause.message === 'MEDIA_UNSUPPORTED') return t('liveMediaUnsupported')
+  const name = typeof DOMException !== 'undefined' && cause instanceof DOMException ? cause.name : ''
+  const message = cause instanceof Error ? cause.message : String(cause)
+  if (name === 'NotAllowedError' || name === 'SecurityError' || /permission denied|permission dismissed/i.test(message)) return t('livePermissionDenied')
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || /requested device not found/i.test(message)) return t('liveDeviceNotFound')
+  if (name === 'NotReadableError' || /could not start (video|audio) source|notreadableerror|device in use/i.test(message)) return t('liveSourceBusy')
+  if (name === 'OverconstrainedError' || /overconstrainederror/i.test(message)) return t('liveConstraints')
+  return `${t('failed')}：${message}`
+}
+
 function LivePanel({ t, onChanged }: { t: Translator; onChanged: () => Promise<void> }) {
   const [title, setTitle] = useState('')
   const [active, setActive] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [state, setState] = useState('')
+  const [mediaNotice, setMediaNotice] = useState('')
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
   const peers = useRef(new Map<string, RTCPeerConnection>())
@@ -182,6 +223,7 @@ function LivePanel({ t, onChanged }: { t: Translator; onChanged: () => Promise<v
     peers.current.clear()
     pendingIce.current.clear()
     if (video.current) video.current.srcObject = null
+    setMediaNotice('')
     setActive(false)
   }, [])
 
@@ -206,12 +248,11 @@ function LivePanel({ t, onChanged }: { t: Translator; onChanged: () => Promise<v
     setError(''); setBusy(true)
     let captured: MediaStream | null = null
     try {
-      const media = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 25 } },
-      })
+      const capture = await captureLiveMedia()
+      const media = capture.stream
       captured = media
       stream.current = media
+      setMediaNotice(capture.notice === 'audio-only' ? t('liveAudioOnly') : capture.notice === 'video-only' ? t('liveVideoOnly') : '')
       if (video.current) video.current.srcObject = media
       const started = await request('small-world:live-start', { title })
       session.current = (started.result as LiveInfo | undefined)?.sessionId || ''
@@ -283,7 +324,7 @@ function LivePanel({ t, onChanged }: { t: Translator; onChanged: () => Promise<v
       session.current = ''
       captured?.getTracks().forEach((track) => { track.stop() })
       release()
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(liveFailureText(cause, t))
     } finally { setBusy(false) }
   }, [title, release, t])
 
@@ -295,6 +336,7 @@ function LivePanel({ t, onChanged }: { t: Translator; onChanged: () => Promise<v
       h('div', { className: styles.form },
         h(Field, { label: t('liveTitle'), children: h(Input, { value: title, onChange: (event: ChangeEvent<HTMLInputElement>) => { setTitle(event.target.value) }, disabled: active, placeholder: t('liveTitlePlaceholder') }) }),
         h('p', { className: styles.hint }, t('p2pHint')),
+        mediaNotice && h('p', { className: styles.hint, role: 'status' }, mediaNotice),
         state && h('p', { className: styles.hint, role: 'status' }, state),
         error && h('p', { className: styles.error, role: 'alert' }, error))),
   )
@@ -525,9 +567,9 @@ function ThemeCard({ theme, active, busy, english, t, onApply }: {
   h('span', { className: styles.themeMeta }, `${t('themeAuthor')} · ${theme.author}`))
 }
 
-function SmallWorld(props: PropsLocale<typeof NS>) {
+function SmallWorldSettings(props: PropsLocale<typeof NS>) {
   const { t } = props
-  const [tab, setTab] = useState<'social' | 'world' | 'mailbox' | 'drive' | 'live' | 'manage' | 'appearance'>('social')
+  const [section, setSection] = useState<'manage' | 'appearance'>('manage')
   const [status, setStatus] = useState<Status>()
   const [home, setHome] = useState<Home>()
   const [appearance, setAppearance] = useState<ThemeState>()
@@ -662,17 +704,6 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
   const action = (label: string, id: string, variant: 'primary' | 'outline' | 'ghost' = 'outline') =>
     h(Button, { variant, size: 'sm', disabled: busy, onClick: () => void run(id) }, label)
 
-  const openVisitor = () => {
-    if (!status?.open || !status.baseUrl) return
-    try {
-      const url = new URL(status.baseUrl)
-      if (url.protocol !== 'http:') throw new Error('invalid visitor URL')
-      window.open(url.href, '_blank', 'noopener,noreferrer')
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    }
-  }
-
   const ipv6Steps = (ipv6Gate?.steps ?? [])
     .map(step => english ? step.title?.en : step.title?.zh)
     .filter((value): value is string => Boolean(value))
@@ -699,6 +730,219 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
     </section>
   ) : null
 
+  return <div className={styles.settingsPanel} style={themeStyle(appearance?.theme, dark)} aria-busy={busy}>
+    {busy && <div className={styles.progress} role="status"><IconLoadingOutlineMedium size={14} />{t('loading')}</div>}
+    {error && <div className={styles.error} role="alert">{`${t('failed')}：${error}`}</div>}
+    <div className={styles.settingsTabs}>
+      <SegmentedControl
+        id="small-world-settings-tab"
+        value={section}
+        label={t('title')}
+        options={[
+          { value: 'manage', label: t('settingsRuntime') },
+          { value: 'appearance', label: t('appearance') },
+        ]}
+        onChange={setSection}
+      />
+    </div>
+    {section === 'appearance'
+      ? <div role="tabpanel" id="small-world-settings-tab-appearance-panel" aria-labelledby="small-world-settings-tab-appearance" className={styles.appearance}>
+        <div className={styles.card}>
+          <div className={styles.cardHead}><h2>{t('presetThemes')}</h2>{appearance && <Tag tone="neutral">{themeName(appearance.theme, english)}</Tag>}</div>
+          <p className={styles.hint}>{t('appearanceHint')}</p>
+          {themeNotice && <p className={styles.themeNotice} role="status">{themeNotice}</p>}
+          {appearance
+            ? <div className={styles.themeGrid}>{appearance.themes.map(theme => h(ThemeCard, {
+              key: theme.id,
+              theme,
+              active: appearance.activeId === theme.id,
+              busy,
+              english,
+              t,
+              onApply: () => void runTheme('small-world:theme-set', { id: theme.id }),
+            }))}</div>
+            : <div className={styles.loading}><IconLoadingOutlineMedium size={18} />{t('loading')}</div>}
+        </div>
+        <div className={styles.card}>
+          <h2>{t('uploadTheme')}</h2>
+          <p className={styles.hint}>{t('themeUploadHint')}</p>
+          <div className={styles.themeUpload}>
+            <Field label={t('uploadTheme')}>
+              <input
+                id="small-world-theme-file"
+                className={styles.fileInput}
+                type="file"
+                accept=".json,application/json"
+                disabled={busy}
+                onChange={(event) => {
+                  const input = event.currentTarget
+                  const file = input.files?.[0]
+                  void uploadTheme(file).finally(() => { input.value = '' })
+                }}
+              />
+            </Field>
+            <div className={styles.actions}>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void downloadTemplate()}>{t('downloadTemplate')}</Button>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void runTheme('small-world:theme-set', { id: 'indigo' })}>{t('resetTheme')}</Button>
+            </div>
+          </div>
+          <p className={styles.hint}>{t('templateHint')}</p>
+        </div>
+      </div>
+      : <main role="tabpanel" id="small-world-settings-tab-manage-panel" aria-labelledby="small-world-settings-tab-manage" className={styles.grid}>
+        {ipv6Card}
+        <section className={styles.card}>
+          <div className={styles.cardHead}>
+            <h2>{t('status')}</h2>
+            {status && <Tag tone={status.open ? 'success' : 'neutral'}>{status.open ? t('opened') : t('closed')}</Tag>}
+          </div>
+          <dl className={styles.facts}>
+            <div><dt>{t('paired')}</dt><dd>{status?.paired ? t('paired') : t('unpaired')}</dd></div>
+            <div><dt>{t('address')}</dt><dd className={styles.wrap}>{status?.baseUrl || '—'}</dd></div>
+            <div><dt>{t('dataDir')}</dt><dd className={styles.wrap}>{status?.dataDir || '—'}</dd></div>
+            {status?.lastError && <div><dt>{t('failed')}</dt><dd>{status.lastError}</dd></div>}
+          </dl>
+          <div className={styles.actions}>
+            {action(t('diagnose'), 'small-world:ipv6')}
+            {action(t('open'), 'small-world:open', 'primary')}
+            {action(t('close'), 'small-world:close')}
+          </div>
+        </section>
+        <section className={styles.card}>
+          <div className={styles.cardHead}>
+            <h2>{t('camera')}</h2>
+            <Tag tone={status?.capabilities?.media ? 'success' : 'neutral'}>{status?.capabilities?.media ? t('supported') : t('unsupported')}</Tag>
+          </div>
+          <p className={styles.hint}>{t('cameraHint')}</p>
+        </section>
+        <section className={styles.card}>
+          <h2>{t('capabilities')}</h2>
+          <div className={styles.capabilities}>
+            <div><span>{t('repair')}</span><Tag tone={status?.capabilities?.structuredRepair ? 'success' : 'neutral'}>{status?.capabilities?.structuredRepair ? t('supported') : t('unsupported')}</Tag></div>
+          </div>
+          <p className={styles.hint}>{t('pairHint')}</p>
+          <div className={styles.form}>
+            <Field label={t('code')}><Input value={code} inputMode="numeric" maxLength={6} placeholder="000000" onChange={(event) => { setCode(event.target.value) }} /></Field>
+            <Field label={t('name')}><Input value={name} maxLength={80} onChange={(event) => { setName(event.target.value) }} /></Field>
+            <Button variant="primary" size="sm" disabled={busy || !/^\d{6}$/.test(code)} onClick={() => void run('small-world:pair', { code, name })}>{t('submitPair')}</Button>
+          </div>
+          <div className={styles.formRow}>
+            <Field label={t('visibilityLabel')}>
+              <div className={styles.visibility}>
+                {VISIBILITY.map(([value, label]) => h(Button, {
+                  key: value,
+                  variant: home?.visibility === value ? 'primary' : 'outline',
+                  size: 'sm',
+                  'aria-pressed': home?.visibility === value,
+                  disabled: busy,
+                  onClick: () => void run('small-world:visibility', { visibility: value }),
+                }, t(label)))}
+              </div>
+            </Field>
+          </div>
+        </section>
+        <section className={styles.card}>
+          <h2>{t('backup')}</h2><p className={styles.hint}>{t('backupHint')}</p>
+          <div className={styles.form}>
+            <Field label={t('destination')}><Input value={backupPath} onChange={(event) => { setBackupPath(event.target.value) }} placeholder={t('backupPlaceholder')} /></Field>
+            <Field label={t('backupPassword')}><Input type="password" value={backupPassword} autoComplete="new-password" onChange={(event) => { setBackupPassword(event.target.value) }} /></Field>
+            <Button variant="primary" size="sm" disabled={busy || !backupPath || backupPassword.length < 10} onClick={() => void run('small-world:backup', { destination: backupPath, password: backupPassword })}>{t('createBackup')}</Button>
+          </div>
+        </section>
+        <section className={styles.card}>
+          <h2>{t('restore')}</h2><p className={styles.hint}>{t('restoreHint')}</p>
+          <div className={styles.form}>
+            <Field label={t('filename')}><Input value={restorePath} onChange={(event) => { setRestorePath(event.target.value) }} /></Field>
+            <Field label={t('restorePassword')}><Input type="password" value={restorePassword} autoComplete="current-password" onChange={(event) => { setRestorePassword(event.target.value) }} /></Field>
+            <Field label={t('confirmation')}><Input value={confirmation} onChange={(event) => { setConfirmation(event.target.value) }} placeholder={t('restorePlaceholder')} /></Field>
+            <div className={styles.actions}>
+              <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10} onClick={() => void run('small-world:restore-inspect', { filename: restorePath, password: restorePassword })}>{t('inspectRestore')}</Button>
+              <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10 || !confirmation} onClick={() => void run('small-world:restore', { filename: restorePath, password: restorePassword, confirmation })}>{t('restore')}</Button>
+            </div>
+          </div>
+        </section>
+        <section className={styles.card}>
+          <h2>{t('source')}</h2>
+          <div className={styles.form}>
+            <Field label={t('exportPath')}><Input value={exportPath} onChange={(event) => { setExportPath(event.target.value) }} /></Field>
+            <div className={styles.actions}>
+              {action(t('sourceState'), 'small-world:source-state')}
+              <Button variant="outline" size="sm" disabled={busy || !exportPath} onClick={() => void run('small-world:source-export', { destination: exportPath })}>{t('exportSource')}</Button>
+            </div>
+          </div>
+        </section>
+      </main>}
+    <Result value={result} title={t('resultTitle')} empty={t('empty')} />
+  </div>
+}
+
+function SmallWorld(props: PropsLocale<typeof NS>) {
+  const { t } = props
+  const [tab, setTab] = useState<MainTab>('social')
+  const [status, setStatus] = useState<Status>()
+  const [home, setHome] = useState<Home>()
+  const [appearance, setAppearance] = useState<ThemeState>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const dark = useDarkMode()
+
+  const loadStatus = async () => {
+    const data = await request()
+    setStatus(data.status)
+  }
+
+  const loadHome = async () => {
+    const data = await request('small-world:home')
+    setHome(normalizeHome(data.result))
+  }
+
+  const loadThemes = async () => {
+    const data = await request('small-world:themes')
+    setAppearance(data.result as ThemeState)
+  }
+
+  const refresh = useCallback(async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await Promise.all([loadStatus(), loadHome(), loadThemes()])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }, [])
+
+  useEffect(() => { void refresh() }, [refresh])
+
+  const run = async (action: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await request(action)
+      await Promise.all([loadStatus(), loadHome()])
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }
+
+  const openVisitor = () => {
+    if (!status?.open || !status.baseUrl) return
+    try {
+      const url = new URL(status.baseUrl)
+      if (url.protocol !== 'http:') throw new Error('invalid visitor URL')
+      window.open(url.href, '_blank', 'noopener,noreferrer')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  const tabItems: readonly [SegmentedTab<MainTab>, ...SegmentedTab<MainTab>[]] = [
+    { value: 'social', id: 'small-world-tab-social', panelId: 'small-world-tab-social-panel', label: <span className={styles.tabLabel}><SocialGlyph /><span className={styles.tabText}>{t('socialTitle')}</span></span> },
+    { value: 'world', id: 'small-world-tab-world', panelId: 'small-world-tab-world-panel', label: <span className={styles.tabLabel}><WorldGlyph /><span className={styles.tabText}>{t('world')}</span></span> },
+    { value: 'mailbox', id: 'small-world-tab-mailbox', panelId: 'small-world-tab-mailbox-panel', label: <span className={styles.tabLabel}><MailGlyph /><span className={styles.tabText}>{t('mailbox')}</span></span> },
+    { value: 'drive', id: 'small-world-tab-drive', panelId: 'small-world-tab-drive-panel', label: <span className={styles.tabLabel}><DriveGlyph /><span className={styles.tabText}>{t('assets')}</span></span> },
+    { value: 'live', id: 'small-world-tab-live', panelId: 'small-world-tab-live-panel', label: <span className={styles.tabLabel}><LiveGlyph /><span className={styles.tabText}>{t('live')}</span></span> },
+  ]
+
   return <div className={styles.page} style={themeStyle(appearance?.theme, dark)} aria-busy={busy}>
     <header className={styles.header}>
       <div className={styles.heading}>
@@ -719,24 +963,10 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
     {!status && !busy && !error && <div className={styles.loading} role="status"><IconLoadingOutlineMedium size={18} />{t('loading')}</div>}
     <div className={styles.warning} role="note">{t('warningShort')}</div>
     <div className={styles.tabs}>
-      <SegmentedControl
-        id="small-world-tab"
-        value={tab}
-        label={t('title')}
-        options={[
-          { value: 'social', label: t('socialTitle') },
-          { value: 'world', label: t('world') },
-          { value: 'mailbox', label: t('mailbox') },
-          { value: 'drive', label: t('assets') },
-          { value: 'live', label: t('live') },
-          { value: 'appearance', label: t('appearance') },
-          { value: 'manage', label: t('manage') },
-        ]}
-        onChange={setTab}
-      />
+      <SegmentedTabs items={tabItems} value={tab} onChange={setTab} label={t('title')} />
     </div>
     {tab === 'social'
-      ? <section role="tabpanel" id="small-world-tab-social-panel" aria-labelledby="small-world-tab-social" aria-busy={busy}><SocialPanel request={request} t={t} onNavigate={setTab} /></section>
+      ? <section role="tabpanel" id="small-world-tab-social-panel" aria-labelledby="small-world-tab-social" aria-busy={busy}><SocialPanel request={request} t={t} /></section>
       : tab === 'world'
         ? <div role="tabpanel" id="small-world-tab-world-panel" aria-labelledby="small-world-tab-world" aria-busy={busy}>
           {home
@@ -747,136 +977,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
           ? <section role="tabpanel" id="small-world-tab-mailbox-panel" aria-labelledby="small-world-tab-mailbox" aria-busy={busy}><MailboxPanel t={t} /></section>
           : tab === 'drive'
             ? <section role="tabpanel" id="small-world-tab-drive-panel" aria-labelledby="small-world-tab-drive" aria-busy={busy}><DrivePanel t={t as unknown as (key: string) => string} status={status} /></section>
-            : tab === 'live'
-            ? <section role="tabpanel" id="small-world-tab-live-panel" aria-labelledby="small-world-tab-live" aria-busy={busy}><LivePanel t={t} onChanged={async () => { await Promise.all([loadStatus(), loadHome()]) }} /></section>
-            : tab === 'appearance'
-              ? <section role="tabpanel" id="small-world-tab-appearance-panel" aria-labelledby="small-world-tab-appearance" aria-busy={busy} className={styles.appearance}>
-                <div className={styles.card}>
-                  <div className={styles.cardHead}><h2>{t('presetThemes')}</h2>{appearance && <Tag tone="neutral">{themeName(appearance.theme, english)}</Tag>}</div>
-                  <p className={styles.hint}>{t('appearanceHint')}</p>
-                  {themeNotice && <p className={styles.themeNotice} role="status">{themeNotice}</p>}
-                  {appearance
-                    ? <div className={styles.themeGrid}>{appearance.themes.map(theme => h(ThemeCard, {
-                      key: theme.id,
-                      theme,
-                      active: appearance.activeId === theme.id,
-                      busy,
-                      english,
-                      t,
-                      onApply: () => void runTheme('small-world:theme-set', { id: theme.id }),
-                    }))}</div>
-                    : <div className={styles.loading}><IconLoadingOutlineMedium size={18} />{t('loading')}</div>}
-                </div>
-                <div className={styles.card}>
-                  <h2>{t('uploadTheme')}</h2>
-                  <p className={styles.hint}>{t('themeUploadHint')}</p>
-                  <div className={styles.themeUpload}>
-                    <Field label={t('uploadTheme')}>
-                      <input
-                        id="small-world-theme-file"
-                        className={styles.fileInput}
-                        type="file"
-                        accept=".json,application/json"
-                        disabled={busy}
-                        onChange={(event) => {
-                          const input = event.currentTarget
-                          const file = input.files?.[0]
-                          void uploadTheme(file).finally(() => { input.value = '' })
-                        }}
-                      />
-                    </Field>
-                    <div className={styles.actions}>
-                      <Button variant="outline" size="sm" disabled={busy} onClick={() => void downloadTemplate()}>{t('downloadTemplate')}</Button>
-                      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void runTheme('small-world:theme-set', { id: 'indigo' })}>{t('resetTheme')}</Button>
-                    </div>
-                  </div>
-                  <p className={styles.hint}>{t('templateHint')}</p>
-                </div>
-              </section>
-              : <main className={styles.grid} role="tabpanel" id="small-world-tab-manage-panel" aria-labelledby="small-world-tab-manage" aria-busy={busy}>
-                {ipv6Card}
-                <section className={styles.card}>
-                  <div className={styles.cardHead}>
-                    <h2>{t('status')}</h2>
-                    {status && <Tag tone={status.open ? 'success' : 'neutral'}>{status.open ? t('opened') : t('closed')}</Tag>}
-                  </div>
-                  <dl className={styles.facts}>
-                    <div><dt>{t('paired')}</dt><dd>{status?.paired ? t('paired') : t('unpaired')}</dd></div>
-                    <div><dt>{t('address')}</dt><dd className={styles.wrap}>{status?.baseUrl || '—'}</dd></div>
-                    <div><dt>{t('dataDir')}</dt><dd className={styles.wrap}>{status?.dataDir || '—'}</dd></div>
-                    {status?.lastError && <div><dt>{t('failed')}</dt><dd>{status.lastError}</dd></div>}
-                  </dl>
-                  <div className={styles.actions}>
-                    {action(t('diagnose'), 'small-world:ipv6')}
-                    {action(t('open'), 'small-world:open', 'primary')}
-                    {action(t('close'), 'small-world:close')}
-                  </div>
-                </section>
-                <section className={styles.card}>
-                  <div className={styles.cardHead}>
-                    <h2>{t('camera')}</h2>
-                    <Tag tone={status?.capabilities?.media ? 'success' : 'neutral'}>{status?.capabilities?.media ? t('supported') : t('unsupported')}</Tag>
-                  </div>
-                  <p className={styles.hint}>{t('cameraHint')}</p>
-                </section>
-                <section className={styles.card}>
-                  <h2>{t('capabilities')}</h2>
-                  <div className={styles.capabilities}>
-                    <div><span>{t('repair')}</span><Tag tone={status?.capabilities?.structuredRepair ? 'success' : 'neutral'}>{status?.capabilities?.structuredRepair ? t('supported') : t('unsupported')}</Tag></div>
-                  </div>
-                  <p className={styles.hint}>{t('pairHint')}</p>
-                  <div className={styles.form}>
-                    <Field label={t('code')}><Input value={code} inputMode="numeric" maxLength={6} placeholder="000000" onChange={(event) => { setCode(event.target.value) }} /></Field>
-                    <Field label={t('name')}><Input value={name} maxLength={80} onChange={(event) => { setName(event.target.value) }} /></Field>
-                    <Button variant="primary" size="sm" disabled={busy || !/^\d{6}$/.test(code)} onClick={() => void run('small-world:pair', { code, name })}>{t('submitPair')}</Button>
-                  </div>
-                  <div className={styles.formRow}>
-                    <Field label={t('visibilityLabel')}>
-                      <div className={styles.visibility}>
-                        {VISIBILITY.map(([value, label]) => h(Button, {
-                          key: value,
-                          variant: home?.visibility === value ? 'primary' : 'outline',
-                          size: 'sm',
-                          'aria-pressed': home?.visibility === value,
-                          disabled: busy,
-                          onClick: () => void run('small-world:visibility', { visibility: value }),
-                        }, t(label)))}
-                      </div>
-                    </Field>
-                  </div>
-                </section>
-                <section className={styles.card}>
-                  <h2>{t('backup')}</h2><p className={styles.hint}>{t('backupHint')}</p>
-                  <div className={styles.form}>
-                    <Field label={t('destination')}><Input value={backupPath} onChange={(event) => { setBackupPath(event.target.value) }} placeholder={t('backupPlaceholder')} /></Field>
-                    <Field label={t('backupPassword')}><Input type="password" value={backupPassword} autoComplete="new-password" onChange={(event) => { setBackupPassword(event.target.value) }} /></Field>
-                    <Button variant="primary" size="sm" disabled={busy || !backupPath || backupPassword.length < 10} onClick={() => void run('small-world:backup', { destination: backupPath, password: backupPassword })}>{t('createBackup')}</Button>
-                  </div>
-                </section>
-                <section className={styles.card}>
-                  <h2>{t('restore')}</h2><p className={styles.hint}>{t('restoreHint')}</p>
-                  <div className={styles.form}>
-                    <Field label={t('filename')}><Input value={restorePath} onChange={(event) => { setRestorePath(event.target.value) }} /></Field>
-                    <Field label={t('restorePassword')}><Input type="password" value={restorePassword} autoComplete="current-password" onChange={(event) => { setRestorePassword(event.target.value) }} /></Field>
-                    <Field label={t('confirmation')}><Input value={confirmation} onChange={(event) => { setConfirmation(event.target.value) }} placeholder={t('restorePlaceholder')} /></Field>
-                    <div className={styles.actions}>
-                      <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10} onClick={() => void run('small-world:restore-inspect', { filename: restorePath, password: restorePassword })}>{t('inspectRestore')}</Button>
-                      <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10 || !confirmation} onClick={() => void run('small-world:restore', { filename: restorePath, password: restorePassword, confirmation })}>{t('restore')}</Button>
-                    </div>
-                  </div>
-                </section>
-                <section className={styles.card}>
-                  <h2>{t('source')}</h2>
-                  <div className={styles.form}>
-                    <Field label={t('exportPath')}><Input value={exportPath} onChange={(event) => { setExportPath(event.target.value) }} /></Field>
-                    <div className={styles.actions}>
-                      {action(t('sourceState'), 'small-world:source-state')}
-                      <Button variant="outline" size="sm" disabled={busy || !exportPath} onClick={() => void run('small-world:source-export', { destination: exportPath })}>{t('exportSource')}</Button>
-                    </div>
-                  </div>
-                </section>
-              </main>}
-    <Result value={result} title={t('resultTitle')} empty={t('empty')} />
+            : <section role="tabpanel" id="small-world-tab-live-panel" aria-labelledby="small-world-tab-live" aria-busy={busy}><LivePanel t={t} onChanged={async () => { await Promise.all([loadStatus(), loadHome()]) }} /></section>}
   </div>
 }
 
@@ -887,4 +988,6 @@ export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'small-world', locale: NS }, SmallWorld))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'small-world', order: 43, locale: NS, label: () => t('title') }, Icon))
+  ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'small-world', order: 37, locale: NS, label: () => t('title') }, SmallWorldSettings))
+  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({ name: 'settings.section.icon', id: 'small-world' }, Icon))
 }

@@ -131,15 +131,9 @@ function initials(value) { return String(value || 'SW').trim().slice(0, 2).toUpp
 function tag(text, tone = '') { return h('span', { class: `sw-tag ${tone}`.trim() }, text) }
 function statBlock(label, value) { return h('div', { class: 'sw-stat' }, h('strong', {}, value), h('span', {}, label)) }
 function renderRail() {
-  const profile = $('rail-profile'); const world = $('rail-world')
-  clear(profile); clear(world)
-  const user = state.session.user
-  if (user) {
-    profile.append(h('div', { class: 'sw-rail-person' }, h('div', { class: 'sw-avatar small' }, initials(user.displayName || user.username)), h('div', {}, h('strong', {}, user.displayName || user.username), h('p', { class: 'muted' }, `@${user.username} · ${user.role}`))))
-    profile.append(h('div', { class: 'sw-link-list' }, h('button', { class: 'link-button', type: 'button', onclick: () => showPage('profile') }, '编辑资料卡'), h('button', { class: 'link-button', type: 'button', onclick: () => showPage('points') }, '我的积分'), h('button', { class: 'link-button', type: 'button', onclick: () => showPage('chat') }, '聊天与私聊')))
-  } else {
-    profile.append(h('h2', {}, '欢迎来到小世界'), h('p', { class: 'muted' }, '登录后可评论、聊天、参加秘境、签到和兑换。'), h('button', { type: 'button', onclick: () => showPage('account') }, '登录 / 注册'))
-  }
+  const world = $('rail-world')
+  if (!world) return
+  clear(world)
   const worldName = state.world?.name || '小世界'
   world.append(h('h2', {}, '本世界'), h('p', { class: 'muted' }, `${worldName} · ${state.world?.owner?.displayName || '主人未初始化'}`))
   const chips = h('div', { class: 'sw-chips' })
@@ -155,8 +149,6 @@ function renderHomeGuest() {
   const avatar = $('home-avatar'); const name = $('home-name'); const meta = $('home-meta'); const tags = $('home-tags'); const actions = $('home-actions'); const guest = $('home-guest'); const stats = $('home-stats')
   avatar.textContent = 'SW'; name.textContent = '我的详情'; meta.textContent = ''; clear(tags); clear(actions); clear(guest); clear(stats)
   tags.append(tag('访客'))
-  actions.append(h('button', { type: 'button', onclick: () => showPage('account') }, '登录 / 注册'))
-  guest.append(h('div', { class: 'sw-empty-state' }, h('strong', {}, '这是你的独立小世界'), h('p', {}, '账号、内容、关系和聊天都只保存在主人本地设备，与 AIworkin 的成员映射也只存本机。'), h('button', { type: 'button', onclick: () => showPage('account') }, '开始使用')))
 }
 async function renderHome() {
   const user = state.session.user

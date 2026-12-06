@@ -54,7 +54,19 @@ h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.01em; }
 .loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 240px; color: var(--dsw-alias-label-secondary); }
 
 .tabs { margin-bottom: 24px; }
-.tabs > div { width: fit-content; }
+.tabs > div { width: min(100%, 780px); }
+.tabLabel { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.tabLabel svg { flex: 0 0 auto; }
+.tabText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 设置页由全局设置弹层承载，宽度随内容列变化，卡片按可用宽度自动分列。 */
+.settingsPanel { display: grid; gap: 20px; padding-top: 16px; }
+.settingsTabs { display: flex; }
+.settingsTabs > div { width: fit-content; }
+.settingsPanel .grid { display: grid; columns: auto; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; }
+.settingsPanel .grid > * { margin-bottom: 0; }
+.settingsPanel .appearance { gap: 20px; }
+.settingsPanel .themeGrid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 /* 管理页卡片高度不一，按列瀑布流排布，短卡片不会在下方留出空白行。 */
 .grid { columns: 2; column-gap: 20px; }
 .grid > * { break-inside: avoid; margin-bottom: 20px; }

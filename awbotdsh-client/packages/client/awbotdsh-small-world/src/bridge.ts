@@ -161,7 +161,7 @@ export class SmallWorldSession {
     this.vault = vault
     const pet = createPetAdapter(ctx, {
       sky: {
-        baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'http://127.0.0.1:1690',
+        baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'https://api.aiworkin.com',
         token: () => vault.get('aiworkin-owner-token'),
         mcpKey: async () => process.env.AIWORKIN_MCP_KEY?.trim() || null,
       },
@@ -169,7 +169,7 @@ export class SmallWorldSession {
     this.runtime = loaded.then(({ Runtime }) => new Runtime({
       ctx,
       dataDir: vault.dataDir,
-      baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'http://127.0.0.1:1690',
+      baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'https://api.aiworkin.com',
       sourceDir: fileURLToPath(RUNTIME_ROOT),
       p2pCore,
       capabilities: {

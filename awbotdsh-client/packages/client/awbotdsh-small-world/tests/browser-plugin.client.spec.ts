@@ -38,6 +38,17 @@ describe('small-world browser composition', () => {
     expect(resolveSlotLabel(sidebar?.options.label)).toBe(en.title)
   })
 
+  it('offers management and appearance in global settings instead of the main tabs', async () => {
+    const { ctx, entries } = activate()
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const section = entries.find(entry => entry.options.name === 'settings.section')
+    const icon = entries.find(entry => entry.options.name === 'settings.section.icon')
+    expect(section?.options.id).toBe('small-world')
+    expect(icon?.options.id).toBe('small-world')
+    ctx.locale.setLocale('zh')
+    expect(resolveSlotLabel(section?.options.label)).toBe(zh.title)
+  })
+
   it('keeps Chinese and English dictionaries key-identical', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(zh).sort())
   })
