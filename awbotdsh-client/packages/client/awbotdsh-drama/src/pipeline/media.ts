@@ -19,6 +19,16 @@ import type { PipelineContext } from './content.js'
 export interface MediaOptions {
   episodes?: number[]
   force?: boolean
+  /** 节点配置：覆盖本节点所有条目的提示词；空则沿用自动拼装。 */
+  prompt?: string
+  /** 节点配置：覆盖图片尺寸（如 1024x1024）；空则按项目画面比例推导。 */
+  size?: string
+  /** 节点配置：覆盖画面比例（如 16:9）；空则用项目风格里的比例。 */
+  ratio?: string
+  /** 节点配置：覆盖单段时长（秒）。 */
+  durationSec?: number
+  /** 节点配置：视频分辨率（720p / 1080p）。 */
+  resolution?: string
 }
 
 interface MediaOutcome {
@@ -86,7 +96,7 @@ export async function generatePortraits(pipe: PipelineContext, options: MediaOpt
   const outcome: MediaOutcome = { done: 0, skipped: 0, failed: 0, files: [] }
   const failures: string[] = []
   const model = await resolveMediaModel(pipe.ctx, 'image', settings.imageModel, pipe.signal)
-  const size = imageSizeFor(project.style.aspectRatio)
+  const size = options.size || imageSizeFor(options.ratio || project.style.aspectRatio)
   pipe.progress(0, project.characters.length, '生成人物定妆照')
   let index = 0
   for (const character of project.characters) {
@@ -99,7 +109,7 @@ export async function generatePortraits(pipe: PipelineContext, options: MediaOpt
       continue
     }
     try {
-      const prompt = character.portraitPrompt || portraitImagePrompt(character, project.style.aspectRatio)
+      const prompt = options.prompt || character.portraitPrompt || portraitImagePrompt(character, options.ratio || project.style.aspectRatio)
       const file = await generateImageFile(pipe.ctx, { prompt, model, size, destWithoutExt, signal: pipe.signal })
       character.portraitFile = relativeOf(pipe, file)
       outcome.done += 1
@@ -125,7 +135,7 @@ export async function generateSceneImages(pipe: PipelineContext, options: MediaO
   const outcome: MediaOutcome = { done: 0, skipped: 0, failed: 0, files: [] }
   const failures: string[] = []
   const model = await resolveMediaModel(pipe.ctx, 'image', settings.imageModel, pipe.signal)
-  const size = imageSizeFor(project.style.aspectRatio)
+  const size = options.size || imageSizeFor(options.ratio || project.style.aspectRatio)
   pipe.progress(0, project.scenes.length, '生成场景图')
   let index = 0
   for (const scene of project.scenes) {
@@ -138,7 +148,7 @@ export async function generateSceneImages(pipe: PipelineContext, options: MediaO
       continue
     }
     try {
-      const prompt = scene.imagePrompt || sceneImagePrompt(scene, project.style.aspectRatio)
+      const prompt = options.prompt || scene.imagePrompt || sceneImagePrompt(scene, options.ratio || project.style.aspectRatio)
       const file = await generateImageFile(pipe.ctx, { prompt, model, size, destWithoutExt, signal: pipe.signal })
       scene.imageFile = relativeOf(pipe, file)
       outcome.done += 1
@@ -180,7 +190,7 @@ export async function generateFrames(pipe: PipelineContext, options: MediaOption
   const outcome: MediaOutcome = { done: 0, skipped: 0, failed: 0, files: [] }
   const failures: string[] = []
   const model = await resolveMediaModel(pipe.ctx, 'image', settings.imageModel, pipe.signal)
-  const size = imageSizeFor(project.style.aspectRatio)
+  const size = options.size || imageSizeFor(options.ratio || project.style.aspectRatio)
   let done = 0
   pipe.progress(0, total, '生成首帧')
   for (const episode of episodes) {
@@ -196,7 +206,7 @@ export async function generateFrames(pipe: PipelineContext, options: MediaOption
       }
       try {
         const scene = project.scenes.find(item => item.name === beat.scene)
-        const prompt = beat.imagePrompt || buildImagePrompt(project, beat, scene, project.characters)
+        const prompt = options.prompt || beat.imagePrompt || buildImagePrompt(project, beat, scene, project.characters)
         const file = await generateImageFile(pipe.ctx, {
           prompt,
           model,
@@ -234,7 +244,7 @@ export async function generateVideos(pipe: PipelineContext, options: MediaOption
   const outcome: MediaOutcome = { done: 0, skipped: 0, failed: 0, files: [] }
   const failures: string[] = []
   const model = await resolveMediaModel(pipe.ctx, 'video', settings.videoModel, pipe.signal)
-  const resolution = '720p'
+  const resolution = options.resolution || '720p'
   let done = 0
   pipe.progress(0, items.length, '生成视频片段')
   await mapLimit(items, Math.max(1, Math.min(settings.mediaConcurrency, 2)), async (item) => {
@@ -264,12 +274,12 @@ export async function generateVideos(pipe: PipelineContext, options: MediaOption
         }
       }
       const file = await generateVideoFile(pipe.ctx, {
-        prompt: buildVideoPrompt(project, beat),
+        prompt: options.prompt || buildVideoPrompt(project, beat),
         model,
         ...(firstFrame ? { firstFramePath: firstFrame } : {}),
         ...(firstFrameUrl ? { firstFrameUrl } : {}),
-        durationSec: beat.durationSec,
-        ratio: project.style.aspectRatio,
+        durationSec: options.durationSec || beat.durationSec,
+        ratio: options.ratio || project.style.aspectRatio,
         resolution,
         destWithoutExt,
         signal: pipe.signal,

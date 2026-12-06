@@ -240,6 +240,59 @@ export async function loadCanvas(workspaceDir: string, id: string): Promise<Canv
   }
 }
 
+/** 节点参数配置：与坐标分开存，canvas.json 的结构只认 {x,y}，混写会让旧数据读成非法值。 */
+export type NodeConfigs = Record<string, Record<string, Record<string, string | number | boolean>>>
+
+const CONFIG_NODES = 200
+const CONFIG_KINDS = 8
+const CONFIG_KEYS = 60
+const CONFIG_TEXT = 4000
+
+function configsFile(workspaceDir: string, id: string): string {
+  return join(projectDir(workspaceDir, id), 'configs.json')
+}
+
+/** 只收标量与有限长度：配置层写什么不由前端说了算，越界值直接丢。 */
+export function sanitizeConfigs(value: unknown): NodeConfigs {
+  const result: NodeConfigs = {}
+  if (!value || typeof value !== 'object') return result
+  for (const [nodeId, kinds] of Object.entries(value as Record<string, unknown>)) {
+    if (Object.keys(result).length >= CONFIG_NODES) break
+    if (!kinds || typeof kinds !== 'object') continue
+    const bag: Record<string, Record<string, string | number | boolean>> = {}
+    for (const [kind, fields] of Object.entries(kinds as Record<string, unknown>)) {
+      if (Object.keys(bag).length >= CONFIG_KINDS) break
+      if (!fields || typeof fields !== 'object') continue
+      const inner: Record<string, string | number | boolean> = {}
+      for (const [key, raw] of Object.entries(fields as Record<string, unknown>)) {
+        if (Object.keys(inner).length >= CONFIG_KEYS) break
+        if (typeof raw === 'boolean') inner[key.slice(0, 80)] = raw
+        else if (typeof raw === 'number' && Number.isFinite(raw)) inner[key.slice(0, 80)] = raw
+        else if (typeof raw === 'string') inner[key.slice(0, 80)] = raw.slice(0, CONFIG_TEXT)
+      }
+      if (Object.keys(inner).length) bag[kind.slice(0, 40)] = inner
+    }
+    if (Object.keys(bag).length) result[nodeId.slice(0, 80)] = bag
+  }
+  return result
+}
+
+export async function loadConfigs(workspaceDir: string, id: string): Promise<NodeConfigs> {
+  const raw = await readFile(configsFile(workspaceDir, sanitizeProjectId(id)), 'utf8').catch(() => '')
+  if (!raw) return {}
+  try {
+    return sanitizeConfigs(JSON.parse(raw))
+  } catch {
+    return {}
+  }
+}
+
+export async function saveConfigs(workspaceDir: string, id: string, value: unknown): Promise<NodeConfigs> {
+  const result = sanitizeConfigs(value)
+  await writeJson(configsFile(workspaceDir, sanitizeProjectId(id)), result)
+  return result
+}
+
 export async function saveCanvas(workspaceDir: string, id: string, layout: unknown): Promise<CanvasLayout> {
   const result: CanvasLayout = {}
   for (const [key, value] of Object.entries(layout && typeof layout === 'object' ? layout as Record<string, unknown> : {})) {

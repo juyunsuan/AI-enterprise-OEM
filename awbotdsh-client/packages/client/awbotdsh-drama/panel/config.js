@@ -1,12 +1,13 @@
 /**
- * 画布节点的参数配置层。
+ * 画布节点参数配置层。
  *
  * 为什么它在 #app 之外：面板主渲染是整页 `DP.app.innerHTML = ...`，
  * 配置区若落在重绘区域内，用户每敲一个字符都会被下一次重绘抹掉输入焦点与滚动位置。
  * 本层只在自己的容器里增量更新：节点与字段集合不变时绝不重建 DOM。
  *
- * 参数一律展开显示，不折叠进下拉；长文本用省略号截断，容器尺寸固定。
- * 字段表沿用工具箱目录（/tools/catalog），不在画布侧另写一份。
+ * 画布节点是固定的 9 个 NODE_DEFS（按 id 区分，没有 type 字段），
+ * 字段表直接内置在面板里：只有后端真正兑现的参数才暴露（出图与出视频）。
+ * 参数一律展开显示，不折叠进下拉；值随 /project 带回、经 /configs 落盘。
  */
 (function () {
   'use strict'
@@ -14,44 +15,68 @@
   var DP = window.DP
   if (!DP) return
 
-  /** 节点类型 → 工具箱 kind；不在表内的类型（如剧本）不出配置层。 */
-  var KIND_BY_TYPE = { video: 'video', image: 'image' }
   /** 保存去抖：连续输入只落一次盘。 */
   var SAVE_DEBOUNCE_MS = 400
-  /** 目录缓存：选中节点反复切换时不重复拉取。 */
-  var catalogPromise = null
-  /** 当前配置层渲染的节点与字段签名，用于判断能否复用 DOM。 */
+  /** 当前配置层渲染的签名，用于判断能否复用 DOM。 */
   var mounted = null
   var saveTimer = null
 
-  function catalog() {
-    if (catalogPromise === null) {
-      catalogPromise = DP.api('/tools/catalog').catch(function () { return null })
-    }
-    return catalogPromise
+  /**
+   * 节点 id → 字段表。
+   * label/hint/placeholder 是 locale 键，文案归 locales.js；
+   * key 与 mediaParamsOf 的白名单一一对应，写多了也会被后端丢弃。
+   */
+  var NODE_FIELDS = {
+    image: [
+      { key: 'prompt', type: 'textarea', label: 'canvas.fieldPrompt', hint: 'canvas.fieldPromptHint' },
+      {
+        key: 'ratio',
+        type: 'choice',
+        label: 'canvas.fieldRatio',
+        options: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+      },
+      { key: 'size', type: 'text', label: 'canvas.fieldSize', placeholder: 'canvas.fieldSizeHint' },
+    ],
+    video: [
+      { key: 'prompt', type: 'textarea', label: 'canvas.fieldPrompt', hint: 'canvas.fieldPromptHint' },
+      {
+        key: 'resolution',
+        type: 'choice',
+        label: 'canvas.fieldResolution',
+        options: [
+          { value: '720p', text: '720P' },
+          { value: '1080p', text: '1080P' },
+        ],
+      },
+      {
+        key: 'ratio',
+        type: 'choice',
+        label: 'canvas.fieldRatio',
+        options: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+      },
+      { key: 'durationSec', type: 'number', label: 'canvas.fieldDuration', min: 2, max: 30 },
+    ],
   }
 
-  function selectedNode() {
-    var nodes = (DP.state.detail && DP.state.detail.nodes) || []
-    return nodes.filter(function (row) { return row.id === DP.state.selectedNode })[0]
+  function fieldsOf(nodeId) {
+    return NODE_FIELDS[nodeId] || []
   }
 
-  function label(pair) {
-    if (!pair) return ''
-    var locale = DP.locale === 'en' ? 'en' : 'zh'
-    return pair[locale] || pair.zh || pair.en || ''
+  function selectedDef() {
+    var defs = DP.NODE_DEFS || []
+    return defs.filter(function (def) { return def.id === DP.state.selectedNode })[0]
   }
 
-  /** 节点已存配置：视频取 configs.video，图片取 configs.image。 */
-  function configOf(node, kind) {
-    var configs = (node && node.configs) || {}
-    return configs[kind] || {}
+  /** 该节点该节点 id 的已存配置（结构：configs[id][id]）。 */
+  function configOf(nodeId) {
+    var all = DP.state.configs || {}
+    var bag = all[nodeId] || {}
+    return bag[nodeId] || {}
   }
 
-  /** 上传类字段属于工具箱流程，画布配置层不重复提供文件选择。 */
-  function fieldsFor(entry) {
-    if (!entry || !Array.isArray(entry.fields)) return []
-    return entry.fields.filter(function (field) { return field && field.key && field.type !== 'upload' })
+  function optionParts(option) {
+    if (typeof option === 'string') return { value: option, text: option }
+    return { value: String(option.value), text: option.text || String(option.value) }
   }
 
   function fieldNode(field, value) {
@@ -59,20 +84,21 @@
     wrap.className = 'dp-field'
     var name = document.createElement('div')
     name.className = 'dp-field-label'
-    name.textContent = label(field.label)
+    name.textContent = DP.t(field.label)
     wrap.appendChild(name)
 
-    if (field.type === 'select' && Array.isArray(field.options)) {
+    if (field.type === 'choice') {
       // 展开成一组可选项，不用下拉：参数要一眼看全。
       var group = document.createElement('div')
       group.className = 'dp-field-choices'
-      field.options.forEach(function (option) {
+      ;(field.options || []).forEach(function (option) {
+        var parts = optionParts(option)
         var chip = document.createElement('button')
         chip.type = 'button'
-        chip.className = 'dp-choice' + (String(option.value) === String(value) ? ' is-on' : '')
-        chip.textContent = label(option.label)
+        chip.className = 'dp-choice' + (parts.value === String(value) ? ' is-on' : '')
+        chip.textContent = parts.text
         chip.dataset.key = field.key
-        chip.dataset.value = String(option.value)
+        chip.dataset.value = parts.value
         group.appendChild(chip)
       })
       wrap.appendChild(group)
@@ -80,7 +106,7 @@
     }
 
     var input
-    if (field.type === 'textarea' || field.type === 'prompt') {
+    if (field.type === 'textarea') {
       input = document.createElement('textarea')
       input.rows = 3
     } else if (field.type === 'number') {
@@ -88,26 +114,18 @@
       input.type = 'number'
       if (field.min !== undefined) input.min = String(field.min)
       if (field.max !== undefined) input.max = String(field.max)
-    } else if (field.type === 'boolean') {
-      input = document.createElement('input')
-      input.type = 'checkbox'
-      input.checked = value === true || value === 'true'
     } else {
       input = document.createElement('input')
       input.type = 'text'
-      var hint = label(field.placeholder)
+      var hint = field.placeholder ? DP.t(field.placeholder) : ''
       if (hint) input.placeholder = hint
     }
-    if (input.tagName !== 'TEXTAREA' && input.type !== 'checkbox') {
-      input.value = value === undefined || value === null ? '' : String(value)
-    } else if (input.tagName === 'TEXTAREA') {
-      input.value = value === undefined || value === null ? '' : String(value)
-    }
+    input.value = value === undefined || value === null ? '' : String(value)
     input.className = 'dp-field-input'
     input.dataset.key = field.key
     wrap.appendChild(input)
 
-    var note = label(field.hint)
+    var note = field.hint ? DP.t(field.hint) : ''
     if (note) {
       var tip = document.createElement('div')
       tip.className = 'dp-field-hint'
@@ -117,13 +135,13 @@
     return wrap
   }
 
-  function build(node, kind, fields) {
+  function build(def, fields) {
     var layer = DP.configLayer
     layer.innerHTML = ''
     var head = document.createElement('div')
     head.className = 'dp-config-head'
     var title = document.createElement('strong')
-    title.textContent = DP.t('canvas.configTitle') + ' · ' + (node.name || node.id)
+    title.textContent = DP.t('canvas.configTitle') + ' · ' + DP.t(def.titleKey)
     head.appendChild(title)
     var close = document.createElement('button')
     close.type = 'button'
@@ -135,59 +153,44 @@
 
     var body = document.createElement('div')
     body.className = 'dp-config-body'
-    if (fields.length === 0) {
-      var empty = document.createElement('div')
-      empty.className = 'dp-config-empty'
-      empty.textContent = DP.t('canvas.configNone')
-      body.appendChild(empty)
-    }
+    var saved = configOf(def.id)
     fields.forEach(function (field) {
-      body.appendChild(fieldNode(field, configOf(node, kind)[field.key]))
+      body.appendChild(fieldNode(field, saved[field.key]))
     })
     layer.appendChild(body)
   }
 
-  /**
-   * 渲染选中节点的配置层；非视频/图片节点直接收起。
-   * @param project - 当前项目详情。
-   */
-  DP.renderConfig = function (project) {
+  /** 渲染选中节点的配置层；没有字段表的节点（剧本、分镜等）直接收起。 */
+  DP.renderConfig = function () {
     var layer = DP.configLayer
     if (!layer) return
-    var node = project && selectedNode()
-    var kind = node && KIND_BY_TYPE[node.type]
-    if (!node || !kind) {
+    var def = selectedDef()
+    var fields = def ? fieldsOf(def.id) : []
+    if (!def || fields.length === 0) {
       layer.classList.remove('is-on')
       layer.innerHTML = ''
       mounted = null
       return
     }
-    catalog().then(function (rows) {
-      // 异步回来时可能已经切走选中项：只渲染仍然有效的那一次。
-      if (DP.state.selectedNode !== node.id) return
-      var tools = (rows && rows.tools) || rows || []
-      var entry = tools.filter(function (row) { return row && row.kind === kind })[0]
-      var fields = fieldsFor(entry)
-      var signature = node.id + ':' + kind + ':' + fields.map(function (field) { return field.key }).join(',')
-      if (mounted !== signature) {
-        build(node, kind, fields)
-        mounted = signature
-      }
-      layer.classList.add('is-on')
-    })
+    var signature = def.id + ':' + fields.map(function (field) { return field.key }).join(',')
+    if (mounted !== signature) {
+      build(def, fields)
+      mounted = signature
+    }
+    layer.classList.add('is-on')
   }
 
-  /** 写入节点配置并去抖保存。 */
-  function store(key, value, kind) {
-    var node = selectedNode()
-    if (!node || !kind) return
-    var configs = node.configs || (node.configs = {})
-    var bag = configs[kind] || (configs[kind] = {})
-    bag[key] = value
+  /** 写入配置并去抖保存到 /configs。 */
+  function store(nodeId, key, value) {
+    if (!nodeId || !key) return
+    var configs = DP.state.configs || (DP.state.configs = {})
+    var bag = configs[nodeId] || (configs[nodeId] = {})
+    var fields = bag[nodeId] || (bag[nodeId] = {})
+    fields[key] = value
     if (saveTimer !== null) clearTimeout(saveTimer)
     saveTimer = setTimeout(function () {
       saveTimer = null
-      DP.api('/canvas', { projectId: DP.state.currentId, positions: DP.state.positions }).catch(function () {})
+      DP.api('/configs', { projectId: DP.state.currentId, configs: configs }).catch(function () {})
     }, SAVE_DEBOUNCE_MS)
   }
 
@@ -198,9 +201,7 @@
     if (!layer || !layer.contains(target)) return
     var key = target.dataset && target.dataset.key
     if (!key) return
-    var node = selectedNode()
-    if (!node) return
-    store(key, target.type === 'checkbox' ? target.checked : target.value, KIND_BY_TYPE[node.type])
+    store(DP.state.selectedNode, key, target.value)
   })
 
   document.addEventListener('click', function (event) {
@@ -216,9 +217,7 @@
     }
     var chip = node.closest ? node.closest('.dp-choice') : null
     if (!chip) return
-    var selected = selectedNode()
-    if (!selected) return
-    store(chip.dataset.key, chip.dataset.value, KIND_BY_TYPE[selected.type])
+    store(DP.state.selectedNode, chip.dataset.key, chip.dataset.value)
     Array.prototype.forEach.call(chip.parentNode.children, function (row) {
       row.classList.toggle('is-on', row === chip)
     })

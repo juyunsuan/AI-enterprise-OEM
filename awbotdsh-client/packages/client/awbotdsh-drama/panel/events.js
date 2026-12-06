@@ -138,9 +138,14 @@
     if (action === 'prompts') { DP.act('prompts', { projectId: id }); return }
     if (action === 'media') {
       state.projectTab = 'canvas'
+      // 节点 id 与生成动作对应：图像类动作由 image 节点触发，视频与音频各自对应。
+      var mediaKind = button.getAttribute('data-kind') || ''
+      var nodeId = mediaKind === 'videos' ? 'video' : (mediaKind === 'audio' ? 'audio' : 'image')
+      var nodeBag = (((DP.state.configs || {})[nodeId] || {})[nodeId]) || {}
       DP.act('media', {
         projectId: id,
-        kind: button.getAttribute('data-kind') || '',
+        kind: mediaKind,
+        ...(Object.keys(nodeBag).length ? { params: nodeBag } : {}),
         ...(episode ? { episode: episode } : {}),
         ...(button.getAttribute('data-force') === 'true' ? { force: true } : {}),
         ...(button.getAttribute('data-resolution') ? { resolution: button.getAttribute('data-resolution') } : {})

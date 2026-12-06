@@ -8,6 +8,7 @@ import * as volc from './volcengine.js'
 import { AIPDD_SKILL_CONTENT, AIPDD_SKILL_DESCRIPTION, AIPDD_SKILL_NAME } from './skill.js'
 import { aipddTools } from './tools.js'
 
+/** AIPDD 多模态与算力请求内核，经 Cordis 共享给其他 Host 插件。 */
 export interface AipddMediaService {
   readonly api: typeof api
   readonly volc: typeof volc

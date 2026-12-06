@@ -84,6 +84,36 @@ describe('drama media route', () => {
     })
   })
 
+  it('forwards node params untouched so the service can whitelist them', async () => {
+    const ctx = new Context()
+    const routes: DramaRoute[] = []
+    const startMedia = vi.fn(async (): Promise<Job> => ({
+      id: 'job_test', projectId: 'project', type: 'video', status: 'running',
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      progress: { done: 0, total: 1, label: '准备中' }, log: [],
+    }))
+    ctx.provide('webServer', {
+      register(route: DramaRoute) {
+        routes.push(route)
+        return () => {}
+      },
+    } as never)
+    const service: DramaService = Object.create(DramaService.prototype)
+    service.startMedia = startMedia
+    registerRoutes(ctx, service)
+    const media = routes.find(route => route.path === '/api/drama')
+    if (media === undefined) throw new Error('media route is missing')
+    const params = { prompt: '海边日落', resolution: '1080p', durationSec: 5 }
+    const mediaReply = reply()
+    await media.handler(request('POST', '/api/drama/media', {
+      projectId: 'project',
+      kind: 'videos',
+      params,
+    }), mediaReply.res, peer())
+    expect(mediaReply.status()).toBe(200)
+    expect(startMedia).toHaveBeenCalledWith('project', 'videos', { params })
+  })
+
   it('rejects invalid plan and run discriminators before calling the service', async () => {
     const ctx = new Context()
     const routes: DramaRoute[] = []

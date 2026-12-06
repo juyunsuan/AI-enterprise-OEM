@@ -340,6 +340,7 @@
     models: null,
     message: null,
     projectTab: 'canvas',
+    configs: {},
     openEpisode: 0,
     showCreate: false,
     createMode: 'simple',
@@ -410,6 +411,7 @@
       }
       return DP.api('/project?id=' + encodeURIComponent(DP.state.currentId)).then(function (detail) {
         DP.state.detail = detail
+        DP.state.configs = detail.configs || {}
         if (DP.state.loadedFor !== DP.state.currentId) {
           DP.state.positions = {}
           var saved = detail.canvas || {}

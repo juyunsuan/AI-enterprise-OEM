@@ -144,6 +144,7 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
             if (action === 'project') return send(res, 200, await service.projectDetail(url.searchParams.get('id') || ''))
             if (action === 'source') return send(res, 200, await service.sourceOf(url.searchParams.get('id') || ''))
             if (action === 'canvas') return send(res, 200, await service.canvasOf(url.searchParams.get('id') || ''))
+            if (action === 'configs') return send(res, 200, await service.configsOf(url.searchParams.get('id') || ''))
             if (action === 'assets') return send(res, 200, await service.assetsOf(url.searchParams.get('id') || ''))
             if (action === 'media-models') return send(res, 200, await service.mediaModels())
             if (action === 'tos') return send(res, 200, await service.tosStatus())
@@ -166,6 +167,7 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
           if (action === 'import') return send(res, 200, { project: await service.importFromPath(body) })
           if (action === 'saveSource') return send(res, 200, await service.saveSourceOf(String(body.projectId || ''), String(body.text || '')))
           if (action === 'canvas') return send(res, 200, await service.saveCanvasOf(String(body.projectId || ''), body.positions))
+          if (action === 'configs') return send(res, 200, await service.saveConfigsOf(String(body.projectId || ''), body.configs))
           if (action === 'ingest') return send(res, 200, { job: await service.startIngest(String(body.projectId || '')) })
           if (action === 'episodes') return send(res, 200, { job: await service.startEpisodes(String(body.projectId || ''), Number(body.count) || undefined) })
           if (action === 'story') return send(res, 200, { job: await service.startStory(String(body.projectId || ''), Number(body.episode) || undefined, String(body.notes || '') || undefined) })
@@ -183,6 +185,7 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
               ...(body.force === true ? { force: true } : {}),
               ...(typeof body.resolution === 'string' && body.resolution.trim() ? { resolution: body.resolution.trim() } : {}),
               ...(body.engine === 'auto' || body.engine === 'volc' || body.engine === 'local' ? { engine: body.engine } : {}),
+              ...(body.params && typeof body.params === 'object' ? { params: body.params as Record<string, unknown> } : {}),
             }),
           })
           if (action === 'run') {

@@ -46,6 +46,8 @@ import {
   readSource,
   removeProject,
   saveCanvas,
+  loadConfigs,
+  saveConfigs,
   saveProject,
   writeSource,
 } from './store.js'
@@ -173,6 +175,7 @@ export class DramaService {
       project: projectSummary(project),
       detail: project,
       canvas: await loadCanvas(this.workspaceDir, project.id),
+      configs: await loadConfigs(this.workspaceDir, project.id),
       jobs: this.jobs.list(project.id),
       media: await probeMediaGateway(this.ctx),
     }
@@ -236,6 +239,17 @@ export class DramaService {
   async saveCanvasOf(id: string, positions: unknown): Promise<Record<string, unknown>> {
     await loadProject(this.workspaceDir, id)
     return { projectId: id, positions: await saveCanvas(this.workspaceDir, id, positions) }
+  }
+
+  /** 节点参数配置：画布配置层唯一的持久化出口。 */
+  async configsOf(id: string): Promise<Record<string, unknown>> {
+    await loadProject(this.workspaceDir, id)
+    return { projectId: id, configs: await loadConfigs(this.workspaceDir, id) }
+  }
+
+  async saveConfigsOf(id: string, configs: unknown): Promise<Record<string, unknown>> {
+    await loadProject(this.workspaceDir, id)
+    return { projectId: id, configs: await saveConfigs(this.workspaceDir, id, configs) }
   }
 
   async mediaFilePath(id: string, rel: string): Promise<string> {
@@ -453,7 +467,7 @@ export class DramaService {
     return this.jobs.start(id, '分镜提示词', (_job, controls) => this.withProject(id, controls, pipe => generatePrompts(pipe)))
   }
 
-  async startMedia(id: string, kind: string, options: { episode?: number; force?: boolean; resolution?: string; engine?: string } = {}): Promise<Job> {
+  async startMedia(id: string, kind: string, options: { episode?: number; force?: boolean; resolution?: string; engine?: string; params?: Record<string, unknown> } = {}): Promise<Job> {
     const labels: Record<string, string> = {
       portraits: '人物定妆照',
       scenes: '场景图',
@@ -465,8 +479,14 @@ export class DramaService {
     }
     if (!labels[kind]) throw new Error('kind 只能是 portraits / scenes / frames / videos / audio / compose / enhance')
     const episodes = options.episode ? [options.episode] : undefined
+    const nodeOptions = mediaParamsOf(options.params)
     return this.jobs.start(id, labels[kind]!, (_job, controls) => this.withProject(id, controls, async (pipe) => {
-      const mediaOptions = { ...(episodes ? { episodes } : {}), ...(options.force ? { force: true } : {}) }
+      const mediaOptions = {
+        ...(episodes ? { episodes } : {}),
+        ...(options.force ? { force: true } : {}),
+        ...nodeOptions,
+        ...(options.resolution && !nodeOptions.resolution ? { resolution: options.resolution } : {}),
+      }
       if (kind === 'portraits') return generatePortraits(pipe, mediaOptions)
       if (kind === 'scenes') return generateSceneImages(pipe, mediaOptions)
       if (kind === 'frames') return generateFrames(pipe, mediaOptions)
@@ -474,7 +494,7 @@ export class DramaService {
       if (kind === 'audio') return generateAudio(pipe, mediaOptions)
       if (kind === 'enhance') return enhanceEpisodes(pipe, {
         ...mediaOptions,
-        ...(options.resolution ? { resolution: options.resolution } : {}),
+        ...(options.resolution && !nodeOptions.resolution ? { resolution: options.resolution } : {}),
         ...(options.engine ? { engine: options.engine as 'auto' | 'volc' | 'local' } : {}),
       })
       return composeEpisodes(pipe, mediaOptions)
@@ -569,3 +589,36 @@ export class DramaService {
     return work(this.pipe(project, controls))
   }
 }
+
+/**
+ * 节点配置 → 生成参数（白名单）。
+ *
+ * 配置值来自前端自由结构，越界或类型不符一律丢弃而不是报错：
+ * 一个坏值不该让整次生成失败，但也绝不能原样透传给上游。
+ * @param raw - 配置层写入的参数集合。
+ * @returns 可安全用于生成流程的参数。
+ */
+export function mediaParamsOf(raw: Record<string, unknown> | undefined): {
+  prompt?: string
+  size?: string
+  ratio?: string
+  durationSec?: number
+  resolution?: string
+} {
+  const result: { prompt?: string; size?: string; ratio?: string; durationSec?: number; resolution?: string } = {}
+  if (!raw || typeof raw !== 'object') return result
+  const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : ''
+  if (prompt) result.prompt = prompt.slice(0, 4000)
+  const size = typeof raw.size === 'string' ? raw.size.trim() : ''
+  if (/^\d{2,4}x\d{2,4}$/u.test(size)) result.size = size
+  const ratio = typeof raw.ratio === 'string' ? raw.ratio.trim() : ''
+  if ((RATIOS as readonly string[]).includes(ratio)) result.ratio = ratio
+  const resolution = typeof raw.resolution === 'string' ? raw.resolution.trim() : ''
+  if (resolution === '720p' || resolution === '1080p') result.resolution = resolution
+  const duration = Number(raw.durationSec)
+  if (Number.isFinite(duration) && duration >= 2 && duration <= 30) result.durationSec = Math.round(duration)
+  return result
+}
+
+/** 可选的画面比例，与上游 ratio 字段一致。 */
+export const RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const
