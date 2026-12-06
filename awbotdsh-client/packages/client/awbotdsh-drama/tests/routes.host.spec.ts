@@ -177,4 +177,47 @@ describe('drama media route', () => {
     expect(allowed.text()).not.toContain('drama-token')
     expect(allowed.text()).not.toContain('__DRAMA_TOKEN__')
   })
+
+  it('serves and saves per-project prompt presets', async () => {
+    const ctx = new Context()
+    const routes: DramaRoute[] = []
+    ctx.provide('webServer', {
+      register(route: DramaRoute) {
+        routes.push(route)
+        return () => {}
+      },
+    } as never)
+    const payload = { projectId: 'project', items: [] }
+    const promptPresets = vi.fn(async () => payload)
+    const savePromptPreset = vi.fn(async () => payload)
+    const service: DramaService = Object.create(DramaService.prototype)
+    service.promptPresets = promptPresets
+    service.savePromptPreset = savePromptPreset
+    registerRoutes(ctx, service)
+    const api = routes.find(route => route.path === '/api/drama')
+    if (api === undefined) throw new Error('API route is missing')
+
+    const read = reply()
+    await api.handler(request('GET', '/api/drama/prompt-presets?id=project'), read.res, peer())
+    expect(read.status()).toBe(200)
+    expect(promptPresets).toHaveBeenCalledWith('project')
+
+    const write = reply()
+    await api.handler(request('POST', '/api/drama/prompt-presets', {
+      projectId: 'project',
+      key: 'story.style',
+      value: '悬疑压迫感',
+    }), write.res, peer())
+    expect(write.status()).toBe(200)
+    expect(savePromptPreset).toHaveBeenCalledWith('project', 'story.style', '悬疑压迫感', false)
+
+    const reset = reply()
+    await api.handler(request('POST', '/api/drama/prompt-presets', {
+      projectId: 'project',
+      key: 'story.style',
+      reset: true,
+    }), reset.res, peer())
+    expect(reset.status()).toBe(200)
+    expect(savePromptPreset).toHaveBeenCalledWith('project', 'story.style', undefined, true)
+  })
 })

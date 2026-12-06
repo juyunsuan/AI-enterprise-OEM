@@ -180,6 +180,15 @@
     layer.classList.add('is-on')
   }
 
+  /** 收起配置层并清掉复用签名，下次选中节点时重新构建。 */
+  DP.hideConfig = function () {
+    var layer = DP.configLayer
+    mounted = null
+    if (!layer) return
+    layer.classList.remove('is-on')
+    layer.innerHTML = ''
+  }
+
   /** 写入配置并去抖保存到 /configs。 */
   function store(nodeId, key, value) {
     if (!nodeId || !key) return

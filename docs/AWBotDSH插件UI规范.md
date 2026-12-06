@@ -93,7 +93,7 @@
 | 顺序 | 插件 | 现状 | 本轮动作 |
 |---|---|---|---|
 | 1 | 浏览器（awbotdsh-browser） | 已用令牌，页签/表单/空态层级不统一 | 本规范落地首家 |
-| 2 | 音视频（awbotdsh-drama） | iframe 面板硬编码深色 | 接入主题消息 + `--ab-*` |
+| 2 | 音视频（awbotdsh-drama） | 已接入主题消息、外观三态与浅色变量 | 已落地 |
 | 3 | 供需（awbotdsh-supply） | iframe 面板硬编码深色 | 同上，市场列表浅色重排 |
 | 4 | 智慧分析（awbotdsh-insight） | iframe 面板硬编码深色 | 同上 |
 | 5 | API 与平台连接（api-link） | React 设置分区，部分内联样式 | 统一卡片/表单 |

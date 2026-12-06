@@ -121,14 +121,18 @@ describe('awbotdsh-drama browser half', () => {
     for (const listener of parentListeners) {
       listener({ source: iframeWindow, origin: 'https://host.test', data: { type: 'awbotdsh-drama:ready' } } as MessageEvent<unknown>)
     }
-    expect(posts.at(-1)).toEqual({ data: expected, origin: 'https://host.test' })
+    expect(posts.filter(post => (post.data as { type?: string }).type === 'awbotdsh-drama:locale'))
+      .toContainEqual({ data: expected, origin: 'https://host.test' })
+    expect(posts.at(-1)).toEqual({ data: { type: 'awbotdsh:theme', appearance: 'light', source: 'client' }, origin: 'https://host.test' })
     const count = posts.length
     for (const listener of parentListeners) {
       listener({ source: iframeWindow, origin: 'https://other.test', data: { type: 'awbotdsh-drama:ready' } } as MessageEvent<unknown>)
     }
     expect(posts).toHaveLength(count)
     for (const listener of frameListeners) listener()
-    expect(posts.at(-1)).toEqual({ data: expected, origin: 'https://host.test' })
+    expect(posts.filter(post => (post.data as { type?: string }).type === 'awbotdsh-drama:locale'))
+      .toContainEqual({ data: expected, origin: 'https://host.test' })
+    expect((posts.at(-1)?.data as { type?: string }).type).toBe('awbotdsh:theme')
 
     ctx.locale.setLocale('en')
     expect(posts.at(-1)).toEqual({

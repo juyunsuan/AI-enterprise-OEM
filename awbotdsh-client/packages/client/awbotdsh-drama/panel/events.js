@@ -14,6 +14,36 @@
     return Number.isFinite(value) && value > 0 ? Math.round(value) : undefined
   }
 
+  function promptInputOf(key) {
+    return document.querySelector('[data-prompt-input="' + key + '"]')
+  }
+
+  function promptStatusOf(key, text, isError) {
+    var node = document.querySelector('[data-prompt-item="' + key + '"] [data-prompt-status]')
+    if (!node) return
+    node.textContent = text
+    node.className = 'hint prompt-status' + (isError ? ' bad' : '')
+  }
+
+  function promptBadgeOf(key, overridden) {
+    var node = document.querySelector('[data-prompt-item="' + key + '"] [data-prompt-badge]')
+    if (!node) return
+    node.style.display = overridden ? '' : 'none'
+  }
+
+  function promptItemOf(payload, key) {
+    var items = (payload && payload.items) || []
+    for (var i = 0; i < items.length; i += 1) {
+      if (items[i].key === key) return items[i]
+    }
+    return null
+  }
+
+  function promptLabelOf(key) {
+    var label = DP.t('prompts.item.' + key + '.label')
+    return label === 'prompts.item.' + key + '.label' ? key : label
+  }
+
   function doImport(autoIngest) {
     var text = readValue('import-source')
     if (!text.trim()) { DP.notify('error', 'message.sourceRequired'); return }
@@ -61,11 +91,52 @@
       return
     }
     if (action === 'nav') {
-      state.view = button.getAttribute('data-view') || 'projects'
+      state.view = button.getAttribute('data-view') || 'home'
+      state.currentId = ''
+      state.detail = null
+      state.message = null
+      state.selectedNode = ''
+      state.promptLibrary = null
+      state.promptLibraryFor = ''
+      DP.render()
+      return
+    }
+    if (action === 'open-tools') {
+      window.parent.postMessage({ type: 'awbotdsh-drama:open-tools', projectId: '' }, window.location.origin)
+      return
+    }
+    if (action === 'open-canvas') {
+      state.view = 'projects'
       state.currentId = ''
       state.detail = null
       state.message = null
       DP.render()
+      return
+    }
+    if (action === 'open-comfyui') {
+      state.view = 'comfyui'
+      state.currentId = ''
+      state.detail = null
+      state.message = null
+      DP.render()
+      return
+    }
+    if (action === 'comfy-refresh') {
+      var comfyFrame = document.getElementById('comfy-frame')
+      if (comfyFrame) comfyFrame.src = comfyFrame.src
+      var comfyStatus = document.getElementById('comfy-panel-status')
+      if (comfyStatus) { comfyStatus.textContent = ''; comfyStatus.className = 'hint' }
+      return
+    }
+    if (action === 'comfy-open-browser') {
+      var comfyUrl = (state.data && state.data.settings && state.data.settings.comfyuiUrl) || ''
+      if (comfyUrl) window.open(comfyUrl, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (action === 'comfy-open-panel') {
+      var panelStatus = document.getElementById('comfy-panel-status')
+      if (panelStatus) { panelStatus.textContent = ''; panelStatus.className = 'hint' }
+      window.parent.postMessage({ type: 'awbotdsh-drama:open-comfyui' }, window.location.origin)
       return
     }
     if (action === 'new') { state.showCreate = true; state.createMode = 'simple'; DP.render(); return }
@@ -107,6 +178,9 @@
       state.projectTab = 'canvas'
       state.selectedNode = ''
       state.addPanel = false
+      state.promptLibrary = null
+      state.promptLibraryFor = ''
+      DP.hideConfig()
       DP.render()
       return
     }
@@ -120,12 +194,60 @@
     }
     if (action === 'tab') {
       var tab = button.getAttribute('data-tab') || 'canvas'
-      if (tab === 'tools') {
-        window.parent.postMessage({ type: 'awbotdsh-drama:open-tools', projectId: state.currentId }, window.location.origin)
-        tab = 'canvas'
-      }
       state.projectTab = tab
+      if (tab !== 'canvas') {
+        state.selectedNode = ''
+        DP.hideConfig()
+      }
+      if (tab === 'prompts') DP.loadPromptLibrary(state.currentId)
       DP.render()
+      return
+    }
+    if (action === 'prompts-retry') {
+      state.promptLibraryFor = ''
+      state.promptLibraryError = ''
+      DP.loadPromptLibrary(state.currentId, true)
+      DP.render()
+      return
+    }
+    if (action === 'prompt-save') {
+      var promptKey = button.getAttribute('data-key') || ''
+      var promptInput = promptInputOf(promptKey)
+      if (!promptInput) return
+      button.disabled = true
+      promptStatusOf(promptKey, '', false)
+      DP.api('/prompt-presets', { projectId: state.currentId, key: promptKey, value: promptInput.value }).then(function (data) {
+        state.promptLibrary = data
+        var saved = promptItemOf(data, promptKey)
+        if (saved) {
+          promptInput.value = saved.value
+          promptBadgeOf(promptKey, saved.isOverridden)
+        }
+        promptStatusOf(promptKey, DP.t('prompts.saved'), false)
+      }).catch(function (error) {
+        promptStatusOf(promptKey, DP.t('prompts.saveFailed', { error: error.message }), true)
+      }).then(function () {
+        button.disabled = false
+      })
+      return
+    }
+    if (action === 'prompt-reset') {
+      var resetKey = button.getAttribute('data-key') || ''
+      if (!window.confirm(DP.t('prompts.confirmReset', { label: promptLabelOf(resetKey) }))) return
+      button.disabled = true
+      promptStatusOf(resetKey, '', false)
+      DP.api('/prompt-presets', { projectId: state.currentId, key: resetKey, reset: true }).then(function (data) {
+        state.promptLibrary = data
+        var fresh = promptItemOf(data, resetKey)
+        var input = promptInputOf(resetKey)
+        if (fresh && input) input.value = fresh.value
+        promptBadgeOf(resetKey, false)
+        promptStatusOf(resetKey, DP.t('prompts.resetDone'), false)
+      }).catch(function (error) {
+        promptStatusOf(resetKey, DP.t('prompts.saveFailed', { error: error.message }), true)
+      }).then(function () {
+        button.disabled = false
+      })
       return
     }
     if (action === 'open-import') { state.importOpen = true; DP.render(); return }
@@ -225,6 +347,8 @@
         targetEpisodes: numberValue('set-episodes'),
         targetBeats: numberValue('set-beats'),
         embedUrl: readValue('set-embed'),
+        comfyuiUrl: readValue('set-comfyui-url'),
+        appearance: readValue('set-appearance') || 'follow',
         imageModel: readValue('set-image-model'),
         videoModel: readValue('set-video-model'),
         ttsModel: readValue('set-tts-model'),

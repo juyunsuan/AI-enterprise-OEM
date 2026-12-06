@@ -142,6 +142,24 @@ describe('音视频设置的模型选择', () => {
     expect(root.textContent).toContain('未配置')
   })
 
+  it('外观主题由插件设置三态控制，跟随客户端时取宿主主题', () => {
+    const dp = boot({ mediaModels: CATALOG })
+    const select = rootOf(dp.renderSettings()).querySelector('#set-appearance') as HTMLSelectElement
+    expect(select).not.toBeNull()
+    expect([...select.options].map(option => option.value)).toEqual(['follow', 'light', 'dark'])
+
+    dp.state.hostTheme = 'dark'
+    dp.state.data.settings.appearance = 'light'
+    dp.applyTheme()
+    expect(document.documentElement.dataset.theme).toBe('light')
+    dp.state.data.settings.appearance = 'follow'
+    dp.applyTheme()
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    dp.state.hostTheme = 'light'
+    dp.applyTheme()
+    expect(document.documentElement.dataset.theme).toBe('light')
+  })
+
   it('第一次进设置页会触发一次目录读取', () => {
     const dp = boot()
     dp.renderSettings()

@@ -7,9 +7,10 @@
   var SPEAKER_SEPARATOR = String.fromCharCode(0xFF1A)
 
   function pageTop() {
+    var homeActive = state.view !== 'settings'
     return '<div class="topbar"><div class="brand"><div class="logo">AV</div><div class="title"><h1>' + DP.t('app.name') + '</h1>' +
       '<p>' + DP.t('app.intro') + '</p></div></div>' +
-      '<div class="nav"><button class="btn ' + (state.view === 'projects' ? 'primary' : '') + '" data-act="nav" data-view="projects">' + DP.t('nav.projects') + '</button>' +
+      '<div class="nav"><button class="btn ' + (homeActive ? 'primary' : '') + '" data-act="nav" data-view="home">' + DP.t('nav.home') + '</button>' +
       '<button class="btn ' + (state.view === 'settings' ? 'primary' : '') + '" data-act="nav" data-view="settings">' + DP.t('nav.settings') + '</button></div></div>'
   }
 
@@ -37,7 +38,7 @@
   function createForm() {
     var settings = (state.data && state.data.settings) || {}
     var simple = state.createMode !== 'novel'
-    return '<div class="panel" style="margin-bottom:14px;background:#0f1117"><h3>' + DP.t('create.heading') + '</h3>' +
+    return '<div class="panel" style="margin-bottom:14px;background:var(--drama-surface)"><h3>' + DP.t('create.heading') + '</h3>' +
       '<div class="view-toggle" style="margin-bottom:14px"><button class="' + (simple ? 'active' : '') + '" data-act="create-mode" data-mode="simple">' + DP.t('create.simple') + '</button>' +
       '<button class="' + (!simple ? 'active' : '') + '" data-act="create-mode" data-mode="novel">' + DP.t('create.novel') + '</button></div>' +
       '<div class="form"><div class="row2"><div class="field"><label>' + DP.t('create.title') + '</label><input id="new-title" placeholder="' + DP.esc(DP.t('create.titlePlaceholder')) + '" /></div>' +
@@ -51,6 +52,24 @@
       '<div class="actions"><button class="btn primary" data-act="create">' + DP.t(simple ? 'create.submitEmpty' : 'create.submitNovel') + '</button>' +
       '<button class="btn" data-act="cancel-new">' + DP.t('action.cancel') + '</button><span class="muted">' +
       DP.t(simple ? 'create.simpleHint' : 'create.novelHint') + '</span></div></div></div>'
+  }
+
+  function renderHome() {
+    var cards = [
+      { tag: 'home.toolsTag', title: 'home.toolsTitle', desc: 'home.toolsDesc', action: 'open-tools' },
+      { tag: 'home.canvasTag', title: 'home.canvasTitle', desc: 'home.canvasDesc', action: 'open-canvas' },
+      { tag: 'home.comfyuiTag', title: 'home.comfyuiTitle', desc: 'home.comfyuiDesc', action: 'open-comfyui' }
+    ]
+    return '<section class="hero"><h2>' + DP.t('app.name') + '</h2><p>' + DP.t('app.intro') + '</p></section>' +
+      '<h3 class="section-title">' + DP.t('home.entry') + '</h3>' +
+      '<div class="feature-grid">' + cards.map(function (card) {
+        return '<article class="feature-card">' +
+          '<div class="tagline">' + DP.t(card.tag) + '</div>' +
+          '<h3>' + DP.t(card.title) + '</h3>' +
+          '<p>' + DP.t(card.desc) + '</p>' +
+          '<div class="actions"><button class="btn primary" data-act="' + card.action + '">' + DP.t('home.open') + '</button></div>' +
+          '</article>'
+      }).join('') + '</div>'
   }
 
   function renderProjects() {
@@ -67,7 +86,8 @@
           '<button class="btn small danger" data-act="delete" data-id="' + DP.esc(project.id) + '">' + DP.t('action.delete') + '</button></div></div>'
       }).join('') + '</div>'
     return '<div class="panel"><div class="toolbar"><div><h2>' + DP.t('projects.heading') + '</h2><div class="hint">' + DP.t('projects.hint') + '</div></div>' +
-      '<button class="btn primary" data-act="new">' + DP.t('projects.new') + '</button></div>' + (state.showCreate ? createForm() : '') + cards + '</div>'
+      '<div class="actions"><button class="btn" data-act="nav" data-view="home">' + DP.t('action.backHome') + '</button>' +
+      '<button class="btn primary" data-act="new">' + DP.t('projects.new') + '</button></div></div>' + (state.showCreate ? createForm() : '') + cards + '</div>'
   }
 
   function projectTop(project) {
@@ -77,7 +97,7 @@
       (project.sourceChars > 0 ? DP.t('projects.sourceCharsUnit', { count: DP.esc(project.sourceChars) }) : DP.t('projects.emptyProject')) + ' · ' + DP.esc(project.style.aspectRatio) + '</span></div>' +
       '<div class="project-tabs"><button class="' + (state.projectTab === 'canvas' ? 'active' : '') + '" data-act="tab" data-tab="canvas">' + DP.t('project.canvas') + '</button>' +
       '<button class="' + (state.projectTab === 'episodes' ? 'active' : '') + '" data-act="tab" data-tab="episodes">' + DP.t('project.episodes') + '</button>' +
-      '<button class="' + (state.projectTab === 'tools' ? 'active' : '') + '" data-act="tab" data-tab="tools">' + DP.t('project.tools') + '</button>' +
+      '<button class="' + (state.projectTab === 'prompts' ? 'active' : '') + '" data-act="tab" data-tab="prompts">' + DP.t('project.prompts') + '</button>' +
       (embed ? '<button class="' + (state.projectTab === 'embed' ? 'active' : '') + '" data-act="tab" data-tab="embed">' + DP.t('project.embed') + '</button>' : '') + '</div>' +
       '<div class="spacer"></div>' +
       '<button class="btn small" data-act="open-import">' + DP.t('project.import') + '</button>' +
@@ -167,10 +187,82 @@
       (episodes.length === 0 ? '<div class="empty">' + DP.t('episodes.none') + '</div>' : episodes.map(function (episode) { return episodeHtml(project, episode) }).join('')) + '</div></div>'
   }
 
+  function promptItemLabel(item) {
+    var key = 'prompts.item.' + item.key + '.label'
+    var label = DP.t(key)
+    return label === key ? item.key : label
+  }
+
+  function promptItemDesc(item) {
+    var key = 'prompts.item.' + item.key + '.desc'
+    var text = DP.t(key)
+    return text === key ? '' : text
+  }
+
+  function renderPromptPresets(project) {
+    if (!state.promptLibrary || state.promptLibrary.projectId !== project.id) {
+      if (state.promptLibraryFor !== project.id && !state.promptLibraryLoading) DP.loadPromptLibrary(project.id)
+      return '<div class="episode-wrap"><div class="panel"><h2>' + DP.t('prompts.heading') + '</h2>' +
+        '<div class="hint">' + DP.t('prompts.hint') + '</div>' +
+        (state.promptLibraryError
+          ? '<div class="message error">' + DP.t('prompts.loadFailed', { error: DP.esc(DP.runtimeText(state.promptLibraryError)) }) + '</div>' +
+            '<div class="actions" style="margin-top:10px"><button class="btn small" data-act="prompts-retry">' + DP.t('prompts.retry') + '</button></div>'
+          : '<div class="empty">' + DP.t('prompts.loading') + '</div>') +
+        '</div></div>'
+    }
+    var groups = ['text', 'image', 'video']
+    var items = state.promptLibrary.items || []
+    var body = groups.map(function (group) {
+      var rows = items.filter(function (item) { return item.group === group })
+      if (rows.length === 0) return ''
+      return '<div class="section-title"><strong>' + DP.t('prompts.group.' + group) + '</strong></div>' +
+        '<div class="prompt-list">' + rows.map(function (item) {
+          var label = promptItemLabel(item)
+          var desc = promptItemDesc(item)
+          return '<div class="prompt-item" data-prompt-item="' + DP.esc(item.key) + '">' +
+            '<div class="prompt-head"><strong>' + DP.esc(label) + '</strong>' +
+            '<span class="chip running" data-prompt-badge' + (item.isOverridden ? '' : ' style="display:none"') + '>' + DP.t('prompts.overridden') + '</span></div>' +
+            (desc ? '<div class="hint">' + DP.esc(desc) + '</div>' : '') +
+            '<textarea data-prompt-input="' + DP.esc(item.key) + '">' + DP.esc(item.value) + '</textarea>' +
+            '<div class="actions"><button class="btn small primary" data-act="prompt-save" data-key="' + DP.esc(item.key) + '">' + DP.t('prompts.save') + '</button>' +
+            '<button class="btn small" data-act="prompt-reset" data-key="' + DP.esc(item.key) + '">' + DP.t('prompts.reset') + '</button>' +
+            '<span class="hint prompt-status" data-prompt-status></span></div></div>'
+        }).join('') + '</div>'
+    }).join('')
+    return '<div class="episode-wrap"><div class="panel"><div class="toolbar"><div><h2>' + DP.t('prompts.heading') + '</h2>' +
+      '<div class="hint">' + DP.t('prompts.hint') + '</div></div></div>' +
+      (state.promptLibraryError
+        ? '<div class="message error">' + DP.t('prompts.loadFailed', { error: DP.esc(DP.runtimeText(state.promptLibraryError)) }) + '</div>'
+        : '') +
+      (body || '<div class="empty">' + DP.t('prompts.empty') + '</div>') + '</div></div>'
+  }
+
+  function renderComfyUI() {
+    var settings = (state.data && state.data.settings) || {}
+    var url = String(settings.comfyuiUrl || '').trim()
+    if (!url) {
+      return '<div class="page-shell comfy-shell">' + pageTop() +
+        '<div class="page"><div class="panel"><h2>' + DP.t('comfyui.title') + '</h2>' +
+        '<div class="empty">' + DP.t('comfyui.notConfigured') + '</div>' +
+        '<div class="actions" style="margin-top:12px"><button class="btn primary" data-act="nav" data-view="settings">' + DP.t('comfyui.configure') + '</button></div>' +
+        '</div></div></div>'
+    }
+    return '<div class="page-shell comfy-shell">' + pageTop() +
+      '<div class="comfy-body">' +
+      '<div class="tools-bar"><strong>' + DP.t('comfyui.title') + '</strong><span class="muted">' + DP.esc(url) + '</span>' +
+      '<button class="btn small" data-act="comfy-refresh">' + DP.t('comfyui.refresh') + '</button>' +
+      '<button class="btn small" data-act="comfy-open-browser">' + DP.t('comfyui.openBrowser') + '</button>' +
+      '<button class="btn small" data-act="comfy-open-panel">' + DP.t('comfyui.openPanel') + '</button>' +
+      '<span class="hint" id="comfy-panel-status"></span></div>' +
+      '<div class="comfy-hint">' + DP.t('comfyui.frameHint') + ' · ' + DP.t('comfyui.hint') + '</div>' +
+      '<iframe class="tools-frame" id="comfy-frame" src="' + DP.esc(url) + '" title="ComfyUI" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals"></iframe>' +
+      '</div></div>'
+  }
+
   function renderEmbed() {
     var url = (state.data && state.data.settings && state.data.settings.embedUrl) || ''
     if (!url) return '<div class="episode-wrap"><div class="empty">' + DP.t('embed.empty') + '</div></div>'
-    return '<iframe src="' + DP.esc(url) + '" title="' + DP.esc(DP.t('embed.title')) + '" style="border:0;width:100%;height:100%;background:#0a0c12"></iframe>'
+    return '<iframe src="' + DP.esc(url) + '" title="' + DP.esc(DP.t('embed.title')) + '" style="border:0;width:100%;height:100%;background:var(--drama-bg)"></iframe>'
   }
 
   function jobPill(job) {
@@ -189,9 +281,11 @@
     var running = jobs.find(function (job) { return job.status === 'running' })
     var body = state.projectTab === 'episodes'
       ? renderEpisodes(project)
-      : state.projectTab === 'embed'
-          ? renderEmbed()
-          : DP.renderCanvas(project)
+      : state.projectTab === 'prompts'
+          ? renderPromptPresets(project)
+          : state.projectTab === 'embed'
+              ? renderEmbed()
+              : DP.renderCanvas(project)
     return '<div class="project-shell">' + projectTop(project) + '<div class="project-body">' + body +
       (running ? jobPill(running) : '') +
       (state.message ? '<div class="project-toast"><div class="message ' + DP.esc(state.message.kind) + '">' + DP.esc(DP.messageText(state.message)) + '</div></div>' : '') + '</div></div>'
@@ -230,6 +324,7 @@
     var settings = data.settings || {}
     var tos = data.tos || {}
     var mediakit = data.mediakit || { configured: false, masked: '', source: '' }
+    var appearance = settings.appearance === 'light' || settings.appearance === 'dark' ? settings.appearance : 'follow'
     var models = state.models || { providers: [] }
     var modelHint = mediaModelHint()
     DP.loadMediaModels(false)
@@ -243,6 +338,9 @@
     })
     var media = data.media || { available: false, detail: DP.t('runtime.error.mediaNotConnected') }
     return '<div class="panel"><h2>' + DP.t('settings.heading') + '</h2><div class="form">' +
+      '<div class="field"><label>' + DP.t('settings.appearance') + '</label><select id="set-appearance">' + ['follow', 'light', 'dark'].map(function (value) {
+        return '<option value="' + value + '"' + (appearance === value ? ' selected' : '') + '>' + DP.t('appearance.' + value) + '</option>'
+      }).join('') + '</select><div class="hint">' + DP.t('settings.appearanceHint') + '</div></div>' +
       '<div class="row2"><div class="field"><label>' + DP.t('settings.textModel') + '</label><select id="set-model">' + options.join('') + '</select></div>' +
       '<div class="field"><label>' + DP.t('settings.aspect') + '</label><select id="set-aspect">' + ['9:16', '16:9', '1:1', '4:3', '3:4', '4:5', '21:9'].map(function (value) {
         return '<option value="' + value + '"' + (settings.aspectRatio === value ? ' selected' : '') + '>' + value + '</option>'
@@ -257,6 +355,7 @@
       '<div class="field"><label>' + DP.t('settings.mediaConcurrency') + '</label><input id="set-media-concurrency" type="number" min="1" max="8" value="' + DP.esc(settings.mediaConcurrency || 2) + '" /></div></div>' +
       '<div class="field"><label>' + DP.t('settings.workspace') + '</label><input id="set-workspace" value="' + DP.esc(settings.workspaceDir || data.workspaceDir || '') + '" /></div>' +
       '<div class="field"><label>' + DP.t('settings.embed') + '</label><input id="set-embed" value="' + DP.esc(settings.embedUrl || '') + '" placeholder="' + DP.esc(DP.t('settings.embedPlaceholder')) + '" /><div class="hint">' + DP.t('settings.embedHint') + '</div></div>' +
+      '<div class="field"><label>' + DP.t('settings.comfyuiUrl') + '</label><input id="set-comfyui-url" value="' + DP.esc(settings.comfyuiUrl || '') + '" placeholder="http://127.0.0.1:8188" /><div class="hint">' + DP.t('settings.comfyuiHint') + '</div></div>' +
       '<div class="actions"><button class="btn primary" data-act="save-settings">' + DP.t('settings.save') + '</button></div></div></div>' +
       '<div class="panel"><h2>' + DP.t('mediakit.heading') + '</h2>' +
       '<div class="hint" style="margin-bottom:12px">' + DP.t('mediakit.hint') + '</div>' +
@@ -307,13 +406,17 @@
     }
     var html
     if (state.view === 'settings') html = page(renderSettings())
-    else if (!state.currentId) html = page(renderProjects())
-    else html = renderProject()
+    else if (state.view === 'comfyui') html = renderComfyUI()
+    else if (state.currentId) html = renderProject()
+    else if (state.view === 'projects') html = page(renderProjects())
+    else html = page(renderHome())
     DP.app.innerHTML = html + (state.importOpen ? renderImport() : '')
-    if (state.currentId && state.projectTab === 'canvas' && state.view !== 'settings') {
+    if (state.currentId && state.projectTab === 'canvas' && state.view !== 'settings' && state.view !== 'comfyui') {
       setTimeout(function () { DP.renderCanvasAfter() }, 0)
       // 配置层在 #app 之外，主渲染只通知它按当前选中项增量刷新。
       DP.renderConfig(state.detail)
+    } else if (DP.hideConfig) {
+      DP.hideConfig()
     }
   }
 

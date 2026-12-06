@@ -145,6 +145,7 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
             if (action === 'source') return send(res, 200, await service.sourceOf(url.searchParams.get('id') || ''))
             if (action === 'canvas') return send(res, 200, await service.canvasOf(url.searchParams.get('id') || ''))
             if (action === 'configs') return send(res, 200, await service.configsOf(url.searchParams.get('id') || ''))
+            if (action === 'prompt-presets') return send(res, 200, await service.promptPresets(url.searchParams.get('id') || ''))
             if (action === 'assets') return send(res, 200, await service.assetsOf(url.searchParams.get('id') || ''))
             if (action === 'media-models') return send(res, 200, await service.mediaModels())
             if (action === 'tos') return send(res, 200, await service.tosStatus())
@@ -163,6 +164,12 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
           }
           const body = await readBody(req)
           if (action === 'settings') return send(res, 200, { settings: await service.updateSettings(body) })
+          if (action === 'prompt-presets') return send(res, 200, await service.savePromptPreset(
+            String(body.projectId || ''),
+            body.key,
+            body.value,
+            body.reset === true,
+          ))
           if (action === 'create') return send(res, 200, { project: await service.create(body) })
           if (action === 'import') return send(res, 200, { project: await service.importFromPath(body) })
           if (action === 'saveSource') return send(res, 200, await service.saveSourceOf(String(body.projectId || ''), String(body.text || '')))

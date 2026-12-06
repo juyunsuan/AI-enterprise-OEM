@@ -333,16 +333,21 @@
   ]
 
   DP.state = {
-    view: location.pathname.indexOf('/drama/settings') === 0 ? 'settings' : 'projects',
+    view: location.pathname.indexOf('/drama/settings') === 0 ? 'settings' : 'home',
     currentId: '',
     data: null,
     detail: null,
     models: null,
+    hostTheme: 'dark',
     mediaModels: null,
     mediaModelsAt: 0,
     mediaModelsLoading: false,
     message: null,
     projectTab: 'canvas',
+    promptLibrary: null,
+    promptLibraryFor: '',
+    promptLibraryError: '',
+    promptLibraryLoading: false,
     configs: {},
     openEpisode: 0,
     showCreate: false,
@@ -403,6 +408,14 @@
     DP.render()
   }
 
+  /** 插件外观：跟随客户端，或由本插件设置强制浅/深。 */
+  DP.applyTheme = function () {
+    var settings = (DP.state.data && DP.state.data.settings) || {}
+    var mode = settings.appearance === 'light' || settings.appearance === 'dark' ? settings.appearance : 'follow'
+    var effective = mode === 'follow' ? (DP.state.hostTheme === 'light' ? 'light' : 'dark') : mode
+    document.documentElement.dataset.theme = effective
+  }
+
   /** 媒体网关的模型目录（图片/视频/语音）：设置页用下拉选择，不让人手输。 */
   DP.loadMediaModels = function (force) {
     var now = Date.now()
@@ -421,9 +434,33 @@
     })
   }
 
-  DP.refresh = function () {
+  /** 项目级提示词预设：进入「提示词预设」tab 时按项目读取一次。 */
+DP.loadPromptLibrary = function (projectId, force) {
+  var id = projectId || DP.state.currentId
+  if (!id) return
+  if (DP.state.promptLibraryLoading) return
+  if (DP.state.promptLibrary && DP.state.promptLibrary.projectId === id) return
+  if (!force && DP.state.promptLibraryFor === id) return
+  DP.state.promptLibraryFor = id
+  DP.state.promptLibraryLoading = true
+  DP.state.promptLibraryError = ''
+  DP.api('/prompt-presets?id=' + encodeURIComponent(id)).then(function (data) {
+    DP.state.promptLibrary = data && typeof data === 'object'
+      ? data
+      : { projectId: id, items: [] }
+    DP.state.promptLibrary.projectId = id
+  }).catch(function (error) {
+    DP.state.promptLibraryError = error.message
+  }).then(function () {
+    DP.state.promptLibraryLoading = false
+    if (DP.state.currentId === id && DP.state.projectTab === 'prompts') DP.render()
+  })
+}
+
+DP.refresh = function () {
     return Promise.all([DP.api('/state'), DP.api('/models').catch(function () { return null })]).then(function (rows) {
       DP.state.data = rows[0]
+      DP.applyTheme()
       if (rows[1]) DP.state.models = rows[1]
       if (!DP.state.currentId) {
         DP.state.detail = null
@@ -443,6 +480,9 @@
           DP.state.fittedFor = ''
           DP.state.selectedNode = ''
           DP.state.projectTab = 'canvas'
+          DP.state.promptLibrary = null
+          DP.state.promptLibraryFor = ''
+          DP.state.promptLibraryError = ''
         }
         DP.render()
       }).catch(function (error) {
@@ -530,8 +570,24 @@
   DP.setLocale('zh')
   window.addEventListener('message', function (event) {
     if (event.origin !== location.origin || event.source !== window.parent) return
-    if (!event.data || event.data.type !== 'awbotdsh-drama:locale' || typeof event.data.locale !== 'string') return
-    DP.setLocale(event.data.locale)
+    if (!event.data) return
+    if (event.data.type === 'awbotdsh-drama:locale' && typeof event.data.locale === 'string') {
+      DP.setLocale(event.data.locale)
+      return
+    }
+    if (event.data.type === 'awbotdsh:theme' && (event.data.appearance === 'light' || event.data.appearance === 'dark')) {
+      DP.state.hostTheme = event.data.appearance
+      DP.applyTheme()
+      return
+    }
+    if (event.data.type === 'awbotdsh-drama:open-comfyui-result') {
+      var node = document.getElementById('comfy-panel-status')
+      if (!node) return
+      node.textContent = event.data.ok
+        ? DP.t('comfyui.panelOpened')
+        : DP.t('comfyui.panelUnavailable', { error: event.data.error || '' })
+      node.className = 'hint ' + (event.data.ok ? 'ok' : 'bad')
+    }
   })
   window.parent.postMessage({ type: 'awbotdsh-drama:ready' }, location.origin)
 })()

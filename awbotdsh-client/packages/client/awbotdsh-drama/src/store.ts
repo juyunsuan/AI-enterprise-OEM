@@ -97,6 +97,7 @@ export async function createProject(
     scenes: [],
     props: [],
     episodes: [],
+    prompts: {},
   }
   await saveProject(workspaceDir, project)
   return project
@@ -113,6 +114,9 @@ export async function loadProject(workspaceDir: string, rawId: string): Promise<
     project.characters = Array.isArray(project.characters) ? project.characters : []
     project.scenes = Array.isArray(project.scenes) ? project.scenes : []
     project.props = Array.isArray(project.props) ? project.props : []
+    project.prompts = project.prompts && typeof project.prompts === 'object' && !Array.isArray(project.prompts)
+      ? project.prompts
+      : {}
     for (const episode of project.episodes) episode.stages = { ...defaultEpisodeStages(), ...(episode.stages || {}) }
     return project
   } catch (error) {

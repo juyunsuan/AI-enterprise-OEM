@@ -109,7 +109,7 @@ export async function generatePortraits(pipe: PipelineContext, options: MediaOpt
       continue
     }
     try {
-      const prompt = options.prompt || character.portraitPrompt || portraitImagePrompt(character, options.ratio || project.style.aspectRatio)
+      const prompt = options.prompt || character.portraitPrompt || portraitImagePrompt(project, character, options.ratio)
       const file = await generateImageFile(pipe.ctx, { prompt, model, size, destWithoutExt, signal: pipe.signal })
       character.portraitFile = relativeOf(pipe, file)
       outcome.done += 1
@@ -148,7 +148,7 @@ export async function generateSceneImages(pipe: PipelineContext, options: MediaO
       continue
     }
     try {
-      const prompt = options.prompt || scene.imagePrompt || sceneImagePrompt(scene, options.ratio || project.style.aspectRatio)
+      const prompt = options.prompt || scene.imagePrompt || sceneImagePrompt(project, scene, options.ratio)
       const file = await generateImageFile(pipe.ctx, { prompt, model, size, destWithoutExt, signal: pipe.signal })
       scene.imageFile = relativeOf(pipe, file)
       outcome.done += 1

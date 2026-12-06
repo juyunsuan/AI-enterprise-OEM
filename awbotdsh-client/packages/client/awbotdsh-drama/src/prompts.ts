@@ -1,6 +1,17 @@
+import { promptPresetValue } from './prompt-presets.js'
 import type { Beat, CharacterCard, IngestBible, ProjectState, SceneCard } from './types.js'
 
 const JSON_RULE = '只输出一个合法 JSON 对象，不要 Markdown 代码块，不要解释。'
+
+function styleClause(project: ProjectState, key: string): string {
+  const value = promptPresetValue(project, key).trim()
+  return value ? ` 风格要求：${value}` : ''
+}
+
+function withStyle(base: string, style: string): string {
+  const value = style.trim()
+  return value ? `${base} ${value}` : base
+}
 
 export interface PromptPair {
   system: string
@@ -52,7 +63,8 @@ export function storyPrompt(
     system:
       '你是短剧总编剧。把一集大纲扩写成可直接改写成分镜的故事稿：' +
       '只写镜头能拍出来的动作、对白与场景；对白短促口语化；结尾必须落在给出的钩子上。' +
-      '不要写心理活动以外无法拍摄的内容，不要新增设定集之外的核心人物。' + JSON_RULE,
+      '不要写心理活动以外无法拍摄的内容，不要新增设定集之外的核心人物。' +
+      styleClause(project, 'story.style') + JSON_RULE,
     user:
       `设定集：${JSON.stringify({ setting: project.bible?.setting, genre: project.bible?.genre, logline: project.bible?.logline })}\n` +
       `人物：${project.bible?.characters.map(item => `${item.name}（${item.role}）：${item.appearance}；${item.personality}`).join('\n') || '（按设定集）'}\n` +
@@ -66,7 +78,8 @@ export function optimizeStoryPrompt(project: ProjectState, episodeTitle: string,
   return {
     system:
       '你是短剧总编剧兼导演。在不改变剧情事实与人物的前提下，强化冲突、节奏与画面感：' +
-      '开场三秒抓人，删除重复解释，对白更短，结尾钩子更明确。' + JSON_RULE,
+      '开场三秒抓人，删除重复解释，对白更短，结尾钩子更明确。' +
+      styleClause(project, 'story.style') + JSON_RULE,
     user:
       `作品设定：${project.bible?.logline || ''}\n本集：${episodeTitle}\n\n原故事：\n${story}\n\n` +
       `优化要求：${notes || '节奏更紧、冲突更强、画面更具体'}\n\n` +
@@ -90,7 +103,8 @@ export function scriptPrompt(
       '2) 每个 beat 是一个连续镜头，时长 3-8 秒；' +
       '3) imagePrompt 写给首帧文生图：主体、动作、景别、场景、光线、画风、人物外观一致性，不写字幕/文字/水印；' +
       '4) videoPrompt 写给图生视频：主体动作、镜头运动、光线、景别、画风、人物外观一致性，不写字幕/文字/水印；' +
-      '5) 画面必须能承接上一镜头，避免无法拍摄的抽象描述。' + JSON_RULE,
+      '5) 画面必须能承接上一镜头，避免无法拍摄的抽象描述。' +
+      styleClause(project, 'script.style') + JSON_RULE,
     user:
       `设定：${JSON.stringify({ setting: project.bible?.setting, genre: project.bible?.genre, logline: project.bible?.logline })}\n\n` +
       `本集：${episode.title}\n大纲：${episode.summary}\n关键事件：${episode.keyEvents.join('；')}\n\n` +
@@ -144,33 +158,36 @@ export function buildImagePrompt(project: ProjectState, beat: Beat, scene: Scene
     .filter((item): item is CharacterCard => Boolean(item))
     .map(item => `${item.name}：${item.appearance || ''}；面部：${item.facePrompt || '按人物卡'}`)
     .join('；')
-  return (
-    `${orientationOf(project.style.aspectRatio)}电影感首帧。` +
+  return withStyle(
+    `${orientationOf(project.style.aspectRatio)}首帧。` +
     `场景：${scene?.description || beat.scene}。` +
     `画面动作：${beat.action}。` +
     `出场人物：${actors || beat.characters.join('、') || '无'}。` +
-    '要求：人物长相、服装与人物卡一致，场景结构与场景参考一致，构图适合该画幅，' +
-    '电影级光线，无文字、无字幕、无水印。'
+    '要求：人物长相、服装与人物卡一致，场景结构与场景参考一致，构图适合该画幅。',
+    promptPresetValue(project, 'firstFrame.style'),
   )
 }
 
 export function buildVideoPrompt(project: ProjectState, beat: Beat): string {
   const base = beat.videoPrompt || beat.action
-  return `${base}。${orientationOf(project.style.aspectRatio)}，单镜头连续运动，人物外观一致，光线自然，无字幕、无水印。`
-}
-
-export function portraitImagePrompt(character: CharacterCard, aspectRatio: string): string {
-  return (
-    `${orientationOf(aspectRatio)}电影感角色定妆照，${character.name}，${character.appearance || '外貌按剧情设定'}，` +
-    `${character.personality || ''}。正面半身，干净纯色背景，柔和电影打光，写实风格，` +
-    `五官清晰，服装质感真实，无文字、无水印、无夸张道具。`
+  return withStyle(
+    `${base}。${orientationOf(project.style.aspectRatio)}。`,
+    promptPresetValue(project, 'video.style'),
   )
 }
 
-export function sceneImagePrompt(scene: SceneCard, aspectRatio: string): string {
-  return (
-    `${orientationOf(aspectRatio)}电影感场景参考图，${scene.name}，${scene.description || ''}。` +
-    '无人物特写，空间结构清晰，光线氛围统一，写实电影风格，无文字、无水印。'
+export function portraitImagePrompt(project: ProjectState, character: CharacterCard, aspectRatio = project.style.aspectRatio): string {
+  return withStyle(
+    `${orientationOf(aspectRatio)}角色定妆照，${character.name}，${character.appearance || '外貌按剧情设定'}，` +
+    `${character.personality || ''}。`,
+    promptPresetValue(project, 'portrait.style'),
+  )
+}
+
+export function sceneImagePrompt(project: ProjectState, scene: SceneCard, aspectRatio = project.style.aspectRatio): string {
+  return withStyle(
+    `${orientationOf(aspectRatio)}场景参考图，${scene.name}，${scene.description || ''}。`,
+    promptPresetValue(project, 'scene.style'),
   )
 }
 

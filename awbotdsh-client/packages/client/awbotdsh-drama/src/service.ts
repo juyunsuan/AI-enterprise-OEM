@@ -33,6 +33,12 @@ import {
   generateVideos,
 } from './pipeline/media.js'
 import { loadSettings, normalizeSettings, pluginRoot, saveSettings } from './settings.js'
+import {
+  promptPresetPayload,
+  resetPromptPreset,
+  savePromptPreset as applyPromptPreset,
+  type PromptPresetPayload,
+} from './prompt-presets.js'
 import { requireMediaGateway } from './media/gateway.js'
 import { DramaToolbox } from './toolbox/service.js'
 import { ToolTaskManager } from './toolbox/tasks.js'
@@ -253,6 +259,18 @@ export class DramaService {
   async saveConfigsOf(id: string, configs: unknown): Promise<Record<string, unknown>> {
     await loadProject(this.workspaceDir, id)
     return { projectId: id, configs: await saveConfigs(this.workspaceDir, id, configs) }
+  }
+
+  /** Per-project prompt presets: built-in fragments plus local overrides. */
+  async promptPresets(id: string): Promise<PromptPresetPayload> {
+    return promptPresetPayload(await loadProject(this.workspaceDir, id))
+  }
+
+  async savePromptPreset(id: string, key: unknown, value: unknown, reset: boolean): Promise<PromptPresetPayload> {
+    const project = await loadProject(this.workspaceDir, id)
+    const changed = reset ? resetPromptPreset(project, key) : applyPromptPreset(project, key, value)
+    if (changed) await saveProject(this.workspaceDir, project)
+    return promptPresetPayload(project)
   }
 
   async mediaFilePath(id: string, rel: string): Promise<string> {

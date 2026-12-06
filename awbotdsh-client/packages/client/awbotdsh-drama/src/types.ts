@@ -136,6 +136,8 @@ export interface ProjectState {
   scenes: SceneCard[]
   props: PropCard[]
   episodes: EpisodeState[]
+  /** Per-project prompt preset overrides keyed by preset key; defaults live in prompt-presets.ts. */
+  prompts?: Record<string, string>
 }
 
 export type JobStatus = 'running' | 'done' | 'failed' | 'cancelled'
@@ -159,13 +161,17 @@ export interface Job {
   log: string[]
 }
 
+export type DramaAppearance = 'follow' | 'light' | 'dark'
+
 export interface DramaSettings {
+  appearance: DramaAppearance
   workspaceDir: string
   textSelection: { provider: string; model: string } | null
   aspectRatio: string
   targetEpisodes: number
   targetBeats: number
   embedUrl: string
+  comfyuiUrl: string
   imageModel: string
   videoModel: string
   ttsModel: string

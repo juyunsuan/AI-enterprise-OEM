@@ -113,10 +113,10 @@
       for (var i = 0; i < episodes.length && cards.length < 4; i += 1) {
         for (var j = 0; j < (episodes[i].beats || []).length && cards.length < 4; j += 1) {
           var item = episodes[i].beats[j]
-          cards.push('<div style="border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:6px;background:#1a1b20">' +
+          cards.push('<div style="border:1px solid var(--drama-border-soft);border-radius:8px;padding:6px;background:var(--drama-surface)">' +
             (item.frameFile ? '<div style="height:70px;margin-bottom:5px">' + mediaImg(project, item.frameFile) + '</div>' : '') +
-            '<div style="font-size:11px;color:#e8eaf0">E' + DP.esc(episodes[i].index) + ' · ' + DP.esc(item.title) + '</div>' +
-            '<div style="font-size:10px;color:#6f7079;margin-top:3px">' + DP.t('beat.duration', { scene: DP.esc(item.scene), seconds: DP.esc(item.durationSec) }) + '</div></div>')
+            '<div style="font-size:11px;color:var(--drama-text)">E' + DP.esc(episodes[i].index) + ' · ' + DP.esc(item.title) + '</div>' +
+            '<div style="font-size:10px;color:var(--drama-muted);margin-top:3px">' + DP.t('beat.duration', { scene: DP.esc(item.scene), seconds: DP.esc(item.durationSec) }) + '</div></div>')
         }
       }
       return '<div class="big">' + DP.t('canvas.boardCount', { count: DP.esc(beatsWithFrames.length) }) + '</div>' +
