@@ -851,13 +851,15 @@ export function registerAutomationRoutes(
 
     // ---------- 首次使用引导与积分消费授权 ----------
     AccessSetup_status: async (i) =>
-      c.pointsAccessController.status(
-        i.user,
-        i.token,
-        i.query['surface'] === 'ADMIN' ? 'ADMIN' : 'USER',
+      ok(
+        await c.pointsAccessController.status(
+          i.user,
+          i.token,
+          i.query['surface'] === 'ADMIN' ? 'ADMIN' : 'USER',
+        ),
       ),
     AccessSetup_capabilities: async (i) =>
-      c.pointsAccessController.capabilities(i.user),
+      ok(await c.pointsAccessController.capabilities(i.user)),
 
     // ---------- 内容创作：模型设置与数字资产（「模型服务 → 模型设置」） ----------
     Content_settings: async (i) =>
