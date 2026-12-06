@@ -20,6 +20,7 @@
     categoriesLoading: { DEMAND: false, SUPPLY: false },
     market: { direction: 'SUPPLY', keyword: '', province: '', city: '', category: '', page: 1, pageSize: 12 },
     marketData: null,
+    marketError: '',
     demand: { listingId: '', candidates: [], selected: {}, records: [] },
     service: { mine: null },
     conv: { matchRunId: '', items: null, active: null, detail: null, preview: null },
@@ -191,20 +192,45 @@
     return Array.isArray(root) ? root : []
   }
 
+  function catName (node) {
+    if (!node) return ''
+    return S.locale === 'en'
+      ? text(node.nameEn || node.name || node.label)
+      : text(node.name || node.nameEn || node.label)
+  }
+
   function categoryOptions (direction) {
     var tree = S.categories[direction] || []
     var out = []
+    var seen = {}
     tree.forEach(function (parent) {
+      if (!parent) return
       var children = Array.isArray(parent.children) ? parent.children : (Array.isArray(parent.category2Options) ? parent.category2Options : [])
+      // 平台公开池只按一级类目 key 过滤：优先父级 key，其次从子级 key 的前缀推导。
+      var parentKey = text(parent.key)
+      if (!parentKey) {
+        for (var i = 0; i < children.length; i += 1) {
+          var childKey = text(children[i] && children[i].key)
+          if (childKey) { parentKey = childKey.split('.')[0]; break }
+        }
+      }
+      if (parentKey) {
+        if (!seen[parentKey]) {
+          seen[parentKey] = true
+          out.push({ value: parentKey, label: catName(parent) || parentKey })
+        }
+        return
+      }
+      // 没有 key 的旧目录形态保留二级选项。
       var usable = children.filter(function (child) {
         return child && child.id && child.enabled !== false && (child.level === undefined || child.level === 2)
       })
       if (usable.length) {
         usable.forEach(function (child) {
-          out.push({ value: text(child.id), label: text(parent.name || parent.label) + ' / ' + text(child.name || child.label) })
+          out.push({ value: text(child.id), label: (catName(parent) || text(parent.label)) + ' / ' + (catName(child) || text(child.label)) })
         })
       } else if (parent.id) {
-        out.push({ value: text(parent.id), label: text(parent.name || parent.label) })
+        out.push({ value: text(parent.id), label: catName(parent) || text(parent.label) })
       }
     })
     return out
@@ -241,8 +267,14 @@
     render()
     try {
       S.marketData = await apiGet('market', S.market)
+      S.marketError = ''
     } catch (error) {
-      fail(error)
+      if (error && error.code === 'AIWORKIN_UNAVAILABLE') {
+        S.marketError = error.message
+        S.marketData = null
+      } else {
+        fail(error)
+      }
     } finally {
       S.busy = false
       render()
@@ -419,6 +451,7 @@
         onchange: function (event) {
           S.market.direction = event.target.value
           S.market.category = ''
+          S.marketError = ''
           void ensureCategories(S.market.direction)
           loadMarket()
         }
@@ -440,6 +473,7 @@
           S.market.city = bar.querySelectorAll('input')[2].value.trim()
           S.market.category = bar.querySelector('select:nth-of-type(2)').value
           S.market.page = 1
+          S.marketError = ''
           loadMarket()
         }
       }, t('common.search')),
@@ -447,6 +481,7 @@
         class: 'btn ghost',
         onclick: function () {
           S.market.keyword = ''; S.market.province = ''; S.market.city = ''; S.market.category = ''; S.market.page = 1
+          S.marketError = ''
           loadMarket()
         }
       }, t('common.reset')),
@@ -471,9 +506,23 @@
             }, t('common.view'))))
       }))
     }
+    var notice = S.marketError
+      ? h('div', { class: 'notice warn' }, S.marketError,
+          h('button', {
+            class: 'btn small',
+            onclick: function () {
+              S.marketError = ''
+              S.market.direction = 'DEMAND'
+              S.market.category = ''
+              S.market.page = 1
+              void ensureCategories('DEMAND')
+              loadMarket()
+            }
+          }, t('market.switchDemand')))
+      : null
     return h('div', null,
       h('div', { class: 'hero' }, h('h2', null, t('market.title')), h('p', null, t('market.desc'))),
-      h('div', { class: 'panel' }, filters, body))
+      h('div', { class: 'panel' }, notice, filters, body))
   }
 
   async function showListing (id) {

@@ -32,7 +32,7 @@ function asRecord (value: unknown): Record<string, unknown> | undefined {
 }
 
 /** 公开市场读取：同一个 AIPDD Key，固定主机、不跟随跳转、响应大小有上限。 */
-async function getJson (apiKey: string, path: string, signal?: AbortSignal): Promise<unknown> {
+async function getJson (apiKey: string, path: string, signal?: AbortSignal, hint = '请稍后重试。'): Promise<unknown> {
   const controller = timeoutSignal(signal, TIMEOUT_MS)
   try {
     const response = await fetch(`${platformBaseUrl()}${path}`, {
@@ -44,6 +44,10 @@ async function getJson (apiKey: string, path: string, signal?: AbortSignal): Pro
       throw new SupplyPlatformError('AIworkin 返回跳转，已拒绝跟随')
     }
     if (response.status === 401 || response.status === 403) throw new SupplyKeyInvalidError()
+    if (response.status === 503) {
+      await response.text().catch(() => '')
+      throw new SupplyUnavailableError(`AIworkin 服务暂时不可用（上游 HTTP 503）。${hint}`)
+    }
     const raw = await response.text()
     if (raw.length > MAX_BODY_BYTES) throw new SupplyPlatformError('AIworkin 返回内容超过大小上限')
     if (!response.ok) {
@@ -94,7 +98,47 @@ export async function marketListings (
     const value = query[key]
     if (value) search.set(key, value)
   }
-  return getJson(apiKey, `/market/listings?${search.toString()}`, signal)
+  const hint = query.direction === 'SUPPLY'
+    ? '公开服务池的大范围查询目前在平台侧失败：先填写关键词、地区或类目再搜索，或切换到需求池；稍后重试。'
+    : '公开需求池暂时不可用，请稍后重试。'
+  return getJson(apiKey, `/market/listings?${search.toString()}`, signal, hint)
+}
+
+/** 公开类目树（平台 REST）：MCP 权限服务不可用时的退路，只读且与市场筛选同源。 */
+export interface PublicCategory {
+  id: string
+  key: string
+  name: string
+  nameEn: string
+  level: number
+  children: PublicCategory[]
+}
+
+function categoryOf (value: unknown, level: number): PublicCategory | undefined {
+  const row = asRecord(value)
+  if (!row || row.enabled === false) return undefined
+  const id = typeof row.id === 'string' ? row.id : ''
+  const key = typeof row.key === 'string' ? row.key : ''
+  if (!id && !key) return undefined
+  const children = level === 1 && Array.isArray(row.children)
+    ? row.children.map(child => categoryOf(child, 2)).filter((child): child is PublicCategory => child !== undefined)
+    : []
+  return {
+    id,
+    key,
+    name: typeof row.nameZh === 'string' ? row.nameZh : (typeof row.name === 'string' ? row.name : key),
+    nameEn: typeof row.nameEn === 'string' ? row.nameEn : '',
+    level,
+    children,
+  }
+}
+
+export async function marketCategories (apiKey: string, direction: string, signal?: AbortSignal): Promise<PublicCategory[]> {
+  const payload = await getJson(apiKey, `/market/categories?direction=${encodeURIComponent(direction)}`, signal,
+    '类目暂时读不到，请稍后重试。')
+  return Array.isArray(payload)
+    ? payload.map(row => categoryOf(row, 1)).filter((row): row is PublicCategory => row !== undefined)
+    : []
 }
 
 export async function marketDetail (apiKey: string, listingId: string, signal?: AbortSignal): Promise<unknown> {

@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { SupplyError, SupplyKeyRequiredError } from './errors.ts'
 import { describeSupplyKey, platformBaseUrl, resolveSupplyKey } from './key.ts'
 import { SupplyMcp } from './mcp.ts'
-import { marketDetail, marketListings } from './rest.ts'
+import { marketCategories, marketDetail, marketListings } from './rest.ts'
 import { SupplyStore } from './store.ts'
 import {
   candidatesOf,
@@ -82,9 +82,20 @@ export class SupplyService {
     }
   }
 
+  /**
+   * 类目树：优先走 MCP 工具；MCP 权限服务不可用时退回平台 REST 类目接口，
+   * 保证市场筛选在写通道故障时仍然可用。
+   */
   async categories (direction: unknown): Promise<unknown> {
-    const result = await this.call('list_categories', { direction: directionOf(direction) })
-    return inner(result.data)
+    const dir = directionOf(direction)
+    try {
+      const result = await this.call('list_categories', { direction: dir })
+      return inner(result.data)
+    } catch (error) {
+      if (error instanceof SupplyKeyRequiredError) throw error
+      const key = await resolveSupplyKey(this.ctx)
+      return { categories: await marketCategories(key, dir) }
+    }
   }
 
   async market (query: Record<string, unknown>): Promise<MarketPage> {

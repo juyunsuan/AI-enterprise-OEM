@@ -208,6 +208,12 @@ export class SupplyMcp {
         throw new SupplyPlatformError('AIworkin MCP 返回跳转，已拒绝跟随')
       }
       if (response.status === 401 || response.status === 403) throw new SupplyKeyInvalidError()
+      if (response.status === 503) {
+        const detail = await response.text().catch(() => '')
+        throw new SupplyUnavailableError(detail.includes('MCP_AUTHORITY_UNAVAILABLE')
+          ? 'AIworkin 权限服务暂时不可用（MCP_AUTHORITY_UNAVAILABLE）。浏览公开需求池不受影响；发布、匹配等操作请稍后重试'
+          : 'AIworkin MCP 服务暂时不可用（上游 HTTP 503），请稍后重试')
+      }
       if (!response.ok) {
         const detail = await response.text().catch(() => '')
         throw new SupplyPlatformError(`AIworkin MCP 返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 200)}` : ''}`)
@@ -231,7 +237,7 @@ export class SupplyMcp {
       if (!record) throw new SupplyPlatformError('AIworkin MCP 返回了无法识别的报文')
       return unwrapRpc(record)
     } catch (error) {
-      if (error instanceof SupplyKeyInvalidError || error instanceof SupplyPlatformError) throw error
+      if (error instanceof SupplyKeyInvalidError || error instanceof SupplyPlatformError || error instanceof SupplyUnavailableError) throw error
       if (controller.signal.aborted) throw new SupplyUnavailableError('AIworkin MCP 请求超时')
       throw new SupplyUnavailableError(`AIworkin 平台不可达：${errorMessage(error)}`)
     } finally {

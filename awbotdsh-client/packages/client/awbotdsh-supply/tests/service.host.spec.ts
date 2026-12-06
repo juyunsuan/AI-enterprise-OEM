@@ -21,7 +21,7 @@ function makeCtx (): Context {
 }
 
 /** 按平台真实形态回应：MCP 走 JSON-RPC，公开市场走 `{ code, data }` 信封。 */
-function stubFetch (mode: 'ok' | 'unauthorized' | 'off'): void {
+function stubFetch (mode: 'ok' | 'unauthorized' | 'off' | 'authority-down' | 'supply-503'): void {
   fetchCalls = []
   const collect = (input: string, init?: RequestInit): string => {
     const headers = (init?.headers ?? {}) as Record<string, string>
@@ -43,11 +43,20 @@ function stubFetch (mode: 'ok' | 'unauthorized' | 'off'): void {
       headers: { 'Content-Type': 'application/json', ...(session ? { 'mcp-session-id': session } : {}) },
     })
     if (input.includes('/market/listings')) {
+      if (mode === 'supply-503') {
+        return new Response(JSON.stringify({ code: 503, message: 'service unavailable', data: null }), { status: 503 })
+      }
       return reply({ code: 0, data: { list: [{ id: 'listing-1', direction: 'DEMAND', title: '本地探店需求' }], total: 1, page: 1, pageSize: 12 } })
+    }
+    if (input.includes('/market/categories')) {
+      return reply({ code: 0, data: [{ id: 'cat-1', key: 'influencer_distribution', nameZh: '找达人 / 找分销', nameEn: 'Influencer', enabled: true, children: [{ id: 'cat-2', key: 'influencer_distribution.store_visits', nameZh: '达人探店', nameEn: 'Store Visits', level: 2, enabled: true }] }] })
     }
     const message = JSON.parse(body || '{}') as { id?: number; method?: string }
     if (message.method === 'initialize') return reply({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2025-06-18', capabilities: {} } }, 'session-1')
     if (message.method === 'notifications/initialized') return new Response('', { status: 202 })
+    if (mode === 'authority-down') {
+      return new Response(JSON.stringify({ code: 503, message: 'service unavailable', data: { error: 'MCP_AUTHORITY_UNAVAILABLE' } }), { status: 503 })
+    }
     return reply({
       jsonrpc: '2.0',
       id: message.id,
@@ -138,4 +147,36 @@ describe('platform channels', () => {
     expect(fetchCalls.at(-1)?.body).toContain(`"idempotencyKey":"${key}"`)
   })
 
+})
+
+describe('平台故障的退路与提示', () => {
+  beforeEach(() => {
+    stored = KEY
+  })
+
+  it('MCP 权限服务 503 时类目退回 REST，仍能按一级类目筛选', async () => {
+    stubFetch('authority-down')
+    const categories = await service.categories('SUPPLY') as { categories: Array<{ key: string, children: Array<{ key: string }> }> }
+    expect(categories.categories[0]).toMatchObject({ key: 'influencer_distribution' })
+    expect(categories.categories[0]?.children[0]).toMatchObject({ key: 'influencer_distribution.store_visits' })
+    expect(fetchCalls.some(call => call.url.includes('/market/categories?direction=SUPPLY'))).toBe(true)
+  })
+
+  it('服务池 503 给出可行动的错误码与说明，而不是原样 JSON', async () => {
+    stubFetch('supply-503')
+    await expect(service.market({ direction: 'SUPPLY' })).rejects.toMatchObject({
+      code: 'AIWORKIN_UNAVAILABLE',
+      status: 503,
+      message: expect.stringContaining('公开服务池'),
+    })
+  })
+
+  it('发布类 MCP 调用遇到 MCP_AUTHORITY_UNAVAILABLE 时提示稍后重试', async () => {
+    stubFetch('authority-down')
+    await expect(service.categories('DEMAND')).resolves.toBeDefined()
+    await expect(service.talents({ keyword: '探店' })).rejects.toMatchObject({
+      code: 'AIWORKIN_UNAVAILABLE',
+      message: expect.stringContaining('MCP_AUTHORITY_UNAVAILABLE'),
+    })
+  })
 })

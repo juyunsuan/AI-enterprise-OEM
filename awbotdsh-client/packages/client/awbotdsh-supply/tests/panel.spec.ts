@@ -147,3 +147,69 @@ describe('supply panel', () => {
     await vi.waitFor(() => { expect(document.querySelector('.modal textarea.reply-area')).not.toBeNull() })
   })
 })
+
+describe('public market resilience', () => {
+  it('filters by the level-1 category key returned by the REST category fallback', async () => {
+    requests = []
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = input
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      requests.push({ url, method: init?.method ?? 'GET', body })
+      const payload = url.includes('/api/supply/status') ? STATUS_SET
+        : url.includes('/api/supply/market') ? MARKET
+          : url.includes('/api/supply/categories') ? {
+              categories: [{ id: 'cat-1', key: 'influencer_distribution', name: '找达人 / 找分销', nameEn: 'Influencer & Distribution', children: [{ id: 'cat-2', key: 'influencer_distribution.store_visits', name: '达人探店', nameEn: 'Store Visits', level: 2, children: [] }] }],
+            }
+            : {}
+      return { ok: true, status: 200, json: async () => payload }
+    })
+    await boot()
+    await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
+    openTool('市场')
+    await vi.waitFor(() => { expect(appText()).toContain('本地探店需求') })
+    await vi.waitFor(() => {
+      const selects = [...document.querySelectorAll('select')]
+      const category = selects.find(select => [...select.options].some(option => option.value === 'influencer_distribution'))
+      expect(category).toBeDefined()
+    })
+    const selects = [...document.querySelectorAll('select')]
+    const category = selects.find(select => [...select.options].some(option => option.value === 'influencer_distribution'))!
+    expect([...category.options].find(option => option.value === 'influencer_distribution')?.textContent).toBe('找达人 / 找分销')
+    category.value = 'influencer_distribution'
+    const search = [...document.querySelectorAll('button')].find(node => node.textContent === '搜索')!
+    search.click()
+    await vi.waitFor(() => {
+      expect(requests.some(item => item.url.includes('/api/supply/market') && item.url.includes('category=influencer_distribution'))).toBe(true)
+    })
+  })
+
+  it('explains an upstream supply-pool 503 and switches to the demand pool in one click', async () => {
+    requests = []
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = input
+      requests.push({ url, method: init?.method ?? 'GET', body: undefined })
+      if (url.includes('/api/supply/status')) return { ok: true, status: 200, json: async () => STATUS_SET }
+      if (url.includes('/api/supply/categories')) return { ok: true, status: 200, json: async () => ({ categories: [] }) }
+      if (url.includes('/api/supply/market') && url.includes('direction=DEMAND')) return { ok: true, status: 200, json: async () => MARKET }
+      if (url.includes('/api/supply/market')) {
+        return {
+          ok: false,
+          status: 503,
+          json: async () => ({ code: 'AIWORKIN_UNAVAILABLE', error: 'AIworkin 服务暂时不可用（上游 HTTP 503）。公开服务池的大范围查询目前在平台侧失败：先填写关键词、地区或类目再搜索，或切换到需求池；稍后重试。' }),
+        }
+      }
+      return { ok: true, status: 200, json: async () => ({}) }
+    })
+    await boot()
+    await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
+    openTool('市场')
+    await vi.waitFor(() => {
+      expect([...document.querySelectorAll('button')].some(node => node.textContent === '改看需求池')).toBe(true)
+    })
+    expect(appText()).toContain('上游 HTTP 503')
+    const switchButton = [...document.querySelectorAll('button')].find(node => node.textContent === '改看需求池')!
+    switchButton.click()
+    await vi.waitFor(() => { expect(appText()).toContain('本地探店需求') })
+    expect(requests.some(item => item.url.includes('/api/supply/market') && item.url.includes('direction=DEMAND'))).toBe(true)
+  })
+})
