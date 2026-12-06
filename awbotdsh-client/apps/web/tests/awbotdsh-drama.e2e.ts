@@ -11,7 +11,7 @@ import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 const DRAMA_TOOLS = [
   'drama_check', 'drama_projects', 'drama_ingest', 'drama_episodes', 'drama_script',
-  'drama_media', 'drama_run', 'drama_models', 'drama_backend', 'drama_cancel',
+  'drama_media', 'drama_run', 'drama_models', 'drama_cancel',
 ]
 
 describe('web e2e: AWBotDSH drama integration', () => {
@@ -70,6 +70,41 @@ describe('web e2e: AWBotDSH drama integration', () => {
       const frame = page.frameLocator(`iframe[title="${locale === 'zh' ? '音视频设置' : 'Audio / video settings'}"]`)
       await frame.getByRole('heading', { name: locale === 'zh' ? '短剧生产设置' : 'Drama production settings', exact: true }).waitFor({ timeout: 30_000 })
       await expectFrameLocale(frame, locale)
+      expect(tripwire.pageErrors).toEqual([])
+    } finally {
+      await page.close()
+    }
+  }, 90_000)
+
+  it('shows node parameters when a canvas node is clicked', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: ZH_BROWSER_LOCALE })
+    const tripwire = watchConsole(page)
+    try {
+      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      const origin = new URL(scaffold.authenticatedUrl).origin
+      await page.goto(`${origin}/drama`, { waitUntil: 'load' })
+      await page.locator('#app').waitFor({ timeout: 30_000 })
+      await page.waitForFunction(
+        () => typeof (window as unknown as { DramaPanel?: { refresh?: unknown } }).DramaPanel?.refresh === 'function',
+        undefined,
+        { timeout: 30_000 },
+      )
+      await page.evaluate(async () => {
+        const DP = (window as unknown as { DramaPanel: Record<string, any> }).DramaPanel
+        const created = await fetch('/api/drama/create', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ title: 'canvas config probe' }),
+        }).then(response => response.json()) as { project?: { id?: string }; error?: string }
+        if (!created.project?.id) throw new Error(`create failed: ${String(created.error)}`)
+        DP.state.currentId = created.project.id
+        DP.state.view = 'project'
+        await DP.refresh()
+      })
+      await page.locator('#cv-root').waitFor({ timeout: 30_000 })
+      await page.locator('[data-node="video"] .cv-node-head').click()
+      await page.locator('#config-layer.is-on').waitFor({ timeout: 5_000 })
+      expect(await page.locator('#config-layer .dp-field').count()).toBe(4)
       expect(tripwire.pageErrors).toEqual([])
     } finally {
       await page.close()

@@ -387,8 +387,7 @@
   }
 
   DP.render = function () {}
-  /** 配置层容器与默认实现：config.js 会覆盖 renderConfig；缺它时画布照常工作。 */
-  DP.configLayer = null
+  /** 配置层默认实现：config.js 会覆盖 renderConfig；缺它时画布照常工作。 */
   DP.renderConfig = function () {}
 
   DP.notify = function (kind, key, params) {

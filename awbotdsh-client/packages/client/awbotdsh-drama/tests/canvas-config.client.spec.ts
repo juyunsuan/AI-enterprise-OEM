@@ -2,60 +2,46 @@
 /**
  * 画布节点参数配置层的行为回归。
  *
- * 重点不是"有没有面板"，而是四条被用户点名或实际踩过的性质：
- * ① 配置层在整页重绘区域之外，输入过程中 DOM 不重建（焦点与滚动不丢）；
- * ② 参数全部展开，不出现 <select> 下拉；
- * ③ 只有节点或字段集合变了才重建；
- * ④ 改动真的落盘到 /configs（canvas.json 只存坐标，写那里等于没存）。
- *
- * 字段表内置在面板里，与 mediaParamsOf 的白名单一一对应；
- * 面板脚本是挂在 window.DP 上的 IIFE，所以按真实加载方式注入源码。
+ * 面板脚本按真实加载方式（locales → core → config）注入同一个 window：
+ * 之前测试直接塞了一个假 DP 和假容器，恰好绕过了两处真实缺陷——
+ *  ① config.js 读的是 window.DP，而面板挂的是 window.DramaPanel；
+ *  ② core.js 把 DP.configLayer 置回 null，配置层永远拿不到容器。
+ * 因此这里不再自造 DP，而是验证真实装配后的行为：
+ *  ① 输入过程中 DOM 不重建（焦点不丢）；② 参数全部展开，无 <select>；
+ *  ③ 只有节点或字段集合变了才重建；④ 改动落盘到 /configs。
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 
-// jsdom 下 import.meta.url 不是 file 协议，按本仓既有 panel 测试用 dirname + resolve 读源码
-const source = readFileSync(resolve(import.meta.dirname, '../panel/config.js'), 'utf8')
-
-const COPY: Record<string, string> = {
-  'canvas.configTitle': '参数配置',
-  'canvas.fieldPrompt': '提示词',
-  'canvas.fieldPromptHint': '画面描述，留空则沿用剧本与场景设定',
-  'canvas.fieldRatio': '画面比例',
-  'canvas.fieldSize': '尺寸',
-  'canvas.fieldSizeHint': '宽 x 高，例如 1024x1024',
-  'canvas.fieldResolution': '分辨率',
-  'canvas.fieldDuration': '时长（秒）',
-}
+const panelDir = resolve(import.meta.dirname, '../panel')
+const source = ['locales.js', 'core.js', 'config.js']
+  .map(file => readFileSync(resolve(panelDir, file), 'utf8'))
+  .join('\n;\n')
 
 type Harness = { dp: Record<string, any>; api: ReturnType<typeof vi.fn> }
 
 function boot(options: { configs?: Record<string, unknown> } = {}): Harness {
   document.body.innerHTML = '<div id="app"></div><div id="config-layer" class="dp-config"></div>'
-  const api = vi.fn(async (path: string) => (path === '/configs'
-    ? { ok: true }
-    : { projectId: 'p1', configs: options.configs ?? {} }))
-  const dp: Record<string, any> = {
-    api,
-    t: (key: string) => COPY[key] ?? key,
-    locale: 'zh',
-    NODE_DEFS: [
-      { id: 'script', titleKey: 'node.script' },
-      { id: 'image', titleKey: 'node.image' },
-      { id: 'video', titleKey: 'node.video' },
-    ],
-    state: {
-      selectedNode: 'video',
-      currentId: 'p1',
-      positions: {},
-      configs: options.configs ?? {},
-      detail: null,
-    },
-    configLayer: document.getElementById('config-layer'),
-    renderConfig() {},
+  const api = vi.fn(async () => ({ ok: true }))
+  const runtimeWindow: Record<string, any> = {
+    addEventListener() {},
+    parent: { postMessage() {} },
+    location: window.location,
   }
-  new Function('window', source)({ DP: dp })
+  runInNewContext(source, {
+    window: runtimeWindow,
+    document,
+    location: window.location,
+    setTimeout,
+    clearTimeout,
+  })
+  const dp = runtimeWindow.DramaPanel as Record<string, any>
+  dp.api = api
+  dp.state.currentId = 'p1'
+  dp.state.selectedNode = 'video'
+  dp.state.configs = options.configs ?? {}
   return { dp, api }
 }
 
@@ -63,8 +49,9 @@ const chipsOf = (layer: HTMLElement, key: string): HTMLElement[] =>
   Array.from(layer.querySelectorAll(`.dp-choice[data-key="${key}"]`))
 
 describe('画布配置层', () => {
-  it('选中视频节点后展开全部参数，且不出现下拉控件', () => {
+  it('真实装配后拿到容器，选中视频节点展开全部参数且没有下拉控件', () => {
     const { dp } = boot()
+    expect(dp.configLayer).toBe(document.getElementById('config-layer'))
     dp.renderConfig()
     const layer = dp.configLayer
     expect(layer.classList.contains('is-on')).toBe(true)
@@ -118,7 +105,6 @@ describe('画布配置层', () => {
         projectId: 'p1',
         configs: { video: { video: { prompt: '海边日落' } } },
       })
-      // 坐标接口不该被配置写入顺带触发
       expect(api.mock.calls.filter(call => call[0] === '/canvas').length).toBe(0)
     } finally {
       vi.useRealTimers()

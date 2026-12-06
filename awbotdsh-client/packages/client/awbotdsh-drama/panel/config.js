@@ -12,7 +12,7 @@
 (function () {
   'use strict'
 
-  var DP = window.DP
+  var DP = window.DramaPanel
   if (!DP) return
 
   /** 保存去抖：连续输入只落一次盘。 */
