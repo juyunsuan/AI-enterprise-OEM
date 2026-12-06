@@ -38,7 +38,12 @@ export const upgradeStepStatusSchema = z.enum([
 ]);
 export type UpgradeStepStatus = z.infer<typeof upgradeStepStatusSchema>;
 
-export const upgradePackageSourceSchema = z.enum(["GITHUB_RELEASE", "GITHUB_SOURCE", "UPLOAD"]);
+export const upgradePackageSourceSchema = z.enum([
+  "GITHUB_RELEASE",
+  "GITHUB_SOURCE",
+  "GITHUB_PULL",
+  "UPLOAD",
+]);
 export type UpgradePackageSource = z.infer<typeof upgradePackageSourceSchema>;
 
 export const upgradePackageStatusSchema = z.enum([
@@ -226,6 +231,24 @@ export type UpgradeCheckResult = z.infer<typeof upgradeCheckResultSchema>;
 
 export const upgradeUploadResultSchema = upgradePackageSchema;
 
+/**
+ * GitHub 自动更新：对比当前提交与仓库分支最新提交。
+ * 只有管理员显式点击「一键更新」才会创建任务，系统不做定时自动更新。
+ */
+export const upgradeSourceStatusSchema = z.object({
+  repo: z.string(),
+  branch: z.string(),
+  currentCommit: z.string(),
+  latestCommit: z.string(),
+  latestShortCommit: z.string(),
+  latestMessage: z.string(),
+  latestAt: z.string(),
+  commitUrl: z.string(),
+  upToDate: z.boolean(),
+  isGitRepo: z.boolean(),
+});
+export type UpgradeSourceStatus = z.infer<typeof upgradeSourceStatusSchema>;
+
 export const upgradeJobsQuerySchema = emptyQuery;
 
 export const upgradeEndpoints = {
@@ -252,6 +275,25 @@ export const upgradeEndpoints = {
     query: emptyQuery,
     body: z.undefined(),
     response: envelope(upgradeCheckResultSchema),
+  },
+  AdminUpgrade_sourceStatus: {
+    method: "get" as const,
+    path: "/enterprise/admin/upgrade/source",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(upgradeSourceStatusSchema),
+  },
+  AdminUpgrade_autoUpdate: {
+    method: "post" as const,
+    path: "/enterprise/admin/upgrade/auto-update",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.object({
+      /** 重复确认：必须输入 UPDATE，表示管理员已知晓停服与覆盖代码 */
+      confirmation: z.literal("UPDATE"),
+    }),
+    response: envelope(upgradeJobSchema),
   },
   AdminUpgrade_download: {
     method: "post" as const,

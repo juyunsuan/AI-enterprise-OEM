@@ -228,6 +228,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "capability",
   },
   {
+    key: "knowledge-service",
+    name: "知识库服务",
+    icon: "book",
+    desc: "平台管理员按主题维护知识体系与文件内容：登录用户在前端浏览下载，AWBotDSH 知识插件可用平台登录令牌直接拉取 manifest 与文件。",
+    group: "system",
+  },
+  {
     key: "overseas-nav",
     name: "出海导航",
     icon: "compass",
@@ -327,6 +334,7 @@ export const enterpriseRoute: EnterpriseRoute = {
         { path: "/agent-bot", name: "Agent-Bot", icon: "robot" },
         { path: "/rpa", name: "RPA自动化", icon: "play" },
         { path: "/kb", name: "知识库", icon: "book" },
+        { path: "/knowledge-service", name: "知识库服务", icon: "book" },
         { path: "/mail", name: "AI邮箱服务", icon: "mail" },
         { path: "/data-table", name: "多维表格", icon: "table" },
         /**
@@ -907,7 +915,7 @@ export const PAGE_META: Record<
   },
   "/tax": {
     title: "财税服务",
-    description: "报税工作台、申报计划与账套管理。",
+    description: "记账凭证、账簿报表、出纳资产、期末结账、报税工作台与账套管理。",
   },
   "/supply": {
     title: "供销网络",

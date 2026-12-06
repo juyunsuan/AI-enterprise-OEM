@@ -30,6 +30,7 @@ export const AP_OPERATION_LABEL = apOperationLabels;
 export const AP_LOCATOR_LABEL: Record<ApLocator, string> = {
   id: "按 ID",
   url: "按链接",
+  keyword: "按关键词",
   id_or_url: "ID 或链接",
 };
 

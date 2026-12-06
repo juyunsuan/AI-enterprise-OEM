@@ -32,6 +32,7 @@ import {
   InboxOutlined,
   RocketOutlined,
   SafetyCertificateOutlined,
+  SyncOutlined,
   ThunderboltOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
@@ -46,6 +47,7 @@ import {
   type UpgradeJob,
   type UpgradeOverview,
   type UpgradePackage,
+  type UpgradeSourceStatus,
 } from "@/api/upgrade";
 import { presentMutationError } from "@/query/errors";
 import { fmtTime } from "@/lib/datetime";
@@ -93,6 +95,7 @@ const STEP_STATUS: Record<
 const PACKAGE_SOURCE_LABEL: Record<string, string> = {
   GITHUB_RELEASE: "GitHub Release",
   GITHUB_SOURCE: "GitHub 源码包",
+  GITHUB_PULL: "GitHub 最新代码",
   UPLOAD: "手动上传",
 };
 
@@ -301,6 +304,12 @@ export function UpgradeTab() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [check, setCheck] = useState<UpgradeCheckResult | null>(null);
   const [checking, setChecking] = useState(false);
+  const [sourceStatus, setSourceStatus] = useState<UpgradeSourceStatus | null>(
+    null,
+  );
+  const [checkingSource, setCheckingSource] = useState(false);
+  const [autoConfirmOpen, setAutoConfirmOpen] = useState(false);
+  const [autoUpdating, setAutoUpdating] = useState(false);
   const [downloading, setDownloading] = useState<"release" | "source" | "">("");
   const [uploadFile, setUploadFile] = useState<UploadFile | null>(null);
   const [uploadVersion, setUploadVersion] = useState("");
@@ -433,6 +442,46 @@ export function UpgradeTab() {
       presentMutationError(error, message.error);
     } finally {
       setChecking(false);
+    }
+  };
+
+  /** 检查 GitHub 分支最新提交，仅展示差异；真正的更新在管理员点击后由后端拉取。 */
+  const doCheckSource = async () => {
+    setCheckingSource(true);
+    try {
+      const result = await upgradeApi.sourceStatus();
+      if (result) setSourceStatus(result);
+    } catch (error) {
+      presentMutationError(error, message.error);
+    } finally {
+      setCheckingSource(false);
+    }
+  };
+
+  /** 一键自动更新：后端拉取最新代码并强制备份数据库与当前程序后执行升级。 */
+  const doAutoUpdate = async () => {
+    setAutoUpdating(true);
+    try {
+      const job = await upgradeApi.autoUpdate(
+        { body: { confirmation: "UPDATE" } },
+        { timeoutMs: 30 * 60_000 },
+      );
+      if (!job) {
+        message.warning("自动更新任务创建失败，请重试");
+        return;
+      }
+      setAutoConfirmOpen(false);
+      setRunJob(job);
+      setTab("wizard");
+      setWizardStep(3);
+      setLogs("");
+      setSourceStatus(null);
+      message.success("自动更新已启动：已强制备份数据库与当前程序");
+      reloadViews();
+    } catch (error) {
+      presentMutationError(error, message.error);
+    } finally {
+      setAutoUpdating(false);
     }
   };
 
@@ -833,6 +882,122 @@ export function UpgradeTab() {
           description="任务启动后自动进入维护模式；强制备份数据库，按需备份代码，构建成功后再迁移并重启，健康检查失败会自动回滚。"
         />
       )}
+
+      <Panel
+        title="GitHub 自动更新"
+        extra={
+          <Tag
+            color={
+              sourceStatus?.upToDate
+                ? "green"
+                : sourceStatus
+                  ? "orange"
+                  : "default"
+            }
+          >
+            {sourceStatus
+              ? sourceStatus.upToDate
+                ? "已包含最新"
+                : "有可用更新"
+              : "未检查"}
+          </Tag>
+        }
+      >
+        <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+          <Typography.Text type="secondary">
+            自动从 GitHub 仓库{" "}
+            {sourceStatus?.repo || "AI-enterprise-OEM"} 的{" "}
+            {sourceStatus?.branch || "main"}{" "}
+            分支拉取最新代码并更新本机部署。系统不会定时自动更新，只有平台管理员在这里点击按钮才会开始。
+          </Typography.Text>
+          <Space wrap>
+            <Button
+              icon={<SyncOutlined />}
+              loading={checkingSource}
+              onClick={() => void doCheckSource()}
+            >
+              检查最新代码
+            </Button>
+            <Button
+              type="primary"
+              danger
+              icon={<CloudDownloadOutlined />}
+              disabled={dockerBlocked || !toolsReady || runActive || stopped}
+              onClick={() => setAutoConfirmOpen(true)}
+            >
+              一键更新到最新版
+            </Button>
+            {sourceStatus?.upToDate ? (
+              <Tag color="green">当前已包含最新提交</Tag>
+            ) : null}
+            {dockerBlocked ? (
+              <span className="muted">Docker 部署请在宿主机升级</span>
+            ) : null}
+            {!toolsReady ? (
+              <span className="muted">备份工具未就绪，暂不能自动更新</span>
+            ) : null}
+          </Space>
+          {sourceStatus ? (
+            <Descriptions
+              bordered
+              size="small"
+              column={{ xs: 1, md: 2 }}
+              items={[
+                {
+                  key: "current",
+                  label: "当前提交",
+                  children: sourceStatus.currentCommit
+                    ? sourceStatus.currentCommit.slice(0, 12)
+                    : "未知（非 git 部署）",
+                },
+                {
+                  key: "latest",
+                  label: "最新提交",
+                  children: (
+                    <Space size={6} wrap>
+                      <Typography.Text code>
+                        {sourceStatus.latestShortCommit}
+                      </Typography.Text>
+                      <span>{sourceStatus.latestMessage || "—"}</span>
+                    </Space>
+                  ),
+                },
+                {
+                  key: "date",
+                  label: "提交时间",
+                  children: sourceStatus.latestAt
+                    ? fmtTime(sourceStatus.latestAt)
+                    : "—",
+                },
+                {
+                  key: "link",
+                  label: "提交地址",
+                  children: (
+                    <Typography.Link
+                      href={sourceStatus.commitUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      在 GitHub 查看
+                    </Typography.Link>
+                  ),
+                },
+              ]}
+            />
+          ) : (
+            <span className="muted">
+              点击「检查最新代码」查看差异；也可以直接点击「一键更新」，由后端实时读取 GitHub
+              最新提交。
+            </span>
+          )}
+          <Alert
+            type="info"
+            showIcon
+            title="更新前强制备份数据库和当前程序"
+            description="更新期间自动进入维护模式、服务短暂停止；替换代码后安装依赖、构建、迁移并重启，健康检查失败会自动回滚。"
+          />
+        </Space>
+      </Panel>
 
       <Panel title="获取升级包">
         <PanelTabs
@@ -1837,6 +2002,63 @@ export function UpgradeTab() {
             placeholder={restoreMode === "FULL" ? "RESTORE" : "RESTORE-DB"}
             onChange={(event) => setRestoreText(event.target.value)}
           />
+        </Space>
+      </Modal>
+
+      <Modal
+        open={autoConfirmOpen}
+        title="确认自动更新"
+        okText="开始更新"
+        cancelText="取消"
+        confirmLoading={autoUpdating}
+        okButtonProps={{ danger: true }}
+        destroyOnHidden
+        onCancel={() => setAutoConfirmOpen(false)}
+        onOk={() => void doAutoUpdate()}
+      >
+        <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+          <Alert
+            type="warning"
+            showIcon
+            title="将从 GitHub 拉取最新代码并覆盖当前程序"
+            description="平台会先强制备份数据库和当前程序，再停服替换代码；更新失败会自动回滚。整个过程可能需要数分钟，期间写请求返回 503。"
+          />
+          <Descriptions
+            bordered
+            size="small"
+            column={1}
+            items={[
+              {
+                key: "repo",
+                label: "代码来源",
+                children: `${sourceStatus?.repo || "GitHub"} · ${
+                  sourceStatus?.branch || "main"
+                } 分支最新提交`,
+              },
+              {
+                key: "remote",
+                label: "最新提交",
+                children: sourceStatus
+                  ? `${sourceStatus.latestShortCommit} ${sourceStatus.latestMessage}`
+                  : "以 GitHub 实时最新提交为准",
+              },
+              {
+                key: "local",
+                label: "当前提交",
+                children: sourceStatus?.currentCommit
+                  ? sourceStatus.currentCommit.slice(0, 12)
+                  : "未知",
+              },
+              {
+                key: "backup",
+                label: "备份",
+                children: "数据库（强制）+ 当前程序（强制）",
+              },
+            ]}
+          />
+          <Typography.Text type="secondary">
+            只有平台管理员可以发起；系统不会定时自动更新。
+          </Typography.Text>
         </Space>
       </Modal>
     </>

@@ -1033,15 +1033,317 @@ model TaxRecord {
 }
 
 model AccountSet {
-  id             Int      @id @default(autoincrement())
-  name           String   @db.VarChar(120)
-  enterpriseId   Int      @map("enterprise_id")
-  providerUserId String   @map("provider_user_id") @db.VarChar(64)
-  staffUserId    String   @default("") @map("staff_user_id") @db.VarChar(64)
-  status         String   @default("ACTIVE") @db.VarChar(16)
-  createdAt      DateTime @default(now()) @map("created_at")
+  id                   Int       @id @default(autoincrement())
+  name                 String    @db.VarChar(120)
+  enterpriseId         Int       @map("enterprise_id")
+  providerUserId       String    @map("provider_user_id") @db.VarChar(64)
+  staffUserId          String    @default("") @map("staff_user_id") @db.VarChar(64)
+  status               String    @default("ACTIVE") @db.VarChar(16)
+  /// 财务记账档案：会计准则 / 纳税人性质 / 本位币 / 启用期间 / 期间锁定
+  taxpayerType         String    @default("GENERAL") @map("taxpayer_type") @db.VarChar(16)
+  accountingStandard   String    @default("SMALL_ENTERPRISE") @map("accounting_standard") @db.VarChar(24)
+  currency             String    @default("CNY") @db.VarChar(8)
+  startPeriod          String    @default("") @map("start_period") @db.VarChar(16)
+  lockedPeriod         String    @default("") @map("locked_period") @db.VarChar(16)
+  remark               String    @default("") @db.VarChar(500)
+  initializedAt        DateTime? @map("initialized_at")
+  openingConfirmedAt   DateTime? @map("opening_confirmed_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
 
   @@map("account_sets")
+}
+
+/// 财务记账 · 会计科目（按账套隔离，预设来自公开小企业会计准则科目表）
+model AccountingSubject {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  code         String   @db.VarChar(32)
+  name         String   @db.VarChar(120)
+  /// ASSET | LIABILITY | EQUITY | COST | PROFIT
+  category     String   @db.VarChar(16)
+  /// DEBIT | CREDIT
+  direction    String   @db.VarChar(8)
+  parentCode   String   @default("") @map("parent_code") @db.VarChar(32)
+  level        Int      @default(1)
+  isLeaf       Boolean  @default(true) @map("is_leaf")
+  enabled      Boolean  @default(true)
+  /// 辅助核算要求：["DEPARTMENT","PROJECT","CUSTOMER","SUPPLIER","EMPLOYEE","INVENTORY","BANK_ACCOUNT"]
+  auxTypes     Json     @default("[]") @map("aux_types")
+  preset       Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountSetId, code])
+  @@index([accountSetId, category])
+  @@map("accounting_subjects")
+}
+
+/// 财务记账 · 辅助核算项（部门/项目/客户/供应商/员工/存货/银行账户）
+model AccountingAuxItem {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  type         String   @db.VarChar(24)
+  code         String   @db.VarChar(32)
+  name         String   @db.VarChar(120)
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([accountSetId, type, code])
+  @@index([accountSetId, type])
+  @@map("accounting_aux_items")
+}
+
+/// 财务记账 · 期初余额（leaf 科目 + 辅助维度）
+model AccountingOpeningBalance {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  period       String   @db.VarChar(16)
+  subjectCode  String   @map("subject_code") @db.VarChar(32)
+  auxKey       String   @default("") @map("aux_key") @db.VarChar(200)
+  debit        Decimal  @default(0) @db.Decimal(18, 2)
+  credit       Decimal  @default(0) @db.Decimal(18, 2)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountSetId, period, subjectCode, auxKey], map: "accounting_opening_balances_set_period_subject_aux_key")
+  @@index([accountSetId, period])
+  @@map("accounting_opening_balances")
+}
+
+/// 财务记账 · 凭证
+model AccountingVoucher {
+  id              Int                      @id @default(autoincrement())
+  accountSetId    Int                      @map("account_set_id")
+  voucherWord     String                   @default("记") @map("voucher_word") @db.VarChar(8)
+  voucherNo       Int                      @map("voucher_no")
+  period          String                   @db.VarChar(16)
+  voucherDate     String                   @map("voucher_date") @db.VarChar(10)
+  summary         String                   @default("") @db.VarChar(200)
+  attachmentCount Int                      @default(0) @map("attachment_count")
+  /// DRAFT | POSTED
+  status          String                   @default("DRAFT") @db.VarChar(16)
+  /// MANUAL | IMPORT | INVOICE | PAYROLL | ASSET | CLOSING | TRANSFER | ERP
+  source          String                   @default("MANUAL") @db.VarChar(24)
+  sourceRef       String                   @default("") @map("source_ref") @db.VarChar(64)
+  createdBy       String                   @default("") @map("created_by") @db.VarChar(64)
+  postedBy        String                   @default("") @map("posted_by") @db.VarChar(64)
+  postedAt        DateTime?                @map("posted_at")
+  createdAt       DateTime                 @default(now()) @map("created_at")
+  updatedAt       DateTime                 @updatedAt @map("updated_at")
+  entries         AccountingVoucherEntry[]
+
+  @@unique([accountSetId, voucherWord, period, voucherNo], map: "accounting_vouchers_set_word_period_no_key")
+  @@index([accountSetId, period, status])
+  @@map("accounting_vouchers")
+}
+
+model AccountingVoucherEntry {
+  id           Int               @id @default(autoincrement())
+  voucherId    Int               @map("voucher_id")
+  lineNo       Int               @map("line_no")
+  summary      String            @default("") @db.VarChar(200)
+  subjectCode  String            @map("subject_code") @db.VarChar(32)
+  subjectName  String            @default("") @map("subject_name") @db.VarChar(120)
+  debit        Decimal           @default(0) @db.Decimal(18, 2)
+  credit       Decimal           @default(0) @db.Decimal(18, 2)
+  aux          Json              @default("{}")
+  /// 现金流量项目；留空时按对方科目类别归集
+  cashflowItem String            @default("") @map("cashflow_item") @db.VarChar(64)
+  voucher      AccountingVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+
+  @@index([voucherId])
+  @@index([subjectCode])
+  @@map("accounting_voucher_entries")
+}
+
+/// 财务记账 · 会计期间（结账锁定）
+model AccountingPeriod {
+  id               Int       @id @default(autoincrement())
+  accountSetId     Int       @map("account_set_id")
+  period           String    @db.VarChar(16)
+  /// OPEN | CLOSED
+  status           String    @default("OPEN") @db.VarChar(16)
+  closedBy         String    @default("") @map("closed_by") @db.VarChar(64)
+  closedAt         DateTime? @map("closed_at")
+  closingVoucherId Int       @default(0) @map("closing_voucher_id")
+
+  @@unique([accountSetId, period])
+  @@map("accounting_periods")
+}
+
+/// 财务记账 · 银行流水导入（出纳对账）
+model AccountingBankLine {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  bankAccount  String   @default("") @map("bank_account") @db.VarChar(120)
+  date         String   @db.VarChar(10)
+  summary      String   @default("") @db.VarChar(200)
+  income       Decimal  @default(0) @db.Decimal(18, 2)
+  expense      Decimal  @default(0) @db.Decimal(18, 2)
+  balance      Decimal  @default(0) @db.Decimal(18, 2)
+  /// UNMATCHED | MATCHED
+  status       String   @default("UNMATCHED") @db.VarChar(16)
+  voucherId    Int      @default(0) @map("voucher_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountSetId, status])
+  @@map("accounting_bank_lines")
+}
+
+/// 财务记账 · 固定资产
+model AccountingFixedAsset {
+  id                      Int      @id @default(autoincrement())
+  accountSetId            Int      @map("account_set_id")
+  code                    String   @db.VarChar(32)
+  name                    String   @db.VarChar(120)
+  category                String   @default("") @db.VarChar(64)
+  department              String   @default("") @db.VarChar(64)
+  originalValue           Decimal  @map("original_value") @db.Decimal(18, 2)
+  /// 残值率（百分比）
+  salvageRate             Decimal  @default(5) @map("salvage_rate") @db.Decimal(8, 2)
+  usefulLifeMonths        Int      @map("useful_life_months")
+  startDate               String   @map("start_date") @db.VarChar(10)
+  /// STRAIGHT_LINE
+  method                  String   @default("STRAIGHT_LINE") @db.VarChar(24)
+  accumulatedDepreciation Decimal  @default(0) @map("accumulated_depreciation") @db.Decimal(18, 2)
+  /// IN_USE | DISPOSED
+  status                  String   @default("IN_USE") @db.VarChar(16)
+  note                    String   @default("") @db.VarChar(500)
+  createdAt               DateTime @default(now()) @map("created_at")
+  updatedAt               DateTime @updatedAt @map("updated_at")
+
+  @@unique([accountSetId, code])
+  @@index([accountSetId, status])
+  @@map("accounting_fixed_assets")
+}
+
+model AccountingDepreciation {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  assetId      Int      @map("asset_id")
+  period       String   @db.VarChar(16)
+  amount       Decimal  @db.Decimal(18, 2)
+  voucherId    Int      @default(0) @map("voucher_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@unique([assetId, period])
+  @@index([accountSetId, period])
+  @@map("accounting_depreciations")
+}
+
+/// 财务记账 · 工资表
+model AccountingSalarySheet {
+  id           Int                    @id @default(autoincrement())
+  accountSetId Int                    @map("account_set_id")
+  period       String                 @db.VarChar(16)
+  /// DRAFT | CONFIRMED
+  status       String                 @default("DRAFT") @db.VarChar(16)
+  totalGross   Decimal                @default(0) @map("total_gross") @db.Decimal(18, 2)
+  totalSocial  Decimal                @default(0) @map("total_social") @db.Decimal(18, 2)
+  totalIit     Decimal                @default(0) @map("total_iit") @db.Decimal(18, 2)
+  totalNet     Decimal                @default(0) @map("total_net") @db.Decimal(18, 2)
+  voucherId    Int                    @default(0) @map("voucher_id")
+  createdAt    DateTime               @default(now()) @map("created_at")
+  updatedAt    DateTime               @updatedAt @map("updated_at")
+  items        AccountingSalaryItem[]
+
+  @@unique([accountSetId, period])
+  @@map("accounting_salary_sheets")
+}
+
+model AccountingSalaryItem {
+  id            Int                   @id @default(autoincrement())
+  sheetId       Int                   @map("sheet_id")
+  employeeName  String                @map("employee_name") @db.VarChar(80)
+  department    String                @default("") @db.VarChar(64)
+  gross         Decimal               @default(0) @db.Decimal(18, 2)
+  social        Decimal               @default(0) @db.Decimal(18, 2)
+  housingFund   Decimal               @default(0) @map("housing_fund") @db.Decimal(18, 2)
+  iit           Decimal               @default(0) @db.Decimal(18, 2)
+  net           Decimal               @default(0) @db.Decimal(18, 2)
+  note          String                @default("") @db.VarChar(200)
+  sheet         AccountingSalarySheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+
+  @@index([sheetId])
+  @@map("accounting_salary_items")
+}
+
+/// 财务记账 · 预算
+model AccountingBudget {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  year         Int
+  /// YEAR | MONTH
+  periodType   String   @default("MONTH") @map("period_type") @db.VarChar(8)
+  /// YYYY 或 YYYY-MM
+  period       String   @default("") @db.VarChar(16)
+  subjectCode  String   @map("subject_code") @db.VarChar(32)
+  department   String   @default("") @db.VarChar(64)
+  amount       Decimal  @default(0) @db.Decimal(18, 2)
+  note         String   @default("") @db.VarChar(200)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@index([accountSetId, year])
+  @@map("accounting_budgets")
+}
+
+/// 财务记账 · 电子档案（文件字节走 StorageService/SystemAssetService）
+model AccountingArchive {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  category     String   @db.VarChar(24)
+  title        String   @db.VarChar(200)
+  period       String   @default("") @db.VarChar(16)
+  fileName     String   @map("file_name") @db.VarChar(200)
+  fileKey      String   @map("file_key") @db.VarChar(500)
+  fileUrl      String   @default("") @map("file_url") @db.VarChar(500)
+  sizeBytes    Int      @default(0) @map("size_bytes")
+  mime         String   @default("") @db.VarChar(120)
+  uploadedBy   String   @default("") @map("uploaded_by") @db.VarChar(64)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountSetId, category])
+  @@map("accounting_archives")
+}
+
+/// 财务记账 · 进项/费用发票台账（销项读现有开票申请）
+model AccountingInvoiceEntry {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  /// IN 进项/费用 | OUT 销项（手工补录）
+  direction    String   @db.VarChar(8)
+  invoiceNo    String   @default("") @map("invoice_no") @db.VarChar(64)
+  invoiceType  String   @default("") @map("invoice_type") @db.VarChar(32)
+  invoiceDate  String   @default("") @map("invoice_date") @db.VarChar(10)
+  counterparty String   @default("") @db.VarChar(200)
+  taxNo        String   @default("") @map("tax_no") @db.VarChar(64)
+  amount       Decimal  @default(0) @db.Decimal(18, 2)
+  tax          Decimal  @default(0) @db.Decimal(18, 2)
+  total        Decimal  @default(0) @db.Decimal(18, 2)
+  /// UNPOSTED | POSTED
+  status       String   @default("UNPOSTED") @db.VarChar(16)
+  voucherId    Int      @default(0) @map("voucher_id")
+  note         String   @default("") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountSetId, direction])
+  @@map("accounting_invoice_entries")
+}
+
+/// 财务记账 · 操作留痕
+model AccountingAuditLog {
+  id           Int      @id @default(autoincrement())
+  accountSetId Int      @map("account_set_id")
+  userId       String   @map("user_id") @db.VarChar(64)
+  action       String   @db.VarChar(48)
+  targetType   String   @default("") @map("target_type") @db.VarChar(24)
+  targetId     String   @default("") @map("target_id") @db.VarChar(64)
+  detail       String   @default("") @db.VarChar(500)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([accountSetId, createdAt])
+  @@map("accounting_audit_logs")
 }
 
 model Consultation {
@@ -8467,6 +8769,57 @@ model KbSpace {
   @@index([orgType, orgUserId])
   @@index([ownerUserId])
   @@map("kb_spaces")
+}
+
+/// 知识库服务主题（平台管理员发布、登录用户与插件按主题浏览下载）
+model KbServiceTopic {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(120)
+  description String   @default("") @db.VarChar(500)
+  sortOrder   Int      @default(0) @map("sort_order")
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([enabled, sortOrder])
+  @@map("kb_service_topics")
+}
+
+/// 知识体系：主题下的知识组织单元（一个主题可建多个知识体系）
+model KbServiceSystem {
+  id          Int      @id @default(autoincrement())
+  topicId     Int      @map("topic_id")
+  name        String   @db.VarChar(120)
+  description String   @default("") @db.VarChar(500)
+  sortOrder   Int      @default(0) @map("sort_order")
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([topicId, name])
+  @@index([topicId, enabled, sortOrder])
+  @@map("kb_service_systems")
+}
+
+/// 知识库服务内容条目：上传的文件包（zip / 文档等），字节存本站 OSS 并进系统资产台账
+model KbServiceItem {
+  id            Int      @id @default(autoincrement())
+  systemId      Int      @map("system_id")
+  title         String   @db.VarChar(200)
+  description   String   @default("") @db.VarChar(1000)
+  fileName      String   @default("") @map("file_name") @db.VarChar(200)
+  fileSize      Int      @default(0) @map("file_size")
+  mimeType      String   @default("") @map("mime_type") @db.VarChar(120)
+  ossKey        String   @default("") @map("oss_key") @db.VarChar(512)
+  sha256        String   @default("") @db.VarChar(64)
+  sortOrder     Int      @default(0) @map("sort_order")
+  enabled       Boolean  @default(true)
+  downloadCount Int      @default(0) @map("download_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([systemId, enabled, sortOrder])
+  @@map("kb_service_items")
 }
 
 /// 账户当前绑定的知识空间（Kb_setSpace：Agent/分身「当前知识库」上下文，一人一行）

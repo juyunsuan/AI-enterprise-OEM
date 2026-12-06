@@ -257,9 +257,14 @@ export class DramaService {
     return { projectId: id, positions: await loadCanvas(this.workspaceDir, id) }
   }
 
-  async saveCanvasOf(id: string, positions: unknown): Promise<Record<string, unknown>> {
-    await loadProject(this.workspaceDir, id)
-    return { projectId: id, positions: await saveCanvas(this.workspaceDir, id, positions) }
+  async saveCanvasOf(id: string, positions: unknown, layoutVersion?: unknown): Promise<Record<string, unknown>> {
+    const project = await loadProject(this.workspaceDir, id)
+    const saved = await saveCanvas(this.workspaceDir, id, positions)
+    if (Number(layoutVersion) === 2 && project.canvasLayoutVersion !== 2) {
+      project.canvasLayoutVersion = 2
+      await saveProject(this.workspaceDir, project)
+    }
+    return { projectId: id, positions: saved }
   }
 
   /** 节点参数配置：画布配置层唯一的持久化出口。 */

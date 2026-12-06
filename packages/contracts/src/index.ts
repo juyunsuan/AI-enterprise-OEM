@@ -4,6 +4,7 @@ export * from "./endpoints";
 export * from "./errors";
 export * from "./governance";
 export * from "./kb";
+export * from "./knowledge-service";
 export * from "./hrm";
 export * from "./skill-generator";
 export * from "./homepage";
@@ -27,6 +28,7 @@ export * from "./extension";
 export * from "./browser-task";
 export * from "./chrome-rpa";
 export * from "./ai";
+export * from "./accounting";
 
 export const apiEnvelope = <T extends z.ZodType>(data: T) =>
   z.object({

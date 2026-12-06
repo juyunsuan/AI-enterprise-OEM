@@ -20,21 +20,29 @@ import { PrismaService } from '../prisma/prisma.service';
 import {
   archiveCommand,
   githubHeaders,
+  installDir,
   packagesDir,
   sourcesDir,
   UPGRADE_ARCHIVE_MAX_ENTRIES,
   UPGRADE_EXTRACT_MAX_BYTES,
+  UPGRADE_GITHUB_BRANCH,
   UPGRADE_GITHUB_REPO,
   UPGRADE_PACKAGE_MAX_BYTES,
   updateDir,
 } from './upgrade.config';
 import { packageView } from './upgrade.dto';
 import {
+  currentCommit,
+  isGitRepo,
   normalizeVersion,
   versionFromManifest,
   versionFromName,
 } from './upgrade-version';
-import type { UpgradeCheckResult, UpgradePackage } from '@enterprise/contracts';
+import type {
+  UpgradeCheckResult,
+  UpgradePackage,
+  UpgradeSourceStatus,
+} from '@enterprise/contracts';
 
 type ReleaseAsset = {
   name?: string;
@@ -50,6 +58,25 @@ type ReleasePayload = {
   html_url?: string;
   zipball_url?: string;
   assets?: ReleaseAsset[];
+};
+
+type CommitPayload = {
+  sha?: string;
+  html_url?: string;
+  commit?: {
+    message?: string;
+    author?: { name?: string; date?: string };
+    committer?: { date?: string };
+  };
+};
+
+type LatestCommit = {
+  sha: string;
+  short: string;
+  message: string;
+  fullMessage: string;
+  date: string;
+  url: string;
 };
 
 type UploadFile = {
@@ -86,8 +113,10 @@ function safeFileName(value: string) {
   return name.toLowerCase().endsWith('.zip') ? name : `${name}.zip`;
 }
 
-async function githubJson(url: string) {
-  const result = await httpRequest<ReleasePayload>(url, {
+async function githubJson<T extends object = ReleasePayload>(
+  url: string,
+): Promise<T> {
+  const result = await httpRequest<T>(url, {
     headers: githubHeaders(),
     timeoutMs: 30_000,
     operation: 'upgrade.github',
@@ -118,6 +147,64 @@ async function releaseByTag(tag: string) {
   return githubJson(
     `https://api.github.com/repos/${UPGRADE_GITHUB_REPO}/releases/tags/${encodeURIComponent(tag)}`,
   );
+}
+
+async function latestCommit(branch: string): Promise<LatestCommit> {
+  const payload = await githubJson<CommitPayload>(
+    `https://api.github.com/repos/${UPGRADE_GITHUB_REPO}/commits/${encodeURIComponent(branch)}`,
+  );
+  const sha = String(payload.sha || '');
+  if (!sha) {
+    throw new BusinessException(
+      ErrorCode.BAD_REQUEST,
+      `GitHub 分支 ${branch} 没有可用的提交`,
+    );
+  }
+  const text = String(payload.commit?.message || '').trim();
+  return {
+    sha,
+    short: sha.slice(0, 7),
+    message: text.split(/\r?\n/)[0].slice(0, 300),
+    fullMessage: text.slice(0, 8000),
+    date: String(
+      payload.commit?.author?.date || payload.commit?.committer?.date || '',
+    ),
+    url: String(
+      payload.html_url ||
+        `https://github.com/${UPGRADE_GITHUB_REPO}/commit/${sha}`,
+    ),
+  };
+}
+
+/**
+ * 本地是否已包含 GitHub 最新提交：
+ * 有 .git 时用 merge-base 判断（能识别「本地领先」或「本地未拉取」）；
+ * 没有 git 时退化为提交号前缀比较。
+ */
+function localContainsCommit(latestSha: string) {
+  if (!latestSha) return false;
+  const left = latestSha.toLowerCase();
+  const current = currentCommit().toLowerCase();
+  // 自动更新成功后 runner 会写 release-manifest.json，优先按它判断，避免 git HEAD 不前进。
+  if (
+    current &&
+    current !== 'unknown' &&
+    (left.startsWith(current) || current.startsWith(left))
+  ) {
+    return true;
+  }
+  if (!isGitRepo()) return false;
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', latestSha, 'HEAD'], {
+      cwd: installDir(),
+      stdio: 'ignore',
+      timeout: 8_000,
+      windowsHide: true,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function downloadToFile(url: string, file: string, maxBytes: number) {
@@ -336,6 +423,102 @@ export class UpgradePackageService {
       downloadUrl: String(asset?.browser_download_url || sourceUrl),
       sourceUrl,
     };
+  }
+
+  /** 对比当前部署提交与 GitHub 分支最新提交，仅用于平台管理员后台展示。 */
+  async sourceStatus(): Promise<UpgradeSourceStatus> {
+    const branch = UPGRADE_GITHUB_BRANCH;
+    const commit = await latestCommit(branch);
+    const current = currentCommit();
+    return {
+      repo: UPGRADE_GITHUB_REPO,
+      branch,
+      currentCommit: current === 'unknown' ? '' : current,
+      latestCommit: commit.sha,
+      latestShortCommit: commit.short,
+      latestMessage: commit.message,
+      latestAt: commit.date,
+      commitUrl: commit.url,
+      upToDate: localContainsCommit(commit.sha),
+      isGitRepo: isGitRepo(),
+    };
+  }
+
+  /**
+   * 拉取 GitHub 分支最新提交的源码包（归档 zip），走与升级包相同的下载 / 解压 / 校验链路。
+   * 已是最新提交时返回 upToDate，不下载任何内容。
+   */
+  async pullLatest(): Promise<{
+    pkg: UpgradePackage | null;
+    commit: LatestCommit;
+    upToDate: boolean;
+  }> {
+    ensureDirs();
+    const branch = UPGRADE_GITHUB_BRANCH;
+    const commit = await latestCommit(branch);
+    const upToDate = localContainsCommit(commit.sha);
+    if (upToDate) return { pkg: null, commit, upToDate };
+
+    const tag = `${branch}@${commit.short}`;
+    const reusable = await this.prisma.platformUpgradePackage.findFirst({
+      where: { source: 'GITHUB_PULL', tag, extracted: true },
+      orderBy: { id: 'desc' },
+    });
+    if (reusable?.candidateDir && existsSync(reusable.candidateDir)) {
+      return { pkg: packageView(reusable), commit, upToDate };
+    }
+
+    const fileName = safeFileName(`${commit.short}-${branch}-source.zip`);
+    const file = resolve(packagesDir(), `${randomUUID()}-${fileName}`);
+    const row = await this.prisma.platformUpgradePackage.create({
+      data: {
+        source: 'GITHUB_PULL',
+        status: 'DOWNLOADING',
+        version: '',
+        tag,
+        fileName,
+        path: file,
+        releaseNotes: commit.fullMessage,
+        publishedAt: commit.date,
+      },
+    });
+    try {
+      const saved = await downloadToFile(
+        `https://github.com/${UPGRADE_GITHUB_REPO}/archive/${commit.sha}.zip`,
+        file,
+        UPGRADE_PACKAGE_MAX_BYTES,
+      );
+      await this.prisma.platformUpgradePackage.update({
+        where: { id: row.id },
+        data: { bytes: saved.bytes, sha256: saved.sha256 },
+      });
+      await this.extractAndValidate(row.id);
+      const stored = await this.prisma.platformUpgradePackage.findUnique({
+        where: { id: row.id },
+      });
+      const base = stored?.candidateDir
+        ? versionFromManifest(stored.candidateDir)?.version || ''
+        : '';
+      const updated = await this.prisma.platformUpgradePackage.update({
+        where: { id: row.id },
+        data: { version: base ? `${base}+${commit.short}` : commit.short },
+      });
+      return { pkg: packageView(updated), commit, upToDate };
+    } catch (error) {
+      rmSync(file, { force: true });
+      const reason = String(
+        error instanceof Error ? error.message : '拉取最新代码失败',
+      ).slice(0, 500);
+      await this.prisma.platformUpgradePackage.update({
+        where: { id: row.id },
+        data: { status: 'INVALID', invalidReason: reason },
+      });
+      if (error instanceof BusinessException) throw error;
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `拉取 GitHub 最新代码失败：${reason}`,
+      );
+    }
   }
 
   async download(

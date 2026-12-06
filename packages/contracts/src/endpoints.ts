@@ -42,6 +42,7 @@ import { communityEndpoints, communityAdminEndpoints } from "./community";
 import { videoTemplateEndpoints } from "./video-templates";
 import { governanceEndpoints } from "./governance";
 import { kbEndpoints } from "./kb";
+import { kbSvcEndpoints } from "./knowledge-service";
 import { hrmEndpoints } from "./hrm";
 import { skillGeneratorEndpoints } from "./skill-generator";
 import { surveyEndpoints } from "./survey";
@@ -105,6 +106,7 @@ import {
   accessSetupEndpoints,
   pointDelegationEndpoints,
 } from "./points-access";
+import { accountingEndpoints } from "./accounting";
 const jsonValueSchema = z.union([
   z.null(),
   z.string(),
@@ -15644,6 +15646,7 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof videoTemplateEndpoints &
   typeof governanceEndpoints &
   typeof kbEndpoints &
+  typeof kbSvcEndpoints &
   typeof hrmEndpoints &
   typeof skillGeneratorEndpoints &
   typeof surveyEndpoints &
@@ -15705,7 +15708,8 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof miniGuideEndpoints &
   typeof devGuideEndpoints &
   typeof accessSetupEndpoints &
-  typeof pointDelegationEndpoints;
+  typeof pointDelegationEndpoints &
+  typeof accountingEndpoints;
 export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...adminPageEndpoints,
   ...automationEndpoints,
@@ -15735,6 +15739,7 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...videoTemplateEndpoints,
   ...governanceEndpoints,
   ...kbEndpoints,
+  ...kbSvcEndpoints,
   ...hrmEndpoints,
   ...skillGeneratorEndpoints,
   ...surveyEndpoints,
@@ -15796,6 +15801,7 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...devGuideEndpoints,
   ...accessSetupEndpoints,
   ...pointDelegationEndpoints,
+  ...accountingEndpoints,
   ...localEndpoints,
 };
 export type EndpointId = keyof typeof endpoints;

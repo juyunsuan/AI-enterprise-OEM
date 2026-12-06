@@ -8,8 +8,9 @@
 | 业务域 | 说明 | 端点数 | 打开 |
 |---|---|---:|---|
 | `access` | access | 2 | `access.md` |
+| `accounting` | accounting | 53 | `accounting.md` |
 | `acquisition` | AI 获客 | 44 | `acquisition.md` |
-| `admin` | 平台管理后台 | 179 | `admin.md` |
+| `admin` | 平台管理后台 | 181 | `admin.md` |
 | `agent` | 智能体记忆 | 5 | `agent.md` |
 | `agent-dispatch` | agent-dispatch | 4 | `agent-dispatch.md` |
 | `ai` | AI 能力 | 26 | `ai.md` |
@@ -64,6 +65,7 @@
 | `invoice-requests` | 开票申请 | 9 | `invoice-requests.md` |
 | `ip` | 知识产权 | 19 | `ip.md` |
 | `kb` | 知识库 | 35 | `kb.md` |
+| `kb-service` | kb-service | 12 | `kb-service.md` |
 | `knowledge-pay` | knowledge-pay | 61 | `knowledge-pay.md` |
 | `kuaidi` | kuaidi | 26 | `kuaidi.md` |
 | `lead-prospecting` | Google 潜客挖掘 | 14 | `lead-prospecting.md` |

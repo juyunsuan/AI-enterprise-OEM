@@ -1505,6 +1505,8 @@ export function registerAutomationRoutes(
     moduleHandlers('Growth_', c.growthController),
     // L2 ERP 进销存 + 应收应付（§5.4）
     moduleHandlers('Erp_', c.erpController),
+    // 财务记账：科目/期初/凭证/账簿/报表/期末/出纳/资产/工资/预算/档案/发票台账/审计
+    moduleHandlers('Accounting_', c.accountingController),
     // L3 营销技能库（§5.5）
     moduleHandlers('Mkt_', c.mktController),
     // SEO 工作台（营销工具）：契约 Seo_* 一一对应控制器方法
@@ -1592,6 +1594,9 @@ export function registerAutomationRoutes(
     moduleHandlers('Mechanism_', c.mechanismController.mechanism),
     moduleHandlers('Party_', c.partyController),
     moduleHandlers('Kb_', c.kbController),
+    // 知识库服务：用户侧目录/条目/插件 manifest 与平台管理端共用同一控制器。
+    moduleHandlers('KbSvc_', c.kbServiceController),
+    moduleHandlers('AdminKbSvc_', c.kbServiceController),
     // 点状 AI（§10 P2-B）：通用能力 + 各模块点共用一个控制器，按 Ai_* 契约注册。
     moduleHandlers('Ai_', c.aiController),
     moduleHandlers('Platform_', c.platformController),
@@ -1823,6 +1828,7 @@ export function registerAutomationRoutes(
   registerGeneratedSkillDownload(app, services);
   registerContentUploads(app, services);
   registerKbSourceUpload(app, services);
+  registerKbServiceRoutes(app, services);
   registerCommunityInputUpload(app, services);
   registerHardwareKitUpload(app, services);
   registerContentDigitalAssetUpload(app, services);
@@ -2118,6 +2124,55 @@ function registerKbSourceUpload(app: OpenAPIHono<ApiEnv>, services: Services) {
         },
       );
       return context.json({ code: 0, message: 'ok', data: result });
+    },
+  );
+}
+
+/**
+ * 知识库服务：文件上传（multipart）与下载（二进制）都不进 JSON 契约。
+ * 下载按登录态鉴权后回传字节，不向前端或插件暴露长期公开直链。
+ */
+function registerKbServiceRoutes(app: OpenAPIHono<ApiEnv>, services: Services) {
+  app.post(
+    '/enterprise/kb-service/admin/items/upload',
+    async (context: Context<ApiEnv>) => {
+      services.identity.requireAdmin(context.get('user')!);
+      const form = await context.req.formData();
+      const file = form.get('file');
+      if (!(file instanceof File)) {
+        throw new BusinessException(
+          ErrorCode.BAD_REQUEST,
+          '请选择要上传的知识文件',
+        );
+      }
+      const result = await services.kbService.upload(
+        context.get('user')!.userId,
+        file,
+      );
+      return context.json({ code: 0, message: 'ok', data: result });
+    },
+  );
+  app.get(
+    '/enterprise/kb-service/items/:id/file',
+    async (context: Context<ApiEnv>) => {
+      const id = Number(context.req.param('id'));
+      if (!Number.isSafeInteger(id) || id <= 0) {
+        throw new BusinessException(ErrorCode.BAD_REQUEST, '条目编号无效');
+      }
+      const result = await services.kbService.download(id);
+      const filename = encodeURIComponent(result.fileName);
+      const body = result.bytes.buffer.slice(
+        result.bytes.byteOffset,
+        result.bytes.byteOffset + result.bytes.byteLength,
+      ) as ArrayBuffer;
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'Content-Type': result.mimeType || 'application/octet-stream',
+          'Content-Length': String(result.bytes.byteLength),
+          'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${filename}`,
+        },
+      });
     },
   );
 }

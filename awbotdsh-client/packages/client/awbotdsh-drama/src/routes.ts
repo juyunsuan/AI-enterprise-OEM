@@ -173,7 +173,7 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
           if (action === 'create') return send(res, 200, { project: await service.create(body) })
           if (action === 'import') return send(res, 200, { project: await service.importFromPath(body) })
           if (action === 'saveSource') return send(res, 200, await service.saveSourceOf(String(body.projectId || ''), String(body.text || '')))
-          if (action === 'canvas') return send(res, 200, await service.saveCanvasOf(String(body.projectId || ''), body.positions))
+          if (action === 'canvas') return send(res, 200, await service.saveCanvasOf(String(body.projectId || ''), body.positions, body.layoutVersion))
           if (action === 'configs') return send(res, 200, await service.saveConfigsOf(String(body.projectId || ''), body.configs))
           if (action === 'ingest') return send(res, 200, { job: await service.startIngest(String(body.projectId || '')) })
           if (action === 'episodes') return send(res, 200, { job: await service.startEpisodes(String(body.projectId || ''), Number(body.count) || undefined) })

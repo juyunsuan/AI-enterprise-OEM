@@ -15,6 +15,9 @@ export type UpgradeDeployment = {
 export const UPGRADE_GITHUB_REPO =
   process.env.UPGRADE_GITHUB_REPO || 'liujh0729-jpg/AI-enterprise-OEM';
 export const UPGRADE_GITHUB_TOKEN = process.env.UPGRADE_GITHUB_TOKEN || '';
+/** 自动更新拉取的分支；不接受请求体指定，避免任意 ref 注入。 */
+export const UPGRADE_GITHUB_BRANCH =
+  process.env.UPGRADE_GITHUB_BRANCH || 'main';
 export const UPGRADE_DIR_NAME = 'update';
 export const UPGRADE_PACKAGE_MAX_BYTES = 512 * 1024 * 1024;
 export const UPGRADE_EXTRACT_MAX_BYTES = 2 * 1024 * 1024 * 1024;

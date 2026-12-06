@@ -8,6 +8,7 @@ import {
   LedgerConsultPanel,
   ReportToolsPanel,
 } from "./tax-tools-more";
+import { FinanceToolkit } from "./accounting/finance-tools";
 
 /**
  * 企业视角：财税工具（demo tax.js toolsPanel）——官方财税服务包（积分直购）+ 自助工具矩阵。
@@ -34,6 +35,7 @@ export function ToolsTab({
       />
 
       <InvoiceRequestPanel mode="ENTERPRISE" enterpriseId={enterpriseId} />
+      <FinanceToolkit />
       <TaxCalcTools enterprise={enterprise} />
       <ReportToolsPanel enterpriseId={enterpriseId} />
       <AnnualInspectionPanel enterprise={enterprise} />

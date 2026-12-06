@@ -136,6 +136,8 @@ export interface ProjectState {
   scenes: SceneCard[]
   props: PropCard[]
   episodes: EpisodeState[]
+  /** Canvas geometry revision; bump when node defaults change so old layouts reset. */
+  canvasLayoutVersion?: number
   /** Per-project prompt preset overrides keyed by preset key; defaults live in prompt-presets.ts. */
   prompts?: Record<string, string>
 }

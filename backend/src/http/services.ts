@@ -562,6 +562,8 @@ import { KbConsumerService } from '../kb/kb-consumer.service';
 import { KbMemoryService } from '../kb/kb-memory.service';
 import { KbAgentStoreService } from '../kb/kb-agent-store.service';
 import { KbController } from '../kb/kb.controller';
+import { KbServiceService } from '../kb-service/kb-service.service';
+import { KbServiceController } from '../kb-service/kb-service.controller';
 import {
   PlatformController,
   PointsBillingController,
@@ -599,6 +601,8 @@ import { registerErpMechanismModules } from '../erp/erp-mechanism.module';
 import { ErpBridge } from '../erp/erp.bridge';
 import { ErpWriteBridge } from '../erp/erp-write.bridge';
 import { ErpController } from '../erp/erp.controller';
+import { AccountingService } from '../accounting/accounting.service';
+import { AccountingController } from '../accounting/accounting.controller';
 import { MktService } from '../marketing/mkt.service';
 import { MktController } from '../marketing/mkt.controller';
 import { SeoDataForSeoClient } from '../seo/seo-dataforseo.client';
@@ -2896,6 +2900,15 @@ export function createServices() {
     record: (userId, usage, meta) =>
       aiEvalService.recordUsage(userId, usage, meta),
   });
+  // 财务记账内核：字节（电子档案）仍走 SystemAssetService，权限与审计在 AccountingService 内收口；
+  // AI 建议走统一模型通道，模型不可用时规则式回落。
+  const accountingService = new AccountingService(
+    prismaService,
+    identityService,
+    systemAssetService,
+    aiEvalService,
+  );
+  const accountingController = new AccountingController(accountingService);
   // L1 知识库底座（§10）：空间/源/页/摄取/检索/图谱/消费者/记忆提炼；
   // 可见性与写闸都在服务内部收口，路由层只解参与转发；LLM 不可用全部链路规则式回落。
   const kbSpaceService = new KbSpaceService(prismaService, identityService);
@@ -3030,6 +3043,16 @@ export function createServices() {
   );
   const requireAdmin = (user: CurrentUser) =>
     identityService.requireAdmin(user);
+  // 知识库服务（主题 → 知识体系 → 文件条目）：管理员发布，登录用户与插件下载。
+  const kbServiceService = new KbServiceService(
+    prismaService,
+    storageService,
+    systemAssetService,
+  );
+  const kbServiceController = new KbServiceController(
+    kbServiceService,
+    requireAdmin,
+  );
   // 模型广场：平台统一上架的模型目录 + 按量计费 + OpenAI 兼容对外网关。
   const modelUpstreamService = new ModelUpstreamService(prismaService);
   const modelUsageService = new ModelUsageService(prismaService, pointsService);
@@ -4401,6 +4424,7 @@ export function createServices() {
     },
     // ERP 进销存域（§5.4 L2）：控制器由契约 moduleHandlers（Erp_）注册。
     erp: erpService,
+    accounting: accountingService,
     // 营销技能库（§5.5 L3）：控制器由契约 moduleHandlers（Mkt_）注册。
     mkt: mktService,
     // HRM 域（§5.1 L2）：档案/假勤/招聘/评估/Offer，控制器由契约 moduleHandlers 注册。
@@ -4423,6 +4447,8 @@ export function createServices() {
       consumer: kbConsumerService,
       memory: kbMemoryService,
     },
+    // 知识库服务：管理员维护的主题 / 知识体系 / 文件条目，下载通道单独鉴权。
+    kbService: kbServiceService,
     // 积分与计费域（供 app.ts 组装 PointsModule、account/billing 钩子、main.ts 调度器使用）。
     points: {
       settings: pointsSettingsService,
@@ -4611,8 +4637,10 @@ export function createServices() {
       mechanismController,
       projectController,
       erpController,
+      accountingController,
       mktController,
       kbController,
+      kbServiceController,
       aiController,
       aiSocialController,
       platformController,

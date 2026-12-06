@@ -146,7 +146,7 @@ export const DEFAULT_HOMEPAGE: HomepageSettings = {
     items: [
       { name: "营销服务", desc: "达人探店、直播带货、内容营销与 GEO 优化" },
       { name: "供销网络", desc: "订货、预约与服务站协同的供销链路" },
-      { name: "财税服务", desc: "记账、申报、开票与账套自动化" },
+      { name: "财税服务", desc: "记账、凭证、账簿、报表、出纳与智能申报" },
       { name: "跨境出海", desc: "公司注册、结算、税务合规与银行开户" },
       { name: "灵活用工", desc: "灵工发薪、进件审核与用工合规" },
       { name: "物流服务", desc: "国内干线、跨境物流与签收跟单" },

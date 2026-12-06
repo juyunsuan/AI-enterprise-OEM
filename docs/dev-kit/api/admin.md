@@ -152,6 +152,7 @@
 | `ToolLaunchAdmin_subscriptions` | GET | `/enterprise/admin/tool-launch/subscriptions` | SUBSCRIPTIONS | 读 | admin(平台管理员) |  | tool, status, keyword, page, pageSize |  | data |
 | `ToolLaunchAdmin_toggle` | POST | `/enterprise/admin/tool-launch/toggle` | 启停 | 写 | admin(平台管理员) |  |  | user, tool, off, reason | data |
 | `AdminUpgrade_analyze` | POST | `/enterprise/admin/upgrade/analyze` | ANALYZE | 写 | admin(平台管理员) |  |  | packageId | data |
+| `AdminUpgrade_autoUpdate` | POST | `/enterprise/admin/upgrade/auto-update` | 修改自动 | 写 | admin(平台管理员) |  |  | confirmation | data |
 | `AdminUpgrade_backups` | GET | `/enterprise/admin/upgrade/backups` | BACKUPS | 读 | admin(平台管理员) |  |  |  | data |
 | `AdminUpgrade_removeBackup` | DELETE | `/enterprise/admin/upgrade/backups/:id` | 删除BACKUP | 写 | admin(平台管理员) | id |  |  | data |
 | `AdminUpgrade_check` | POST | `/enterprise/admin/upgrade/check` | 检查 | 写 | admin(平台管理员) |  |  |  | data |
@@ -166,6 +167,7 @@
 | `AdminUpgrade_packages` | GET | `/enterprise/admin/upgrade/packages` | PACKAGES | 读 | admin(平台管理员) |  |  |  | data |
 | `AdminUpgrade_removePackage` | DELETE | `/enterprise/admin/upgrade/packages/:id` | 删除PACKAGE | 写 | admin(平台管理员) | id |  |  | data |
 | `AdminUpgrade_restore` | POST | `/enterprise/admin/upgrade/restores` | 恢复 | 写 | admin(平台管理员) |  |  | backupId, mode, confirmation | data |
+| `AdminUpgrade_sourceStatus` | GET | `/enterprise/admin/upgrade/source` | 数据源状态 | 读 | admin(平台管理员) |  |  |  | data |
 | `Admin_users` | GET | `/enterprise/admin/users` | 用户 | 读 | admin(平台管理员) |  |  |  | data |
 | `VideoTemplateAdmin_settings` | GET | `/enterprise/admin/video-templates/settings` | 设置 | 读 | admin(平台管理员) |  |  |  | data |
 | `VideoTemplateAdmin_saveSettings` | PUT | `/enterprise/admin/video-templates/settings` | 保存设置 | 写 | admin(平台管理员) |  |  | showAiworkin, mode, intervalMinutes | data |

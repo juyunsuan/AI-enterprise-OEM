@@ -99,6 +99,7 @@ export async function createProject(
     props: [],
     episodes: [],
     prompts: {},
+    canvasLayoutVersion: 2,
   }
   await saveProject(workspaceDir, project)
   return project
@@ -203,6 +204,7 @@ export function projectSummary(project: ProjectState): Record<string, unknown> {
     updatedAt: project.updatedAt,
     createdAt: project.createdAt,
     stages: project.stages,
+    canvasLayoutVersion: project.canvasLayoutVersion ?? 0,
     episodes: project.episodes.map(episode => ({
       index: episode.index,
       title: episode.title,

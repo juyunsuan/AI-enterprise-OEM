@@ -19,6 +19,7 @@ import {
   type TaxMeta,
   type TaxPlanRow,
 } from "./common";
+import { AccountingWorkspace } from "./accounting/accounting-workspace";
 
 /**
  * 账套详情（企业只读，需求 6.3）：账套 → 申报计划 → 申报单闭环。
@@ -31,12 +32,15 @@ export function AccountSetDetail({
   meta,
   onBack,
   onOpenDecl,
+  canWrite = false,
 }: {
   set: AccountSetRow;
   contracts: ContractRow[];
   meta: TaxMeta;
   onBack: () => void;
   onOpenDecl: (id: number) => void;
+  /** 服务商/管理员可记账；企业侧只读。 */
+  canWrite?: boolean;
 }) {
   const [declPage,setDeclPage] = useState(1);
   const declarationsQuery = useTaxDeclarations(set.enterpriseId,declPage);
@@ -199,6 +203,8 @@ export function AccountSetDetail({
           </StatGrid>
         </div>
       </Panel>
+
+      <AccountingWorkspace accountSetId={set.id} canWrite={canWrite} />
 
       {(plansQuery.error||statsQuery.error)&&<Alert type="error" title={plansQuery.error?.message||statsQuery.error?.message} />}
       <Panel title="申报计划" titleBadge={`本账套共 ${stats.total} 项`}>

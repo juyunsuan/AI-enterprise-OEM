@@ -69,6 +69,18 @@ export class UpgradeController {
     return this.packageService.check();
   }
 
+  /** GitHub 自动更新：查看最新提交与本地是否落后。 */
+  async sourceStatus(user: CurrentUser) {
+    this.admin(user);
+    return this.packageService.sourceStatus();
+  }
+
+  /** GitHub 自动更新：管理员点击后拉取最新代码并执行升级（强制备份数据库与程序）。 */
+  async autoUpdate(user: CurrentUser, body: { confirmation: string }) {
+    this.admin(user);
+    return this.jobs.createAutoUpdate(user, body);
+  }
+
   async download(
     user: CurrentUser,
     body: { mode: 'release' | 'source'; tag: string },

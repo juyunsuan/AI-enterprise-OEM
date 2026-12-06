@@ -188,6 +188,13 @@ export const FEATURE_SEED: FeatureSeedNode[] = [
   menu('mail', 'workbench', 'AI邮箱服务', '/mail', 80),
   menu('app-center', 'workbench', '应用中心', '/app-center', 140),
   menu('kb', 'workbench', '知识库', '/kb', 160),
+  menu(
+    'knowledge-service',
+    'workbench',
+    '知识库服务',
+    '/knowledge-service',
+    165,
+  ),
   // ---------- 智能硬件（工作台下的单菜单；页内四个页签：广场 / 添加硬件 / MCP / API） ----------
   menu('hardware', 'workbench', '智能硬件', '/hardware', 200),
   // ---------- 业务服务 ----------
@@ -425,6 +432,8 @@ export const FEATURE_API_PREFIXES: Record<string, string[]> = {
   // 智能硬件：用户侧与后台共用 /enterprise/hardware；对外机器通道 /api/v1/hardware（含 MCP 端点）。
   // 设备通道 /api/public/hardware/** 刻意不映射——关板块不能把已接入设备的心跳掐死。
   hardware: ['/enterprise/hardware', '/api/v1/hardware'],
+  // 知识库服务：站内浏览下载与平台管理端共用 /enterprise/kb-service。
+  'knowledge-service': ['/enterprise/kb-service'],
   'ai-compute': [],
   'ai-a2a': [],
 };

@@ -25,6 +25,7 @@ import { contactOf } from "@/lib/contacts";
 import { AutoTaxPanel } from "./auto-tax-panel";
 import { InvoiceRequestPanel } from "./invoice-request";
 import { MaterialDetail } from "./material-detail";
+import { AccountSetDetail } from "./account-set-detail";
 import {
   fmtTime,
   money,
@@ -110,6 +111,8 @@ export function ManageTab({
   );
   /** 报税材料详情（demo tax-material.js：材料回显 + AI 分析 + 分税种提报） */
   const [detailId, setDetailId] = useState<number | null>(null);
+  /** 服务商打开的账套：进入财务记账工作台（企业侧同组件只读）。 */
+  const [openSet, setOpenSet] = useState<AccountSetRow | null>(null);
   const { request: requestPassword, modal: passwordModal } =
     usePasswordConfirm();
   const [packPage, setPackPage] = useState(1);
@@ -292,6 +295,23 @@ export function ManageTab({
   }
 
   if (view === "sets") {
+    if (openSet) {
+      return (
+        <AccountSetDetail
+          set={openSet}
+          contracts={contracts}
+          meta={meta}
+          canWrite={
+            openSet.status === "ACTIVE" &&
+            (isAdmin ||
+              openSet.providerUserId === currentUserId ||
+              openSet.staffUserId === currentUserId)
+          }
+          onBack={() => setOpenSet(null)}
+          onOpenDecl={onOpenDecl}
+        />
+      );
+    }
     const activeClients = contracts.filter(
       (item) => item.status === "ACTIVE" && item.serviceType === "TAX_FINANCE",
     );
@@ -392,6 +412,13 @@ export function ManageTab({
                   width: 220,
                   render: (_, row) => (
                     <Space size={6} wrap>
+                      <Button
+                        type={row.status === "ACTIVE" ? "primary" : "default"}
+                        ghost={row.status === "ACTIVE"}
+                        onClick={() => setOpenSet(row)}
+                      >
+                        {row.status === "ACTIVE" ? "记账" : "查看账簿"}
+                      </Button>
                       <Button
                         onClick={() => {
                           setDeclSet(row);

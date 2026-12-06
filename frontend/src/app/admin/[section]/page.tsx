@@ -36,6 +36,7 @@ import { HardwareAdminTab } from "../_components/hardware-admin-tab";
 import { WechatMpTab } from "../_components/wechat-mp-tab";
 import { MiniProgramTab } from "../_components/miniprogram-tab";
 import { OverseasNavAdminTab } from "../_components/overseas-nav-admin-tab";
+import { KnowledgeServiceAdminTab } from "../_components/knowledge-service-admin-tab";
 import {
   GapsChangelogTab,
   GapsEntitlementsTab,
@@ -116,6 +117,7 @@ export default function AdminSectionPage() {
       {section === "wechat-mp" ? <WechatMpTab /> : null}
       {section === "miniprogram" ? <MiniProgramTab /> : null}
       {section === "overseas-nav" ? <OverseasNavAdminTab /> : null}
+      {section === "knowledge-service" ? <KnowledgeServiceAdminTab /> : null}
       {section === "settings" ? <SettingsTab /> : null}
     </>
   );

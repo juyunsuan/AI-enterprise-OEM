@@ -471,7 +471,8 @@ DP.refresh = function () {
         DP.state.configs = detail.configs || {}
         if (DP.state.loadedFor !== DP.state.currentId) {
           DP.state.positions = {}
-          var saved = detail.canvas || {}
+          var layoutVersion = detail.project && detail.project.canvasLayoutVersion
+          var saved = layoutVersion === 2 ? (detail.canvas || {}) : {}
           DP.NODE_DEFS.forEach(function (def) {
             var point = saved[def.id]
             DP.state.positions[def.id] = point ? { x: Number(point.x), y: Number(point.y) } : { x: def.x, y: def.y }
@@ -483,6 +484,7 @@ DP.refresh = function () {
           DP.state.promptLibrary = null
           DP.state.promptLibraryFor = ''
           DP.state.promptLibraryError = ''
+          if (layoutVersion !== 2) DP.savePositions(2)
         }
         DP.render()
       }).catch(function (error) {
@@ -558,12 +560,17 @@ DP.refresh = function () {
     return '/drama-media/' + encodeURIComponent(projectId) + '/' + parts.join('/')
   }
 
-  DP.savePositions = function () {
+  DP.savePositions = function (layoutVersion) {
     if (!DP.state.currentId) return
     if (DP.state.saveTimer) clearTimeout(DP.state.saveTimer)
+    var version = layoutVersion === 2 ? 2 : undefined
     DP.state.saveTimer = setTimeout(function () {
       DP.state.saveTimer = null
-      DP.api('/canvas', { projectId: DP.state.currentId, positions: DP.state.positions }).catch(function () {})
+      DP.api('/canvas', {
+        projectId: DP.state.currentId,
+        positions: DP.state.positions,
+        ...(version ? { layoutVersion: version } : {})
+      }).catch(function () {})
     }, 450)
   }
 

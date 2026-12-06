@@ -386,6 +386,8 @@ async function restoreDatabase(manifestPath) {
 async function restoreCode(manifestPath) {
   const manifest = await verifyManifestHash(manifestPath);
   if (manifest.kind !== 'CODE') throw new Error('所选备份不是代码备份');
+  // 先清掉当前发布清单：备份里有则会随解压恢复，没有则不能让新版本的清单残留。
+  rmSync(resolve(installDir, 'release-manifest.json'), { force: true });
   await run(TAR, ['-xzpf', manifest.archive, '-C', installDir], { timeoutMs: 30 * 60_000 });
 }
 
@@ -425,6 +427,28 @@ function applyCode(candidateDir, conflictStrategy) {
     force: true,
     filter: ignored,
   });
+}
+
+/**
+ * 自动更新成功后写发布清单：覆盖文件不会移动 git HEAD，
+ * 版本与提交状态需要由这份清单提供，避免页面一直显示「有可用更新」。
+ */
+function writeReleaseManifest() {
+  if (!job.release) return;
+  const version = String(job.release.version || job.toVersion || '');
+  const commit = String(job.release.commit || '');
+  const publishedAt = String(job.release.publishedAt || '');
+  if (!version && !commit) return;
+  try {
+    writeFileSync(
+      resolve(installDir, 'release-manifest.json'),
+      `${JSON.stringify({ version, commit, publishedAt }, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+    log(`已写入发布清单：${version}${commit ? `（${commit.slice(0, 7)}）` : ''}`);
+  } catch (error) {
+    log(`发布清单写入失败（不影响升级结果）：${error.message}`);
+  }
 }
 
 async function installDependencies() {
@@ -690,6 +714,7 @@ async function runUpgrade() {
   ok('health', '服务健康检查通过');
 
   begin('done', '升级完成');
+  writeReleaseManifest();
   state.status = 'SUCCESS';
   state.progress = 100;
   state.newVersion = job.toVersion;

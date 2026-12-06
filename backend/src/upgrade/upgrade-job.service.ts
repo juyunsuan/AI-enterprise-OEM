@@ -243,6 +243,106 @@ export class UpgradeJobService {
     return this.get(job.id);
   }
 
+  /**
+   * GitHub 自动更新：拉取仓库分支最新提交的源码包，套用与手动升级完全相同的执行链。
+   * 只在管理员显式点击「一键更新」时调用；数据库与当前程序都会被强制备份。
+   */
+  async createAutoUpdate(user: CurrentUser, body: { confirmation: string }) {
+    await this.assertIdle();
+    if (
+      String(body?.confirmation || '')
+        .trim()
+        .toUpperCase() !== 'UPDATE'
+    ) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '重复确认未通过：请输入 UPDATE 完成自动更新确认',
+      );
+    }
+    const deploy = deployment();
+    if (deploy.hostUpgradeRequired) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `当前是 Docker 部署，容器内不能替换自身镜像。请在宿主机执行：${deploy.hostCommand}`,
+      );
+    }
+    const tools = upgradeTools();
+    if (!tools.available) {
+      const missing = [
+        !tools.dumpAvailable ? tools.dump : '',
+        !tools.archiveAvailable ? tools.archive : '',
+      ]
+        .filter(Boolean)
+        .join('、');
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `自动更新预检未通过：服务器缺少 ${missing || tools.dump}。请按「平台升级」页的安装指引处理后重启后端`,
+      );
+    }
+    // 自动更新要同时容纳源码包、解压副本与代码/数据库备份，最低按 2GB 预留。
+    if (diskFreeBytes() > 0 && diskFreeBytes() < 2 * 1024 * 1024 * 1024) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '自动更新预检未通过：update 目录所在磁盘剩余空间不足 2GB（需存放源码包、解压副本与备份），请先清理空间',
+      );
+    }
+
+    const pulled = await this.packages.pullLatest();
+    if (pulled.upToDate || !pulled.pkg) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `当前已包含 GitHub 最新代码（${pulled.commit.short}），无需更新`,
+      );
+    }
+    const pkg = await this.packages.get(pulled.pkg.id);
+    if (!pkg.extracted || !pkg.candidateDir) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '最新代码包尚未完成校验，请稍后重试',
+      );
+    }
+    const fromVersion = currentVersion();
+    const toVersion =
+      pulled.pkg.version && pulled.pkg.version !== 'unknown'
+        ? pulled.pkg.version
+        : pulled.pkg.tag;
+    const options = {
+      backupDatabase: true,
+      backupCode: true,
+      autoRollback: true,
+      conflictStrategy: 'overwrite' as const,
+    };
+    const job = await this.prisma.platformUpgradeJob.create({
+      data: {
+        type: 'UPGRADE',
+        status: 'PENDING',
+        packageId: pkg.id,
+        fromVersion,
+        toVersion,
+        progress: 0,
+        operatorId: user.userId,
+        optionsJson: JSON.stringify(options),
+      },
+    });
+    await this.ensureSteps(job.id, UPGRADE_STEPS);
+    await this.launch(job, {
+      type: 'UPGRADE',
+      candidateDir: pkg.candidateDir,
+      options,
+      release: {
+        version: toVersion,
+        commit: pulled.commit.sha,
+        publishedAt: pulled.commit.date,
+      },
+    });
+    await this.audit(
+      user,
+      '发起 GitHub 自动更新',
+      `#${job.id} ${pulled.commit.short} ${fromVersion} → ${toVersion}，强制备份数据库与当前程序`,
+    );
+    return this.get(job.id);
+  }
+
   async createRestore(
     user: CurrentUser,
     body: {
@@ -720,6 +820,8 @@ export class UpgradeJobService {
       codeEdit: payload.codeEdit || null,
       options: payload.options || {},
       restore: payload.restore || null,
+      /** 自动更新时由 runner 在成功后写入 release-manifest.json，避免 git HEAD 不前进导致版本误判 */
+      release: payload.release || null,
       deployment: runnerDeploymentConfig(),
       steps: steps.map(([key, label]) => ({ key, label })),
     };

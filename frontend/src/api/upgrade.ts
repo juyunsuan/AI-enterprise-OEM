@@ -9,6 +9,7 @@ import {
   type UpgradeMaintenance,
   type UpgradeOverview,
   type UpgradePackage,
+  type UpgradeSourceStatus,
 } from "@enterprise/contracts";
 import { endpoint } from "./endpoint";
 import { http } from "./http";
@@ -26,12 +27,15 @@ export type {
   UpgradeMaintenance,
   UpgradeOverview,
   UpgradePackage,
+  UpgradeSourceStatus,
 };
 
 export const upgradeApi = {
   overview: endpoint(endpoints.AdminUpgrade_overview),
   packages: endpoint(endpoints.AdminUpgrade_packages),
   check: endpoint(endpoints.AdminUpgrade_check),
+  sourceStatus: endpoint(endpoints.AdminUpgrade_sourceStatus),
+  autoUpdate: endpoint(endpoints.AdminUpgrade_autoUpdate),
   download: endpoint(endpoints.AdminUpgrade_download),
   removePackage: endpoint(endpoints.AdminUpgrade_removePackage),
   analyze: endpoint(endpoints.AdminUpgrade_analyze),

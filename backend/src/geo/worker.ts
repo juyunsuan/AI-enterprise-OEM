@@ -51,10 +51,18 @@ async function start() {
       stopping ? 503 : 200,
     );
   });
-  const server = serve({
-    fetch: app.fetch,
-    hostname: '127.0.0.1',
-    port: Number(process.env.GEO_WORKER_PORT || 1695),
+  const port = Number(process.env.GEO_WORKER_PORT || 1695);
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port });
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EADDRINUSE') {
+      console.error(
+        `GEO Worker 启动失败：127.0.0.1:${port} 已被占用（通常已有 GEO Worker 实例在运行）。` +
+          `可用 netstat -ano | findstr :${port} 查占用进程，或修改 backend/.env 的 GEO_WORKER_PORT`,
+      );
+    } else {
+      console.error(`GEO Worker HTTP 监听失败：${error.message}`);
+    }
+    process.exit(1);
   });
   const shutdown = async () => {
     if (stopping) return;
@@ -76,7 +84,11 @@ async function start() {
   process.once('SIGTERM', () => void shutdown());
   process.once('SIGINT', () => void shutdown());
 }
-void start().catch(() => {
-  console.error('GEO Worker 启动失败，请检查配置和数据库连接');
+void start().catch((error: unknown) => {
+  console.error('GEO Worker 启动失败', error);
+  console.error(
+    '排查：1) backend/.env 的 DATABASE_URL / JWT_SECRET / EXTERNAL_CRED_KEY 是否齐全；' +
+      '2) 数据库是否可达；3) 是否已有 GEO Worker 实例占用 GEO_WORKER_PORT',
+  );
   process.exitCode = 1;
 });

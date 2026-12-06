@@ -133,23 +133,26 @@
       portraits.slice(0, 2).forEach(function (item) { thumbs.push(mediaImg(project, item.portraitFile)) })
       sceneImages.slice(0, 2).forEach(function (item) { thumbs.push(mediaImg(project, item.imageFile)) })
       frames.slice(0, 2).forEach(function (item) { thumbs.push(mediaImg(project, item.beat.frameFile)) })
-      return '<div class="big">' + DP.t('canvas.imageCount', { portraits: DP.esc(portraits.length), scenes: DP.esc(sceneImages.length), frames: DP.esc(frames.length) }) + '</div>' +
-        '<div class="cv-preview cv-storyboard-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-content:start">' +
-        (thumbs.length ? thumbs.join('') : DP.t('canvas.noImages')) + '</div>' +
-        '<div class="muted">' + DP.esc(DP.mediaStatus().available ? DP.t('canvas.imageGateway') : DP.runtimeText(DP.mediaStatus().detail)) + '</div>' +
-        '<div class="actions">' + mediaButton(DP.t('canvas.portraits'), 'portraits') + mediaButton(DP.t('canvas.scenes'), 'scenes') + mediaButton(DP.t('canvas.frames'), 'frames') +
-        (thumbs.length ? mediaButton(DP.t('action.redo'), 'portraits', true) : '') + '</div>'
+      return '<div class="cv-media-body">' +
+        '<div class="cv-media-meta">' + DP.t('canvas.imageCount', { portraits: DP.esc(portraits.length), scenes: DP.esc(sceneImages.length), frames: DP.esc(frames.length) }) + '</div>' +
+        '<div class="cv-media-gateway">' + DP.esc(DP.mediaStatus().available ? DP.t('canvas.imageGateway') : DP.runtimeText(DP.mediaStatus().detail)) + '</div>' +
+        '<div class="cv-media-preview cv-image-preview">' +
+        (thumbs.length ? thumbs.join('') : '<div class="cv-media-empty">' + DP.t('canvas.noImages') + '</div>') + '</div>' +
+        '<div class="cv-media-actions">' + mediaButton(DP.t('canvas.portraits'), 'portraits') + mediaButton(DP.t('canvas.scenes'), 'scenes') + mediaButton(DP.t('canvas.frames'), 'frames') +
+        (thumbs.length ? mediaButton(DP.t('action.redo'), 'portraits', true) : '') + '</div>' +
+        '</div>'
     }
     if (def.id === 'video') {
       var videos = videosOf(project)
       var firstVideo = firstOf(videos, 'videoFile')
-      return '<div class="big">' + DP.t('canvas.videoCount', { count: DP.esc(videos.length) }) + '</div>' +
-        '<div class="line">' + DP.t('canvas.shots', { count: DP.esc(beats) }) + '</div>' +
-        '<div class="cv-preview">' + (firstVideo
-          ? '<video src="' + DP.mediaUrl(project.id, firstVideo) + '" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:contain;background:#000;border-radius:8px"></video>'
-          : DP.t('canvas.videoHint')) + '</div>' +
-        '<div class="muted">' + DP.esc(DP.mediaStatus().available ? DP.t('canvas.videoGateway') : DP.runtimeText(DP.mediaStatus().detail)) + '</div>' +
-        '<div class="actions">' + mediaButton(DP.t('canvas.generateVideos'), 'videos') + (videos.length ? mediaButton(DP.t('action.redo'), 'videos', true) : '') + '</div>'
+      return '<div class="cv-media-body">' +
+        '<div class="cv-media-meta">' + DP.t('canvas.videoCount', { count: DP.esc(videos.length) }) + ' · ' + DP.t('canvas.shots', { count: DP.esc(beats) }) + '</div>' +
+        '<div class="cv-media-gateway">' + DP.esc(DP.mediaStatus().available ? DP.t('canvas.videoGateway') : DP.runtimeText(DP.mediaStatus().detail)) + '</div>' +
+        '<div class="cv-media-preview cv-video-preview">' + (firstVideo
+          ? '<video src="' + DP.mediaUrl(project.id, firstVideo) + '" controls playsinline preload="metadata"></video>'
+          : '<div class="cv-media-empty">' + DP.t('canvas.videoHint') + '</div>') + '</div>' +
+        '<div class="cv-media-actions">' + mediaButton(DP.t('canvas.generateVideos'), 'videos') + (videos.length ? mediaButton(DP.t('action.redo'), 'videos', true) : '') + '</div>' +
+        '</div>'
     }
     if (def.id === 'audio') {
       var audios = audiosOf(project)
