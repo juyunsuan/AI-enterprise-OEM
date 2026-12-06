@@ -20,8 +20,10 @@ type CardProps = PropsLocale<typeof NS>
  * @returns 卡片内容。
  */
 export function ApiLinkCard(props: CardProps): ReactNode {
-  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 920 } },
+    h('div', null,
+      h('h2', { style: { margin: 0, fontSize: 17, fontWeight: 600, letterSpacing: '-.01em' } }, props.t('nav.api')),
+      h('p', { style: { margin: '6px 0 0', fontSize: 12, lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary,#6b7280)' } }, props.t('api.sectionHint'))),
     h(KeyPanel, props),
-    h('div', { style: { borderTop: '1px solid rgba(255,255,255,.08)' } }),
     h(MediaApiPanel, props))
 }

@@ -6,6 +6,7 @@ export const NS = 'awbotdshApiLink'
 const platformZh = {
   'nav.api': 'API 与平台连接',
   'api.title': 'API 聚合设置',
+  'api.sectionHint': '一次配置平台配对、AIPDD Key、接口能力与新媒体接口付费通道。',
   'api.desc': '统一填写一次 AIPDD API Key（即 AIworkin API Key）：供需服务、AIPDD 多模态、模型 → AIPDD 与小世界 AIworkin 连接都直接使用它。',
   'api.masked': '当前密钥',
   'api.source': '来源',
@@ -37,6 +38,7 @@ export type LinkKey = keyof typeof zh
 const platformEn = {
   'nav.api': 'API & platform link',
   'api.title': 'API aggregation',
+  'api.sectionHint': 'Configure platform pairing, the AIPDD key, interface capabilities and the media API billing channel in one place.',
   'api.desc': 'Enter the AIPDD API key (the AIworkin API key) once: Supply & Demand, AIPDD multimodal, Models → AIPDD and the Small World AIworkin connection all use it.',
   'api.masked': 'Current key',
   'api.source': 'Source',

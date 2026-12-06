@@ -27,9 +27,9 @@ async function call (action: string, payload: Record<string, unknown> = {}): Pro
 
 const card = {
   padding: '10px 12px',
-  borderRadius: 10,
-  border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)',
-  background: 'var(--dsw-alias-bg-layer-3,#fff)',
+  borderRadius: 'var(--dsw-radius-md,10px)',
+  border: '1px solid var(--dsw-alias-border-l3,#e5e7eb)',
+  background: 'var(--dsw-alias-bg-layer-2,#fff)',
 }
 const label = { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' }
 const value = { fontSize: 14, marginTop: 4, overflowWrap: 'anywhere' as const }
@@ -89,7 +89,7 @@ export function KeyPanel (props: KeyPanelProps) {
     : status?.source ? t('api.source.env') : t('api.none')
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 680, padding: 16, borderRadius: 12, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-2,#fff)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, borderRadius: 'var(--dsw-radius-lg,12px)', border: '1px solid var(--dsw-alias-border-l3,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-1,#fff)' }}>
       <div>
         <strong style={{ fontSize: 16 }}>{t('api.title')}</strong>
         <p style={{ ...label, marginTop: 6, lineHeight: 1.6 }}>{t('api.desc')}</p>

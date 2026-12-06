@@ -149,6 +149,7 @@ describe('normalizeSettings', () => {
 
   it('normalizes the model selection and keeps base values when absent', () => {
     const base = {
+      appearance: 'follow',
       parserSelection: { provider: 'deepseek', model: 'reasoner' },
       collectionEnabled: false,
       autoCollectEnabled: false,
@@ -206,6 +207,7 @@ describe('loadSettings / saveSettings', () => {
 
   it('persists normalized settings atomically', async () => {
     const saved = await saveSettings({
+      appearance: 'follow',
       parserSelection: { provider: 'deepseek', model: 'chat' },
       collectionEnabled: true,
       autoCollectEnabled: false,
@@ -225,9 +227,9 @@ describe('loadSettings / saveSettings', () => {
   })
 
   it('recovers when the first rename hits a locked target', async () => {
-    await saveSettings({ parserSelection: null, collectionEnabled: true, autoCollectEnabled: true, maxItemsPerRun: 9, mediaApiEnabled: false })
+    await saveSettings({ appearance: 'follow', parserSelection: null, collectionEnabled: true, autoCollectEnabled: true, maxItemsPerRun: 9, mediaApiEnabled: false })
     fsControl.failRenameTimes = 1
-    const saved = await saveSettings({ parserSelection: { provider: 'p', model: 'm' }, collectionEnabled: false, autoCollectEnabled: false, maxItemsPerRun: 4, mediaApiEnabled: false })
+    const saved = await saveSettings({ appearance: 'follow', parserSelection: { provider: 'p', model: 'm' }, collectionEnabled: false, autoCollectEnabled: false, maxItemsPerRun: 4, mediaApiEnabled: false })
     expect(saved.maxItemsPerRun).toBe(4)
     expect(await loadSettings()).toEqual(saved)
     expect(fsControl.failRenameTimes).toBe(0)

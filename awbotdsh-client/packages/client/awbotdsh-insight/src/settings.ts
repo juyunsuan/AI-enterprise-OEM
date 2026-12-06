@@ -54,7 +54,7 @@ export function normalizeSettings(raw: unknown, base: InsightSettings = defaultS
   const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const max = Number(input.maxItemsPerRun)
   return {
-    appearance: input.appearance === 'light' || input.appearance === 'dark' || input.appearance === 'follow' ? input.appearance : base.appearance,
+    appearance: input.appearance === 'light' || input.appearance === 'dark' || input.appearance === 'follow' ? input.appearance : (base.appearance ?? 'follow'),
     parserSelection: input.parserSelection === undefined ? base.parserSelection : selectionOf(input.parserSelection),
     collectionEnabled: input.collectionEnabled === undefined ? base.collectionEnabled : input.collectionEnabled === true,
     autoCollectEnabled: input.autoCollectEnabled === undefined ? base.autoCollectEnabled : input.autoCollectEnabled === true,

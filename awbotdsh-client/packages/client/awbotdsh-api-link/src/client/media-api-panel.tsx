@@ -55,10 +55,10 @@ async function call(action: string, payload: Record<string, unknown> = {}): Prom
 }
 
 const card = {
-  padding: '10px 12px',
-  borderRadius: 10,
-  border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)',
-  background: 'var(--dsw-alias-bg-layer-3,#fff)',
+  padding: '12px',
+  borderRadius: 'var(--dsw-radius-md,10px)',
+  border: '1px solid var(--dsw-alias-border-l3,#e5e7eb)',
+  background: 'var(--dsw-alias-bg-layer-2,#fff)',
 }
 const label = { fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' }
 const value = { fontSize: 14, marginTop: 4, overflowWrap: 'anywhere' as const }
@@ -116,7 +116,7 @@ export function MediaApiPanel(props: PanelProps) {
       : channel.reason || t('panel.unavailable')
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 720, padding: 16, borderRadius: 12, border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-2,#fff)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, borderRadius: 'var(--dsw-radius-lg,12px)', border: '1px solid var(--dsw-alias-border-l3,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-1,#fff)' }}>
       <div>
         <strong style={{ fontSize: 16 }}>{t('panel.title')}</strong>
         <p style={{ ...label, marginTop: 6, lineHeight: 1.6 }}>{t('panel.desc')}</p>
@@ -146,13 +146,14 @@ export function MediaApiPanel(props: PanelProps) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
         {(['points', 'awcoin'] as const).map(key => {
           const channel = key === 'points' ? points : awcoin
+          const selected = (status?.billing ?? 'points') === key
           return (
-            <div key={key} style={card}>
+            <div key={key} style={{ ...card, ...(selected ? { borderColor: 'var(--dsw-alias-button-primary-fill,#111827)' } : {}) }}>
               <label style={{ ...row, cursor: 'pointer' }}>
                 <input
                   type="radio"
                   name="media-api-billing"
-                  checked={(status?.billing ?? 'points') === key}
+                  checked={selected}
                   disabled={busy !== ''}
                   onChange={() => void mutate('settings', { key: 'billing', value: key }, t('panel.saved'))}
                 />
@@ -167,7 +168,7 @@ export function MediaApiPanel(props: PanelProps) {
                 {' · '}{t('panel.key')}: {channel?.keyConfigured ? (channel.masked || t('panel.available')) : t('panel.notConfigured')}
               </div>
               {!channel?.available && channel?.reason
-                ? <div style={{ ...label, marginTop: 4, color: 'var(--dsw-alias-state-error-primary,#b91c1c)' }}>{channel.reason}</div>
+                ? <div style={{ ...label, marginTop: 4, color: selected ? 'var(--dsw-alias-state-error-primary,#b91c1c)' : 'var(--dsw-alias-label-secondary,#6b7280)' }}>{channel.reason}</div>
                 : null}
             </div>
           )

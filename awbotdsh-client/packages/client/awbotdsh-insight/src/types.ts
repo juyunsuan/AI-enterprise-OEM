@@ -23,7 +23,8 @@ export interface TextSelection {
 export type InsightAppearance = 'follow' | 'light' | 'dark'
 
 export interface InsightSettings {
-  appearance: InsightAppearance
+  /** 缺省视为 follow；旧设置文件不带该字段。 */
+  appearance?: InsightAppearance
   parserSelection: TextSelection | null
   collectionEnabled: boolean
   autoCollectEnabled: boolean
