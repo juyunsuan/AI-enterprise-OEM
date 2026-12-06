@@ -86,9 +86,27 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
           if (action === 'nav') return reply(200, service.navState())
           if (action === 'distribution') return reply(200, service.distributionState())
           if (action === 'distribution/detail') return reply(200, service.distributionDetail(num(url.searchParams.get('id'))))
+          if (action === 'wechat') return reply(200, await service.wechatState())
           if (action === 'growth') {
             const type = url.searchParams.get('type')
-            return reply(200, service.growthState(type === 'KOL' || type === 'GOOGLE' ? type : 'ACQ'))
+            return reply(200, service.growthState(type === 'GOOGLE' ? type : 'KOL'))
+          }
+          if (action === 'connections/meta') return reply(200, await service.connectionsMeta())
+          if (action === 'connections') {
+            const query: Record<string, string | string[]> = {}
+            for (const [key, value] of url.searchParams.entries()) {
+              const existing = query[key]
+              if (Array.isArray(existing)) existing.push(value)
+              else if (typeof existing === 'string') query[key] = [existing, value]
+              else query[key] = value
+            }
+            return reply(200, await service.connectionsResources(query))
+          }
+          if (action === 'connections/contact') {
+            return reply(200, await service.connectionsContact(
+              url.searchParams.get('sourceType') ?? '',
+              url.searchParams.get('resourceId') ?? '',
+            ))
           }
           return reply(404, { error: '接口不存在' })
         }
@@ -98,6 +116,10 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
         }
         const body = await readBody(req)
         if (action === 'settings') return reply(200, await service.updateSettings(body))
+        if (action === 'serp/key') return reply(200, await service.updateSerpKey(body))
+        if (action === 'connections/add') {
+          return reply(200, await service.addConnectionCreator(body))
+        }
         if (action === 'models/sync') return reply(200, await service.syncPlatformModels())
         if (action === 'project/create') return reply(200, await service.createProject(body))
         if (action === 'project/update') return reply(200, await service.updateProject(Number(body.id || 0), body))
@@ -145,6 +167,22 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
         if (action === 'distribution/log/delete') {
           return reply(200, await service.removeDistributionLog(Number(body.id || 0)))
         }
+        if (action === 'wechat/config') return reply(200, await service.saveWechatConfig(body))
+        if (action === 'wechat/test') return reply(200, await service.testWechat())
+        if (action === 'wechat/create') return reply(200, await service.createWechatArticle(body))
+        if (action === 'wechat/article') return reply(200, await service.saveWechatArticle(body))
+        if (action === 'wechat/article/delete') {
+          return reply(200, await service.removeWechatArticle(Number(body.id || 0)))
+        }
+        if (action === 'wechat/send') {
+          return reply(200, await service.sendWechatArticle(Number(body.id || 0), body.publish === true))
+        }
+        if (action === 'distribution/refresh') {
+          return reply(200, await service.refreshDistributionPerformance(
+            Number(body.contentId || 0),
+            typeof body.platformCode === 'string' ? body.platformCode : '',
+          ))
+        }
         if (action === 'distribution/variants') {
           const codes = Array.isArray(body.platformCodes)
             ? body.platformCodes.flatMap(item => typeof item === 'string' ? [item] : [])
@@ -168,12 +206,6 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
         if (action === 'followup/delete') return reply(200, await service.removeFollowUp(Number(body.id || 0)))
         if (action === 'google/prospect') {
           return reply(200, await service.googleProspect(
-            typeof body.query === 'string' ? body.query : '',
-            Number(body.maxResults || 10),
-          ))
-        }
-        if (action === 'kol/prospect') {
-          return reply(200, await service.kolProspect(
             typeof body.query === 'string' ? body.query : '',
             Number(body.maxResults || 10),
           ))

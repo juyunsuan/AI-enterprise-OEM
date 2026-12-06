@@ -4,6 +4,8 @@
   var LOCALES = window.MarketingLocales || { zh: {}, en: {} }
   var S = {
     locale: 'zh',
+    hostTheme: 'dark',
+    appearance: 'follow',
     view: 'overview',
     feature: 'geo',
     geoView: 'report',
@@ -16,7 +18,8 @@
     distributionQuery: '',
     distributionMedia: '',
     distributionStatus: '',
-    growth: { ACQ: null, KOL: null, GOOGLE: null },
+    wechat: { data: null, loading: false, error: '', busy: false, busyId: 0 },
+    growth: { KOL: null, GOOGLE: null },
     growthQuery: '',
     growthLevel: '',
     growthStatus: '',
@@ -25,10 +28,39 @@
     googleResults: null,
     googleLoading: false,
     googleMax: 10,
-    kolResults: null,
-    kolLoading: false,
-    kolQuery: '',
-    kolMax: 10,
+    googleQuery: '',
+    serpKeyInput: '',
+    serpSaving: false,
+    conn: {
+      meta: null,
+      list: null,
+      total: 0,
+      page: 1,
+      pageSize: 9,
+      loading: false,
+      error: '',
+      category: 'marketing',
+      keyword: '',
+      province: '',
+      city: '',
+      filtersOpen: false,
+      filters: {
+        channels: [],
+        talentCategories: [],
+        talentTypes: [],
+        serviceScenarios: [],
+        identityTypes: [],
+        associationTypes: [],
+        categoryKeys: [],
+        minFollowers: '',
+        maxFollowers: '',
+        minScore: '',
+        minMembers: '',
+        maxMembers: '',
+        sort: 'latest'
+      },
+      detail: null
+    },
     state: null,
     projectId: null,
     projectData: null,
@@ -130,7 +162,7 @@
 
   async function loadState () {
     try {
-      S.state = await api('state')
+      setState(await api('state'))
       if (!S.projectId && S.state.projects.length) S.projectId = S.state.projects[0].id
       if (S.projectId) await loadProject()
       render()
@@ -194,12 +226,13 @@
       await loadNav()
     } else if (id === 'distribution') {
       await loadDistribution()
-    } else if (id === 'acquisition') {
-      S.growthLevel = ''; S.growthStatus = ''; S.growthPlatform = ''; S.growthCategory = ''
-      await loadGrowth('ACQ')
+    } else if (id === 'wechat-mp') {
+      await loadWechat()
     } else if (id === 'kol') {
-      S.growthLevel = ''; S.growthStatus = ''; S.growthPlatform = ''; S.growthCategory = ''
+      S.growthLevel = ''; S.growthStatus = ''; S.growthPlatform = ''; S.growthCategory = ''; S.growthQuery = ''
       await loadGrowth('KOL')
+      await loadConnectionsMeta()
+      await loadConnections()
     } else if (id === 'google-leads') {
       S.growthLevel = ''; S.growthStatus = ''; S.growthPlatform = ''; S.growthCategory = ''
       await loadGrowth('GOOGLE')
@@ -212,7 +245,7 @@
     if (S.feature === 'skills') return skillsShell()
     if (S.feature === 'nav') return navShell()
     if (S.feature === 'distribution') return distributionShell()
-    if (S.feature === 'acquisition') return growthShell('ACQ')
+    if (S.feature === 'wechat-mp') return wechatShell()
     if (S.feature === 'kol') return growthShell('KOL')
     if (S.feature === 'google-leads') return growthShell('GOOGLE')
     return geoShell()
@@ -602,7 +635,7 @@
           var created = await api('project/create', values)
           S.projectId = created.id
         }
-        S.state = await api('state')
+        setState(await api('state'))
         await loadProject()
         toast(t('common.saved'), 'ok')
         render()
@@ -620,7 +653,7 @@
       S.projectId = null
       S.projectData = null
       S.report = null
-      S.state = await api('state')
+      setState(await api('state'))
       if (S.state.projects.length) S.projectId = S.state.projects[0].id
       if (S.projectId) await loadProject()
       toast(t('common.deleted'), 'ok')
@@ -1142,13 +1175,25 @@
     })
     return h('div', null,
       h('h3', { class: 'section-title' }, t('settings.title')),
+      h('div', { class: 'panel' },
+        h('h3', null, t('settings.appearance')),
+        h('div', { class: 'form-grid' },
+          h('div', { class: 'field full' },
+            h('label', null, t('settings.appearance')),
+            h('select', { id: 'set-appearance', onchange: function (event) {
+              S.appearance = event.target.value
+              applyTheme()
+            } }, ['follow', 'light', 'dark'].map(function (value) {
+              return h('option', { value: value, selected: ((S.state.settings || {}).appearance || 'follow') === value }, t('appearance.' + value))
+            })),
+            h('div', { class: 'muted' }, t('settings.appearanceHint'))))
+      ),
       h('div', { class: 'notice' }, t('settings.bindHint')),
       sync.error
         ? h('div', { class: 'notice error' }, t('settings.syncError', { message: sync.error }))
-        : sync.syncedAt
+        : providers.length
           ? h('div', { class: 'notice' }, t('settings.syncOk', { count: (sync.providers || []).length, time: sync.syncedAt }))
-          : h('div', { class: 'notice warn' }, t('settings.syncNone')),
-      !providers.length ? h('div', { class: 'notice warn' }, t('settings.noProviders')) : null,
+          : h('div', { class: 'notice warn' }, t('settings.syncMissing')),
       h('div', { class: 'panel' },
         h('h3', null, t('settings.parser')),
         h('p', { class: 'muted' }, t('settings.parserHint')),
@@ -1183,8 +1228,50 @@
       ),
       h('div', { class: 'notice', style: 'margin-top:14px' },
         t('settings.dataDir') + ': ' + ((meta.dataDir) || '—')
+      ),
+      serpSettingsPanel()
+    )
+  }
+
+  function serpSettingsPanel () {
+    var serp = (S.state && S.state.serpKey) || {}
+    return h('div', { class: 'panel' },
+      h('h3', null, t('settings.serp')),
+      h('p', { class: 'muted' }, t('settings.serpHint')),
+      h('div', { class: serp.configured ? 'notice' : 'notice warn' },
+        serp.configured ? t('settings.serpReady', { masked: serp.masked || '' }) : t('settings.serpMissing')),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field full' },
+          h('label', null, t('settings.serpKey')),
+          h('input', {
+            type: 'password',
+            autocomplete: 'off',
+            placeholder: t('settings.serpPlaceholder'),
+            value: S.serpKeyInput,
+            oninput: function (event) { S.serpKeyInput = event.target.value }
+          })),
+        h('div', { class: 'field full' },
+          h('div', { class: 'toolbar', style: 'margin:0' },
+            h('button', { class: 'btn primary', disabled: S.serpSaving, onclick: function () { void saveSerpKey(false) } }, t('common.save')),
+            h('button', { class: 'btn', disabled: S.serpSaving || !serp.configured, onclick: function () { void saveSerpKey(true) } }, t('settings.serpClear')),
+            h('a', { class: 'btn', href: 'https://serpapi.com/manage-api-key', target: '_blank', rel: 'noreferrer' }, t('growth.serpOpenSite'))))
       )
     )
+  }
+
+  async function saveSerpKey (clear) {
+    S.serpSaving = true
+    try {
+      await api('serp/key', clear ? { clear: true } : { key: S.serpKeyInput })
+      S.serpKeyInput = ''
+      setState(await api('state'))
+      toast(t('settings.serpSaved'), 'ok')
+      render()
+    } catch (error) {
+      reportError(t('error.save', { message: error.message || String(error) }), error)
+    } finally {
+      S.serpSaving = false
+    }
   }
 
   function autoMatchBindings () {
@@ -1218,7 +1305,7 @@
   async function syncPlatformModels () {
     try {
       await api('models/sync', {})
-      S.state = await api('state')
+      setState(await api('state'))
       resetBindingDraft()
       var count = ((S.state.platformSync && S.state.platformSync.providers) || []).length
       toast(t('settings.synced', { count: count }), 'ok')
@@ -1239,8 +1326,10 @@
       if (parts[0] && parts[1]) parserSelection = { provider: parts[0], model: parts[1] }
     }
     try {
-      await api('settings', { modelBindings: bindings, parserSelection: parserSelection })
-      S.state = await api('state')
+      var appearanceSelect = document.getElementById('set-appearance')
+      var appearance = appearanceSelect ? appearanceSelect.value : S.appearance
+      await api('settings', { appearance: appearance, modelBindings: bindings, parserSelection: parserSelection })
+      setState(await api('state'))
       resetBindingDraft()
       if (S.projectId) await loadProject()
       toast(t('settings.saved'), 'ok')
@@ -1285,16 +1374,15 @@
         input = singleSelect(field.options || [], field.value, null)
         getter = function () { return input.value }
       } else if (field.type === 'multiselect') {
-        input = h('select', { multiple: true, size: Math.min(6, Math.max(3, (field.options || []).length)) })
-        ;(field.options || []).forEach(function (option) {
-          input.appendChild(h('option', { value: option.value }, option.label))
-        })
         var selected = Array.isArray(field.value) ? field.value.map(String) : []
-        Array.prototype.forEach.call(input.options, function (option) {
-          option.selected = selected.indexOf(option.value) >= 0
-        })
+        var boxes = {}
+        input = h('div', { class: 'check-list' }, (field.options || []).map(function (option) {
+          var box = h('input', { type: 'checkbox', checked: selected.indexOf(option.value) >= 0 })
+          boxes[option.value] = box
+          return h('label', { class: 'check' }, box, option.label)
+        }))
         getter = function () {
-          return Array.prototype.filter.call(input.options, function (option) { return option.selected }).map(function (option) { return option.value })
+          return Object.keys(boxes).filter(function (value) { return boxes[value].checked })
         }
       } else if (field.type === 'checkbox') {
         input = h('input', { type: 'checkbox', checked: Boolean(field.value) })
@@ -2095,6 +2183,10 @@
             class: 'btn small primary',
             onclick: function () { openDistributionLogForm(content, code, log || null) }
           }, t('dist.record')),
+          log && log.publishedUrl && mediaPlatforms().indexOf(code) >= 0 ? h('button', {
+            class: 'btn small',
+            onclick: function () { void refreshDistributionPerformance(log, content.id) }
+          }, t('dist.refresh')) : null,
           log ? h('button', {
             class: 'btn small danger',
             onclick: function () { void deleteDistributionLog(log, content.id) }
@@ -2174,8 +2266,249 @@
     } catch (error) { reportError(t('common.error'), error) }
   }
 
+  function mediaPlatforms () {
+    return (S.distributionData && S.distributionData.meta && S.distributionData.meta.mediaPlatforms) || []
+  }
+
+  async function refreshDistributionPerformance (log, contentId) {
+    if (!(await confirmDialog(t('dist.refresh'), t('dist.refreshConfirm')))) return
+    try {
+      var result = await api('distribution/refresh', { contentId: contentId, platformCode: log.platformCode })
+      var updated = result.updated || {}
+      var message = t('dist.refreshed')
+        .replace('{views}', String(updated.views))
+        .replace('{likes}', String(updated.likes))
+        .replace('{comments}', String(updated.comments))
+      if (result.costNote) message += ' · ' + result.costNote
+      if (result.warning) message += ' · ' + result.warning
+      toast(message, result.warning ? 'error' : 'ok')
+      await loadDistribution()
+      await openDistributionDetail(contentId)
+    } catch (error) { reportError(t('common.error'), error) }
+  }
+
+  /* ------------------------------------------------------------ 公众号内容 */
+
+  async function loadWechat () {
+    S.wechat.loading = true
+    S.wechat.error = ''
+    render()
+    try {
+      S.wechat.data = await api('wechat')
+    } catch (error) {
+      S.wechat.error = error.message || String(error)
+      S.wechat.data = null
+    } finally {
+      S.wechat.loading = false
+      render()
+    }
+  }
+
+  function wechatFeature () {
+    return ((S.state && S.state.features) || []).find(function (item) { return item.id === 'wechat-mp' }) || { name: t('wechat.title'), description: t('wechat.desc') }
+  }
+
+  function wechatShell () {
+    var feature = wechatFeature()
+    var data = S.wechat.data
+    return h('main', { class: 'page' },
+      h('section', { class: 'hero' },
+        h('h2', { text: feature.name }),
+        h('p', { text: feature.description })),
+      S.wechat.error ? h('div', { class: 'notice error' }, S.wechat.error) : null,
+      !data && S.wechat.loading ? h('div', { class: 'notice' }, t('common.loading')) : null,
+      data ? wechatConfigPanel(data) : null,
+      data ? wechatCreatePanel() : null,
+      data ? wechatArticleList(data) : null
+    )
+  }
+
+  function wechatConfigPanel (data) {
+    var config = data.config || {}
+    var secret = data.secret || {}
+    return h('div', { class: 'panel' },
+      h('h3', null, t('wechat.config')),
+      h('p', { class: 'muted' }, t('wechat.configHint')),
+      h('div', { class: secret.configured ? 'notice' : 'notice warn' },
+        secret.configured ? t('wechat.secretReady', { masked: secret.masked || '' }) : t('wechat.secretMissing')),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' }, h('label', null, t('wechat.appId')), h('input', { id: 'wx-appid', type: 'text', value: config.appId || '', placeholder: 'wx...' })),
+        h('div', { class: 'field' }, h('label', null, t('wechat.secret')), h('input', { id: 'wx-secret', type: 'password', autocomplete: 'off', placeholder: secret.configured ? t('wechat.secretKeep') : t('wechat.secretPlaceholder') })),
+        h('div', { class: 'field' }, h('label', null, t('wechat.author')), h('input', { id: 'wx-author', type: 'text', value: config.author || '', placeholder: t('wechat.authorPlaceholder') })),
+        h('div', { class: 'field' }, h('label', null, t('wechat.thumb')), h('input', { id: 'wx-thumb', type: 'text', value: config.thumbMediaId || '', placeholder: t('wechat.thumbPlaceholder') })),
+        h('div', { class: 'field full' },
+          h('div', { class: 'toolbar', style: 'margin:0' },
+            h('button', { class: 'btn primary', disabled: S.wechat.busy, onclick: function () { void saveWechatConfig() } }, t('wechat.saveConfig')),
+            h('button', { class: 'btn', disabled: S.wechat.busy, onclick: function () { void testWechat() } }, t('wechat.test')),
+            h('label', { class: 'check' }, h('input', { id: 'wx-clear-secret', type: 'checkbox' }), t('wechat.clearSecret')))))
+    )
+  }
+
+  function wechatCreatePanel () {
+    return h('div', { class: 'panel' },
+      h('h3', null, t('wechat.create')),
+      h('p', { class: 'muted' }, t('wechat.createHint')),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field full' }, h('label', null, t('wechat.topic')), h('input', { id: 'wx-topic', type: 'text', placeholder: t('wechat.topicPlaceholder') })),
+        h('div', { class: 'field' }, h('label', null, t('wechat.audience')), h('input', { id: 'wx-audience', type: 'text', placeholder: t('wechat.audiencePlaceholder') })),
+        h('div', { class: 'field' }, h('label', null, t('wechat.tone')), h('input', { id: 'wx-tone', type: 'text', placeholder: t('wechat.tonePlaceholder') })),
+        h('div', { class: 'field' }, h('label', null, t('wechat.words')), h('input', { id: 'wx-words', type: 'number', min: 300, max: 4000, value: '800' })),
+        h('div', { class: 'field' }, h('button', { class: 'btn primary', disabled: S.wechat.busy, onclick: function () { void runWechatCreate() } }, S.wechat.busy ? t('wechat.generating') : t('wechat.generate'))))
+    )
+  }
+
+  function wechatStatusLabel (data, status) {
+    var hit = (data.statuses || []).find(function (item) { return item.value === status })
+    return hit ? hit.label : status
+  }
+
+  function wechatStatusBadge (data, status) {
+    var tone = status === 'PUBLISHED' ? 'green' : status === 'SENT' ? 'sky' : status === 'FAILED' ? 'red' : 'gray'
+    return badge(wechatStatusLabel(data, status), tone)
+  }
+
+  function wechatArticleList (data) {
+    var rows = data.articles || []
+    return h('div', { class: 'panel' },
+      h('div', { class: 'toolbar' },
+        h('h3', { style: 'margin:0' }, t('wechat.articles')),
+        h('div', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: function () { void loadWechat() } }, t('common.refresh'))),
+      rows.length ? table([
+        { title: t('wechat.articleTitle'), key: 'title', class: 'cell-wrap cell-strong' },
+        { title: t('wechat.status'), render: function (row) { return wechatStatusBadge(data, row.status) } },
+        { title: t('wechat.updatedAt'), render: function (row) { return row.updatedAt ? new Date(row.updatedAt).toLocaleString() : '—' } },
+        { title: t('wechat.error'), render: function (row) { return row.error || '—' }, class: 'cell-wrap' },
+        {
+          title: t('common.actions'),
+          class: 'actions-cell',
+          render: function (row) {
+            return h('div', { class: 'toolbar', style: 'margin:0' },
+              h('button', { class: 'btn small', onclick: function () { openWechatArticleForm(row) } }, t('common.edit')),
+              h('button', { class: 'btn small primary', disabled: S.wechat.busyId === row.id, onclick: function () { void sendWechat(row, false) } }, t('wechat.sendDraft')),
+              h('button', { class: 'btn small', disabled: S.wechat.busyId === row.id, onclick: function () { void sendWechat(row, true) } }, t('wechat.publish')),
+              h('button', { class: 'btn small danger', onclick: function () { void deleteWechatArticle(row) } }, t('common.delete')))
+          }
+        }
+      ], rows) : h('div', { class: 'notice' }, t('wechat.empty'))
+    )
+  }
+
+  async function saveWechatConfig () {
+    var value = function (id) {
+      var node = document.getElementById(id)
+      return node ? node.value : ''
+    }
+    var clear = document.getElementById('wx-clear-secret')
+    S.wechat.busy = true
+    render()
+    try {
+      await api('wechat/config', {
+        appId: value('wx-appid'),
+        author: value('wx-author'),
+        thumbMediaId: value('wx-thumb'),
+        secret: value('wx-secret'),
+        clearSecret: Boolean(clear && clear.checked)
+      })
+      toast(t('wechat.configSaved'), 'ok')
+      await loadWechat()
+    } catch (error) {
+      reportError(t('common.error'), error)
+    } finally {
+      S.wechat.busy = false
+      render()
+    }
+  }
+
+  async function testWechat () {
+    S.wechat.busy = true
+    render()
+    try {
+      await api('wechat/test', {})
+      toast(t('wechat.testOk'), 'ok')
+    } catch (error) {
+      reportError(t('common.error'), error)
+    } finally {
+      S.wechat.busy = false
+      render()
+    }
+  }
+
+  async function runWechatCreate () {
+    var value = function (id) {
+      var node = document.getElementById(id)
+      return node ? node.value : ''
+    }
+    var topic = value('wx-topic').trim()
+    if (!topic) { toast(t('modal.required'), 'error'); return }
+    S.wechat.busy = true
+    render()
+    try {
+      var article = await api('wechat/create', {
+        topic: topic,
+        audience: value('wx-audience'),
+        tone: value('wx-tone'),
+        words: Number(value('wx-words')) || 800
+      })
+      await loadWechat()
+      openWechatArticleForm(article)
+    } catch (error) {
+      reportError(t('common.error'), error)
+    } finally {
+      S.wechat.busy = false
+      render()
+    }
+  }
+
+  function openWechatArticleForm (row) {
+    openForm({
+      title: row ? t('wechat.editArticle') : t('wechat.newArticle'),
+      submitText: t('common.save'),
+      fields: [
+        { name: 'title', label: t('wechat.articleTitle'), value: row ? row.title : '', required: true, full: true },
+        { name: 'digest', label: t('wechat.digest'), value: row ? row.digest : '', full: true },
+        { name: 'author', label: t('wechat.author'), value: row ? row.author : '' },
+        { name: 'thumbMediaId', label: t('wechat.thumb'), value: row ? row.thumbMediaId : '' },
+        { name: 'content', label: t('wechat.content'), type: 'textarea', value: row ? row.content : '', required: true, full: true }
+      ],
+      onSubmit: async function (values) {
+        await api('wechat/article', Object.assign({ id: row ? row.id : 0 }, values))
+        await loadWechat()
+        toast(t('common.saved'), 'ok')
+        render()
+      }
+    })
+  }
+
+  async function sendWechat (row, publish) {
+    if (S.wechat.busyId) return
+    var ok = await confirmDialog(publish ? t('wechat.publishConfirmTitle') : t('wechat.sendConfirmTitle'), publish ? t('wechat.publishConfirm', { title: row.title }) : t('wechat.sendConfirm', { title: row.title }))
+    if (!ok) return
+    S.wechat.busyId = row.id
+    render()
+    try {
+      await api('wechat/send', { id: row.id, publish: publish })
+      toast(publish ? t('wechat.published') : t('wechat.sent'), 'ok')
+    } catch (error) {
+      reportError(t('common.error'), error)
+    } finally {
+      S.wechat.busyId = 0
+      await loadWechat()
+      render()
+    }
+  }
+
+  async function deleteWechatArticle (row) {
+    if (!(await confirmDialog(t('confirm.deleteTitle'), t('wechat.deleteConfirm', { title: row.title })))) return
+    try {
+      await api('wechat/article/delete', { id: row.id })
+      await loadWechat()
+      toast(t('common.deleted'), 'ok')
+    } catch (error) { reportError(t('common.error'), error) }
+  }
+
   function growthFeature (type) {
-    var key = type === 'ACQ' ? 'acquisition' : type === 'KOL' ? 'kol' : 'google-leads'
+    var key = type === 'KOL' ? 'kol' : 'google-leads'
     return ((S.state && S.state.features) || []).find(function (item) { return item.id === key }) || { name: '', description: '' }
   }
 
@@ -2219,9 +2552,9 @@
       data.loadError ? h('div', { class: 'notice error' }, t('common.error')) : null,
       h('section', { class: 'hero' },
         h('h2', { text: feature.name }),
-        h('p', { text: type === 'ACQ' ? t('growth.aiHint') : type === 'KOL' ? t('growth.kolHint') : t('growth.googleHint') })
+        h('p', { text: type === 'KOL' ? t('growth.kolHint') : t('growth.googleHint') })
       ),
-      type === 'GOOGLE' ? googleProspectPanel() : type === 'KOL' ? kolProspectPanel() : null,
+      type === 'GOOGLE' ? googleProspectPanel() : type === 'KOL' ? connectionsPanel() : null,
       h('div', { class: 'stat-grid' },
         statCard(t('growth.total'), stat.total || 0),
         statCard(t('growth.hot'), stat.hot || 0),
@@ -2597,9 +2930,17 @@
   }
 
   function googleProspectPanel () {
+    var serp = (S.state && S.state.serpKey) || {}
     return h('div', { class: 'panel' },
       h('h3', { style: 'margin:0 0 6px' }, t('growth.googleQuery')),
       h('p', { class: 'muted', style: 'margin:0 0 10px' }, t('growth.googleHint')),
+      serp.configured
+        ? h('div', { class: 'notice' }, t('growth.serpReady', { masked: serp.masked || '' }))
+        : h('div', { class: 'notice warn' },
+          h('div', null, t('growth.serpNeedKey')),
+          h('div', { class: 'toolbar', style: 'margin:8px 0 0' },
+            h('button', { class: 'btn', onclick: openSettingsView }, t('growth.serpGoSettings')),
+            h('a', { class: 'btn', href: 'https://serpapi.com/manage-api-key', target: '_blank', rel: 'noreferrer' }, t('growth.serpOpenSite')))),
       h('div', { class: 'toolbar' },
         h('input', {
           type: 'search',
@@ -2624,6 +2965,14 @@
       ),
       S.googleResults ? googleResultsView() : null
     )
+  }
+
+  function openSettingsView () {
+    S.view = 'feature'
+    S.feature = 'geo'
+    S.geoView = 'settings'
+    S.conn.detail = null
+    render()
   }
 
   async function runGoogleProspect () {
@@ -2692,96 +3041,311 @@
     )
   }
 
-  function kolProspectPanel () {
+  function connectionsPanel () {
+    var meta = S.conn.meta
+    if (!meta) return h('div', { class: 'panel' }, h('div', { class: 'notice' }, t('conn.loadingMeta')))
+    var platformKey = meta.platformKey || {}
+    if (meta.error) {
+      return h('div', { class: 'panel' },
+        h('h3', null, t('conn.title')),
+        h('div', { class: 'notice error' }, meta.error),
+        h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: function () { void reloadConnectionsMeta() } }, t('common.refresh'))))
+    }
+    if (!platformKey.configured) {
+      return h('div', { class: 'panel' },
+        h('h3', null, t('conn.title')),
+        h('div', { class: 'notice warn' }, t('conn.needKey')),
+        h('div', { class: 'toolbar' }, h('button', { class: 'btn', onclick: function () { void reloadConnectionsMeta() } }, t('common.refresh'))))
+    }
+    var categories = meta.categories || []
+    var dictionaryIssues = (meta.dictionaries && meta.dictionaries.issues) || []
     return h('div', { class: 'panel' },
-      h('h3', { style: 'margin:0 0 6px' }, t('growth.kolQuery')),
-      h('p', { class: 'muted', style: 'margin:0 0 10px' }, t('growth.kolHint')),
+      h('div', { class: 'toolbar' },
+        h('h3', { style: 'margin:0' }, t('conn.title')),
+        h('div', { class: 'spacer' }),
+        h('span', { class: 'muted' }, t('conn.total', { count: S.conn.total || 0 }))),
+      h('div', { class: 'tabs' }, categories.map(function (item) {
+        return h('button', {
+          class: 'tab ' + (S.conn.category === item.value ? 'active' : ''),
+          onclick: function () { void switchConnectionCategory(item.value) }
+        }, item.label)
+      })),
+      dictionaryIssues.length ? h('div', { class: 'notice warn' }, dictionaryIssues.map(function (issue) { return issue.message }).join('；')) : null,
       h('div', { class: 'toolbar' },
         h('input', {
           type: 'search',
-          placeholder: t('growth.kolQueryPlaceholder'),
-          value: S.kolQuery,
-          style: 'flex:1;min-width:240px',
-          onchange: function (event) { S.kolQuery = event.target.value.trim() }
+          placeholder: t('conn.searchPlaceholder'),
+          value: S.conn.keyword,
+          style: 'flex:1;min-width:220px',
+          onchange: function (event) { S.conn.keyword = event.target.value.trim() }
         }),
-        h('input', {
-          type: 'number',
-          min: 1,
-          max: 20,
-          value: S.kolMax,
-          style: 'width:84px',
-          onchange: function (event) { S.kolMax = Math.max(1, Math.min(20, Number(event.target.value) || 10)) }
-        }),
-        h('button', {
-          class: 'btn primary',
-          disabled: S.kolLoading,
-          onclick: function () { void runKolProspect() }
-        }, S.kolLoading ? t('growth.kolSearching') : t('growth.kolSearch'))
-      ),
-      S.kolResults ? kolResultsView() : null
+        h('button', { class: 'btn primary', disabled: S.conn.loading, onclick: function () { S.conn.page = 1; void loadConnections() } }, S.conn.loading ? t('conn.loading') : t('conn.search')),
+        h('button', { class: 'btn', onclick: function () { S.conn.filtersOpen = !S.conn.filtersOpen; render() } }, S.conn.filtersOpen ? t('conn.hideFilters') : t('conn.moreFilters'))),
+      S.conn.filtersOpen ? connectionFilters(meta) : null,
+      S.conn.error ? h('div', { class: 'notice error' }, S.conn.error) : null,
+      S.conn.loading ? h('div', { class: 'notice' }, t('conn.loading')) : connectionResults(),
+      connectionPager()
     )
   }
 
-  async function runKolProspect () {
-    if (!S.kolQuery.trim()) { toast(t('modal.required'), 'error'); return }
-    S.kolLoading = true
-    render()
+  function connectionFilters (meta) {
+    var dictionaries = (meta.dictionaries && meta.dictionaries.options) || {}
+    var locations = meta.locations || []
+    var cities = ((locations.filter(function (row) { return row.value === S.conn.province })[0] || {}).children) || []
+    var isMarketing = S.conn.category === 'marketing'
+    return h('div', { class: 'form-grid', style: 'margin:12px 0' },
+      h('div', { class: 'field' },
+        h('label', null, t('conn.province')),
+        singleSelect([{ value: '', label: t('conn.allProvinces') }].concat(locations.map(function (row) { return { value: row.value, label: row.label } })), S.conn.province, function (value) {
+          S.conn.province = value
+          S.conn.city = ''
+          S.conn.page = 1
+          void loadConnections()
+        })),
+      h('div', { class: 'field' },
+        h('label', null, t('conn.city')),
+        singleSelect([{ value: '', label: t('conn.allCities') }].concat(cities.map(function (row) { return { value: row.value, label: row.label } })), S.conn.city, function (value) {
+          S.conn.city = value
+          S.conn.page = 1
+          void loadConnections()
+        })),
+      isMarketing ? multiField(t('conn.platform'), dictionaryOptions(dictionaries.channels), S.conn.filters.channels, function (values) { S.conn.filters.channels = values; S.conn.page = 1; void loadConnections() }) : null,
+      isMarketing ? multiField(t('conn.talentCategory'), dictionaryOptions(dictionaries.talentCategories), S.conn.filters.talentCategories, function (values) { S.conn.filters.talentCategories = values; S.conn.page = 1; void loadConnections() }) : null,
+      isMarketing ? multiField(t('conn.talentType'), dictionaryOptions(dictionaries.talentTypes), S.conn.filters.talentTypes, function (values) { S.conn.filters.talentTypes = values; S.conn.page = 1; void loadConnections() }) : null,
+      isMarketing ? multiField(t('conn.serviceScenario'), dictionaryOptions(dictionaries.serviceScenarios), S.conn.filters.serviceScenarios, function (values) { S.conn.filters.serviceScenarios = values; S.conn.page = 1; void loadConnections() }) : null,
+      isMarketing ? multiField(t('conn.identityType'), dictionaryOptions(dictionaries.identityTypes), S.conn.filters.identityTypes, function (values) { S.conn.filters.identityTypes = values; S.conn.page = 1; void loadConnections() }) : null,
+      isMarketing ? connectionNumberField(t('conn.followersRange'), S.conn.filters.minFollowers, S.conn.filters.maxFollowers, function (min, max) {
+        S.conn.filters.minFollowers = min; S.conn.filters.maxFollowers = max; S.conn.page = 1; void loadConnections()
+      }) : null,
+      isMarketing ? h('div', { class: 'field' },
+        h('label', null, t('conn.minScore')),
+        singleSelect([{ value: '', label: t('conn.anyScore') }, { value: '3', label: '3.0+' }, { value: '4', label: '4.0+' }, { value: '4.5', label: '4.5+' }], S.conn.filters.minScore, function (value) {
+          S.conn.filters.minScore = value; S.conn.page = 1; void loadConnections()
+        })) : null,
+      S.conn.category === 'community' ? multiField(t('conn.associationType'), dictionaryOptions(dictionaries.associationTypes), S.conn.filters.associationTypes, function (values) { S.conn.filters.associationTypes = values; S.conn.page = 1; void loadConnections() }) : null,
+      S.conn.category === 'community' ? multiField(t('conn.businessCategory'), dictionaryOptions(dictionaries.marketCategories), S.conn.filters.categoryKeys, function (values) { S.conn.filters.categoryKeys = values; S.conn.page = 1; void loadConnections() }) : null,
+      S.conn.category === 'community' ? connectionNumberField(t('conn.membersRange'), S.conn.filters.minMembers, S.conn.filters.maxMembers, function (min, max) {
+        S.conn.filters.minMembers = min; S.conn.filters.maxMembers = max; S.conn.page = 1; void loadConnections()
+      }) : null,
+      h('div', { class: 'field' },
+        h('label', null, t('conn.sort')),
+        singleSelect([
+          { value: 'latest', label: t('conn.sortLatest') },
+          { value: 'followers', label: t('conn.sortFollowers') },
+          { value: 'score', label: t('conn.sortScore') },
+          { value: 'members', label: t('conn.sortMembers') }
+        ], S.conn.filters.sort, function (value) {
+          S.conn.filters.sort = value; S.conn.page = 1; void loadConnections()
+        })),
+      h('div', { class: 'field full' },
+        h('div', { class: 'toolbar', style: 'margin:0' },
+          h('button', { class: 'btn', onclick: clearConnectionFilters }, t('conn.clearFilters')))))
+  }
+
+  function dictionaryOptions (items) {
+    return (items || []).map(function (item) { return { value: item.key, label: item.label } })
+  }
+
+  function multiField (label, options, value, onChange) {
+    var select = h('select', {
+      multiple: true,
+      size: 4,
+      onchange: function (event) {
+        onChange(Array.from(event.target.selectedOptions).map(function (option) { return option.value }))
+      }
+    })
+    ;(options || []).forEach(function (option) {
+      var node = h('option', { value: option.value }, option.label)
+      if ((value || []).indexOf(option.value) >= 0) node.selected = true
+      select.appendChild(node)
+    })
+    return h('div', { class: 'field' }, h('label', null, label), select)
+  }
+
+  function connectionNumberField (label, minValue, maxValue, onChange) {
+    var minInput = h('input', { type: 'number', min: 0, value: minValue, placeholder: t('conn.min'), onchange: function (event) { onChange(event.target.value, maxValue) } })
+    var maxInput = h('input', { type: 'number', min: 0, value: maxValue, placeholder: t('conn.max'), onchange: function (event) { onChange(minValue, event.target.value) } })
+    return h('div', { class: 'field' }, h('label', null, label), h('div', { class: 'toolbar', style: 'margin:0' }, minInput, maxInput))
+  }
+
+  function connectionResults () {
+    var rows = S.conn.list || []
+    if (!rows.length) return h('div', { class: 'notice' }, t('conn.noResults'))
+    return table([
+      {
+        title: t('growth.name'),
+        class: 'cell-wrap',
+        render: function (row) {
+          return h('div', null,
+            h('div', { class: 'cell-strong' }, row.name),
+            h('div', { class: 'muted' }, row.headline || row.description || row.category))
+        }
+      },
+      { title: t('growth.platform'), render: function (row) { return row.channel || '—' } },
+      {
+        title: t('conn.metric'),
+        render: function (row) {
+          if (row.category === 'community' && row.memberCount) return t('conn.members', { count: row.memberCount })
+          return row.followers ? t('conn.followers', { count: row.followers }) : '—'
+        }
+      },
+      { title: t('conn.region'), render: function (row) { return [row.province, row.city].filter(Boolean).join(' · ') || '—' } },
+      {
+        title: t('common.actions'),
+        class: 'actions-cell',
+        render: function (row) {
+          return h('div', { class: 'toolbar', style: 'margin:0' },
+            h('button', { class: 'btn small primary', onclick: function () { void addConnectionCreator(row) } }, t('conn.add')),
+            h('button', { class: 'btn small', onclick: function () { void openConnectionDetail(row) } }, t('growth.detail')))
+        }
+      }
+    ], rows)
+  }
+
+  function connectionPager () {
+    var pageSize = S.conn.pageSize || 9
+    var pages = Math.max(1, Math.ceil((S.conn.total || 0) / pageSize))
+    return h('div', { class: 'toolbar', style: 'margin-top:12px' },
+      h('button', { class: 'btn', disabled: S.conn.loading || S.conn.page <= 1, onclick: function () { S.conn.page -= 1; void loadConnections() } }, t('conn.prev')),
+      h('span', { class: 'muted' }, S.conn.page + ' / ' + pages),
+      h('button', { class: 'btn', disabled: S.conn.loading || S.conn.page >= pages, onclick: function () { S.conn.page += 1; void loadConnections() } }, t('conn.next')),
+      h('div', { class: 'spacer' }),
+      h('span', { class: 'muted' }, t('conn.perPage')),
+      singleSelect([{ value: '9', label: '9' }, { value: '18', label: '18' }, { value: '36', label: '36' }], String(pageSize), function (value) {
+        S.conn.pageSize = Number(value) || 9
+        S.conn.page = 1
+        void loadConnections()
+      }))
+  }
+
+  async function reloadConnectionsMeta () {
+    await loadConnectionsMeta()
+    await loadConnections()
+  }
+
+  async function switchConnectionCategory (category) {
+    if (S.conn.category === category) return
+    S.conn.category = category
+    S.conn.page = 1
+    S.conn.list = null
+    S.conn.total = 0
+    await loadConnections()
+  }
+
+  function clearConnectionFilters () {
+    S.conn.keyword = ''
+    S.conn.province = ''
+    S.conn.city = ''
+    S.conn.filters = {
+      channels: [], talentCategories: [], talentTypes: [], serviceScenarios: [], identityTypes: [],
+      associationTypes: [], categoryKeys: [], minFollowers: '', maxFollowers: '', minScore: '', minMembers: '', maxMembers: '', sort: 'latest'
+    }
+    S.conn.page = 1
+    void loadConnections()
+  }
+
+  async function loadConnectionsMeta () {
     try {
-      S.kolResults = await api('kol/prospect', { query: S.kolQuery, maxResults: S.kolMax })
+      S.conn.meta = await api('connections/meta')
     } catch (error) {
-      reportError(t('common.error'), error)
-      S.kolResults = null
+      S.conn.meta = { categories: [], dictionaries: { options: {}, issues: [] }, locations: [], platformKey: { configured: false }, error: error.message || String(error) }
+    }
+    render()
+  }
+
+  async function loadConnections () {
+    if (!S.conn.meta || !(S.conn.meta.platformKey && S.conn.meta.platformKey.configured)) return
+    S.conn.loading = true
+    S.conn.error = ''
+    render()
+    var params = new URLSearchParams()
+    params.set('category', S.conn.category)
+    params.set('page', String(S.conn.page))
+    params.set('pageSize', String(S.conn.pageSize))
+    ;[['keyword', S.conn.keyword], ['province', S.conn.province], ['city', S.conn.city], ['sort', S.conn.filters.sort]].forEach(function (pair) {
+      if (pair[1]) params.set(pair[0], pair[1])
+    })
+    var filters = S.conn.filters
+    var arrays = S.conn.category === 'marketing'
+      ? [['channel', filters.channels], ['talentCategory', filters.talentCategories], ['talentType', filters.talentTypes], ['serviceScenario', filters.serviceScenarios], ['identityType', filters.identityTypes]]
+      : [['associationType', filters.associationTypes], ['categoryKey', filters.categoryKeys]]
+    arrays.forEach(function (pair) {
+      (pair[1] || []).forEach(function (value) { params.append(pair[0], value) })
+    })
+    var numbers = S.conn.category === 'marketing'
+      ? [['minFollowers', filters.minFollowers], ['maxFollowers', filters.maxFollowers], ['minScore', filters.minScore]]
+      : [['minMembers', filters.minMembers], ['maxMembers', filters.maxMembers]]
+    numbers.forEach(function (pair) {
+      if (pair[1] !== '' && pair[1] !== undefined && pair[1] !== null) params.set(pair[0], String(pair[1]))
+    })
+    try {
+      var result = await api('connections?' + params.toString())
+      S.conn.list = result.list || []
+      S.conn.total = result.total || 0
+    } catch (error) {
+      S.conn.error = error.message || String(error)
+      S.conn.list = []
+      S.conn.total = 0
     } finally {
-      S.kolLoading = false
+      S.conn.loading = false
       render()
     }
   }
 
-  function kolResultsView () {
-    var result = S.kolResults
-    var candidates = result.candidates || []
-    var sources = result.sources || []
-    return h('div', null,
-      result.warning ? h('div', { class: 'notice warn' }, t('growth.googleWarning', { message: result.warning })) : null,
-      candidates.length ? h('div', null,
+  async function addConnectionCreator (row) {
+    try {
+      var result = await api('connections/add', {
+        resourceId: row.id,
+        sourceType: row.sourceType,
+        name: row.name,
+        company: row.headline,
+        channel: row.channel,
+        category: (row.tags || [])[0] || '',
+        followers: row.followers || 0,
+        tags: (row.tags || []).join(','),
+        description: row.description,
+        headline: row.headline
+      })
+      await loadGrowth('KOL')
+      if (result.warning) toast(t('conn.addedWithWarning', { message: result.warning }), 'warn')
+      else toast(t('conn.added', { name: row.name }), 'ok')
+      render()
+    } catch (error) { reportError(t('common.error'), error) }
+  }
+
+  async function openConnectionDetail (row) {
+    var root = document.getElementById('modal-root')
+    clear(root)
+    var body = h('div', null, h('div', { class: 'notice' }, t('conn.contactLoading')))
+    var backdrop = h('div', { class: 'modal-backdrop' },
+      h('div', { class: 'modal', style: 'width:min(720px,96vw)' },
         h('div', { class: 'toolbar' },
-          h('h3', { style: 'margin:0' }, t('growth.kolCandidates')),
+          h('h3', { style: 'margin:0' }, row.name),
           h('div', { class: 'spacer' }),
-          h('button', { class: 'btn primary', onclick: function () { void importGoogleLeads(candidates, 'KOL') } }, t('growth.importAll'))
-        ),
-        table([
-          { title: t('growth.name'), render: function (row) { return (row.name || '') + (row.platform ? ' · ' + row.platform : '') } },
-          { title: t('growth.category'), key: 'category' },
-          { title: t('growth.followers'), key: 'followers' },
-          { title: t('growth.contact'), key: 'contact' },
-          { title: t('growth.notes'), key: 'notes', class: 'cell-wrap' },
-          {
-            title: t('common.actions'),
-            render: function (row) {
-              return h('button', { class: 'btn small', onclick: function () { void importGoogleLeads([row], 'KOL') } }, t('growth.importOne'))
-            }
-          }
-        ], candidates)
-      ) : h('div', { class: 'notice' }, t('growth.noResults')),
-      sources.length ? h('div', null,
-        h('h3', { class: 'section-title' }, t('growth.sources')),
-        table([
-          { title: t('growth.name'), render: function (row) { return h('a', { href: safeHref(row.url), target: '_blank', rel: 'noreferrer' }, row.title || row.url) } },
-          { title: t('growth.notes'), key: 'snippet', class: 'cell-wrap' },
-          {
-            title: t('common.actions'),
-            render: function (row) {
-              return h('button', {
-                class: 'btn small',
-                onclick: function () {
-                  void importGoogleLeads([{ name: row.title || row.url, profileUrl: row.url, notes: row.snippet || '' }], 'KOL')
-                }
-              }, t('growth.importOne'))
-            }
-          }
-        ], sources)
-      ) : null
+          h('button', { class: 'btn', onclick: function () { clear(root) } }, t('common.close'))),
+        h('div', { class: 'form-grid' },
+          infoField(t('growth.platform'), row.channel),
+          infoField(t('growth.category'), (row.tags || []).join(' / ')),
+          infoField(t('conn.region'), [row.province, row.city].filter(Boolean).join(' · ')),
+          h('div', { class: 'field full' }, h('label', null, t('growth.notes')), h('div', { class: 'muted' }, row.description || row.headline || '—'))),
+        body,
+        h('div', { class: 'toolbar', style: 'margin-top:12px' },
+          h('button', { class: 'btn primary', onclick: function () { void addConnectionCreator(row) } }, t('conn.add'))))
     )
+    backdrop.addEventListener('click', function (event) { if (event.target === backdrop) clear(root) })
+    root.appendChild(backdrop)
+    try {
+      var contact = await api('connections/contact?sourceType=' + encodeURIComponent(row.sourceType) + '&resourceId=' + encodeURIComponent(row.id))
+      clear(body)
+      body.appendChild(h('div', { class: 'form-grid' },
+        infoField('微信', contact.wechat),
+        infoField(t('growth.phone'), contact.phone),
+        infoField(t('growth.email'), contact.email)))
+      if (!contact.wechat && !contact.phone && !contact.email) body.appendChild(h('div', { class: 'notice' }, t('conn.noContact')))
+    } catch (error) {
+      clear(body)
+      body.appendChild(h('div', { class: 'notice warn' }, error.message || String(error)))
+    }
   }
 
   async function importGoogleLeads (rows, type) {
@@ -2796,6 +3360,7 @@
   }
 
   function render () {
+    applyTheme()
     document.title = t('title')
     clear(app)
     app.appendChild(header())
@@ -2812,6 +3377,21 @@
     }).then(function () { render() }).catch(function () {})
   }
 
+  /** 插件外观：follow 跟随客户端，或由本插件设置强制浅/深。 */
+  function applyTheme () {
+    var effective = S.appearance === 'light' || S.appearance === 'dark'
+      ? S.appearance
+      : (S.hostTheme === 'light' ? 'light' : 'dark')
+    document.documentElement.dataset.theme = effective
+  }
+
+  function setState (next) {
+    S.state = next
+    var settings = (next && next.settings) || {}
+    S.appearance = settings.appearance === 'light' || settings.appearance === 'dark' ? settings.appearance : 'follow'
+    applyTheme()
+  }
+
   window.addEventListener('message', function (event) {
     if (event.origin !== window.location.origin || event.source !== window.parent) return
     var data = event.data
@@ -2819,6 +3399,11 @@
     if (data.type === 'awbotdsh-marketing:locale') {
       S.locale = data.locale === 'en' ? 'en' : 'zh'
       render()
+      return
+    }
+    if (data.type === 'awbotdsh:theme' && (data.appearance === 'light' || data.appearance === 'dark')) {
+      S.hostTheme = data.appearance
+      applyTheme()
     }
   })
 

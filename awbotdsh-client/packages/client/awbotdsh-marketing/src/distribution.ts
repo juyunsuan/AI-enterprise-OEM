@@ -1,3 +1,4 @@
+import { mediaDistributionCodes } from './media-bridge.ts'
 import type { DistributionContent, DistributionMediaType, DistributionVariant } from './types.ts'
 
 export const DISTRIBUTION_MEDIA_TYPES: ReadonlyArray<{ value: DistributionMediaType; label: string }> = [
@@ -55,6 +56,8 @@ export function distributionMeta(): Record<string, unknown> {
     mediaTypes: [...DISTRIBUTION_MEDIA_TYPES],
     logStatuses: [...DISTRIBUTION_LOG_STATUSES],
     contentStatuses: Object.entries(DISTRIBUTION_STATUS_LABELS).map(([value, label]) => ({ value, label })),
+    /** 可用媒体接口自动刷新表现的平台编码。 */
+    mediaPlatforms: mediaDistributionCodes(),
     limits: {
       title: DISTRIBUTION_TITLE_MAX,
       content: DISTRIBUTION_CONTENT_MAX,

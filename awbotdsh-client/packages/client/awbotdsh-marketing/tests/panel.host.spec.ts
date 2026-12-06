@@ -35,11 +35,11 @@ const state = {
       tags: ['内容分发'],
     },
     {
-      id: 'acquisition',
-      name: 'AI 获客',
-      description: '本地线索池与触达。',
+      id: 'wechat-mp',
+      name: '公众号内容',
+      description: 'AI 创作公众号文章并发送到草稿箱。',
       status: 'ready',
-      tags: ['线索'],
+      tags: ['公众号'],
     },
     {
       id: 'kol',
@@ -50,7 +50,7 @@ const state = {
     },
     {
       id: 'google-leads',
-      name: 'Google 潜客线索挖掘',
+      name: 'Google 潜客数据挖掘',
       description: '搜索网页并沉淀线索。',
       status: 'ready',
       tags: ['搜索'],
@@ -71,6 +71,8 @@ const state = {
   },
   projects: [{ id: 1, brand: '星链传媒', industry: '本地生活服务', competitors: [], platforms: ['DeepSeek'], brandAliasList: [] }],
   modelCatalog: { providers: [], defaultSelection: null },
+  platformKey: { configured: true, masked: 'sk-••••' },
+  serpKey: { configured: true, masked: 'ser••••test' },
 }
 
 const projectDetail = {
@@ -149,7 +151,7 @@ const growthState = {
   },
   leads: [{
     id: 1,
-    type: 'ACQ',
+    type: 'KOL',
     name: '测试线索',
     company: '测试公司',
     title: '',
@@ -176,6 +178,72 @@ const growthState = {
   outreach: [],
   followUps: [],
   stats: { total: 1, hot: 0, contacted: 0, qualified: 0, pendingFollowUps: 0 },
+}
+
+const connectionsMeta = {
+  categories: [
+    { value: 'marketing', label: '营销达人' },
+    { value: 'community', label: '社群' },
+    { value: 'individual', label: '个人' },
+    { value: 'company', label: '企业 / 法人' },
+  ],
+  dictionaries: {
+    options: {
+      channels: [{ key: 'xiaohongshu', label: '小红书' }],
+      talentCategories: [{ key: 'beauty', label: '美妆' }],
+    },
+    issues: [],
+  },
+  locations: [{ value: '浙江', label: '浙江', children: [{ value: '杭州', label: '杭州' }] }],
+  platformKey: { configured: true, masked: 'sk-••••' },
+  error: '',
+}
+
+const connectionsPage = {
+  list: [{
+    id: 't1',
+    sourceType: 'talent',
+    category: 'marketing',
+    name: '达人大V',
+    headline: '美妆测评',
+    description: '小红书美妆达人',
+    province: '浙江',
+    city: '杭州',
+    tags: ['美妆'],
+    channel: '小红书',
+    followers: 100000,
+    memberCount: 0,
+    avgScore: 4.5,
+    favorited: false,
+  }],
+  total: 1,
+  page: 1,
+  pageSize: 9,
+}
+
+const wechatState = {
+  config: { appId: 'wx123', author: '品牌部', thumbMediaId: 'thumb-1' },
+  secret: { configured: true, masked: '••••' },
+  statuses: [
+    { value: 'DRAFT', label: '草稿' },
+    { value: 'SENT', label: '已进草稿箱' },
+    { value: 'PUBLISHED', label: '已发布' },
+    { value: 'FAILED', label: '失败' },
+  ],
+  articles: [{
+    id: 1,
+    title: '公众号标题',
+    digest: '摘要',
+    content: '<p>正文</p>',
+    author: '品牌部',
+    thumbMediaId: 'thumb-1',
+    status: 'DRAFT',
+    mediaId: '',
+    publishId: '',
+    error: '',
+    createdAt: '2026-12-06T00:00:00.000Z',
+    updatedAt: '2026-12-06T00:00:00.000Z',
+  }],
 }
 
 const distributionState = {
@@ -247,7 +315,11 @@ beforeEach(() => {
     if (input.startsWith('/api/marketing/skills')) return json(skillsState)
     if (input.startsWith('/api/marketing/nav')) return json(navState)
     if (input.startsWith('/api/marketing/distribution')) return json(distributionState)
+    if (input.startsWith('/api/marketing/wechat')) return json(wechatState)
     if (input.startsWith('/api/marketing/growth')) return json(growthState)
+    if (input.startsWith('/api/marketing/connections/meta')) return json(connectionsMeta)
+    if (input.startsWith('/api/marketing/connections/contact')) return json({ wechat: 'wx-1', phone: '13800000000', email: 'kol@example.com' })
+    if (input.startsWith('/api/marketing/connections')) return json(connectionsPage)
     return json({ error: 'not found' })
   }))
 })
@@ -291,6 +363,20 @@ describe('marketing panel', () => {
     await flush()
     expect(document.body.textContent).toContain('GEO 模型绑定')
     expect(document.body.textContent).toContain('监控平台绑定')
+    expect(document.body.textContent).toContain('Google 潜客（SerpAPI）')
+    expect((document.body.textContent?.match(/还没有同步平台模型/g) || [])).toHaveLength(1)
+
+    const appearance = document.querySelector('#set-appearance') as HTMLSelectElement | null
+    expect(appearance).toBeTruthy()
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'awbotdsh:theme', appearance: 'light', source: 'client' },
+      origin: window.location.origin,
+      source: window.parent,
+    }))
+    expect(document.documentElement.dataset.theme).toBe('light')
+    appearance!.value = 'dark'
+    appearance!.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
 
     await openTool('营销技能库')
     expect(document.body.textContent).toContain('长文 / 博客创作')
@@ -304,14 +390,26 @@ describe('marketing panel', () => {
     expect(document.body.textContent).toContain('测试内容')
     expect(document.body.textContent).toContain('微博')
 
-    await openTool('AI 获客')
-    expect(document.body.textContent).toContain('测试线索')
-    expect(document.body.textContent).toContain('待跟进')
+    const addContent = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '＋ 新建内容')
+    if (!addContent) throw new Error('distribution add button is missing')
+    addContent.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(document.querySelectorAll('.check-list input[type=checkbox]').length).toBeGreaterThan(1)
+    const cancelForm = Array.from(document.querySelectorAll('button')).find(button => button.textContent === '取消')
+    cancelForm?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+
+    await openTool('公众号内容')
+    expect(document.body.textContent).toContain('发送配置')
+    expect(document.body.textContent).toContain('公众号标题')
+    expect(document.body.textContent).toContain('发送草稿')
 
     await openTool('达人建联')
-    expect(document.body.textContent).toContain('达人搜索')
+    expect(document.body.textContent).toContain('达人建联（AIworkin 建联资源）')
+    expect(document.body.textContent).toContain('达人大V')
+    expect(document.body.textContent).toContain('新增达人')
 
-    await openTool('Google 潜客线索挖掘')
+    await openTool('Google 潜客数据挖掘')
     expect(document.body.textContent).toContain('搜索关键词')
-  })
+  }, 15_000)
 })

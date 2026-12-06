@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { GEO_PLATFORMS } from './constants.ts'
 import { asText } from './geo.ts'
-import type { MarketingSettings, TextSelection } from './types.ts'
+import type { MarketingSettings, TextSelection, WechatMpConfig } from './types.ts'
 
 /** DSH 数据目录；与宿主其它插件保持同一约定。 */
 export function dshHome(): string {
@@ -24,7 +24,7 @@ export function storeFile(): string {
 }
 
 export function defaultSettings(): MarketingSettings {
-  return { parserSelection: null, modelBindings: {} }
+  return { appearance: 'follow', parserSelection: null, modelBindings: {}, wechat: { appId: '', author: '', thumbMediaId: '' } }
 }
 
 function cleanText(value: unknown, max: number): string {
@@ -39,6 +39,16 @@ function selectionOf(value: unknown): TextSelection | null {
   return provider && model ? { provider, model } : null
 }
 
+function wechatOf(value: unknown, base: WechatMpConfig): WechatMpConfig {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return base
+  const row = value as Record<string, unknown>
+  return {
+    appId: row.appId === undefined ? base.appId : cleanText(row.appId, 64),
+    author: row.author === undefined ? base.author : cleanText(row.author, 120),
+    thumbMediaId: row.thumbMediaId === undefined ? base.thumbMediaId : cleanText(row.thumbMediaId, 200),
+  }
+}
+
 /** 设置只做结构性校验；模型是否存在由宿主网关在调用时判定。 */
 export function normalizeSettings(raw: unknown, base: MarketingSettings = defaultSettings()): MarketingSettings {
   const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
@@ -51,8 +61,10 @@ export function normalizeSettings(raw: unknown, base: MarketingSettings = defaul
     if (picked) bindings[platform] = picked
   }
   return {
+    appearance: input.appearance === 'light' || input.appearance === 'dark' || input.appearance === 'follow' ? input.appearance : (base.appearance ?? 'follow'),
     parserSelection: input.parserSelection === undefined ? base.parserSelection : selectionOf(input.parserSelection),
     modelBindings: bindings,
+    wechat: wechatOf(input.wechat, base.wechat),
   }
 }
 

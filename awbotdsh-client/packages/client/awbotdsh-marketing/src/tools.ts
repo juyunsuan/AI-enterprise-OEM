@@ -31,7 +31,7 @@ function list (args: Record<string, unknown>, key: string): string[] {
 }
 
 function growthType (value: string): GrowthLeadType {
-  return value === 'KOL' || value === 'GOOGLE' ? value : 'ACQ'
+  return value === 'GOOGLE' ? 'GOOGLE' : 'KOL'
 }
 
 /** Agent 工具：所有操作都落在插件本地数据；发布与发送保持半自动。 */
@@ -39,15 +39,18 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
   return [
     defineTool({
       name: 'marketing_geo',
-      description: 'GEO 可见度：查看项目/问题/报告，创建项目，立即采集或开关每周自动采集。采集与解析使用平台「模型设置」同步到本机的模型渠道。',
+      description: 'GEO 可见度：查看项目/问题/报告，创建项目，立即采集或开关每周自动采集，查看品牌平台声量。采集与解析使用平台「模型设置」同步到本机的模型渠道；平台声量走媒体接口，按次计费。',
       parameters: {
-        action: { type: 'string', enum: ['meta', 'projects', 'create_project', 'questions', 'report', 'collect_now', 'set_auto'], description: '操作，默认 meta' },
+        action: { type: 'string', enum: ['meta', 'projects', 'create_project', 'questions', 'report', 'collect_now', 'set_auto', 'platform_voice'], description: '操作，默认 meta；platform_voice 搜索三平台公开内容（按次计费）' },
         projectId: { type: 'number', description: 'GEO 项目 id' },
         batchId: { type: 'number', description: '报告批次 id，0 表示最新有观测批次' },
-        brand: { type: 'string', description: '创建项目时的品牌名称' },
+        brand: { type: 'string', description: '创建项目时的品牌名称；platform_voice 时作为搜索词' },
         industry: { type: 'string', description: '行业' },
         competitors: { type: 'string', description: '竞品，逗号分隔' },
         platforms: { type: 'string', description: '监控平台，逗号分隔' },
+        query: { type: 'string', description: 'platform_voice 搜索词；省略时用 brand' },
+        voicePlatforms: { type: 'string', description: 'platform_voice 平台：xhs,dy,wx；默认全部' },
+        voiceLimit: { type: 'number', description: 'platform_voice 每平台样本数 1-10，默认 5' },
         enabled: { type: 'boolean', description: 'set_auto 是否开启' },
       },
       output,
@@ -75,6 +78,13 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
         if (action === 'report') return json(service.report(projectId, num(args, 'batchId')))
         if (action === 'collect_now') return json(await service.collectNow(projectId))
         if (action === 'set_auto') return json(await service.setAutoCollect(projectId, args.enabled === true))
+        if (action === 'platform_voice') {
+          return json(await service.platformVoice(
+            text(args, 'query') || text(args, 'brand'),
+            list(args, 'voicePlatforms'),
+            num(args, 'voiceLimit') || 5,
+          ))
+        }
         throw new Error('未知 GEO 操作')
       },
     }),
@@ -106,9 +116,9 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
     }),
     defineTool({
       name: 'marketing_distribute',
-      description: '多平台内容分发：内容台账、生成各平台文案、回写发布结果。发布是半自动，需用户到平台确认。',
+      description: '多平台内容分发：内容台账、生成各平台文案、回写发布结果与表现。发布是半自动，需用户到平台确认；小红书/抖音/微信公众号可按发布链接用媒体接口刷新阅读/点赞/评论（按次计费）。',
       parameters: {
-        action: { type: 'string', enum: ['list', 'detail', 'create', 'generate', 'log'], description: '操作，默认 list' },
+        action: { type: 'string', enum: ['list', 'detail', 'create', 'generate', 'log', 'refresh'], description: '操作，默认 list；refresh 按发布链接刷新互动表现（按次计费）' },
         id: { type: 'number', description: '内容 id' },
         title: { type: 'string', description: '标题' },
         content: { type: 'string', description: '正文' },
@@ -139,6 +149,9 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
           }))
         }
         if (action === 'generate') return json(await service.generateDistributionVariants(id, list(args, 'platformCodes')))
+        if (action === 'refresh') {
+          return json(await service.refreshDistributionPerformance(id, text(args, 'platformCode')))
+        }
         if (action === 'log') {
           return json(await service.saveDistributionLog(id, {
             platformCode: text(args, 'platformCode'),
@@ -154,14 +167,14 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
     }),
     defineTool({
       name: 'marketing_leads',
-      description: '线索工作台：AI 获客/达人建联/Google 潜客共用。支持保存、评分、触达话术、跟进、网页潜客与达人搜索、批量导入；发送由用户确认。',
+      description: '线索工作台：达人建联/Google 潜客共用。支持保存、评分、触达话术、跟进、Google 潜客搜索、达人账号媒体搜索与批量导入；发送由用户确认。kol_prospect 每次搜索按次计费，verify=true 会为前几个候选再拉账号作品，每账号再计一次。',
       parameters: {
         action: {
           type: 'string',
           enum: ['list', 'save', 'delete', 'score', 'outreach', 'outreach_save', 'followup', 'followup_save', 'google_prospect', 'kol_prospect', 'import'],
-          description: '操作，默认 list',
+          description: '操作，默认 list；kol_prospect 按关键词搜索小红书/抖音/公众号真实账号（按次计费）',
         },
-        type: { type: 'string', enum: ['ACQ', 'KOL', 'GOOGLE'], description: '线索类型' },
+        type: { type: 'string', enum: ['KOL', 'GOOGLE'], description: '线索类型' },
         leadId: { type: 'number', description: '线索 id' },
         outreachId: { type: 'number', description: '触达记录 id' },
         followUpId: { type: 'number', description: '跟进记录 id' },
@@ -183,8 +196,10 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
         status: { type: 'string', description: '状态' },
         dueAt: { type: 'string', description: '跟进时间 ISO' },
         note: { type: 'string', description: '跟进内容' },
-        query: { type: 'string', description: 'Google 潜客搜索词' },
+        query: { type: 'string', description: 'Google 潜客搜索词 / 达人搜索关键词' },
         maxResults: { type: 'number', description: '搜索结果数量 1-20' },
+        verify: { type: 'boolean', description: 'kol_prospect 时是否拉取账号近期作品核验活跃度（每个账号再计一次费）' },
+        verifyLimit: { type: 'number', description: 'verify 时最多核验的账号数 1-5，默认 3' },
         leadsJson: { type: 'string', description: 'import 的线索数组 JSON 字符串' },
       },
       output,
@@ -226,7 +241,10 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
           return json(await service.googleProspect(text(args, 'query'), num(args, 'maxResults') || 10))
         }
         if (action === 'kol_prospect') {
-          return json(await service.kolProspect(text(args, 'query'), num(args, 'maxResults') || 10))
+          return json(await service.discoverKolByMedia(text(args, 'query'), num(args, 'maxResults') || 10, {
+            verify: args.verify === true,
+            verifyLimit: num(args, 'verifyLimit') || 3,
+          }))
         }
         if (action === 'import') {
           const parsed: unknown = JSON.parse(text(args, 'leadsJson') || '[]')
@@ -249,6 +267,139 @@ export function marketingTools (service: MarketingService): ReturnType<typeof de
           tags: list(args, 'tags'),
           notes: text(args, 'notes'),
           status: text(args, 'status') || 'NEW',
+        }))
+      },
+    }),
+    defineTool({
+      name: 'marketing_wechat',
+      description: '公众号内容创作与发送：AI 生成文章、保存/编辑、配置 AppID/AppSecret/封面素材，发送到草稿箱或提交发布。发送前需用户确认。',
+      parameters: {
+        action: { type: 'string', enum: ['status', 'list', 'config', 'create', 'save', 'delete', 'send', 'publish'], description: '操作，默认 status' },
+        id: { type: 'number', description: '文章 id' },
+        topic: { type: 'string', description: 'create 的文章主题' },
+        audience: { type: 'string', description: '目标读者' },
+        tone: { type: 'string', description: '语气' },
+        words: { type: 'number', description: '篇幅字数，默认 800' },
+        title: { type: 'string', description: '文章标题（save）' },
+        digest: { type: 'string', description: '摘要（save）' },
+        content: { type: 'string', description: 'HTML 正文（save）' },
+        author: { type: 'string', description: '作者（save / config）' },
+        thumbMediaId: { type: 'string', description: '封面永久图片素材 media_id（save / config）' },
+        appId: { type: 'string', description: '公众号 AppID（config）' },
+        secret: { type: 'string', description: '公众号 AppSecret（config，只写不读）' },
+        clearSecret: { type: 'boolean', description: 'config 时清除 AppSecret' },
+      },
+      output,
+      async execute (raw: unknown) {
+        const args = objectOf(raw)
+        const action = text(args, 'action') || 'status'
+        if (action === 'status' || action === 'list') return json(await service.wechatState())
+        if (action === 'config') {
+          return json(await service.saveWechatConfig({
+            appId: text(args, 'appId'),
+            author: text(args, 'author'),
+            thumbMediaId: text(args, 'thumbMediaId'),
+            secret: text(args, 'secret'),
+            clearSecret: args.clearSecret === true,
+          }))
+        }
+        if (action === 'create') {
+          return json(await service.createWechatArticle({
+            topic: text(args, 'topic'),
+            audience: text(args, 'audience'),
+            tone: text(args, 'tone'),
+            words: num(args, 'words'),
+          }))
+        }
+        if (action === 'delete') return json(await service.removeWechatArticle(num(args, 'id')))
+        if (action === 'send' || action === 'publish') {
+          return json(await service.sendWechatArticle(num(args, 'id'), action === 'publish'))
+        }
+        return json(await service.saveWechatArticle({
+          id: num(args, 'id'),
+          title: text(args, 'title'),
+          digest: text(args, 'digest'),
+          content: text(args, 'content'),
+          author: text(args, 'author'),
+          thumbMediaId: text(args, 'thumbMediaId'),
+        }))
+      },
+    }),
+    defineTool({
+      name: 'marketing_connections',
+      description: '达人建联（AIworkin 建联资源）：按营销达人/社群/个人/企业分类搜索与筛选，查看联系方式，并把结果新增到本地达人库。需要本机 AIPDD API Key。',
+      parameters: {
+        action: { type: 'string', enum: ['meta', 'list', 'contact', 'add'], description: '操作，默认 meta' },
+        category: { type: 'string', enum: ['marketing', 'community', 'individual', 'company'], description: '资源分类，默认 marketing' },
+        keyword: { type: 'string', description: '名称、简介、省份或城市关键词' },
+        province: { type: 'string', description: '省份' },
+        city: { type: 'string', description: '城市' },
+        channel: { type: 'string', description: '运营平台，可重复传入或用逗号分隔' },
+        talentCategory: { type: 'string', description: '达人类目' },
+        talentType: { type: 'string', description: '达人类型' },
+        serviceScenario: { type: 'string', description: '合作场景' },
+        identityType: { type: 'string', description: '身份层级' },
+        associationType: { type: 'string', description: '社群类型' },
+        categoryKey: { type: 'string', description: '社群业务类目' },
+        minFollowers: { type: 'number', description: '最少粉丝数' },
+        maxFollowers: { type: 'number', description: '最多粉丝数' },
+        minScore: { type: 'number', description: '最低评分' },
+        minMembers: { type: 'number', description: '最少成员数' },
+        maxMembers: { type: 'number', description: '最多成员数' },
+        sort: { type: 'string', description: '排序：latest / followers / score / members' },
+        page: { type: 'number', description: '页码，默认 1' },
+        pageSize: { type: 'number', description: '每页条数 1-50，默认 9' },
+        sourceType: { type: 'string', enum: ['talent', 'association', 'profile'], description: '资源来源类型' },
+        resourceId: { type: 'string', description: '查看联系方式或新增时必填的资源 id' },
+        name: { type: 'string', description: '新增到达人库时的名称' },
+        company: { type: 'string', description: '公司/品牌' },
+        description: { type: 'string', description: '简介' },
+        headline: { type: 'string', description: '一句话简介' },
+        followers: { type: 'number', description: '粉丝数' },
+        tags: { type: 'string', description: '标签，逗号分隔' },
+      },
+      output,
+      async execute (raw: unknown) {
+        const args = objectOf(raw)
+        const action = text(args, 'action') || 'meta'
+        if (action === 'meta') return json(await service.connectionsMeta())
+        if (action === 'list') {
+          return json(await service.connectionsResources({
+            category: text(args, 'category'),
+            keyword: text(args, 'keyword'),
+            province: text(args, 'province'),
+            city: text(args, 'city'),
+            channel: list(args, 'channel'),
+            talentCategory: list(args, 'talentCategory'),
+            talentType: list(args, 'talentType'),
+            serviceScenario: list(args, 'serviceScenario'),
+            identityType: list(args, 'identityType'),
+            associationType: list(args, 'associationType'),
+            categoryKey: list(args, 'categoryKey'),
+            minFollowers: text(args, 'minFollowers'),
+            maxFollowers: text(args, 'maxFollowers'),
+            minScore: text(args, 'minScore'),
+            minMembers: text(args, 'minMembers'),
+            maxMembers: text(args, 'maxMembers'),
+            sort: text(args, 'sort'),
+            page: num(args, 'page') || 1,
+            pageSize: num(args, 'pageSize') || 9,
+          }))
+        }
+        if (action === 'contact') {
+          return json(await service.connectionsContact(text(args, 'sourceType'), text(args, 'resourceId')))
+        }
+        return json(await service.addConnectionCreator({
+          sourceType: text(args, 'sourceType'),
+          resourceId: text(args, 'resourceId'),
+          name: text(args, 'name'),
+          company: text(args, 'company'),
+          channel: text(args, 'channel'),
+          description: text(args, 'description'),
+          headline: text(args, 'headline'),
+          category: text(args, 'talentCategory') || text(args, 'category'),
+          followers: num(args, 'followers'),
+          tags: list(args, 'tags'),
         }))
       },
     }),

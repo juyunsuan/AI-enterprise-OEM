@@ -2,13 +2,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarketingService } from '../src/service.ts'
 
 const directories: string[] = []
 const previousHome = process.env.DSH_HOME
 
-function fakeContext (): Context {
+function fakeContext (credentials: Record<string, string> = { AIPDD_API_KEY: 'sk-test', SERPAPI_API_KEY: 'serp-test' }, media?: unknown): Context {
   const ctx = new Context()
   ctx.provide('llm', {
     listProviders: () => [
@@ -24,7 +24,9 @@ function fakeContext (): Context {
           ? '[{"name":"候选公司","company":"候选公司","profileUrl":"https://example.com","notes":"值得跟进"}]'
           : prompt.includes('达人建联助理')
             ? '[{"name":"候选达人","platform":"小红书","category":"美妆","followers":"10万","profileUrl":"https://example.com/kol","notes":"适合建联"}]'
-            : '{"score":82,"reason":"有明确需求","opening":"你好，看到您在找代运营","risk":"","brand_mentioned":1,"rank_position":2,"sentiment":"正面","citation_genre":"官网","excerpt":"星链传媒","weibo":{"title":"微博版","content":"微博正文"},"xiaohongshu":{"title":"小红书版","content":"小红书正文"}}'
+            : prompt.includes('微信公众号主编')
+              ? '{"title":"公众号标题","digest":"公众号摘要","content":"<h2>小标题</h2><p>正文</p><script>alert(1)</script>"}'
+              : '{"score":82,"reason":"有明确需求","opening":"你好，看到您在找代运营","risk":"","brand_mentioned":1,"rank_position":2,"sentiment":"正面","citation_genre":"官网","excerpt":"星链传媒","weibo":{"title":"微博版","content":"微博正文"},"xiaohongshu":{"title":"小红书版","content":"小红书正文"}}'
         yield { type: 'text-delta', index: 0, text }
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
@@ -33,21 +35,21 @@ function fakeContext (): Context {
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
   } as never)
-  ctx.provide('web', {
-    search: async () => ({
-      content: '搜索摘要',
-      sources: [{ title: '候选公司官网', url: 'https://example.com', snippet: '公开联系方式' }],
-      truncated: false,
-    }),
+  ctx.provide('credentials', {
+    describe: async (ref: string) => ({ configured: Boolean(credentials[ref]), writable: true, masked: credentials[ref] ? '••••' : '' }),
+    resolve: async (ref: string) => credentials[ref] ? { value: credentials[ref], source: 'file' } : undefined,
+    set: async (ref: string, value: string) => { credentials[ref] = value },
+    unset: async (ref: string) => { delete credentials[ref] },
   } as never)
+  if (media) ctx.provide('awbotdshMediaApi', media as never)
   return ctx
 }
 
-async function service (): Promise<{ service: MarketingService; home: string }> {
+async function service (media?: unknown): Promise<{ service: MarketingService; home: string }> {
   const home = await mkdtemp(join(tmpdir(), 'marketing-service-'))
   directories.push(home)
   process.env.DSH_HOME = home
-  return { service: await MarketingService.create(fakeContext()), home }
+  return { service: await MarketingService.create(fakeContext(undefined, media)), home }
 }
 
 afterEach(async () => {
@@ -197,14 +199,117 @@ describe('marketing service', () => {
     }
   })
 
-  it('runs lead scoring, outreach, follow-ups, and Google prospecting', async () => {
+  it('refreshes distribution metrics and discovers KOL accounts through the media API', async () => {
+    const calls: Array<{ tool: unknown; platform: unknown; operation: unknown; args: Record<string, unknown> }> = []
+    const bridge = {
+      call: async (tool: unknown, platform: unknown, operation: unknown, args: Record<string, unknown>) => {
+        calls.push({ tool, platform, operation, args })
+        if (operation === 'detail') {
+          return { data: { liked_count: 42, comment_count: 7, view_count: 900 }, cost_note: '本次消耗 1 积分' }
+        }
+        if (operation === 'account_list') {
+          return {
+            items: [{ note_id: 'n1', title: '近期作品', publish_time: 1_700_000_000, liked_count: 5, comment_count: 2 }],
+            cost_note: '本次消耗 1 积分',
+          }
+        }
+        if (platform === 'wx') throw new Error('公众号账号搜索失败')
+        return { items: [{ note_id: 'n1', user: { user_id: 'u1', nickname: '达人A' } }], cost_note: '本次消耗 1 积分' }
+      },
+    }
+    const { service: app } = await service(bridge)
+    try {
+      const created = await app.saveDistribution({
+        title: '杭州餐饮代运营怎么选',
+        content: '基础正文',
+        mediaType: 'MOMENT',
+        platformCodes: ['xiaohongshu', 'weibo'],
+      }) as { id: number }
+      await app.saveDistributionLog(created.id, {
+        platformCode: 'xiaohongshu',
+        status: 'SUCCESS',
+        publishedUrl: 'https://www.xiaohongshu.com/explore/n1',
+        views: 1,
+        likes: 1,
+        comments: 1,
+      })
+      await app.saveDistributionLog(created.id, {
+        platformCode: 'weibo',
+        status: 'SUCCESS',
+        publishedUrl: 'https://weibo.com/1',
+      })
+      const refreshed = await app.refreshDistributionPerformance(created.id, 'xiaohongshu') as {
+        updated: { views: number; likes: number; comments: number }
+        costNote: string
+        warning: string
+      }
+      expect(refreshed.updated).toEqual({ views: 900, likes: 42, comments: 7 })
+      expect(refreshed.costNote).toContain('积分')
+      expect(refreshed.warning).toBe('')
+      expect(calls[0]).toMatchObject({
+        tool: 'media_post',
+        platform: 'xhs',
+        operation: 'detail',
+        args: { url: 'https://www.xiaohongshu.com/explore/n1' },
+      })
+
+      const discovery = await app.discoverKolByMedia('美妆', 5, { verify: true, verifyLimit: 1 }) as {
+        accounts: Array<{ accountId: string; platform: string; verification?: { posts: number; totalLikes: number; totalComments: number } }>
+        warnings: string[]
+        cost: string[]
+        verified: number
+      }
+      expect(discovery.accounts[0]).toMatchObject({ accountId: 'u1', platform: 'xhs' })
+      expect(discovery.accounts[0]?.verification).toMatchObject({ posts: 1, totalLikes: 5, totalComments: 2 })
+      expect(discovery.verified).toBe(1)
+      expect(discovery.warnings).toHaveLength(1)
+      expect(discovery.cost.length).toBeGreaterThan(1)
+
+      const voice = await app.platformVoice('品牌', ['xhs', 'dy'], 3) as {
+        results: Array<{ platform: string; posts: number }>
+        totals: { posts: number }
+        warnings: string[]
+      }
+      expect(voice.results).toHaveLength(2)
+      expect(voice.totals.posts).toBe(2)
+      expect(voice.warnings).toHaveLength(0)
+
+      await expect(app.refreshDistributionPerformance(created.id, 'weibo')).rejects.toThrow('支持自动刷新')
+    } finally {
+      app.dispose()
+    }
+  })
+
+  it('explains missing media capability instead of guessing data', async () => {
+    const { service: app } = await service()
+    try {
+      await expect(app.discoverKolByMedia('美妆')).rejects.toThrow('媒体接口不可用')
+    } finally {
+      app.dispose()
+    }
+  })
+
+  it('runs creator lead scoring, outreach, follow-ups, and Google prospecting through SerpAPI', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+      const url = String(input)
+      if (url.includes('serpapi.com')) {
+        return {
+          ok: true,
+          json: async () => ({
+            answer: '搜索摘要',
+            organic_results: [{ title: '候选公司官网', link: 'https://example.com', snippet: '公开联系方式' }],
+          }),
+        }
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    }))
     const { service: app } = await service()
     try {
       const lead = await app.saveLead({
-        type: 'ACQ',
+        type: 'KOL',
         name: '张三',
-        company: '某某科技',
-        notes: '正在寻找餐饮代运营服务',
+        platform: '小红书',
+        notes: '美妆达人',
       }) as { id: number }
       const scored = await app.scoreLead(lead.id) as { score: number; level: string }
       expect(scored).toMatchObject({ score: 82, level: 'HOT' })
@@ -222,7 +327,7 @@ describe('marketing service', () => {
         dueAt: '2026-12-05T10:00:00.000Z',
         note: '回访',
       }) as { id: number }
-      const state = app.growthState('ACQ') as {
+      const state = app.growthState('KOL') as {
         stats: { total: number; hot: number; contacted: number; pendingFollowUps: number }
       }
       expect(state.stats).toMatchObject({ total: 1, hot: 1, contacted: 1, pendingFollowUps: 1 })
@@ -231,12 +336,120 @@ describe('marketing service', () => {
       expect(google.candidates).toHaveLength(1)
       const imported = await app.importLeads({ type: 'GOOGLE', leads: google.candidates }) as { created: number }
       expect(imported.created).toBe(1)
-      const kol = await app.kolProspect('小红书 美妆 达人', 5) as { candidates: Array<Record<string, string>> }
-      expect(kol.candidates[0]?.name).toBe('候选达人')
-      await app.importLeads({ type: 'KOL', leads: kol.candidates })
       await app.removeFollowUp(followUp.id)
     } finally {
       app.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('searches AIworkin creator resources, reads contacts, and adds creators to the local library', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+      const url = String(input)
+      if (url.includes('/connections/resources/locations')) {
+        return { ok: true, json: async () => [{ value: '浙江', label: '浙江', children: [{ value: '杭州', label: '杭州' }] }] }
+      }
+      if (url.includes('/dictionaries/')) {
+        return { ok: true, json: async () => [{ key: 'xiaohongshu', label: '小红书' }] }
+      }
+      if (url.includes('/connections/resources/talent/t1/contact')) {
+        return { ok: true, json: async () => ({ wechat: 'wx-1', phone: '13800000000', email: 'kol@example.com' }) }
+      }
+      if (url.includes('/connections/resources?')) {
+        return {
+          ok: true,
+          json: async () => ({
+            list: [{
+              id: 't1',
+              sourceType: 'talent',
+              category: 'marketing',
+              name: '达人大V',
+              headline: '美妆测评',
+              description: '小红书美妆达人',
+              province: '浙江',
+              city: '杭州',
+              tags: ['美妆'],
+              channel: '小红书',
+              followers: 100000,
+              avgScore: 4.5,
+            }],
+            total: 1,
+          }),
+        }
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    }))
+    const { service: app } = await service()
+    try {
+      const meta = await app.connectionsMeta() as {
+        platformKey: { configured: boolean }
+        locations: Array<{ value: string }>
+        dictionaries: { options: Record<string, unknown[]> }
+      }
+      expect(meta.platformKey.configured).toBe(true)
+      expect(meta.locations[0]?.value).toBe('浙江')
+      expect(meta.dictionaries.options.channels).toHaveLength(1)
+      const page = await app.connectionsResources({ category: 'marketing', keyword: '美妆', page: 1, pageSize: 9 }) as {
+        list: Array<{ name: string; followers: number }>
+        total: number
+      }
+      expect(page.total).toBe(1)
+      expect(page.list[0]).toMatchObject({ name: '达人大V', followers: 100000 })
+      const added = await app.addConnectionCreator({
+        resourceId: 't1',
+        sourceType: 'talent',
+        name: '达人大V',
+        channel: '小红书',
+        category: '美妆',
+        followers: 100000,
+        tags: '美妆',
+      }) as { lead: { email: string; phone: string; source: string } }
+      expect(added.lead).toMatchObject({ email: 'kol@example.com', phone: '13800000000', source: 'AIworkin 达人建联' })
+    } finally {
+      app.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('creates, edits, sends and publishes official-account articles', async () => {
+    const calls: Array<{ url: string, body: Record<string, unknown> }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: URL | string, init?: RequestInit) => {
+      const url = String(input)
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
+      calls.push({ url, body })
+      if (url.includes('/cgi-bin/stable_token')) return { ok: true, json: async () => ({ access_token: 'wx-token', expires_in: 7200 }) }
+      if (url.includes('/cgi-bin/draft/add')) return { ok: true, json: async () => ({ media_id: 'media-1' }) }
+      if (url.includes('/cgi-bin/freepublish/submit')) return { ok: true, json: async () => ({ publish_id: 'publish-1' }) }
+      throw new Error(`unexpected fetch: ${url}`)
+    }))
+    const { service: app } = await service()
+    try {
+      await app.saveWechatConfig({ appId: 'wx123', author: '品牌部', thumbMediaId: 'thumb-1', secret: 'wx-secret' })
+      const state = await app.wechatState() as { secret: { configured: boolean }; config: { appId: string } }
+      expect(state.secret.configured).toBe(true)
+      expect(state.config.appId).toBe('wx123')
+      await expect(app.testWechat()).resolves.toEqual({ ok: true })
+
+      const created = await app.createWechatArticle({ topic: '制造业出海', audience: '工厂老板', tone: '专业', words: 600 })
+      expect(created.title).toBe('公众号标题')
+      expect(created.content).not.toContain('<script>')
+      expect(created.status).toBe('DRAFT')
+
+      const edited = await app.saveWechatArticle({ id: created.id, title: '新标题', digest: '新摘要', content: '<p>新正文</p>', author: '作者' })
+      expect(edited.title).toBe('新标题')
+
+      const sent = await app.sendWechatArticle(created.id, false)
+      expect(sent).toMatchObject({ status: 'SENT', mediaId: 'media-1' })
+      const published = await app.sendWechatArticle(created.id, true)
+      expect(published).toMatchObject({ status: 'PUBLISHED', publishId: 'publish-1' })
+      expect(calls.some(call => call.url.includes('/cgi-bin/draft/add') && (call.body.articles as Array<Record<string, unknown>>)[0]?.thumb_media_id === 'thumb-1')).toBe(true)
+      expect(calls.some(call => call.url.includes('/cgi-bin/freepublish/submit'))).toBe(true)
+
+      await app.removeWechatArticle(created.id)
+      expect((await app.wechatState() as { articles: unknown[] }).articles).toHaveLength(0)
+    } finally {
+      app.dispose()
+      vi.unstubAllGlobals()
     }
   })
 

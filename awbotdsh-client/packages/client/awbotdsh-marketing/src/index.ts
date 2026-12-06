@@ -13,7 +13,7 @@ import {
 import { marketingTools } from './tools.ts'
 
 export const name = 'awbotdsh-marketing'
-export const inject = ['tools', 'skills', 'webServer', 'llm', 'web', 'agentDefaultModel']
+export const inject = ['tools', 'skills', 'webServer', 'credentials', 'llm', 'agentDefaultModel']
 
 /** 营销插件宿主端：本地数据、独立面板、Agent 工具与 GEO 采集调度，不依赖企业平台。 */
 export async function apply(ctx: Context): Promise<void> {

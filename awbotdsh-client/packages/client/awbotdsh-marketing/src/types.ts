@@ -6,12 +6,25 @@ export interface TextSelection {
   model: string
 }
 
+/** 公众号发送配置：AppID 与展示信息走设置；AppSecret 只存宿主凭据服务。 */
+export interface WechatMpConfig {
+  appId: string
+  author: string
+  /** 公众号永久图片素材的 media_id，草稿必需；用户在公众平台素材库获取。 */
+  thumbMediaId: string
+}
+
 /** 插件设置；不含任何密钥。 */
+export type MarketingAppearance = 'follow' | 'light' | 'dark'
+
 export interface MarketingSettings {
+  /** 面板外观；缺省视为 follow。 */
+  appearance?: MarketingAppearance
   /** 解析观测字段使用的模型；为空时跟随宿主默认模型。 */
   parserSelection: TextSelection | null
   /** 监控平台 → 宿主模型。只有完成绑定的平台才参与自动采集。 */
   modelBindings: Record<string, TextSelection>
+  wechat: WechatMpConfig
 }
 
 /** 营销功能项目录。 */
@@ -280,9 +293,26 @@ export interface DistributionLog {
   updatedAt: string
 }
 
-export type GrowthLeadType = 'ACQ' | 'KOL' | 'GOOGLE'
+export type GrowthLeadType = 'KOL' | 'GOOGLE'
 export type GrowthLeadStatus = 'NEW' | 'CONTACTED' | 'REPLIED' | 'QUALIFIED' | 'IGNORED'
 export type GrowthIntentLevel = 'HOT' | 'WARM' | 'COLD'
+
+export type WechatArticleStatus = 'DRAFT' | 'SENT' | 'PUBLISHED' | 'FAILED'
+
+export interface WechatArticle {
+  id: number
+  title: string
+  digest: string
+  content: string
+  author: string
+  thumbMediaId: string
+  status: WechatArticleStatus
+  mediaId: string
+  publishId: string
+  error: string
+  createdAt: string
+  updatedAt: string
+}
 
 export interface GrowthEvidence {
   title: string
@@ -343,6 +373,7 @@ export type CounterKey = 'projects' | 'questions' | 'batches' | 'observations' |
   | 'skills' | 'skillRuns' | 'artifacts' | 'navCategories' | 'navItems'
   | 'distributionContents' | 'distributionLogs'
   | 'leads' | 'outreach' | 'followUps'
+  | 'wechatArticles'
 
 /** 插件本地数据库；整体原子写回 store.json。 */
 export interface MarketingDatabase {
@@ -365,6 +396,7 @@ export interface MarketingDatabase {
   leads: GrowthLead[]
   outreach: OutreachRecord[]
   followUps: FollowUpRecord[]
+  wechatArticles: WechatArticle[]
 }
 
 export interface GeoMetrics {

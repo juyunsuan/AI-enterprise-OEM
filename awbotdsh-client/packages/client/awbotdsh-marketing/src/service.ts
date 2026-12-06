@@ -1,9 +1,38 @@
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-web'
+import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import { GEO_PLATFORMS, GEO_QUESTION_TYPES, MARKETING_FEATURES } from './constants.ts'
+import {
+  AIPDD_KEY_REF,
+  CONNECTION_CATEGORIES,
+  ConnectionsClient,
+  type ConnectionDictionaryResult,
+  type ConnectionLocation,
+  type ConnectionPage,
+} from './connections.ts'
+import { SerpApiClient, SERPAPI_KEY_REF } from './serp.ts'
+import {
+  WECHAT_ARTICLE_STATUSES,
+  WECHAT_MP_SECRET_REF,
+  WechatMpClient,
+  buildWechatArticlePrompt,
+  normalizeWechatArticle,
+  resolveWechatSecret,
+  sanitizeWechatHtml,
+} from './wechat.ts'
 import { GeoCollector } from './collector.ts'
 import { buildReport, geoMeta, asStringList, asText, brandAliases, topicScore } from './geo.ts'
 import { createLlmRunner, type LlmRunner } from './llm.ts'
+import {
+  accountActivity,
+  accountCandidates,
+  extractMetrics,
+  mediaCodeOf,
+  MEDIA_PLATFORM_LABELS,
+  voiceSummary,
+  type MediaAccountCandidate,
+  type MediaApiBridge,
+  type MediaReply,
+} from './media-bridge.ts'
 import { PRESS_LANGUAGES, PRESS_PLATFORMS, PRESS_PRICING } from './press-platforms.ts'
 import { DEFAULT_NAV } from './nav-defaults.ts'
 import {
@@ -11,14 +40,12 @@ import {
   LEAD_STATUSES,
   OUTREACH_CHANNELS,
   OUTREACH_STATUSES,
-  buildKolExtractPrompt,
   buildLeadExtractPrompt,
   buildOutreachPrompt,
   buildScorePrompt,
   leadDedupeKey,
   leadLevelOf,
   normalizeExtractedLeads,
-  normalizeKolCandidates,
   normalizeScore,
 } from './growth.ts'
 import {
@@ -60,9 +87,16 @@ import type {
   OutreachRecord,
   NavItem,
   SkillInput,
+  WechatArticle,
+  WechatMpConfig,
 } from './types.ts'
 
 const nowIso = (): string => new Date().toISOString()
+
+function maskCredential(value: string): string {
+  const clean = value.trim()
+  return clean.length <= 7 ? '••••••' : `${clean.slice(0, 3)}••••${clean.slice(-4)}`
+}
 
 /** 平台模型配置同步状态（由 awbotdsh-link 提供；插件未安装时为空）。 */
 export interface PlatformSyncInfo {
@@ -92,7 +126,9 @@ export class MarketingService {
   private settings: MarketingSettings
   private readonly llm: LlmRunner
   private readonly collector: GeoCollector
-  private readonly web: Context['web']
+  private readonly connections: ConnectionsClient
+  private readonly serp: SerpApiClient
+  private readonly wechat: WechatMpClient
 
   private constructor(
     private readonly ctx: Context,
@@ -100,9 +136,11 @@ export class MarketingService {
     settings: MarketingSettings,
   ) {
     this.settings = settings
-    this.web = ctx.web
     this.llm = createLlmRunner(ctx, () => this.settings)
     this.collector = new GeoCollector(ctx, store, () => this.settings, this.llm)
+    this.connections = ConnectionsClient.fromContext(ctx)
+    this.serp = SerpApiClient.fromContext(ctx)
+    this.wechat = new WechatMpClient()
   }
 
   static async create(ctx: Context): Promise<MarketingService> {
@@ -128,6 +166,11 @@ export class MarketingService {
     }
   }
 
+  /** awbotdsh-api-link 的媒体接口；插件未安装时返回 null。 */
+  private mediaBridge(): MediaApiBridge | null {
+    return (this.ctx.get('awbotdshMediaApi') as MediaApiBridge | undefined) ?? null
+  }
+
   /** 「模型设置」渠道同步状态：由 AWBotDSH 连接插件提供，插件未安装时为空。 */
   platformSyncStatus(): PlatformSyncInfo {
     const bridge = this.ctx.get('awbotdshPlatformModel') as PlatformModelBridge | undefined
@@ -135,6 +178,276 @@ export class MarketingService {
       return bridge?.status() ?? structuredClone(EMPTY_PLATFORM_SYNC)
     } catch {
       return structuredClone(EMPTY_PLATFORM_SYNC)
+    }
+  }
+
+  private async credentialStatus(ref: string): Promise<{ configured: boolean, masked: string }> {
+    const credentials = this.ctx.get('credentials')
+    if (!credentials) return { configured: false, masked: '' }
+    try {
+      const info = await credentials.describe(credentialRef(ref))
+      if (!info.configured) return { configured: false, masked: '' }
+      const value = (await resolveCredentialRef(this.ctx, credentialRef(ref)).catch(() => undefined)) ?? ''
+      return { configured: true, masked: value ? maskCredential(value) : (info.masked || '') }
+    } catch {
+      return { configured: false, masked: '' }
+    }
+  }
+
+  async platformKeyStatus(): Promise<{ configured: boolean, masked: string }> {
+    return this.credentialStatus(AIPDD_KEY_REF)
+  }
+
+  async serpKeyStatus(): Promise<{ configured: boolean, masked: string }> {
+    return this.credentialStatus(SERPAPI_KEY_REF)
+  }
+
+  async updateSerpKey(body: Record<string, unknown>): Promise<unknown> {
+    const credentials = this.ctx.get('credentials')
+    if (!credentials) throw new Error('宿主凭据服务不可用：无法保存 SerpAPI Key')
+    const key = asText(body.key ?? body.apiKey).trim()
+    if (body.clear === true) {
+      await credentials.unset(credentialRef(SERPAPI_KEY_REF))
+    } else {
+      if (!key) throw new Error('请填写 SerpAPI Key')
+      await credentials.set(credentialRef(SERPAPI_KEY_REF), key)
+    }
+    return { serpKey: await this.serpKeyStatus() }
+  }
+
+  async connectionsMeta(): Promise<unknown> {
+    const platformKey = await this.platformKeyStatus()
+    let dictionaries: ConnectionDictionaryResult = { options: {}, issues: [] }
+    let locations: ConnectionLocation[] = []
+    let error = ''
+    if (platformKey.configured) {
+      const [dictionaryResult, locationResult] = await Promise.allSettled([
+        this.connections.dictionaries(),
+        this.connections.locations(),
+      ])
+      if (dictionaryResult.status === 'fulfilled') dictionaries = dictionaryResult.value
+      else error = dictionaryResult.reason instanceof Error ? dictionaryResult.reason.message : String(dictionaryResult.reason)
+      if (locationResult.status === 'fulfilled') locations = locationResult.value
+      else if (!error) error = locationResult.reason instanceof Error ? locationResult.reason.message : String(locationResult.reason)
+    }
+    return {
+      categories: [...CONNECTION_CATEGORIES],
+      dictionaries,
+      locations,
+      platformKey,
+      error,
+    }
+  }
+
+  async connectionsResources(query: Record<string, unknown>): Promise<ConnectionPage> {
+    return this.connections.resources(query)
+  }
+
+  async connectionsContact(sourceType: string, resourceId: string): Promise<Record<string, string>> {
+    return this.connections.contact(sourceType, resourceId)
+  }
+
+  /** AIworkin 搜索结果一键新增到达人库；联系方式按需补拉，拉取失败不影响入库。 */
+  async addConnectionCreator(body: Record<string, unknown>): Promise<unknown> {
+    const name = asText(body.name).trim()
+    if (!name) throw new Error('请填写达人名称')
+    const sourceType = asText(body.sourceType) || 'profile'
+    const resourceId = asText(body.resourceId ?? body.id)
+    let contact: Record<string, string> = {}
+    let warning = ''
+    if (resourceId) {
+      try {
+        contact = await this.connections.contact(sourceType, resourceId)
+      } catch (error) {
+        warning = error instanceof Error ? error.message : String(error)
+      }
+    }
+    const tags = asStringList(body.tags)
+    const lead = await this.saveLead({
+      type: 'KOL',
+      name,
+      company: asText(body.company),
+      platform: asText(body.channel),
+      contact: contact.wechat || contact.phone || contact.email || asText(body.contact),
+      email: contact.email,
+      phone: contact.phone,
+      category: asText(body.category) || tags[0] || '',
+      followers: Number(body.followers) || 0,
+      tags,
+      notes: asText(body.description) || asText(body.headline),
+      source: 'AIworkin 达人建联',
+    })
+    return { lead, warning }
+  }
+
+  async wechatState(): Promise<unknown> {
+    const db = this.store.snapshot()
+    return {
+      config: { ...this.settings.wechat },
+      secret: await this.credentialStatus(WECHAT_MP_SECRET_REF),
+      statuses: [...WECHAT_ARTICLE_STATUSES],
+      articles: db.wechatArticles
+        .slice()
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)),
+    }
+  }
+
+  async saveWechatConfig(body: Record<string, unknown>): Promise<unknown> {
+    const credentials = this.ctx.get('credentials')
+    if (body.secret !== undefined || body.clearSecret === true) {
+      if (!credentials) throw new Error('宿主凭据服务不可用：无法保存公众号 AppSecret')
+      if (body.clearSecret === true) {
+        await credentials.unset(credentialRef(WECHAT_MP_SECRET_REF))
+      } else if (asText(body.secret).trim()) {
+        await credentials.set(credentialRef(WECHAT_MP_SECRET_REF), asText(body.secret).trim())
+      }
+    }
+    const current = this.getSettings()
+    const next: WechatMpConfig = {
+      appId: body.appId === undefined ? current.wechat.appId : asText(body.appId).trim().slice(0, 64),
+      author: body.author === undefined ? current.wechat.author : asText(body.author).trim().slice(0, 120),
+      thumbMediaId: body.thumbMediaId === undefined ? current.wechat.thumbMediaId : asText(body.thumbMediaId).trim().slice(0, 200),
+    }
+    this.settings = await saveSettings(normalizeSettings({
+      parserSelection: current.parserSelection,
+      modelBindings: current.modelBindings,
+      wechat: next,
+    }, current))
+    return this.wechatState()
+  }
+
+  async testWechat(): Promise<unknown> {
+    const appId = this.settings.wechat.appId.trim()
+    if (!appId) throw new Error('请先填写公众号 AppID')
+    const secret = await resolveWechatSecret(this.ctx)
+    if (!secret) throw new Error('请先填写公众号 AppSecret')
+    await this.wechat.accessToken(appId, secret)
+    return { ok: true }
+  }
+
+  async createWechatArticle(body: Record<string, unknown>): Promise<WechatArticle> {
+    const topic = asText(body.topic).trim()
+    if (!topic) throw new Error('请填写公众号文章主题')
+    const raw = await this.llm.json({
+      system: '你是微信公众号主编，只输出 JSON，不编造事实。',
+      user: buildWechatArticlePrompt({
+        topic,
+        audience: asText(body.audience),
+        tone: asText(body.tone),
+        words: Number(body.words) || 800,
+      }),
+      maxTokens: 6000,
+      signal: AbortSignal.timeout(180_000),
+    })
+    const article = normalizeWechatArticle(raw)
+    return this.store.mutate((db) => {
+      const row: WechatArticle = {
+        id: this.store.nextId(db, 'wechatArticles'),
+        ...article,
+        author: this.settings.wechat.author,
+        thumbMediaId: this.settings.wechat.thumbMediaId,
+        status: 'DRAFT',
+        mediaId: '',
+        publishId: '',
+        error: '',
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      }
+      db.wechatArticles.push(row)
+      return structuredClone(row)
+    })
+  }
+
+  async saveWechatArticle(body: Record<string, unknown>): Promise<WechatArticle> {
+    const id = Number(body.id || 0)
+    const title = asText(body.title).trim().slice(0, 64)
+    const digest = asText(body.digest).trim().slice(0, 120)
+    const content = sanitizeWechatHtml(body.content)
+    if (!title) throw new Error('请填写公众号文章标题')
+    if (!content) throw new Error('请填写公众号文章正文')
+    return this.store.mutate((db) => {
+      if (id) {
+        const row = db.wechatArticles.find(item => item.id === id)
+        if (!row) throw new Error('公众号文章不存在')
+        row.title = title
+        row.digest = digest
+        row.content = content
+        if (body.author !== undefined) row.author = asText(body.author).slice(0, 16)
+        if (body.thumbMediaId !== undefined) row.thumbMediaId = asText(body.thumbMediaId).trim().slice(0, 200)
+        row.status = 'DRAFT'
+        row.error = ''
+        row.updatedAt = nowIso()
+        return structuredClone(row)
+      }
+      const row: WechatArticle = {
+        id: this.store.nextId(db, 'wechatArticles'),
+        title,
+        digest,
+        content,
+        author: asText(body.author).slice(0, 16) || this.settings.wechat.author,
+        thumbMediaId: asText(body.thumbMediaId).trim().slice(0, 200) || this.settings.wechat.thumbMediaId,
+        status: 'DRAFT',
+        mediaId: '',
+        publishId: '',
+        error: '',
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      }
+      db.wechatArticles.push(row)
+      return structuredClone(row)
+    })
+  }
+
+  async removeWechatArticle(id: number): Promise<unknown> {
+    return this.store.mutate((db) => {
+      const before = db.wechatArticles.length
+      db.wechatArticles = db.wechatArticles.filter(item => item.id !== id)
+      if (db.wechatArticles.length === before) throw new Error('公众号文章不存在')
+      return { id }
+    })
+  }
+
+  async sendWechatArticle(id: number, publish: boolean): Promise<WechatArticle> {
+    const db = this.store.snapshot()
+    const article = db.wechatArticles.find(item => item.id === id)
+    if (!article) throw new Error('公众号文章不存在')
+    const appId = this.settings.wechat.appId.trim()
+    if (!appId) throw new Error('请先在「发送配置」填写公众号 AppID')
+    const secret = await resolveWechatSecret(this.ctx)
+    if (!secret) throw new Error('请先在「发送配置」填写公众号 AppSecret')
+    const thumbMediaId = article.thumbMediaId || this.settings.wechat.thumbMediaId
+    if (!thumbMediaId) throw new Error('请先填写封面图片素材的 thumb_media_id（公众平台素材库可获取）')
+    try {
+      const token = await this.wechat.accessToken(appId, secret)
+      const mediaId = await this.wechat.addDraft(token, {
+        title: article.title,
+        author: article.author || this.settings.wechat.author,
+        digest: article.digest,
+        content: article.content,
+        thumbMediaId,
+      })
+      const publishId = publish ? await this.wechat.submitPublish(token, mediaId) : ''
+      return this.store.mutate((next) => {
+        const row = next.wechatArticles.find(item => item.id === id)
+        if (!row) throw new Error('公众号文章不存在')
+        row.mediaId = mediaId
+        row.publishId = publishId
+        row.status = publish ? 'PUBLISHED' : 'SENT'
+        row.error = ''
+        row.updatedAt = nowIso()
+        return structuredClone(row)
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      await this.store.mutate((next) => {
+        const row = next.wechatArticles.find(item => item.id === id)
+        if (row) {
+          row.status = 'FAILED'
+          row.error = message
+          row.updatedAt = nowIso()
+        }
+      })
+      throw error
     }
   }
 
@@ -164,7 +477,7 @@ export class MarketingService {
     const parserSelection = valid(current.parserSelection) ? current.parserSelection : null
     const pruned = Object.keys(bindings).length !== Object.keys(current.modelBindings).length
       || parserSelection !== current.parserSelection
-    if (pruned) this.settings = await saveSettings({ parserSelection, modelBindings: bindings })
+    if (pruned) this.settings = await saveSettings({ parserSelection, modelBindings: bindings, wechat: current.wechat })
     return { platformSync, models: await this.models(), pruned }
   }
 
@@ -225,6 +538,8 @@ export class MarketingService {
         .map(decorateProject),
       modelCatalog: catalog,
       platformSync: this.platformSyncStatus(),
+      platformKey: await this.platformKeyStatus(),
+      serpKey: await this.serpKeyStatus(),
     }
   }
 
@@ -1071,6 +1386,58 @@ export class MarketingService {
     })
   }
 
+  /**
+   * 用媒体接口刷新一条已发布内容的表现；只覆盖接口返回的指标，缺失项保留原值。
+   * @param contentId - 内容台账 id。
+   * @param platformCode - 分发平台编码（xiaohongshu/douyin/weixin）。
+   * @returns 更新后的发布记录、实际覆盖的指标与本次成本说明。
+   */
+  async refreshDistributionPerformance(contentId: number, platformCode: string): Promise<unknown> {
+    const db = this.store.snapshot()
+    const content = this.requireDistribution(db, contentId)
+    const log = db.distributionLogs.find(item => item.contentId === content.id && item.platformCode === platformCode)
+    if (!log) throw new Error('该平台还没有发布记录：请先回写发布链接')
+    if (!log.publishedUrl) throw new Error('该发布记录没有发布链接：请先补填发布链接才能刷新表现')
+    const code = mediaCodeOf(platformCode)
+    if (!code) throw new Error('该平台不支持自动刷新：媒体接口只覆盖小红书、抖音、微信公众号')
+    const bridge = this.mediaBridge()
+    if (!bridge) {
+      throw new Error('媒体接口不可用：请安装并启用「接口能力」插件（awbotdsh-api-link），'
+        + '并在「设置 → 接口能力」确认平台已配对、开关已打开')
+    }
+    const reply = await bridge.call(
+      'media_post',
+      code,
+      'detail',
+      { url: log.publishedUrl },
+      undefined,
+      AbortSignal.timeout(60_000),
+    ) as MediaReply | null
+    const metrics = extractMetrics(reply ?? {})
+    const updated = {
+      views: metrics.views ?? log.views,
+      likes: metrics.likes ?? log.likes,
+      comments: metrics.comments ?? log.comments,
+    }
+    const row = await this.store.mutate((state) => {
+      const target = state.distributionLogs.find(item => item.id === log.id)
+      if (!target) throw new Error('发布记录不存在')
+      target.views = updated.views
+      target.likes = updated.likes
+      target.comments = updated.comments
+      target.updatedAt = nowIso()
+      return structuredClone(target)
+    })
+    return {
+      log: row,
+      updated,
+      costNote: typeof reply?.cost_note === 'string' ? reply.cost_note : '',
+      warning: metrics.views === null && metrics.likes === null && metrics.comments === null
+        ? '详情里没有找到可识别的互动字段，已保留原值；可稍后重试或人工回写'
+        : '',
+    }
+  }
+
   async generateDistributionVariants(id: number, codes: string[]): Promise<unknown> {
     const db = this.store.snapshot()
     const content = this.requireDistribution(db, id)
@@ -1132,7 +1499,6 @@ export class MarketingService {
         channels: [...OUTREACH_CHANNELS],
         outreachStatuses: [...OUTREACH_STATUSES],
         types: [
-          { value: 'ACQ', label: 'AI 获客' },
           { value: 'KOL', label: '达人建联' },
           { value: 'GOOGLE', label: 'Google 潜客' },
         ],
@@ -1331,57 +1697,151 @@ export class MarketingService {
   async googleProspect(query: string, maxResults = 10): Promise<unknown> {
     const text = query.trim()
     if (!text) throw new Error('请填写搜索关键词或场景')
-    const result = await this.web.search({
-      query: text,
-      maxResults: Math.max(1, Math.min(20, Math.floor(maxResults || 10))),
-    }, AbortSignal.timeout(90_000))
-    const sources = result.sources.map(source => ({
-      title: source.title || '',
-      url: source.url,
-      snippet: source.snippet || source.summary || '',
-    }))
+    const result = await this.serp.search(text, maxResults)
+    const sources = result.sources
     let candidates: Array<Record<string, string>> = []
     let warning = ''
-    try {
-      const raw = await this.llm.json({
-        system: '你是潜客线索整理助手，只输出 JSON，不编造事实。',
-        user: buildLeadExtractPrompt(text, sources),
-        maxTokens: 4000,
-        signal: AbortSignal.timeout(90_000),
-      })
-      candidates = normalizeExtractedLeads(raw)
-    } catch (error) {
-      warning = error instanceof Error ? error.message : String(error)
+    if (sources.length) {
+      try {
+        const raw = await this.llm.json({
+          system: '你是潜客线索整理助手，只输出 JSON，不编造事实。',
+          user: buildLeadExtractPrompt(text, sources),
+          maxTokens: 4000,
+          signal: AbortSignal.timeout(90_000),
+        })
+        candidates = normalizeExtractedLeads(raw)
+      } catch (error) {
+        warning = error instanceof Error ? error.message : String(error)
+      }
     }
-    return { query: text, answer: result.content || '', sources, candidates, warning }
+    return { query: text, answer: result.answer, sources, candidates, warning }
   }
 
-  async kolProspect(query: string, maxResults = 10): Promise<unknown> {
+  /**
+   * 用媒体接口按关键词发现真实达人账号（小红书/抖音/公众号账号搜索）。
+   * 每次搜索按次计费；单个平台失败只记警告，不补齐、不编造。
+   * @param query - 达人关键词或场景。
+   * @param maxResults - 最多返回的账号数。
+   * @returns 账号候选、平台级失败警告与各平台成本说明。
+   */
+  async discoverKolByMedia(query: string, maxResults = 10, options: { verify?: boolean; verifyLimit?: number } = {}): Promise<unknown> {
     const text = query.trim()
     if (!text) throw new Error('请填写达人搜索关键词或场景')
-    const result = await this.web.search({
-      query: text,
-      maxResults: Math.max(1, Math.min(20, Math.floor(maxResults || 10))),
-    }, AbortSignal.timeout(90_000))
-    const sources = result.sources.map(source => ({
-      title: source.title || '',
-      url: source.url,
-      snippet: source.snippet || source.summary || '',
-    }))
-    let candidates: Array<Record<string, string>> = []
-    let warning = ''
-    try {
-      const raw = await this.llm.json({
-        system: '你是达人建联助理，只输出 JSON，不编造事实。',
-        user: buildKolExtractPrompt(text, sources),
-        maxTokens: 4000,
-        signal: AbortSignal.timeout(90_000),
-      })
-      candidates = normalizeKolCandidates(raw)
-    } catch (error) {
-      warning = error instanceof Error ? error.message : String(error)
+    const bridge = this.mediaBridge()
+    if (!bridge) {
+      throw new Error('媒体接口不可用：请安装并启用「接口能力」插件（awbotdsh-api-link），'
+        + '并在「设置 → 接口能力」确认平台已配对、开关已打开')
     }
-    return { query: text, answer: result.content || '', sources, candidates, warning }
+    const limit = Math.max(1, Math.min(20, Math.floor(maxResults || 10)))
+    const found = await this.mediaAccounts(bridge, text, limit)
+    const cost = [...found.cost]
+    let verified = 0
+    if (options.verify === true && found.candidates.length) {
+      const verifyLimit = Math.max(1, Math.min(5, Math.floor(options.verifyLimit || 3)))
+      for (const candidate of found.candidates.slice(0, verifyLimit)) {
+        try {
+          const reply = await bridge.call(
+            'media_account_posts',
+            candidate.platform,
+            'account_list',
+            { account_id: candidate.accountId },
+            undefined,
+            AbortSignal.timeout(90_000),
+          ) as MediaReply | null
+          candidate.verification = accountActivity(reply ?? {}, 10)
+          if (candidate.verification.costNote) cost.push(`${candidate.platformLabel}·${candidate.name}：${candidate.verification.costNote}`)
+          verified += 1
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          candidate.verification = {
+            posts: 0, totalLikes: 0, totalComments: 0, latestAt: '', samples: [], warning: message, costNote: '',
+          }
+          found.warnings.push(`${candidate.platformLabel}·${candidate.name} 作品核验失败：${message}`)
+        }
+      }
+    }
+    return { query: text, accounts: found.candidates, warnings: found.warnings, cost, verified }
+  }
+
+  /**
+   * 平台声量：按品牌/产品词搜索三平台公开内容，汇总发帖与互动，作为 GEO 观测之外的实据。
+   * @param query - 品牌、产品或品类关键词。
+   * @param platforms - 平台代码（xhs/dy/wx）；空数组表示三平台全查。
+   * @param maxResults - 每个平台取多少条高互动样本。
+   * @returns 各平台汇总、总互动、失败警告与成本说明。
+   */
+  async platformVoice(query: string, platforms: string[] = [], maxResults = 5): Promise<unknown> {
+    const text = query.trim()
+    if (!text) throw new Error('请填写品牌或产品关键词')
+    const bridge = this.mediaBridge()
+    if (!bridge) {
+      throw new Error('媒体接口不可用：请安装并启用「接口能力」插件（awbotdsh-api-link），'
+        + '并在「设置 → 接口能力」确认平台已配对、开关已打开')
+    }
+    const requested = platforms.length ? platforms : ['xhs', 'dy', 'wx']
+    const codes = [...new Set(requested.map(value => value.trim().toLowerCase())
+      .filter((value): value is 'xhs' | 'dy' | 'wx' => value === 'xhs' || value === 'dy' || value === 'wx'))]
+    if (!codes.length) throw new Error('平台只接受 xhs / dy / wx')
+    const limit = Math.max(1, Math.min(10, Math.floor(maxResults || 5)))
+    const results: Array<Record<string, unknown>> = []
+    const warnings: string[] = []
+    const cost: string[] = []
+    for (const code of codes) {
+      try {
+        const reply = await bridge.call(
+          'media_search',
+          code,
+          'search',
+          { keyword: text },
+          undefined,
+          AbortSignal.timeout(90_000),
+        ) as MediaReply | null
+        const summary = voiceSummary(reply ?? {}, code, limit)
+        if (typeof reply?.cost_note === 'string' && reply.cost_note) cost.push(`${MEDIA_PLATFORM_LABELS[code]}：${reply.cost_note}`)
+        results.push({ platform: code, platformLabel: MEDIA_PLATFORM_LABELS[code], ...summary })
+      } catch (error) {
+        warnings.push(`${MEDIA_PLATFORM_LABELS[code]}搜索失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    const totals = results.reduce<{ posts: number; likes: number; comments: number; views: number }>((sum, row) => ({
+      posts: sum.posts + Number(row.posts || 0),
+      likes: sum.likes + Number(row.totalLikes || 0),
+      comments: sum.comments + Number(row.totalComments || 0),
+      views: sum.views + Number(row.totalViews || 0),
+    }), { posts: 0, likes: 0, comments: 0, views: 0 })
+    return {
+      query: text,
+      results,
+      totals,
+      warnings,
+      cost,
+      notice: '平台声量是公开内容与展示互动值的统计，不等于销量或真实市场份额；样本缺失时不要下结论。',
+    }
+  }
+
+  /** 按三平台搜索真实账号；单个平台失败只记警告，不中断其它平台。每次查询按次计费。 */
+  private async mediaAccounts(
+    bridge: MediaApiBridge,
+    query: string,
+    limit: number,
+  ): Promise<{ candidates: MediaAccountCandidate[]; warnings: string[]; cost: string[] }> {
+    const candidates: MediaAccountCandidate[] = []
+    const warnings: string[] = []
+    const cost: string[] = []
+    for (const code of ['xhs', 'dy', 'wx'] as const) {
+      try {
+        const args: Record<string, unknown> = { keyword: query }
+        if (code === 'wx') args.type = 'account'
+        const reply = await bridge.call('media_search', code, 'search', args, undefined, AbortSignal.timeout(90_000)) as MediaReply | null
+        if (typeof reply?.cost_note === 'string' && reply.cost_note) {
+          cost.push(`${MEDIA_PLATFORM_LABELS[code]}：${reply.cost_note}`)
+        }
+        candidates.push(...accountCandidates(reply ?? {}, code, limit))
+      } catch (error) {
+        warnings.push(`${MEDIA_PLATFORM_LABELS[code]}搜索失败：${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    return { candidates: candidates.slice(0, limit), warnings, cost }
   }
 
   async importLeads(body: Record<string, unknown>): Promise<unknown> {
@@ -1420,7 +1880,7 @@ export class MarketingService {
   }
 
   private growthType(value: unknown): GrowthLeadType {
-    return value === 'KOL' || value === 'GOOGLE' ? value : 'ACQ'
+    return value === 'GOOGLE' ? 'GOOGLE' : 'KOL'
   }
 
   private leadFromBody(body: Record<string, unknown>, type: GrowthLeadType): Omit<GrowthLead, 'id' | 'type' | 'createdAt' | 'updatedAt'> {
@@ -1452,7 +1912,7 @@ export class MarketingService {
       risk: asText(body.risk).slice(0, 300),
       status,
       notes: asText(body.notes).slice(0, 2000),
-      source: asText(body.source).slice(0, 120) || (type === 'GOOGLE' ? 'Google 潜客' : type === 'KOL' ? '达人建联' : 'AI 获客'),
+      source: asText(body.source).slice(0, 120) || (type === 'GOOGLE' ? 'Google 潜客' : '达人建联'),
       evidence: this.growthEvidence(body.evidence),
     }
   }

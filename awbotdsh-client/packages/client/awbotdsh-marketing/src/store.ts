@@ -24,6 +24,7 @@ function emptyDatabase(): MarketingDatabase {
       leads: 0,
       outreach: 0,
       followUps: 0,
+      wechatArticles: 0,
     },
     projects: [],
     questions: [],
@@ -42,6 +43,7 @@ function emptyDatabase(): MarketingDatabase {
     leads: [],
     outreach: [],
     followUps: [],
+    wechatArticles: [],
   }
 }
 
@@ -71,6 +73,7 @@ function normalizeDatabase(raw: unknown): MarketingDatabase {
     leads: Array.isArray(input.leads) ? input.leads : [],
     outreach: Array.isArray(input.outreach) ? input.outreach : [],
     followUps: Array.isArray(input.followUps) ? input.followUps : [],
+    wechatArticles: Array.isArray(input.wechatArticles) ? input.wechatArticles : [],
   }
 }
 
