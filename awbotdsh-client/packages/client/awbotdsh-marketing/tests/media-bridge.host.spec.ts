@@ -46,7 +46,7 @@ describe('marketing media bridge', () => {
     }])
     expect(accountCandidates({ data: { articles: [{ username: 'gh_1', nickname: '品牌号' }] } }, 'wx', 5)[0])
       .toMatchObject({ accountId: 'gh_1', profileUrl: '' })
-    expect(accountCandidates({ items: 'nope' }, 'dy', 5)).toEqual([])
+    expect(accountCandidates({ items: 'nope' as never }, 'dy', 5)).toEqual([])
   })
 
   it('builds profile URLs only where a stable public page exists', () => {
