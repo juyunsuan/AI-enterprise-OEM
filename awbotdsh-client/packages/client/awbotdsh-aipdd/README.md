@@ -11,7 +11,7 @@
 - 决策模型：`/systemone`
 - 语音识别 / ASR：`/audio/transcriptions`
 
-默认地址是 `https://app.aipdd.work/api/v1`，测试/私有部署可用 `AIPDD_BASE_URL` 覆盖。
+默认地址是 `https://app.aipdd.work/v1`，测试/私有部署可用 `AIPDD_BASE_URL` 覆盖。
 
 ## 给其他插件的媒体服务
 

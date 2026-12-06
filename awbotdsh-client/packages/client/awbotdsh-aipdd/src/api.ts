@@ -5,7 +5,7 @@ import { extname, isAbsolute, join, resolve } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { fetchWithSelfHeal, retryNote, responseAttempts, SelfHealError } from './self-heal.js'
 
-export const AIPDD_DEFAULT_BASE_URL = 'https://app.aipdd.work/api/v1'
+export const AIPDD_DEFAULT_BASE_URL = 'https://app.aipdd.work/v1'
 export const AIPDD_KEY_REF = 'AIPDD_API_KEY'
 
 export const AIPDD_ENDPOINTS = {

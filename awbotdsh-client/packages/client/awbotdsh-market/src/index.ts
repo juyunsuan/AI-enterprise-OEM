@@ -741,7 +741,7 @@ async function syncAipddModels(ctx: any): Promise<void> {
     return
   }
   if (!key) return
-  const response = await fetch('https://app.aipdd.work/api/v1/models', {
+  const response = await fetch('https://app.aipdd.work/v1/models', {
     headers: { authorization: 'Bearer ' + key, accept: 'application/json' },
     signal: AbortSignal.timeout(15000),
   })
@@ -759,7 +759,7 @@ async function syncAipddModels(ctx: any): Promise<void> {
       displayName: 'AIPDD',
       apiKeyEnv: 'AIPDD_API_KEY',
       api: 'openai-completions',
-      baseURL: 'https://app.aipdd.work/api/v1',
+      baseURL: 'https://app.aipdd.work/v1',
       models,
     },
   }])
