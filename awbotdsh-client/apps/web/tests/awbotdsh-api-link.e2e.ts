@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
 
-describe('web e2e: Ollama local models', () => {
+describe('web e2e: AWBotDSH api-link plugin', () => {
   let scaffold: WebScaffold
 
   beforeAll(async () => {
@@ -47,4 +47,30 @@ describe('web e2e: Ollama local models', () => {
     const after = scaffold.ctx.settings?.describe().find(row => row.ns === 'llm-pi-ai')
     expect(JSON.stringify(after?.value ?? after)).not.toContain('ollama-local')
   }, 120_000)
+
+  it('writes media API settings into the merged entry namespace', async () => {
+    const statusRes = await scaffold.hostFetch('/api/platform/media-api/status')
+    expect(statusRes.status).toBe(200)
+    const status = await statusRes.json() as { billing?: string; enabled?: boolean }
+    expect(['points', 'awcoin']).toContain(status.billing)
+
+    const saveRes = await scaffold.hostFetch('/api/platform/media-api/settings', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'billing', value: 'points' }),
+    })
+    expect(saveRes.status).toBe(200)
+    const saved = await saveRes.json() as { billing?: string }
+    expect(saved.billing).toBe('points')
+
+    const entry = scaffold.ctx.settings?.describe().find(row => row.ns === 'awbotdsh-api-link')
+    expect(JSON.stringify(entry?.value ?? entry)).toContain('"billing":"points"')
+
+    const badRes = await scaffold.hostFetch('/api/platform/media-api/settings', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'channel', value: 'points' }),
+    })
+    expect(badRes.status).toBe(400)
+  }, 60_000)
 })

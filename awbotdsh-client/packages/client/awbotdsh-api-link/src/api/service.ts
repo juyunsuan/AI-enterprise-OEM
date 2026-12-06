@@ -36,10 +36,9 @@ export interface MediaConfigReader {
   enabled(): boolean
   billing(): MediaChannel
   showCost(): boolean
+  /** 把一项设置写回入口命名空间；由门面绑定 volatile Config 的落盘通道。 */
+  write(key: MediaSettingKey, value: MediaApiSettings[MediaSettingKey]): Promise<void>
 }
-
-/** 设置写入的目标命名空间。 */
-const SETTINGS_NAMESPACE = 'media-api'
 
 /** 开关项校验：只接受真正的布尔值，避免把 'yes' 一类误写成一档设置。 */
 function booleanOf(name: string) {
@@ -149,7 +148,7 @@ export class MediaApiService {
   }
 
   /**
-   * 写一项设置到 DSH `settings` 命名空间 `media-api`。
+   * 写一项设置到插件入口命名空间（合并后由门面持有 volatile Config）。
    * @param key - 设置项名。
    * @param value - 取值；非法值在写盘前拒掉。
    * @returns 最新设置。
@@ -158,9 +157,7 @@ export class MediaApiService {
     const name = String(key ?? '') as MediaSettingKey
     if (!Object.hasOwn(SETTING_VALUES, name)) throw new Error(`未知设置项：${String(key)}`)
     const next = SETTING_VALUES[name](value)
-    const settings = this.ctx.get('settings')
-    if (settings === undefined) throw new Error('设置服务不可用，无法保存接口能力设置')
-    await settings.mutate(SETTINGS_NAMESPACE, [{ op: 'set', path: [name], value: next }])
+    await this.config.write(name, next)
     return this.settings()
   }
 

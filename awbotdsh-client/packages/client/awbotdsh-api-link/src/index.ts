@@ -92,7 +92,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const migrated = await runConfigMigration(ctx)
   await platform.apply(ctx as never)
   media.apply(ctx)
-  await api.apply(ctx, config)
+  await api.apply(ctx, config, name)
   mountMcp(ctx, resolveMountConfig(migrated, { path: config.path.get(), consent: config.consent.get() }))
   await mountRemote(ctx)
 }

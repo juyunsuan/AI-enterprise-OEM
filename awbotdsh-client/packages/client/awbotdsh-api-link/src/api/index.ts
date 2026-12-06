@@ -1,25 +1,23 @@
 /**
  * 新媒体接口能力（Host 半）：平台 API 广场积分通道 + 上游 AWcoin 直连通道的 12 个查询接口。
  *
- * 设置项存 DSH `settings` 命名空间 `media-api`（`billing` / `enabled` / `showCost`，均为 volatile，
+ * 设置项由插件入口（`awbotdsh-api-link`）的 volatile Config 持有（`billing` / `enabled` / `showCost`，
  * 改完即时生效，不需要重启）；凭据只进本机凭据库，配置文件与设置里只留引用与掩码。
  * 浏览器半通过本插件自己的 `/api/media-api/*` 路由读状态、写设置（仅宿主所有者）。
  */
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-settings'
-import z from '@deepseek-ai/schemastery'
 import { createTransport } from './transport.ts'
 import { MediaApiService } from './service.ts'
 import { MEDIA_ROUTES } from './matrix.ts'
 import { mediaTools } from './tools.ts'
 import type { MediaChannel } from './types.ts'
 
-export const name = 'media-api'
 export const inject = ['tools', 'credentials', 'settings']
 
-/** 与 Host Config 同形的接口类型：volatile 字段在 Host 侧是引用。 */
-export interface Config {
+/** 装配所需的入口配置子集；命名空间与默认值由门面统一持有。 */
+export interface MediaApiEntryConfig {
   /** 默认付费通道。 */
   billing: Volatile<MediaChannel>
   /** 接口能力总开关。 */
@@ -27,13 +25,6 @@ export interface Config {
   /** 是否在每次调用末尾附成本说明。 */
   showCost: Volatile<boolean>
 }
-
-/** 用户在「设置 → 接口能力」里决定的三项；volatile 让它改完即生效。 */
-export const Config = z.object({
-  billing: z.union([z.const('points'), z.const('awcoin')]).default('points').volatile(),
-  enabled: z.boolean().default(true).volatile(),
-  showCost: z.boolean().default(true).volatile(),
-})
 
 function readBody(req: unknown): Promise<Record<string, unknown>> {
   return new Promise((resolveBody) => {
@@ -67,13 +58,19 @@ function sendJson(res: unknown, status: number, body: unknown): void {
 /**
  * 注册接口能力的 Host 侧：工具、设置路由与状态路由。
  * @param ctx - Host context。
- * @param config - 已解析的 Config，volatile 字段是实时引用。
+ * @param config - 已解析的入口 Config，volatile 字段是实时引用。
+ * @param entryId - 插件入口命名空间；设置写入落到这里。
  */
-export async function apply(ctx: Context, config: Config): Promise<void> {
+export async function apply(ctx: Context, config: MediaApiEntryConfig, entryId: string): Promise<void> {
   const service = new MediaApiService(ctx, {
     enabled: () => config.enabled.get(),
     billing: () => config.billing.get(),
     showCost: () => config.showCost.get(),
+    write: async (key, value) => {
+      const settings = ctx.get('settings')
+      if (settings === undefined) throw new Error('设置服务不可用，无法保存接口能力设置')
+      await settings.mutate(entryId, [{ op: 'set', path: [key], value }])
+    },
   }, createTransport(ctx))
   await service.init()
   ctx.effect(() => () => { void service.dispose() })

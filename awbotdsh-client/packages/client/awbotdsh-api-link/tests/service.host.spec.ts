@@ -66,6 +66,7 @@ function harness(responses: QueuedResponse[], settings: { enabled?: boolean, bil
     enabled: () => settings.enabled ?? true,
     billing: () => settings.billing ?? 'points',
     showCost: () => settings.showCost ?? true,
+    write: async (key, value) => { mutations.push(['awbotdsh-api-link', JSON.stringify([{ op: 'set', path: [key], value }])]) },
   }, transport)
   spawned.push(service)
   return { service, calls, ctx, mutations }
@@ -224,15 +225,15 @@ describe('media call execution', () => {
 })
 
 describe('settings writes', () => {
-  it('writes the three settings into the media-api namespace', async () => {
+  it('writes the three settings into the merged entry namespace', async () => {
     const { service, mutations } = harness([success])
     await service.setSetting('billing', 'awcoin')
     await service.setSetting('enabled', false)
     await service.setSetting('showCost', false)
     expect(mutations).toEqual([
-      ['media-api', '[{"op":"set","path":["billing"],"value":"awcoin"}]'],
-      ['media-api', '[{"op":"set","path":["enabled"],"value":false}]'],
-      ['media-api', '[{"op":"set","path":["showCost"],"value":false}]'],
+      ['awbotdsh-api-link', '[{"op":"set","path":["billing"],"value":"awcoin"}]'],
+      ['awbotdsh-api-link', '[{"op":"set","path":["enabled"],"value":false}]'],
+      ['awbotdsh-api-link', '[{"op":"set","path":["showCost"],"value":false}]'],
     ])
   })
 

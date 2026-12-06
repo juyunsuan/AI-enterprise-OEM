@@ -24,6 +24,7 @@
   // cannot see both sides of the cordis Context merges).
   "exclude": [
     "tests/awbotdsh-drama.e2e.ts",
+    "tests/awbotdsh-api-link.e2e.ts",
     "tests/awbotdsh-browser-settings.e2e.ts",
     "tests/drama-panel.e2e.ts",
     "tests/home-whale.e2e.ts",
