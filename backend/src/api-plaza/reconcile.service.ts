@@ -135,7 +135,7 @@ export class ApiReconcileService {
       const credentials = await this.upstreams.credentials(upstreamId);
       const base = String(credentials.baseUrl || '').replace(/\/+$/, '');
       const result = await httpRequest<string>(
-        `${base}/v1/logs/${encodeURIComponent(taskId)}`,
+        `${base}/logs/${encodeURIComponent(taskId)}`,
         {
           method: 'GET',
           headers: {

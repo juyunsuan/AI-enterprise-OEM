@@ -13,7 +13,7 @@ import z from '@deepseek-ai/schemastery'
 import * as api from './api/index.ts'
 import * as media from './media/index.ts'
 import { readFile } from 'node:fs/promises'
-import { mountMcp } from './mcp/mount.ts'
+import { mountMcp, resolveMountConfig } from './mcp/mount.ts'
 import { migrateLegacyConfig } from './host/config-migration.ts'
 import * as platform from './platform/index.ts'
 import { mountRemote } from './remote/mount.ts'
@@ -88,12 +88,12 @@ export const Config = z.object({
  * @param config - 已解析的 Config，volatile 字段是实时引用。
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  // 先把旧命名空间的用户配置搬进来，再装配：晚一步就会用默认值挂上去。
-  await runConfigMigration(ctx)
+  // 先搬旧配置，再用搬到的值装配：volatile 引用要等重载才更新，同 tick 直接读会拿到默认值。
+  const migrated = await runConfigMigration(ctx)
   await platform.apply(ctx as never)
   media.apply(ctx)
   await api.apply(ctx, config)
-  mountMcp(ctx, { path: config.path.get(), consent: config.consent.get() })
+  mountMcp(ctx, resolveMountConfig(migrated, { path: config.path.get(), consent: config.consent.get() }))
   await mountRemote(ctx)
 }
 
@@ -104,9 +104,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
  * 内容，会剥掉当前 schema 不认识的历史条目，恰好就是我们要读的那些。
  * 失败只记日志：搬迁不成功不能挡住插件启动。
  */
-async function runConfigMigration(ctx: Context): Promise<void> {
+async function runConfigMigration(ctx: Context): Promise<Record<string, unknown>> {
   const settings = ctx.get('settings')
-  if (settings === undefined) return
+  if (settings === undefined) return {}
   try {
     const path = await settings.prepareDocument()
     const report = await migrateLegacyConfig({
@@ -114,7 +114,9 @@ async function runConfigMigration(ctx: Context): Promise<void> {
       replace: patch => settings.mutate('awbotdsh-api-link', Object.entries(patch).map(([key, value]) => ({ op: 'set', path: [key], value }))),
     })
     if (report.moved.length) ctx.logger.info(`平台接入：已搬迁旧配置 ${report.moved.join(', ')}（来源 ${report.found.join(', ')}）`)
+    return report.values
   } catch (error) {
     ctx.logger.warn(`平台接入：旧配置搬迁跳过（${error instanceof Error ? error.message : String(error)}）`)
+    return {}
   }
 }

@@ -8,6 +8,7 @@ import { pageOf, pageParam, text } from '../common/api';
 import { aipddBaseUrl } from '../content/content-shared';
 import {
   AP_OPERATION_LABELS,
+  publicPathOf,
   AP_PLATFORM_LABELS,
   MEDIA_MATRIX,
   matrixOf,
@@ -122,7 +123,7 @@ export class ApiCatalogService {
       locator: (row.locator || matrix?.locator || 'id_or_url') as ApLocator,
       idField: row.idField || matrix?.idField || '',
       listKey: row.listKey || matrix?.listKey || '',
-      path: row.upstreamPath || matrix?.upstreamPath || '',
+      path: publicPathOf(row.upstreamPath || matrix?.upstreamPath || ''),
       billingUnit: row.billingUnit,
       price: {
         billingUnit: row.billingUnit,
@@ -501,7 +502,9 @@ export class ApiCatalogService {
     operations: string[];
     enabled?: boolean;
   }) {
-    const where: Record<string, unknown> = {};
+    // 契约承诺「空＝全部已上架接口」，所以默认只作用在 enabled 行上：
+    // 批量设价扫到未上架行会让管理员以为改了个没人看见的价格，实际改了全站目录。
+    const where: Record<string, unknown> = { enabled: true };
     if (body.platforms.length) where.platform = { in: body.platforms };
     if (body.operations.length) where.operation = { in: body.operations };
     const data: Record<string, unknown> = {};

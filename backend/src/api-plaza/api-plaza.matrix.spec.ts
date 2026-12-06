@@ -1,6 +1,7 @@
 import {
   MEDIA_MATRIX,
   buildUpstreamPayload,
+  publicPathOf,
   countItems,
   matrixOf,
   nextCursorOf,
@@ -35,21 +36,34 @@ describe('新媒体接口矩阵', () => {
   it('严格覆盖 4 操作 × 3 平台，路径与上游一致', () => {
     expect(MEDIA_MATRIX).toHaveLength(12);
     expect(new Set(MEDIA_MATRIX.map((row) => row.upstreamPath)).size).toBe(12);
-    expect(matrixOf('xhs', 'search')?.upstreamPath).toBe(
-      '/v1/media/xhs/search',
-    );
-    expect(matrixOf('xhs', 'detail')?.upstreamPath).toBe('/v1/media/xhs/note');
+    // 上游路径相对 baseUrl（已含 /v1），所以这里不带前缀；对外路径见 publicPathOf。
+    expect(matrixOf('xhs', 'search')?.upstreamPath).toBe('/media/xhs/search');
+    expect(matrixOf('xhs', 'detail')?.upstreamPath).toBe('/media/xhs/note');
     expect(matrixOf('xhs', 'account_list')?.upstreamPath).toBe(
-      '/v1/media/xhs/user/notes',
+      '/media/xhs/user/notes',
     );
-    expect(matrixOf('dy', 'detail')?.upstreamPath).toBe('/v1/media/dy/post');
+    expect(matrixOf('dy', 'detail')?.upstreamPath).toBe('/media/dy/post');
     expect(matrixOf('dy', 'account_list')?.upstreamPath).toBe(
-      '/v1/media/dy/user/posts',
+      '/media/dy/user/posts',
     );
-    expect(matrixOf('wx', 'detail')?.upstreamPath).toBe('/v1/media/wx/article');
+    expect(matrixOf('wx', 'detail')?.upstreamPath).toBe('/media/wx/article');
     expect(matrixOf('wx', 'account_list')?.upstreamPath).toBe(
-      '/v1/media/wx/account/articles',
+      '/media/wx/account/articles',
     );
+  });
+
+  it('上游路径不带 /v1：凭据里的 baseUrl 已含前缀，两处各加一次会变成 /v1/v1 而 404', () => {
+    for (const item of MEDIA_MATRIX) {
+      expect(item.upstreamPath.startsWith('/v1')).toBe(false);
+      expect(item.upstreamPath.startsWith('/media/')).toBe(true);
+    }
+  });
+
+  it('对外路径统一补 /v1，且对已带前缀的值不重复补', () => {
+    expect(publicPathOf('/media/xhs/search')).toBe('/v1/media/xhs/search');
+    expect(publicPathOf('/v1/media/xhs/search')).toBe('/v1/media/xhs/search');
+    expect(publicPathOf('media/dy/post')).toBe('/v1/media/dy/post');
+    expect(publicPathOf('')).toBe('');
   });
 
   it('每个接口都带「按次计费、空结果与续页各算一次」的口径提示', () => {

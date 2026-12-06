@@ -106,6 +106,16 @@ beforeEach(() => {
 });
 
 describe('API 广场对账收敛', () => {
+  it('对账查的是 base(含 /v1) + /logs/{id}，不再叠第二层 /v1', async () => {
+    const { usage } = makeUsage(pending({ id: 90 }));
+    mockedRequest.mockResolvedValue(upstreamResponse(200, settledBody));
+    const { service } = makeReconcile(usage);
+    await service.runOnce();
+    const url = String(mockedRequest.mock.calls[0]?.[0]);
+    expect(url).toBe('https://api.test/v1/logs/task-90');
+    expect(url).not.toContain('/v1/v1/');
+  });
+
   it('上游已结算：保留扣分并回填真实成本', async () => {
     const { usage, markSettled, refund } = makeUsage(pending({ id: 1 }));
     mockedRequest.mockResolvedValue(upstreamResponse(200, settledBody));

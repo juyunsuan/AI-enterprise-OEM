@@ -29,7 +29,7 @@ export type MatrixRow = {
   idField: string;
   /** 上游列表数据键（items / notes / aweme_list / articles / comments），详情类为空 */
   listKey: string;
-  /** 上游路径 */
+  /** 上游路径（相对 credentials.baseUrl，base 已含 /v1，此处不得再带） */
   upstreamPath: string;
   /** 上游支持的请求字段（驱动试用表单与接入示例） */
   params: string[];
@@ -75,7 +75,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'keyword',
     idField: '',
     listKey: 'items',
-    upstreamPath: '/v1/media/xhs/search',
+    upstreamPath: '/media/xhs/search',
     params: ['keyword', 'cursor'],
     notices: ['搜索结果的 note_id 可转详情，user_id 可转账号笔记列表。'],
   }),
@@ -89,7 +89,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'id_or_url',
     idField: 'note_id',
     listKey: '',
-    upstreamPath: '/v1/media/xhs/note',
+    upstreamPath: '/media/xhs/note',
     params: ['note_id', 'url', 'include_video_url'],
     notices: ['已知是视频笔记时再带 include_video_url，否则不查播放地址。'],
   }),
@@ -103,7 +103,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'id',
     idField: 'user_id',
     listKey: 'notes',
-    upstreamPath: '/v1/media/xhs/user/notes',
+    upstreamPath: '/media/xhs/user/notes',
     params: ['user_id', 'cursor'],
     notices: [],
   }),
@@ -117,7 +117,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'id_or_url',
     idField: 'note_id',
     listKey: 'comments',
-    upstreamPath: '/v1/media/xhs/comments',
+    upstreamPath: '/media/xhs/comments',
     params: ['note_id', 'url', 'parent_id', 'cursor'],
     notices: ['省略 parent_id 查一级评论，传入后查该评论下的回复。'],
   }),
@@ -134,7 +134,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'keyword',
     idField: '',
     listKey: 'items',
-    upstreamPath: '/v1/media/dy/search',
+    upstreamPath: '/media/dy/search',
     params: ['keyword', 'cursor'],
     notices: [
       '列表项内嵌的作者字段叫 sec_uid，顶层叫 sec_user_id，是同一个值。',
@@ -150,7 +150,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'id_or_url',
     idField: 'aweme_id',
     listKey: 'aweme_detail',
-    upstreamPath: '/v1/media/dy/post',
+    upstreamPath: '/media/dy/post',
     params: ['aweme_id', 'url'],
     notices: [],
   }),
@@ -164,7 +164,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'id',
     idField: 'sec_user_id',
     listKey: 'aweme_list',
-    upstreamPath: '/v1/media/dy/user/posts',
+    upstreamPath: '/media/dy/user/posts',
     params: ['sec_user_id', 'cursor'],
     notices: [],
   }),
@@ -178,7 +178,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'id',
     idField: 'aweme_id',
     listKey: 'comments',
-    upstreamPath: '/v1/media/dy/comments',
+    upstreamPath: '/media/dy/comments',
     params: ['aweme_id', 'parent_id', 'cursor'],
     notices: ['抖音评论只认 aweme_id，不支持用链接定位（三平台中唯一）。'],
   }),
@@ -194,7 +194,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'keyword',
     idField: '',
     listKey: 'items',
-    upstreamPath: '/v1/media/wx/search',
+    upstreamPath: '/media/wx/search',
     params: ['keyword', 'type', 'cursor'],
     notices: [
       'type 取 article（默认）或 account；account 结果里的 username 以 gh_ 开头，可转文章列表。',
@@ -210,7 +210,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'url',
     idField: '',
     listKey: '',
-    upstreamPath: '/v1/media/wx/article',
+    upstreamPath: '/media/wx/article',
     params: ['url'],
     notices: ['只认 mp.weixin.qq.com 文章链接，没有按 ID 定位的形态。'],
   }),
@@ -224,7 +224,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'id',
     idField: 'username',
     listKey: 'articles',
-    upstreamPath: '/v1/media/wx/account/articles',
+    upstreamPath: '/media/wx/account/articles',
     params: ['username', 'cursor'],
     notices: [],
   }),
@@ -238,7 +238,7 @@ export const MEDIA_MATRIX: MatrixRow[] = [
     locator: 'url',
     idField: '',
     listKey: 'comments',
-    upstreamPath: '/v1/media/wx/comments',
+    upstreamPath: '/media/wx/comments',
     params: ['url', 'comment_id', 'parent_id', 'cursor'],
     notices: [
       '只返回精选评论，不是全量评论，展示与统计口径都要按这个说明。',
@@ -415,4 +415,19 @@ export function nextCursorOf(parsed: unknown): string {
 export function requestIdOf(parsed: unknown): string {
   const value = (parsed as { request_id?: unknown } | null)?.request_id;
   return typeof value === 'string' ? value : '';
+}
+
+/**
+ * 本站对外路径：与上游同名同构，统一在这里加 `/v1` 前缀。
+ *
+ * 上游路径不带前缀是因为凭据里的 baseUrl 已经含 `/v1`；两处各加一次就会变成
+ * `/v1/v1/...`，上游回 404。公开面与转发面因此必须共用同一个拼接函数。
+ */
+export function publicPathOf(upstreamPath: string): string {
+  if (!upstreamPath) return '';
+  if (upstreamPath.startsWith('/v1/')) return upstreamPath;
+  const suffix = upstreamPath.startsWith('/')
+    ? upstreamPath
+    : `/${upstreamPath}`;
+  return `/v1${suffix}`;
 }

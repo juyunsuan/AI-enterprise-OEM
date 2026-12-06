@@ -28,6 +28,8 @@ export type MigrationReport = {
   moved: string[]
   /** 档案里出现过的旧命名空间 id。 */
   found: string[]
+  /** 实际写入的值：装配时要用它覆盖 volatile 引用，见 overlayConfig。 */
+  values: Record<string, unknown>
 }
 
 function dshHome(): string {
@@ -77,7 +79,7 @@ export async function migrateLegacyConfig(options: {
   const marker = options.marker ?? markerFile()
   try {
     await readFile(marker, 'utf8')
-    return { skipped: true, moved: [], found: [] }
+    return { skipped: true, moved: [], found: [], values: {} }
   } catch {
     // 标记不存在＝尚未搬过，继续
   }
@@ -87,5 +89,5 @@ export async function migrateLegacyConfig(options: {
   if (moved.length) await options.replace(patch)
   await mkdir(dirname(marker), { recursive: true })
   await writeFile(marker, JSON.stringify({ movedAt: new Date().toISOString(), found, moved }, null, 2), { mode: 0o600 })
-  return { skipped: false, moved, found }
+  return { skipped: false, moved, found, values: patch }
 }

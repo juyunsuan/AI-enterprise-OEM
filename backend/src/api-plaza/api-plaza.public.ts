@@ -4,6 +4,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { ApiEnv } from '../http/types';
 import type { Services } from '../http/services';
 import { ErrorCode } from '../common/error-code';
+import { publicPathOf } from './api-plaza.matrix';
 import { text } from '../common/api';
 import { isLocalApiKey, parseLocalApiKey } from '../model-plaza/localapi';
 
@@ -325,7 +326,7 @@ export function registerApiPlazaPublic(
       data: rows.map((row) => ({
         platform: row.platform,
         operation: row.operation,
-        path: row.upstreamPath,
+        path: publicPathOf(row.upstreamPath),
         name: row.name,
         locator: row.locator,
         id_field: row.idField,
