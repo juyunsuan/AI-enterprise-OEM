@@ -135,4 +135,5 @@ export interface PluginStatus {
   source: string
   baseUrl: string
   keySharedWith: 'AIPDD API Key'
+  appearance: 'follow' | 'light' | 'dark'
 }

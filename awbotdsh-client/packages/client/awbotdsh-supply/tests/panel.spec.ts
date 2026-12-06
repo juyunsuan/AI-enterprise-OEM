@@ -55,6 +55,11 @@ const backToTools = (): void => {
   if (!back) throw new Error('back button missing')
   back.click()
 }
+const openSettings = (): void => {
+  const button = [...document.querySelectorAll<HTMLElement>('.topnav button')].find(node => node.textContent === '设置')
+  if (!button) throw new Error('settings button missing')
+  button.click()
+}
 
 beforeEach(() => {
   vi.unstubAllGlobals()
@@ -119,14 +124,14 @@ describe('supply panel', () => {
     await boot()
     await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
     expect(appText()).not.toContain(KEY)
-    expect(toolTitles()).toEqual(['市场', '我的需求', '我的服务', '会话', '设置'])
+    expect(toolTitles()).toEqual(['市场', '我的需求', '我的服务', '会话'])
     expect(requests.filter(item => item.url.includes('/market'))).toHaveLength(0)
     openTool('市场')
     await vi.waitFor(() => { expect(appText()).toContain('本地探店需求') })
     expect(requests.find(item => item.url.includes('/api/supply/market'))?.url).toContain('direction=SUPPLY')
     backToTools()
     await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
-    openTool('设置')
+    openSettings()
     await vi.waitFor(() => { expect(appText()).toContain('sk-****dddd') })
     expect(appText()).toContain('API 聚合设置')
     expect(appText()).not.toContain(KEY)
@@ -211,5 +216,35 @@ describe('public market resilience', () => {
     switchButton.click()
     await vi.waitFor(() => { expect(appText()).toContain('本地探店需求') })
     expect(requests.some(item => item.url.includes('/api/supply/market') && item.url.includes('direction=DEMAND'))).toBe(true)
+  })
+})
+
+describe('plugin appearance', () => {
+  it('switches light/dark from settings and persists through the host route', async () => {
+    requests = []
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      const url = input
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      requests.push({ url, method: init?.method ?? 'GET', body })
+      const payload = url.includes('/api/supply/status') ? { ...STATUS_SET, appearance: 'light' }
+        : url.includes('/api/supply/appearance') ? { appearance: 'dark' }
+          : url.includes('/api/supply/categories') ? { categories: [] }
+            : {}
+      return { ok: true, status: 200, json: async () => payload }
+    })
+    await boot()
+    await vi.waitFor(() => { expect(appText()).toContain('供需服务工作台') })
+    const settingsButton = [...document.querySelectorAll('button')].find(node => node.textContent === '设置')!
+    settingsButton.click()
+    await vi.waitFor(() => { expect(document.documentElement.dataset.theme).toBe('light') })
+    const select = [...document.querySelectorAll('select')].find(node => [...node.options].some(option => option.value === 'follow'))!
+    expect(select.value).toBe('light')
+    select.value = 'dark'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(requests.some(item => item.url.includes('/api/supply/appearance') && item.method === 'POST')).toBe(true)
+    })
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(requests.find(item => item.url.includes('/api/supply/appearance'))?.body).toEqual({ value: 'dark' })
   })
 })

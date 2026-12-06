@@ -10,6 +10,8 @@
 
   var S = {
     locale: 'zh',
+    hostTheme: 'dark',
+    appearance: 'follow',
     status: null,
     loading: true,
     busy: false,
@@ -136,6 +138,14 @@
     })
   }
 
+  /** 插件外观：follow 跟随客户端，或由本插件设置强制浅/深。 */
+  function applyTheme () {
+    var effective = S.appearance === 'light' || S.appearance === 'dark'
+      ? S.appearance
+      : (S.hostTheme === 'light' ? 'light' : 'dark')
+    document.documentElement.dataset.theme = effective
+  }
+
   function toast (message, tone) {
     var node = h('div', { class: 'toast ' + (tone || '') }, message)
     toastRoot.appendChild(node)
@@ -259,6 +269,8 @@
 
   async function loadStatus () {
     S.status = await apiGet('status')
+    S.appearance = S.status && (S.status.appearance === 'light' || S.status.appearance === 'dark') ? S.status.appearance : 'follow'
+    applyTheme()
     return S.status
   }
 
@@ -362,14 +374,20 @@
   }
 
   function renderTopbar () {
+    var inSettings = S.view === 'tool' && S.tab === 'settings'
     return h('div', { class: 'topbar' },
       h('div', { class: 'brand' },
         h('div', { class: 'logo' }, '⇄'),
-        h('div', null, h('h1', null, t('title')), h('p', null, S.view === 'tool' && S.tab === 'settings' ? t('settings.title') : t('subtitle')))),
+        h('div', null, h('h1', null, t('title')), h('p', null, inSettings ? t('settings.title') : t('subtitle')))),
       h('div', { class: 'topnav' },
         S.view === 'tool' && !IS_SETTINGS
           ? h('button', { class: 'btn small', onclick: backToHome }, '← ' + t('home.back'))
-          : null))
+          : null,
+        h('button', {
+          class: 'btn small' + (inSettings ? ' primary' : ''),
+          'aria-current': inSettings ? 'page' : undefined,
+          onclick: function () { openTool('settings') }
+        }, t('nav.settings'))))
   }
 
   function openTool (tab) {
@@ -402,8 +420,7 @@
       { tag: 'MARKET', title: t('nav.market'), desc: t('home.marketDesc'), tab: 'market' },
       { tag: 'DEMAND', title: t('nav.demand'), desc: t('home.demandDesc'), tab: 'demand' },
       { tag: 'SERVICE', title: t('nav.service'), desc: t('home.serviceDesc'), tab: 'service' },
-      { tag: 'CHAT', title: t('nav.conversations'), desc: t('home.conversationsDesc'), tab: 'conversations' },
-      { tag: 'SETTINGS', title: t('nav.settings'), desc: t('home.settingsDesc'), tab: 'settings' }
+      { tag: 'CHAT', title: t('nav.conversations'), desc: t('home.conversationsDesc'), tab: 'conversations' }
     ]
     return h('div', null,
       h('div', { class: 'hero' }, h('h2', null, t('home.title')), h('p', null, t('home.desc'))),
@@ -996,6 +1013,25 @@
     var status = S.status || {}
     var source = status.source === 'file' ? t('settings.sourceFile')
       : status.source ? t('settings.sourceEnv') : t('common.none')
+    var appearancePanel = h('div', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h3', null, t('settings.appearance'))),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' },
+          h('label', null, t('settings.appearance')),
+          h('select', {
+            value: S.appearance,
+            onchange: function (event) {
+              S.appearance = event.target.value
+              applyTheme()
+              apiPost('appearance', { value: S.appearance }).then(function (data) {
+                S.status = { ...(S.status || {}), appearance: data.appearance }
+                render()
+              }).catch(function (error) { fail(error) })
+            }
+          }, ['follow', 'light', 'dark'].map(function (value) {
+            return h('option', { value: value, selected: S.appearance === value }, t('appearance.' + value))
+          })),
+          h('div', { class: 'hint' }, t('settings.appearanceHint')))))
     var panel = h('div', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h3', null, t('settings.title'))),
       h('p', { class: 'muted' }, t('settings.desc')),
@@ -1009,9 +1045,7 @@
             }))),
         h('div', { class: 'stat' }, h('div', { class: 'label' }, t('settings.shared')), h('div', { class: 'value', style: 'font-size:14px' }, status.keySharedWith || 'AIPDD API Key'))),
       h('div', { class: 'notice', style: 'margin-top:14px' }, t('settings.manage')))
-    return h('div', null,
-      IS_SETTINGS ? null : h('div', { class: 'hero' }, h('h2', null, t('settings.title')), h('p', null, t('settings.desc'))),
-      panel)
+    return h('div', null, appearancePanel, panel)
   }
 
   async function init () {
@@ -1027,6 +1061,11 @@
 
   window.addEventListener('message', function (event) {
     if (event.origin !== window.location.origin || event.source !== window.parent) return
+    if (event.data && event.data.type === 'awbotdsh:theme' && (event.data.appearance === 'light' || event.data.appearance === 'dark')) {
+      S.hostTheme = event.data.appearance
+      applyTheme()
+      return
+    }
     if (!event.data || event.data.type !== 'awbotdsh-supply:locale') return
     S.locale = event.data.locale === 'en' ? 'en' : 'zh'
     if (!S.loading) render()

@@ -133,6 +133,7 @@ export function registerRoutes (ctx: Context, service: SupplyService): void {
           return reply(200, await service.reply(body.conversationId, body.content))
         }
         if (action === 'communication/create') return reply(200, await service.createPreview(body.matchRunId))
+        if (action === 'appearance') return reply(200, { appearance: await service.setAppearance(body.value) })
         if (action === 'communication/confirm') {
           return reply(200, await service.confirmPreview(body.matchRunId, body.previewVersion))
         }

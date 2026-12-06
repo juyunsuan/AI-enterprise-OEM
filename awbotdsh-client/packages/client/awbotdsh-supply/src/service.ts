@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { SupplyError, SupplyKeyRequiredError } from './errors.ts'
 import { describeSupplyKey, platformBaseUrl, resolveSupplyKey } from './key.ts'
 import { SupplyMcp } from './mcp.ts'
 import { marketCategories, marketDetail, marketListings } from './rest.ts'
-import { SupplyStore } from './store.ts'
+import { pluginRoot, SupplyStore } from './store.ts'
 import {
   candidatesOf,
   itemsOf,
@@ -65,6 +67,23 @@ export class SupplyService {
     /* 无后台定时器；保留生命周期钩子供宿主卸载使用 */
   }
 
+  /** 插件外观偏好：follow 跟随客户端，或强制 light / dark。 */
+  async appearance (): Promise<'follow' | 'light' | 'dark'> {
+    try {
+      const raw = JSON.parse(await readFile(join(pluginRoot(), 'preferences.json'), 'utf8')) as { appearance?: unknown }
+      return raw.appearance === 'light' || raw.appearance === 'dark' ? raw.appearance : 'follow'
+    } catch {
+      return 'follow'
+    }
+  }
+
+  async setAppearance (value: unknown): Promise<'follow' | 'light' | 'dark'> {
+    const appearance = value === 'light' || value === 'dark' ? value : 'follow'
+    await mkdir(pluginRoot(), { recursive: true })
+    await writeFile(join(pluginRoot(), 'preferences.json'), `${JSON.stringify({ appearance }, null, 2)}\n`, 'utf8')
+    return appearance
+  }
+
   async status (): Promise<PluginStatus> {
     const key = await describeSupplyKey(this.ctx)
     let baseUrl = ''
@@ -79,6 +98,7 @@ export class SupplyService {
       source: key.source,
       baseUrl,
       keySharedWith: 'AIPDD API Key',
+      appearance: await this.appearance(),
     }
   }
 
