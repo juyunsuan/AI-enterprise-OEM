@@ -82,7 +82,7 @@ describe('画布配置层', () => {
   it('已存配置回填到对应控件', () => {
     const { dp } = boot({ configs: { video: { video: { durationSec: 5, resolution: '1080p' } } } })
     dp.renderConfig()
-    expect(dp.configLayer.querySelector('[data-key="durationSec"]')?.value).toBe('5')
+    expect((dp.configLayer.querySelector('[data-key="durationSec"]') as HTMLInputElement).value).toBe('5')
     const on = chipsOf(dp.configLayer, 'resolution').filter(chip => chip.classList.contains('is-on'))
     expect(on.map(chip => chip.dataset.value)).toEqual(['1080p'])
   })
@@ -90,7 +90,7 @@ describe('画布配置层', () => {
   it('输入时 DOM 不重建：同一元素与焦点都保住', () => {
     const { dp } = boot()
     dp.renderConfig()
-    const prompt = dp.configLayer.querySelector('[data-key="prompt"]') as HTMLElement
+    const prompt = dp.configLayer.querySelector('[data-key="prompt"]') as HTMLTextAreaElement
     prompt.focus()
     prompt.value = '春天的茶园'
     prompt.dispatchEvent(new Event('input', { bubbles: true }))
@@ -105,7 +105,7 @@ describe('画布配置层', () => {
     try {
       const { dp, api } = boot()
       dp.renderConfig()
-      const prompt = dp.configLayer.querySelector('[data-key="prompt"]') as HTMLElement
+      const prompt = dp.configLayer.querySelector('[data-key="prompt"]') as HTMLTextAreaElement
       prompt.value = '海边日落'
       prompt.dispatchEvent(new Event('input', { bubbles: true }))
       expect(dp.state.configs.video.video.prompt).toBe('海边日落')
