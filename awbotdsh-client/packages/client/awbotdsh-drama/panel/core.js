@@ -142,7 +142,7 @@
     'kind 只能是 portraits / scenes / frames / videos / audio / compose / enhance': 'runtime.error.invalidMediaKind',
     '未找到 AIPDD 多模态插件：请启用 dsh-awbotdsh-aipdd 后再做成片增强': 'runtime.error.volcEnhancePluginMissing',
     'AIPDD 多模态插件已安装，但还没有配置 AIPDD_API_KEY：请到「通用设置 → API 聚合设置」（或 设置 → 模型 → AIPDD）配置。': 'runtime.error.aipddKeyMissing',
-    '未绑定 VOLCENGINE_MEDIAKIT_API_KEY / VOLCENGINE_API_KEY：到「设置 → 模型 → AIPDD 多模态」填写后即可增强成片。': 'runtime.error.volcKeyMissing',
+    '未绑定 VOLCENGINE_MEDIAKIT_API_KEY / VOLCENGINE_API_KEY：到「设置 → 音视频 → 火山 MediaKit」填写后即可增强成片。': 'runtime.error.volcKeyMissing',
     '请求内容超过 12MB': 'runtime.error.requestTooLarge',
     '请求 JSON 无效': 'runtime.error.requestJsonInvalid'
   }

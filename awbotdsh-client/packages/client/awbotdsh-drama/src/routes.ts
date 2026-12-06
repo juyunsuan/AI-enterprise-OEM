@@ -201,6 +201,8 @@ export function registerRoutes(ctx: Context, service: DramaService): void {
             })
           }
           if (action === 'tos') return send(res, 200, await service.saveTos(body))
+          if (action === 'saveMediaKit') return send(res, 200, { mediakit: await service.saveMediaKit(body) })
+          if (action === 'clearMediaKit') return send(res, 200, { mediakit: await service.clearMediaKit() })
           if (action === 'tos-test') return send(res, 200, await service.tosTest())
           if (action === 'tos-upload') return send(res, 200, await service.tosUpload(body))
           if (action === 'tools/submit') return send(res, 200, service.toolboxSubmit(

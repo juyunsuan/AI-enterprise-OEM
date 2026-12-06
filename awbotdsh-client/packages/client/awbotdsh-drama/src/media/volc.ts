@@ -20,7 +20,7 @@ export async function probeVolc(ctx: Context): Promise<MediaStatus> {
       backend: '火山 AI MediaKit',
       detail: ok
         ? `已绑定 VOLCENGINE_MEDIAKIT_API_KEY，可用于成片画质增强（${api.VOLC_MEDIAKIT_DEFAULT_BASE_URL}）。`
-        : '未绑定 VOLCENGINE_MEDIAKIT_API_KEY / VOLCENGINE_API_KEY：到「设置 → 模型 → AIPDD 多模态」填写后即可增强成片。',
+        : '未绑定 VOLCENGINE_MEDIAKIT_API_KEY / VOLCENGINE_API_KEY：到「设置 → 音视频 → 火山 MediaKit」填写后即可增强成片。',
     }
   } catch (error) {
     return { available: false, backend: '火山 AI MediaKit', detail: error instanceof Error ? error.message : String(error) }

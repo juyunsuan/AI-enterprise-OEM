@@ -229,6 +229,7 @@
     var data = state.data || {}
     var settings = data.settings || {}
     var tos = data.tos || {}
+    var mediakit = data.mediakit || { configured: false, masked: '', source: '' }
     var models = state.models || { providers: [] }
     var modelHint = mediaModelHint()
     DP.loadMediaModels(false)
@@ -257,6 +258,13 @@
       '<div class="field"><label>' + DP.t('settings.workspace') + '</label><input id="set-workspace" value="' + DP.esc(settings.workspaceDir || data.workspaceDir || '') + '" /></div>' +
       '<div class="field"><label>' + DP.t('settings.embed') + '</label><input id="set-embed" value="' + DP.esc(settings.embedUrl || '') + '" placeholder="' + DP.esc(DP.t('settings.embedPlaceholder')) + '" /><div class="hint">' + DP.t('settings.embedHint') + '</div></div>' +
       '<div class="actions"><button class="btn primary" data-act="save-settings">' + DP.t('settings.save') + '</button></div></div></div>' +
+      '<div class="panel"><h2>' + DP.t('mediakit.heading') + '</h2>' +
+      '<div class="hint" style="margin-bottom:12px">' + DP.t('mediakit.hint') + '</div>' +
+      '<div class="form"><div class="field"><label>' + DP.t('mediakit.key') + '</label>' +
+      '<input id="set-mediakit-key" type="password" autocomplete="off" placeholder="' + DP.esc(mediakit.configured ? DP.t('mediakit.placeholderSaved', { masked: mediakit.masked || '••••' }) : DP.t('mediakit.placeholder')) + '" />' +
+      '<div class="hint">' + DP.esc(mediakit.configured ? DP.t('mediakit.bound', { masked: mediakit.masked || '', source: mediakit.source || '' }) : DP.t('mediakit.unbound')) + '</div></div>' +
+      '<div class="actions"><button class="btn primary" data-act="save-mediakit">' + DP.t('mediakit.save') + '</button>' +
+      (mediakit.configured ? '<button class="btn danger" data-act="clear-mediakit">' + DP.t('mediakit.clear') + '</button>' : '') + '</div></div></div>' +
       '<div class="panel"><h2>' + DP.t('gateway.heading') + '</h2><div class="kv">' +
       '<div class="k">' + DP.t('settings.textModel') + '</div><div>' + (settings.textSelection ? DP.esc(settings.textSelection.provider + ' / ' + settings.textSelection.model) : DP.t('gateway.harnessDefault')) + '</div>' +
       '<div class="k">' + DP.t('gateway.media') + '</div><div><span class="dot ' + (media.available ? 'ok' : 'warn') + '"></span> ' + DP.esc(DP.runtimeText(media.detail || (media.available ? DP.t('gateway.connected') : DP.t('gateway.disconnected')))) + '</div>' +

@@ -194,6 +194,17 @@
       }, 'message.tosSaved')
       return
     }
+    if (action === 'save-mediakit') {
+      var mediakitKey = readValue('set-mediakit-key').trim()
+      if (!mediakitKey) return DP.notify('error', 'message.mediakitKeyRequired')
+      DP.act('saveMediaKit', { key: mediakitKey }, 'message.mediakitSaved')
+      return
+    }
+    if (action === 'clear-mediakit') {
+      if (!window.confirm(DP.t('confirm.clearMediaKit'))) return
+      DP.act('clearMediaKit', {}, 'message.mediakitCleared')
+      return
+    }
     if (action === 'test-tos') { DP.act('tos-test', {}, 'message.tosTested'); return }
     if (action === 'clear-tos') {
       if (!window.confirm(DP.t('confirm.clearTos'))) return

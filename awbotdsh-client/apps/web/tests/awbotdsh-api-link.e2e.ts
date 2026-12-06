@@ -8,7 +8,12 @@ describe('web e2e: AWBotDSH api-link plugin', () => {
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
       developerTools: false,
-      profile: { packages: [{ dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-api-link/', import.meta.url)), enabled: true }] },
+      profile: {
+        packages: [
+          { dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-api-link/', import.meta.url)), enabled: true },
+          { dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-drama/', import.meta.url)), enabled: true },
+        ],
+      },
     })
   }, 120_000)
 
@@ -72,5 +77,32 @@ describe('web e2e: AWBotDSH api-link plugin', () => {
       body: JSON.stringify({ key: 'channel', value: 'points' }),
     })
     expect(badRes.status).toBe(400)
+  }, 60_000)
+
+  it('manages the Volcengine MediaKit key from drama settings', async () => {
+    const saveRes = await scaffold.hostFetch('/api/drama/saveMediaKit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: 'volc_test_12345678' }),
+    })
+    expect(saveRes.status).toBe(200)
+    const saved = await saveRes.json() as { mediakit?: { configured?: boolean; masked?: string } }
+    expect(saved.mediakit?.configured).toBe(true)
+    expect(saved.mediakit?.masked).toBeTruthy()
+    expect(JSON.stringify(saved)).not.toContain('volc_test_12345678')
+
+    const stateRes = await scaffold.hostFetch('/api/drama/state')
+    expect(stateRes.status).toBe(200)
+    const state = await stateRes.json() as { mediakit?: { configured?: boolean } }
+    expect(state.mediakit?.configured).toBe(true)
+
+    const clearRes = await scaffold.hostFetch('/api/drama/clearMediaKit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    expect(clearRes.status).toBe(200)
+    const cleared = await clearRes.json() as { mediakit?: { configured?: boolean } }
+    expect(cleared.mediakit?.configured).toBe(false)
   }, 60_000)
 })

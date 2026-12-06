@@ -9,6 +9,7 @@ import { JobManager, type JobControls } from './jobs.js'
 import { createLlmRunner, type LlmRunner } from './llm.js'
 import { probeMediaGateway, probeMediaGateways } from './media/backend.js'
 import { saveTosCredentials, testTos, tosStatus as tosStatusOf, uploadTosFile } from './media/tos.js'
+import { clearMediaKitKey, mediaKitKeyStatus, saveMediaKitKey, type MediaKitKeyStatus } from './media/mediakit.js'
 import {
   generatePrompts,
   generateScript,
@@ -59,6 +60,7 @@ export interface DramaState {
   workspaceDir: string
   media: MediaStatus
   tos: unknown
+  mediakit: MediaKitKeyStatus
   defaultSelection: { provider: string; model: string } | null
   projects: Array<Record<string, unknown>>
   jobs: Job[]
@@ -138,6 +140,7 @@ export class DramaService {
       workspaceDir: this.workspaceDir,
       media: await probeMediaGateway(this.ctx),
       tos: await tosStatusOf(this.ctx, this.settings),
+      mediakit: await mediaKitKeyStatus(this.ctx),
       defaultSelection: this.defaultSelection(),
       projects,
       jobs: this.jobs.list(),
@@ -280,6 +283,16 @@ export class DramaService {
         error: error instanceof Error ? error.message : String(error),
       }
     }
+  }
+
+  /** 保存火山 MediaKit Key（独立配置，不写项目文件）。 */
+  async saveMediaKit(input: Record<string, unknown>): Promise<MediaKitKeyStatus> {
+    return saveMediaKitKey(this.ctx, input.key)
+  }
+
+  /** 清除本机保存的火山 MediaKit Key。 */
+  async clearMediaKit(): Promise<MediaKitKeyStatus> {
+    return clearMediaKitKey(this.ctx)
   }
 
   async tosStatus(): Promise<Record<string, unknown>> {

@@ -29,7 +29,7 @@ const SETTINGS = {
   workspaceDir: '/tmp/drama',
 }
 
-function boot(options: { mediaModels?: unknown } = {}): Record<string, any> {
+function boot(options: { mediaModels?: unknown; mediakit?: unknown } = {}): Record<string, any> {
   document.body.innerHTML = '<div id="app"></div><div id="config-layer"></div>'
   const runtimeWindow: Record<string, any> = {
     addEventListener() {},
@@ -50,6 +50,7 @@ function boot(options: { mediaModels?: unknown } = {}): Record<string, any> {
     settings: { ...SETTINGS },
     tos: {},
     media: { available: true, detail: '' },
+    mediakit: options.mediakit ?? { configured: false, masked: '', source: '' },
     defaultSelection: null,
     workspaceDir: '/tmp/drama',
   }
@@ -120,6 +121,25 @@ describe('音视频设置的模型选择', () => {
     expect((root.querySelector('#set-image-model') as HTMLSelectElement).tagName).toBe('SELECT')
     expect(valuesOf(root.querySelector('#set-image-model') as HTMLSelectElement)[0]).toBe('')
     expect(root.textContent).toContain('模型目录来自媒体网关')
+  })
+
+  it('成片增强的 MediaKit Key 在设置页独立管理', () => {
+    const dp = boot({ mediaModels: CATALOG, mediakit: { configured: true, masked: 'volc****5678', source: '本机凭据库' } })
+    const root = rootOf(dp.renderSettings())
+    const input = root.querySelector('#set-mediakit-key') as HTMLInputElement
+    expect(input).not.toBeNull()
+    expect(input.type).toBe('password')
+    expect(root.textContent).toContain('已配置：volc****5678')
+    expect(root.querySelector('[data-act="save-mediakit"]')).not.toBeNull()
+    expect(root.querySelector('[data-act="clear-mediakit"]')).not.toBeNull()
+  })
+
+  it('未配置 MediaKit 时不显示清除按钮，并给出独立配置说明', () => {
+    const dp = boot({ mediaModels: CATALOG })
+    const root = rootOf(dp.renderSettings())
+    expect(root.querySelector('[data-act="clear-mediakit"]')).toBeNull()
+    expect(root.textContent).toContain('火山 MediaKit')
+    expect(root.textContent).toContain('未配置')
   })
 
   it('第一次进设置页会触发一次目录读取', () => {
