@@ -11,7 +11,7 @@ const tools = [
 const byName = new Map(tools.map((tool) => [tool.name, tool]))
 
 test('所有知识库工具注册对象根 JSON Schema', () => {
-  assert.equal(tools.length, 30)
+  assert.equal(tools.length, 31)
   assert.equal(byName.size, tools.length)
   for (const tool of tools) {
     assert.equal(tool.parameters.type, 'object', tool.name)
@@ -34,6 +34,7 @@ test('工具参数 required 注解生成准确的 required 数组', () => {
     knowledge_online_status: [],
     knowledge_online_search: ['query'],
     knowledge_online_ask: ['question'],
+    knowledge_service_download: [],
   }
   for (const [name, required] of Object.entries(expected)) {
     assert.deepEqual(byName.get(name).parameters.required ?? [], required, name)

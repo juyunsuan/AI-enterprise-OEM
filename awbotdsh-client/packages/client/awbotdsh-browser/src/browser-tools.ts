@@ -87,14 +87,36 @@ function json(value: unknown): string {
 const profileParameter = { type: 'string' as const, description: 'Browser profile id. Omit to use the default Agent profile.' }
 const targetParameter = { type: 'string' as const, description: 'Exact tab targetId from list_tabs. Omit only to reuse the most recently used tab.' }
 
-export function browserTools(service: BrowserAutomationService, rpa?: RpaService): any[] {
+/** 媒体接口可用性与路由建议：三平台读操作优先 media_*，写操作与未覆盖平台仍走 RPA。 */
+export function mediaRouting(available: boolean): Record<string, unknown> {
+  return {
+    available,
+    platforms: ['xhs', 'dy', 'wx'],
+    readFirst: ['xhs', 'dy', 'wx'],
+    guidance: available
+      ? 'Reading public Xiaohongshu/Douyin/WeChat content: call the media_* tools first; they are billed per call and return structured data. Use RPA for publishing, private messages, login-only data, and platforms the media API does not cover. Never switch channels automatically.'
+      : 'The media API plugin is not available: reads on Xiaohongshu/Douyin/WeChat fall back to RPA, and publishing/private messages always use RPA.',
+  }
+}
+
+function mediaAvailable(get?: () => unknown): boolean {
+  if (!get) return false
+  try {
+    return Boolean(get())
+  } catch {
+    // The optional media plugin may not be mounted yet; capability discovery must not fail.
+    return false
+  }
+}
+
+export function browserTools(service: BrowserAutomationService, rpa?: RpaService, mediaBridge?: () => unknown): any[] {
   const tools: any[] = [
     defineTool({
       name: 'awbotdsh_browser_capabilities',
       description: 'Discover the local browser service before automating it. Returns managed Chromium profiles, open windows, installed extensions (including Automa and AIPDD), kernel readiness, and supported actions. Call this first when the user asks what browser/RPA capabilities are available. 中文：先发现本机浏览器服务，再按返回的档案、标签页 targetId、扩展和动作清单执行；用户询问浏览器/RPA 能力时优先调用。',
       parameters: {},
       output,
-      execute: async () => json(service.capabilities()),
+      execute: async () => json({ ...service.capabilities(), mediaApi: mediaRouting(mediaAvailable(mediaBridge)) }),
     }),
     defineTool({
       name: 'awbotdsh_browser_extensions',

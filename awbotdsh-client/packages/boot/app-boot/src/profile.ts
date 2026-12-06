@@ -199,16 +199,16 @@ autoInstallPeers: false
  * the dsh release, because it is part of the in-box DSH surface.
  */
 export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
-  '@aipdd/dsh-awbotdsh-drama': '0.2.0',
-  '@aipdd/dsh-awbotdsh-insight': '0.1.0',
-  '@aipdd/dsh-awbotdsh-knowledge': '0.4.0',
-  '@aipdd/dsh-awbotdsh-market': '0.2.1',
-  '@aipdd/dsh-awbotdsh-marketing': '0.1.0',
+  '@aipdd/dsh-awbotdsh-drama': '0.3.0',
+  '@aipdd/dsh-awbotdsh-insight': '0.2.0',
+  '@aipdd/dsh-awbotdsh-knowledge': '0.5.0',
+  '@aipdd/dsh-awbotdsh-market': '0.2.2',
+  '@aipdd/dsh-awbotdsh-marketing': '0.2.0',
   '@aipdd/dsh-awbotdsh-vectcut': '0.1.0',
-  '@aipdd/dsh-awbotdsh-browser': '0.2.0',
-  '@aipdd/dsh-awbotdsh-api-link': '0.1.0',
-  '@aipdd/dsh-awbotdsh-small-world': '0.4.0',
-  '@aipdd/dsh-awbotdsh-supply': '0.1.0',
+  '@aipdd/dsh-awbotdsh-browser': '0.3.0',
+  '@aipdd/dsh-awbotdsh-api-link': '0.2.0',
+  '@aipdd/dsh-awbotdsh-small-world': '0.5.0',
+  '@aipdd/dsh-awbotdsh-supply': '0.2.0',
   '@aipdd/aipdd-ds-harness-remote': '0.2.1',
   // Computer Use is part of the default desktop automation surface; permissions stay per application.
   '@deepseek-ai/dsh-cua-bundle': '1.8.1',

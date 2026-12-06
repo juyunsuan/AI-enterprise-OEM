@@ -4,9 +4,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { createElement, useCallback, useEffect, useRef, useState } from 'react'
+import * as ComfyUI from './comfyui/client.js'
 import { en, NS, zh } from './locales.js'
 import { ToolboxPage } from './toolbox/ToolboxPage.js'
 import styles from './index.module.css'
@@ -19,17 +19,10 @@ const THEME_MESSAGE = 'awbotdsh:theme'
 const READY_MESSAGE = 'awbotdsh-drama:ready'
 const OPEN_TOOLS_MESSAGE = 'awbotdsh-drama:open-tools'
 const OPEN_COMFYUI_MESSAGE = 'awbotdsh-drama:open-comfyui'
-const OPEN_COMFYUI_RESULT = 'awbotdsh-drama:open-comfyui-result'
-
-interface ComfyPanelResult {
-  ok: boolean
-  error?: string
-}
 
 interface PanelInjected {
-  connectFrame(frame: HTMLIFrameElement, openTools: (projectId: string) => void, openComfyPanel: () => ComfyPanelResult): () => void
+  connectFrame(frame: HTMLIFrameElement, openTools: (projectId: string) => void, openComfyUI: () => void): () => void
   getLocale(): string
-  openComfyPanel(): ComfyPanelResult
 }
 
 type PanelProps = PropsLocale<typeof NS> & PanelInjected
@@ -38,7 +31,7 @@ function connectFrame(
   ctx: Context,
   frame: HTMLIFrameElement,
   openTools: (projectId: string) => void,
-  openComfyPanel: () => ComfyPanelResult,
+  openComfyUI: () => void,
 ): () => void {
   const sendLocale = (): void => {
     frame.contentWindow?.postMessage({
@@ -67,9 +60,7 @@ function connectFrame(
     if ('type' in event.data && event.data.type === OPEN_TOOLS_MESSAGE && 'projectId' in event.data && typeof event.data.projectId === 'string') {
       openTools(event.data.projectId)
     }
-    if ('type' in event.data && event.data.type === OPEN_COMFYUI_MESSAGE) {
-      frame.contentWindow?.postMessage({ type: OPEN_COMFYUI_RESULT, ...openComfyPanel() }, window.location.origin)
-    }
+    if ('type' in event.data && event.data.type === OPEN_COMFYUI_MESSAGE) openComfyUI()
   }
   window.addEventListener('message', receive)
   frame.addEventListener('load', sendLocale)
@@ -85,18 +76,18 @@ function connectFrame(
   }
 }
 
-function Frame({ src, title, connect, openTools, openComfyPanel }: {
+function Frame({ src, title, connect, openTools, openComfyUI }: {
   src: string
   title: string
   connect: PanelInjected['connectFrame']
   openTools: (projectId: string) => void
-  openComfyPanel: () => ComfyPanelResult
+  openComfyUI: () => void
 }) {
   const frame = useRef<HTMLIFrameElement>(null)
   useEffect(() => {
     const element = frame.current
-    return element ? connect(element, openTools, openComfyPanel) : undefined
-  }, [connect, openTools, openComfyPanel])
+    return element ? connect(element, openTools, openComfyUI) : undefined
+  }, [connect, openTools, openComfyUI])
   return createElement('iframe', {
     ref: frame,
     src,
@@ -107,22 +98,35 @@ function Frame({ src, title, connect, openTools, openComfyPanel }: {
 
 function Settings({ t, connectFrame }: PanelProps) {
   const noop = useCallback(() => undefined, [])
-  const noComfy = useCallback((): ComfyPanelResult => ({ ok: false, error: 'settings' }), [])
+  const noComfy = useCallback(() => undefined, [])
   return createElement('div', { className: styles.settings },
-    createElement(Frame, { src: '/drama/settings', title: t('settings.title'), connect: connectFrame, openTools: noop, openComfyPanel: noComfy }))
+    createElement(Frame, { src: '/drama/settings', title: t('settings.title'), connect: connectFrame, openTools: noop, openComfyUI: noComfy }))
 }
 
-function Workbench({ t, connectFrame, getLocale, openComfyPanel }: PanelProps) {
-  const [mode, setMode] = useState<'workbench' | 'tools'>('workbench')
+function Workbench({ t, connectFrame, getLocale }: PanelProps) {
+  const [mode, setMode] = useState<'workbench' | 'tools' | 'comfyui'>('workbench')
   const [toolsProjectId, setToolsProjectId] = useState('')
+  const [comfySessionId] = useState(() => {
+    const key = 'drama.comfyui.session'
+    try {
+      const saved = window.localStorage.getItem(key)
+      if (saved) return saved
+      const id = 'drama-' + crypto.randomUUID()
+      window.localStorage.setItem(key, id)
+      return id
+    } catch {
+      return 'drama-' + crypto.randomUUID()
+    }
+  })
   const openTools = useCallback((projectId: string) => {
     setToolsProjectId(projectId)
     setMode('tools')
   }, [])
+  const openComfyUI = useCallback(() => setMode('comfyui'), [])
   const back = useCallback(() => setMode('workbench'), [])
   return createElement('div', { className: styles.workbench },
     createElement('div', { className: styles.frameHost, style: { display: mode === 'workbench' ? 'flex' : 'none' } },
-      createElement(Frame, { src: '/drama', title: t('workbench.title'), connect: connectFrame, openTools, openComfyPanel }),
+      createElement(Frame, { src: '/drama', title: t('workbench.title'), connect: connectFrame, openTools, openComfyUI }),
     ),
     mode === 'tools'
       ? createElement(ToolboxPage, {
@@ -131,6 +135,14 @@ function Workbench({ t, connectFrame, getLocale, openComfyPanel }: PanelProps) {
         initialProjectId: toolsProjectId,
         onBack: back,
       })
+      : null,
+    mode === 'comfyui'
+      ? createElement('div', { className: styles.comfyuiMode },
+        createElement('div', { className: styles.comfyuiBar },
+          createElement('button', { type: 'button', className: styles.comfyuiBack, onClick: back }, '← ' + t('workbench.back')),
+          createElement('strong', null, 'ComfyUI')),
+        createElement('div', { className: styles.comfyuiBody },
+          createElement(ComfyUI.ComfyUIPanel, { sessionId: comfySessionId })))
       : null,
   )
 }
@@ -155,20 +167,11 @@ function Icon({ size = 18 }: { size?: number }) {
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'awbotdsh-drama: dictionaries')
   const t = ctx.locale.bind(NS)
-  const openComfyPanel = (): ComfyPanelResult => {
-    const sidebar = ctx.get('sidebarRight')
-    if (sidebar === undefined) return { ok: false, error: 'right sidebar unavailable' }
-    try {
-      sidebar.openTab('dsh-comfyui-web')
-      return { ok: true }
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) }
-    }
-  }
+  ComfyUI.installLocale(ctx)
+  ctx.plugin({ name: 'drama-comfyui', inject: ComfyUI.inject, apply: ComfyUI.apply })
   const panelInject = (): PanelInjected => ({
     connectFrame: (frame, openTools, openComfy) => connectFrame(ctx, frame, openTools, openComfy),
     getLocale: () => ctx.locale.getLocale().active,
-    openComfyPanel,
   })
 
   ctx.slots.inject('main', () => ctx.slots.register({

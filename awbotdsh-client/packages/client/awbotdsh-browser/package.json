@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-browser",
   "description": "AWBotDSH 浏览器工作台：指纹窗口、本机 Chrome 桥、桌面视觉 CU 与统一 RPA 路由",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -17,7 +17,7 @@
   "dsh": {
     "id": "awbotdsh-browser",
     "name": "Browser & RPA",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "permissions": "Control the bundled fingerprint browser, local Chrome bridge, and managed extensions; run approved Automa workflows; use the native Computer Use provider when enabled; store screenshots and browser profiles under $DSH_HOME/awbotdsh-browser. No model keys are stored.",
     "client": {
       "inject": [

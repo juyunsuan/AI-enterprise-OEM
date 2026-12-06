@@ -114,28 +114,6 @@
       return
     }
     if (action === 'open-comfyui') {
-      state.view = 'comfyui'
-      state.currentId = ''
-      state.detail = null
-      state.message = null
-      DP.render()
-      return
-    }
-    if (action === 'comfy-refresh') {
-      var comfyFrame = document.getElementById('comfy-frame')
-      if (comfyFrame) comfyFrame.src = comfyFrame.src
-      var comfyStatus = document.getElementById('comfy-panel-status')
-      if (comfyStatus) { comfyStatus.textContent = ''; comfyStatus.className = 'hint' }
-      return
-    }
-    if (action === 'comfy-open-browser') {
-      var comfyUrl = (state.data && state.data.settings && state.data.settings.comfyuiUrl) || ''
-      if (comfyUrl) window.open(comfyUrl, '_blank', 'noopener,noreferrer')
-      return
-    }
-    if (action === 'comfy-open-panel') {
-      var panelStatus = document.getElementById('comfy-panel-status')
-      if (panelStatus) { panelStatus.textContent = ''; panelStatus.className = 'hint' }
       window.parent.postMessage({ type: 'awbotdsh-drama:open-comfyui' }, window.location.origin)
       return
     }
@@ -347,7 +325,6 @@
         targetEpisodes: numberValue('set-episodes'),
         targetBeats: numberValue('set-beats'),
         embedUrl: readValue('set-embed'),
-        comfyuiUrl: readValue('set-comfyui-url'),
         appearance: readValue('set-appearance') || 'follow',
         imageModel: readValue('set-image-model'),
         videoModel: readValue('set-video-model'),

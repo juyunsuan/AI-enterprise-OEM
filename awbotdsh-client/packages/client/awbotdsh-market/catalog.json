@@ -21,8 +21,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-browser",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-browser-0.2.0.tgz",
-      "version": "0.2.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-browser-0.3.0.tgz",
+      "version": "0.3.0",
       "description": "AWBotDSH 浏览器工作台：指纹窗口、本机 Chrome 桥、桌面视觉 CU 与统一 RPA 路由",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
@@ -41,9 +41,9 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-drama",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-drama-0.2.0.tgz",
-      "version": "0.2.0",
-      "description": "AWBotDSH 音视频：小说导入、分集、故事、剧本、分镜提示词与项目工作台",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-drama-0.3.0.tgz",
+      "version": "0.3.0",
+      "description": "AWBotDSH 音视频：小说/剧集/画布、提示词预设与内置 ComfyUI 工作台",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
         "内置",
@@ -61,9 +61,9 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-insight",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-insight-0.1.0.tgz",
-      "version": "0.1.0",
-      "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、营销数据小工具",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-insight-0.2.0.tgz",
+      "version": "0.2.0",
+      "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、潜客数据挖掘、营销数据小工具",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
         "内置"
@@ -80,8 +80,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-knowledge",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-knowledge-0.4.0.tgz",
-      "version": "0.4.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-knowledge-0.5.0.tgz",
+      "version": "0.5.0",
       "description": "AIPDD 知识库：本地知识沉淀与检索，可开关地连接 AWBot 平台线上知识库",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
@@ -100,8 +100,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-market",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-market-0.2.1.tgz",
-      "version": "0.2.1",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-market-0.2.2.tgz",
+      "version": "0.2.2",
       "description": "AIPDD 技能与插件市场：搜索、安装、管理 DSH 插件与 SkillHub 技能",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
@@ -119,9 +119,9 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-marketing",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-marketing-0.1.0.tgz",
-      "version": "0.1.0",
-      "description": "AWBotDSH 营销工具：独立运行的 GEO、营销技能库、出海导航、多平台内容分发、AI 获客、达人建联与 Google 潜客",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-marketing-0.2.0.tgz",
+      "version": "0.2.0",
+      "description": "AWBotDSH 营销工具：独立运行的 GEO、营销技能库、出海导航、多平台内容分发、公众号内容创作与发送、达人建联（AIworkin）与 Google 潜客（SerpAPI）",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
         "内置"
@@ -138,8 +138,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-small-world",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v0.3.0/aipdd-dsh-awbotdsh-small-world-0.4.0.tgz",
-      "version": "0.4.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v0.3.0/aipdd-dsh-awbotdsh-small-world-0.5.0.tgz",
+      "version": "0.5.0",
       "description": "AWBotDSH 小世界桌面导航与宿主适配",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
@@ -157,8 +157,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-supply",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-supply-0.1.0.tgz",
-      "version": "0.1.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-supply-0.2.0.tgz",
+      "version": "0.2.0",
       "description": "AWBotDSH 供需服务：基于 AIworkin 公开供需市场与 MCP 通道的需求发布、服务发布、匹配、会话与沟通预览",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
@@ -218,8 +218,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-api-link",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-api-link-0.1.0.tgz",
-      "version": "0.1.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-api-link-0.2.0.tgz",
+      "version": "0.2.0",
       "description": "AWBotDSH 平台接入：配对与远程连接码、平台模型渠道同步、AIPDD 多模态、API 广场新媒体接口、MCP 网关",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [

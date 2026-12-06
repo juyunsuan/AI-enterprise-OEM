@@ -35,6 +35,12 @@ export const en = {
   'online.spaceNamed': 'Space #{id}',
   'online.spaceChanged': 'Space switched',
   'online.privacy': 'The password is used once to connect and is not saved. The platform token is stored only on this device. Complete pairing in Settings → Account before syncing.',
+  'online.serviceTitle': 'Knowledge service',
+  'online.serviceHint': 'Download platform-published knowledge files by topic and knowledge system to this device; a platform account is required.',
+  'online.serviceDownload': 'Download knowledge service',
+  'online.serviceDownloading': 'Downloading…',
+  'online.serviceDownloaded': 'Knowledge service downloaded',
+  'online.serviceSummary': 'Downloaded {topics} topics / {systems} knowledge systems / {items} files to {dir}',
   'error.request': 'Request failed',
 } as const
 
@@ -76,6 +82,12 @@ export const zh: KnowledgeDictionary = {
   'online.spaceNamed': '空间 #{id}',
   'online.spaceChanged': '已切换空间',
   'online.privacy': '密码只在连接时使用一次，不会保存；平台令牌仅存本机。同步前需在「设置 → 账号与余额」完成设备绑定。',
+  'online.serviceTitle': '知识库服务',
+  'online.serviceHint': '按主题与知识体系把平台发布的知识文件下载到本机；需要先连接平台账号。',
+  'online.serviceDownload': '下载知识库服务',
+  'online.serviceDownloading': '下载中…',
+  'online.serviceDownloaded': '知识库服务已下载到本机',
+  'online.serviceSummary': '已下载 {topics} 个主题 / {systems} 个知识体系 / {items} 个文件到 {dir}',
   'error.request': '请求失败',
 }
 
@@ -114,6 +126,12 @@ export const ja: KnowledgeDictionary = {
   'online.spaceNamed': 'スペース #{id}',
   'online.spaceChanged': 'スペースを切り替えました',
   'online.privacy': 'パスワードは接続時に一度だけ使用され、保存されません。プラットフォームトークンはこのデバイスにのみ保存されます。同期前に「設定 → デバイス連携」でペアリングを完了してください。',
+  'online.serviceTitle': 'ナレッジサービス',
+  'online.serviceHint': 'トピックとナレッジ体系ごとに、プラットフォームが公開したナレッジファイルを本機にダウンロードします。プラットフォームアカウントの接続が必要です。',
+  'online.serviceDownload': 'ナレッジサービスをダウンロード',
+  'online.serviceDownloading': 'ダウンロード中…',
+  'online.serviceDownloaded': 'ナレッジサービスをダウンロードしました',
+  'online.serviceSummary': '{topics} トピック / {systems} ナレッジ体系 / {items} ファイルを {dir} にダウンロードしました',
   'error.request': 'リクエストに失敗しました',
 }
 
@@ -152,6 +170,12 @@ export const es: KnowledgeDictionary = {
   'online.spaceNamed': 'Espacio #{id}',
   'online.spaceChanged': 'Espacio cambiado',
   'online.privacy': 'La contraseña se usa una vez para conectarse y no se guarda. El token de la plataforma solo se guarda en este dispositivo. Completa el emparejamiento en Ajustes → Vinculación de dispositivos antes de sincronizar.',
+  'online.serviceTitle': 'Servicio de conocimiento',
+  'online.serviceHint': 'Descarga los archivos de conocimiento publicados por la plataforma, ordenados por tema y sistema de conocimiento, a este dispositivo; requiere una cuenta de plataforma.',
+  'online.serviceDownload': 'Descargar servicio de conocimiento',
+  'online.serviceDownloading': 'Descargando…',
+  'online.serviceDownloaded': 'Servicio de conocimiento descargado',
+  'online.serviceSummary': 'Se descargaron {topics} temas / {systems} sistemas de conocimiento / {items} archivos en {dir}',
   'error.request': 'Error en la solicitud',
 }
 
@@ -190,6 +214,12 @@ export const fr: KnowledgeDictionary = {
   'online.spaceNamed': 'Espace #{id}',
   'online.spaceChanged': 'Espace changé',
   'online.privacy': 'Le mot de passe est utilisé une seule fois pour la connexion et n’est pas enregistré. Le jeton de plateforme est enregistré uniquement sur cet appareil. Terminez l’appairage dans Paramètres → Liaison des appareils avant la synchronisation.',
+  'online.serviceTitle': 'Service de connaissances',
+  'online.serviceHint': 'Téléchargez sur cet appareil les fichiers de connaissances publiés par la plateforme, par thème et système de connaissances ; un compte plateforme est requis.',
+  'online.serviceDownload': 'Télécharger le service de connaissances',
+  'online.serviceDownloading': 'Téléchargement…',
+  'online.serviceDownloaded': 'Service de connaissances téléchargé',
+  'online.serviceSummary': '{topics} thèmes / {systems} systèmes de connaissances / {items} fichiers téléchargés dans {dir}',
   'error.request': 'Échec de la requête',
 }
 
@@ -228,6 +258,12 @@ export const de: KnowledgeDictionary = {
   'online.spaceNamed': 'Bereich #{id}',
   'online.spaceChanged': 'Bereich gewechselt',
   'online.privacy': 'Das Passwort wird nur einmal für die Verbindung verwendet und nicht gespeichert. Das Plattform-Token wird nur auf diesem Gerät gespeichert. Schließe die Kopplung unter Einstellungen → Gerätebindung ab, bevor du synchronisierst.',
+  'online.serviceTitle': 'Wissensdienst',
+  'online.serviceHint': 'Lädt die von der Plattform veröffentlichten Wissensdateien nach Thema und Wissenssystem auf dieses Gerät; ein Plattformkonto ist erforderlich.',
+  'online.serviceDownload': 'Wissensdienst herunterladen',
+  'online.serviceDownloading': 'Wird heruntergeladen…',
+  'online.serviceDownloaded': 'Wissensdienst heruntergeladen',
+  'online.serviceSummary': '{topics} Themen / {systems} Wissenssysteme / {items} Dateien nach {dir} heruntergeladen',
   'error.request': 'Anfrage fehlgeschlagen',
 }
 
@@ -266,6 +302,12 @@ export const ru: KnowledgeDictionary = {
   'online.spaceNamed': 'Пространство #{id}',
   'online.spaceChanged': 'Пространство изменено',
   'online.privacy': 'Пароль используется один раз для подключения и не сохраняется. Токен платформы хранится только на этом устройстве. Перед синхронизацией завершите сопряжение в «Настройки → Привязка устройств».',
+  'online.serviceTitle': 'Сервис знаний',
+  'online.serviceHint': 'Скачать опубликованные платформой файлы знаний по темам и системам знаний на это устройство; требуется учётная запись платформы.',
+  'online.serviceDownload': 'Скачать сервис знаний',
+  'online.serviceDownloading': 'Загрузка…',
+  'online.serviceDownloaded': 'Сервис знаний загружен',
+  'online.serviceSummary': 'Загружено: {topics} тем / {systems} систем знаний / {items} файлов в {dir}',
   'error.request': 'Ошибка запроса',
 }
 
@@ -304,5 +346,11 @@ export const pt: KnowledgeDictionary = {
   'online.spaceNamed': 'Espaço #{id}',
   'online.spaceChanged': 'Espaço alterado',
   'online.privacy': 'A senha é usada uma vez para conectar e não é salva. O token da plataforma é armazenado apenas neste dispositivo. Conclua o pareamento em Configurações → Vinculação de dispositivos antes de sincronizar.',
+  'online.serviceTitle': 'Serviço de conhecimento',
+  'online.serviceHint': 'Baixe para este dispositivo os arquivos de conhecimento publicados pela plataforma, por tema e sistema de conhecimento; requer uma conta da plataforma.',
+  'online.serviceDownload': 'Baixar serviço de conhecimento',
+  'online.serviceDownloading': 'Baixando…',
+  'online.serviceDownloaded': 'Serviço de conhecimento baixado',
+  'online.serviceSummary': '{topics} temas / {systems} sistemas de conhecimento / {items} arquivos baixados em {dir}',
   'error.request': 'Falha na solicitação',
 }

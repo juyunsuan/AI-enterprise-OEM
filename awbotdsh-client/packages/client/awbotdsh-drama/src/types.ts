@@ -171,7 +171,6 @@ export interface DramaSettings {
   targetEpisodes: number
   targetBeats: number
   embedUrl: string
-  comfyuiUrl: string
   imageModel: string
   videoModel: string
   ttsModel: string

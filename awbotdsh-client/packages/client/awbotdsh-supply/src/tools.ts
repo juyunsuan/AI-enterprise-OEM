@@ -92,6 +92,18 @@ export function supplyTools (service: SupplyService): ToolDefinition[] {
       execute: async (args: Record<string, unknown>) => jsonValue(await service.talents(args)),
     }),
     defineTool({
+      name: 'supply_social_profile',
+      description: '核验一个公开社交账号的近期作品，作为服务商/达人尽调参考。中文：必须由用户显式提供平台与账号 ID（小红书 user_id / 抖音 sec_user_id / 公众号 gh_ username），不按名称猜身份；只读、按次计费，空结果计费且不编造数据；公开作品不等于商业信誉或交付能力。英文: Verify one explicitly provided social account; read-only, billed per call, never guesses identity from names.',
+      parameters: {
+        platform: { type: 'string' as const, required: true, enum: ['xhs', 'dy', 'wx'], description: 'xhs=小红书，dy=抖音，wx=微信公众号' },
+        accountId: { type: 'string' as const, required: true, description: '平台账号 ID：小红书 user_id / 抖音 sec_user_id / 公众号 gh_ 开头 username' },
+      },
+      output,
+      timeoutMs: 90_000,
+      execute: async (args: Record<string, unknown>, exec: { signal: AbortSignal }) =>
+        jsonValue(await service.socialProfile({ platform: args.platform, accountId: args.accountId, signal: exec.signal })),
+    }),
+    defineTool({
       name: 'supply_create_demand',
       description: '创建私有需求草稿（不公开、不匹配、不扣费）。中文：先取 subcategoryId；标题/描述/类目/联系方式必填；预算币种固定 AWCOIN。英文：Create a private demand draft; publishing and matching happen only in supply_start_match.',
       parameters: {

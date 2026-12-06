@@ -149,6 +149,8 @@ export function apply(ctx: any) {
     const connected = !!state?.connected
     const synced = !!state?.syncedAt
     const stats = state?.syncStats || {}
+    const serviceStats = state?.serviceStats || {}
+    const serviceSynced = !!state?.serviceSyncedAt
     const spaceName = state?.spaceName || interpolate(t, 'online.spaceNamed', { id: String(state?.spaceId ?? '') })
     return <div style={box}>
       <div style={{ ...row, justifyContent: 'space-between' }}>
@@ -192,6 +194,24 @@ export function apply(ctx: any) {
             {state.spaces.map((space: any) => <option key={space.id} value={space.id}>{space.name || interpolate(t, 'online.spaceNamed', { id: String(space.id) })}</option>)}
           </select>
         </div> : null}
+        <div style={{ ...row, justifyContent: 'space-between', border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', borderRadius: 'var(--dsw-radius-md)', padding: '12px 14px', background: 'var(--dsw-alias-bg-layer-3,#fff)' }}>
+          <div>
+            <strong style={{ fontSize: 13 }}>{t('online.serviceTitle')}</strong>
+            <div style={{ ...caption, marginTop: 3 }}>
+              {serviceSynced
+                ? interpolate(t, 'online.serviceSummary', {
+                    topics: String(serviceStats.topics || 0),
+                    systems: String(serviceStats.systems || 0),
+                    items: String(serviceStats.items || 0),
+                    dir: String(state?.serviceDir || ''),
+                  })
+                : t('online.serviceHint')}
+            </div>
+          </div>
+          <button type="button" style={button} disabled={!!busy} onClick={() => void run('service-download', {}, t('online.serviceDownloaded'))}>
+            {t(busy === 'service-download' ? 'online.serviceDownloading' : 'online.serviceDownload')}
+          </button>
+        </div>
       </>}
       {message ? <div style={{ fontSize: 12, color: message.good ? 'var(--dsw-alias-state-success-primary,#047857)' : 'var(--dsw-alias-state-error-primary,#b91c1c)' }}>{message.text}</div> : null}
       <div style={caption}>{t('online.privacy')}</div>

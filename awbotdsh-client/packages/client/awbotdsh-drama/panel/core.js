@@ -314,15 +314,15 @@
   }
 
   DP.NODE_DEFS = [
-    { id: 'upload', titleKey: 'node.upload', icon: 'upload', x: 60, y: 150, w: 320, h: 430 },
-    { id: 'style', titleKey: 'node.style', icon: 'style', x: 60, y: 650, w: 320, h: 250 },
-    { id: 'screenplay', titleKey: 'node.screenplay', icon: 'screenplay', x: 440, y: 150, w: 320, h: 430 },
-    { id: 'script', titleKey: 'node.script', icon: 'script', x: 820, y: 150, w: 340, h: 460 },
-    { id: 'storyboard', titleKey: 'node.storyboard', icon: 'storyboard', x: 1220, y: 150, w: 360, h: 460 },
-    { id: 'image', titleKey: 'node.image', icon: 'image', x: 440, y: 650, w: 320, h: 400 },
-    { id: 'video', titleKey: 'node.video', icon: 'video', x: 820, y: 650, w: 320, h: 400 },
-    { id: 'audio', titleKey: 'node.audio', icon: 'audio', x: 1220, y: 650, w: 320, h: 320 },
-    { id: 'compose', titleKey: 'node.compose', icon: 'compose', x: 1600, y: 420, w: 320, h: 320 }
+    { id: 'upload', titleKey: 'node.upload', icon: 'upload', x: 60, y: 150, w: 320, h: 350, surface: 'input' },
+    { id: 'style', titleKey: 'node.style', icon: 'style', x: 60, y: 560, w: 220, h: 124, surface: 'input' },
+    { id: 'screenplay', titleKey: 'node.screenplay', icon: 'screenplay', x: 440, y: 120, w: 480, h: 320, surface: 'panel' },
+    { id: 'script', titleKey: 'node.script', icon: 'script', x: 980, y: 120, w: 480, h: 320, surface: 'panel' },
+    { id: 'storyboard', titleKey: 'node.storyboard', icon: 'storyboard', x: 1520, y: 100, w: 800, h: 600, surface: 'panel' },
+    { id: 'image', titleKey: 'node.image', icon: 'image', x: 440, y: 500, w: 580, h: 360, surface: 'input' },
+    { id: 'video', titleKey: 'node.video', icon: 'video', x: 1080, y: 500, w: 580, h: 380, surface: 'input' },
+    { id: 'audio', titleKey: 'node.audio', icon: 'audio', x: 440, y: 930, w: 480, h: 210, surface: 'panel' },
+    { id: 'compose', titleKey: 'node.compose', icon: 'compose', x: 1720, y: 760, w: 240, h: 136, surface: 'input' }
   ]
   DP.NODE_MAP = {}
   DP.NODE_DEFS.forEach(function (def) { DP.NODE_MAP[def.id] = def })
@@ -579,14 +579,6 @@ DP.refresh = function () {
       DP.state.hostTheme = event.data.appearance
       DP.applyTheme()
       return
-    }
-    if (event.data.type === 'awbotdsh-drama:open-comfyui-result') {
-      var node = document.getElementById('comfy-panel-status')
-      if (!node) return
-      node.textContent = event.data.ok
-        ? DP.t('comfyui.panelOpened')
-        : DP.t('comfyui.panelUnavailable', { error: event.data.error || '' })
-      node.className = 'hint ' + (event.data.ok ? 'ok' : 'bad')
     }
   })
   window.parent.postMessage({ type: 'awbotdsh-drama:ready' }, location.origin)

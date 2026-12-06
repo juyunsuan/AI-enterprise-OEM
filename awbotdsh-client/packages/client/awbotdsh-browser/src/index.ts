@@ -564,7 +564,7 @@ export async function apply(ctx: any): Promise<void> {
     ...(ctx.get?.('attachments') === undefined ? {} : { imageStore: ctx.get('attachments') }),
     confirmSensitive: (message, exec) => confirmSensitive(ctx, message, exec),
   })
-  for (const definition of browserTools(service, rpaService)) ctx.effect(() => ctx.tools.register(definition))
+  for (const definition of browserTools(service, rpaService, () => ctx.get('awbotdshMediaApi'))) ctx.effect(() => ctx.tools.register(definition))
 
   ctx.inject(['webServer'], (child: any) => {
     child.effect(() => child.webServer.register({

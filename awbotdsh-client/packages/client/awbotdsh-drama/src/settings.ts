@@ -24,7 +24,6 @@ export function defaultSettings(): DramaSettings {
     targetEpisodes: 12,
     targetBeats: 18,
     embedUrl: '',
-    comfyuiUrl: 'http://127.0.0.1:8188',
     imageModel: '',
     videoModel: '',
     ttsModel: '',
@@ -55,16 +54,6 @@ function cleanRatio(value: unknown): string {
   return ['9:16', '16:9', '1:1', '4:3', '3:4', '4:5', '21:9'].includes(text) ? text : '9:16'
 }
 
-function cleanOptionalUrl(value: unknown): string {
-  const text = String(value || '').trim().slice(0, 500).replace(/\/+$/, '')
-  if (!text) return ''
-  try {
-    const url = new URL(text)
-    return url.protocol === 'http:' || url.protocol === 'https:' ? text : ''
-  } catch {
-    return ''
-  }
-}
 
 export function normalizeSettings(raw: unknown, base: DramaSettings = defaultSettings()): DramaSettings {
   const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
@@ -82,7 +71,6 @@ export function normalizeSettings(raw: unknown, base: DramaSettings = defaultSet
     targetEpisodes: cleanCount(input.targetEpisodes, 1, 200, base.targetEpisodes),
     targetBeats: cleanCount(input.targetBeats, 4, 80, base.targetBeats),
     embedUrl: cleanText(input.embedUrl ?? base.embedUrl, 500),
-    comfyuiUrl: cleanOptionalUrl(input.comfyuiUrl ?? base.comfyuiUrl),
     imageModel: cleanText(input.imageModel ?? base.imageModel, 200),
     videoModel: cleanText(input.videoModel ?? base.videoModel, 200),
     ttsModel: cleanText(input.ttsModel ?? base.ttsModel, 200),

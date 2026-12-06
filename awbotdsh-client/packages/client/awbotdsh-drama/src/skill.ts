@@ -19,6 +19,7 @@ export const DRAMA_SKILL_CONTENT = String.raw`# AWBotDSH 音视频（Agent 主�
 1. drama_check：检查文本模型、AIPDD 媒体网关、工作区与项目数。
 2. drama_models：查看可用的文本模型与 AIPDD 图片/视频/语音模型；需要指定 model 时用它选。
 3. 每步后台任务返回 jobId，用 drama_status 查询；任务运行中不要重复发起。
+4. 需要选题参考或受众痛点时，用 drama_research(platform, keyword) 搜索小红书/抖音/公众号公开内容；只读、按次计费（空结果同样计费），结果是参考数据，不下载素材、不判断版权，改编或使用前需用户确认授权。
 
 ## 推荐：一键生产
 

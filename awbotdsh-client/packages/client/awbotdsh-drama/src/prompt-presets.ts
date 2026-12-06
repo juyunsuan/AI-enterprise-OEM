@@ -62,9 +62,14 @@ function overrideOf(project: ProjectState, key: string): string {
 }
 
 function definitionOf(key: unknown): PromptPresetDefinition {
-  const definition = PRESET_MAP.get(String(key || '').trim())
-  if (definition === undefined) throw new Error(`未知提示词预设：${String(key)}`)
+  const name = typeof key === 'string' ? key.trim() : ''
+  const definition = PRESET_MAP.get(name)
+  if (definition === undefined) throw new Error(`未知提示词预设：${name}`)
   return definition
+}
+
+function withoutKey(source: Record<string, string>, key: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(source).filter(([name]) => name !== key))
 }
 
 /** Resolve the text a pipeline prompt should use for one preset key. */
@@ -78,7 +83,7 @@ export function promptPresetValue(project: ProjectState, key: string): string {
 export function promptPresetPayload(project: ProjectState): PromptPresetPayload {
   return {
     projectId: project.id,
-    items: PROMPT_PRESETS.map(item => {
+    items: PROMPT_PRESETS.map((item) => {
       const override = overrideOf(project, item.key)
       return {
         ...item,
@@ -92,13 +97,13 @@ export function promptPresetPayload(project: ProjectState): PromptPresetPayload 
 /** Save one preset; setting the default text removes the override. Returns whether project.json changed. */
 export function savePromptPreset(project: ProjectState, key: unknown, value: unknown): boolean {
   const definition = definitionOf(key)
-  const text = String(value || '').trim()
+  const text = typeof value === 'string' ? value.trim() : ''
   if (!text) throw new Error('提示词预设不能为空')
   if (text.length > MAX_PRESET_CHARS) throw new Error(`提示词预设不能超过 ${MAX_PRESET_CHARS} 字`)
   const prompts = project.prompts ?? (project.prompts = {})
   if (text === definition.default) {
     if (prompts[definition.key] === undefined) return false
-    delete prompts[definition.key]
+    project.prompts = withoutKey(prompts, definition.key)
     return true
   }
   if (prompts[definition.key] === text) return false
@@ -109,7 +114,8 @@ export function savePromptPreset(project: ProjectState, key: unknown, value: unk
 /** Drop one override and fall back to the built-in text. */
 export function resetPromptPreset(project: ProjectState, key: unknown): boolean {
   const definition = definitionOf(key)
-  if (project.prompts?.[definition.key] === undefined) return false
-  delete project.prompts[definition.key]
+  const prompts = project.prompts
+  if (prompts?.[definition.key] === undefined) return false
+  project.prompts = withoutKey(prompts, definition.key)
   return true
 }

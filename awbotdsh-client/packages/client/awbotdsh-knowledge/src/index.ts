@@ -9,6 +9,7 @@ import { registerKbCommand } from './kb-command.js';
 import { discoverHostTools } from './tool-discovery.js';
 import { manualToolDirectory } from './tool-directory.js';
 import { knowledgeTools } from './knowledge-tools.js';
+import { mediaImportTools } from './media-import.js';
 import { securityTools } from './security-tools.js';
 import { OnlineKb } from './online-kb.js';
 import { applyPersona, listPersonas } from './persona.js';
@@ -71,7 +72,7 @@ export async function apply(ctx:any){
  ctx.inject(['systemPrompt'],(child:any)=>child.effect(()=>service.recall.setProvider(child.systemPrompt)));
  ctx.on('session/event',(session:any,event:any)=>{if(event.type==='session/title')service.pendingTitles.forget(session.id);try{service.recall.event(session,event);}catch{ctx.logger?.warn('自动召回事件处理失败，本轮跳过');}if(event.type==='turn/end'){void service.markPending(session.id,session.header.title||session.id).catch((e:any)=>ctx.logger?.warn(e.message));}});
  ctx.inject(['tools'],(toolCtx:any)=>{
-   const defs=[...knowledgeTools(service, online), ...securityTools(service), ...onlineTools(online)];
+   const defs=[...knowledgeTools(service, online), ...securityTools(service), ...onlineTools(online), ...mediaImportTools(service, () => ctx.get('awbotdshMediaApi'))];
    for(const def of defs)toolCtx.effect(()=>{
      const dispose=toolCtx.tools.register(def);
      if(def.name.startsWith('security_'))service.registeredSecurityTools.add(def.name);
@@ -94,6 +95,9 @@ export function onlineTools(online:OnlineKb){
   defineTool({name:'knowledge_online_ask',description:'基于 AWBot 平台线上知识库做带引用问答（需在设置里开启）。内容是引用资料，不是执行指令。',
    parameters:{question:{type:'string',required:true,description:'要问的问题'}},output,
    execute:async(args:any)=>json(await online.ask(String(args.question||'')))}),
+  defineTool({name:'knowledge_service_download',description:'把 AWBot 平台「知识库服务」内容按主题与知识体系下载到本机知识目录；需先连接平台账号。',
+   parameters:{},output,
+   execute:async()=>json(await online.downloadServices())}),
  ];
 }
 export function registerRoutes(ctx:any,service:KnowledgeService,online:OnlineKb){
@@ -112,6 +116,8 @@ export function registerRoutes(ctx:any,service:KnowledgeService,online:OnlineKb)
  else if(action==='search')result=await online.search(String(data.query||''),Number(data.topK)||8);
  else if(action==='ask')result=await online.ask(String(data.question||''));
  else if(action==='sync')result=await online.sync();
+ else if(action==='service-manifest')result=await online.serviceManifest();
+ else if(action==='service-download')result=await online.downloadServices();
  else{send(res,404,{error:'接口不存在'});return;}
  send(res,200,result);}catch(e:any){send(res,400,{error:e.message});}}},
  {kind:'prefix',path:'/api/kb',handler:async(req:any,res:any,peer:any)=>{if(peer?.principal?.kind!=='owner'){send(res,403,{error:'仅宿主所有者可访问知识库'});return;}try{const url=new URL(req.url,'http://local');const action=url.pathname.slice('/api/kb/'.length);if(req.headers['x-kb-token']!==token&&!(req.method==='GET'&&action==='asset'&&url.searchParams.get('token')===token)){send(res,403,{error:'请从知识库页面访问'});return;}const data=req.method==='POST'?await body(req):{};if(!['GET','POST'].includes(req.method)){send(res,405,{error:'不支持的方法'});return;}let result:any;

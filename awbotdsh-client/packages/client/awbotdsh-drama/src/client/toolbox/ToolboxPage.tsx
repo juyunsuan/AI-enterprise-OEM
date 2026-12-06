@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DramaKey } from '../locales.js'
 import styles from './toolbox.module.css'
 
+/** Hidden workspace the host creates on first use; keep in sync with src/toolbox/spec.ts. */
+const TOOLS_WORKSPACE_ID = '__tools__'
+
 interface LocalizedText {
   zh: string
   en: string
@@ -260,7 +263,7 @@ export function ToolboxPage({ t, locale, initialProjectId, onBack }: ToolboxPage
         return [{ id: row.id, title: typeof row.title === 'string' ? row.title : row.id }]
       })
       setProjects(list)
-      setProjectId(current => current || initialProjectId || list[0]?.id || '')
+      setProjectId(current => current || initialProjectId || list[0]?.id || TOOLS_WORKSPACE_ID)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     }
@@ -419,6 +422,9 @@ export function ToolboxPage({ t, locale, initialProjectId, onBack }: ToolboxPage
           <span>{t('toolbox.project')}</span>
           <select value={projectId} onChange={event => setProjectId(event.target.value)}>
             <option value="">{t('toolbox.selectProject')}</option>
+            {projectId === TOOLS_WORKSPACE_ID || projects.length === 0
+              ? <option value={TOOLS_WORKSPACE_ID}>{t('toolbox.toolsWorkspace')}</option>
+              : null}
             {projects.map(project => <option key={project.id} value={project.id}>{project.title} · {project.id}</option>)}
           </select>
         </label>

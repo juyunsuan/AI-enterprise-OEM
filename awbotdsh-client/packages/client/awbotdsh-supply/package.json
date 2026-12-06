@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-supply",
   "description": "AWBotDSH 供需服务：基于 AIworkin 公开供需市场与 MCP 通道的需求发布、服务发布、匹配、会话与沟通预览",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-supply",
     "name": "供需服务",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "permissions": "使用客户自行配置的 AIPDD API Key 访问 AIworkin 公开供需市场与 MCP 通道；发布需求/服务、发起匹配、回复会话与确认沟通预览；在 $DSH_HOME/awbotdsh-supply 保存草稿、匹配记录与幂等键；不保存或回显 API Key 明文。",
     "client": {
       "inject": [

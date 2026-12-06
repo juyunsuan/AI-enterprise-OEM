@@ -2,9 +2,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { IncomingMessage } from 'node:http'
 import type { DramaSettings } from '../types.js'
 import type { LlmRunner } from '../llm.js'
-import { loadProject } from '../store.js'
+import { createProject, loadProject } from '../store.js'
 import { optionalMediaGateway } from '../media/gateway.js'
-import { TOOL_GROUPS, TOOL_NAV, TOOLS, toolByKind, isToolKind } from './spec.js'
+import { TOOL_GROUPS, TOOL_NAV, TOOLS, TOOLS_WORKSPACE_ID, toolByKind, isToolKind } from './spec.js'
 import { EXECUTORS } from './registry.js'
 import { createToolRun } from './run.js'
 import { toolboxModels } from './models.js'
@@ -70,7 +70,7 @@ export class DramaToolbox {
     const workspace = this.workspaceDir()
     const media = optionalMediaGateway(this.ctx)
     return this.tasks.start(projectId, kind, toolByKind(kind).taskTypes[0] ?? kind, payload, async (_task, controls) => {
-      await loadProject(workspace, projectId)
+      await this.ensureProject(projectId)
       const run = createToolRun({
         ctx: this.ctx,
         workspaceDir: workspace,
@@ -88,13 +88,33 @@ export class DramaToolbox {
 
   async upload(req: IncomingMessage, projectId: string, name: string): ReturnType<typeof saveUpload> {
     if (!projectId.trim()) throw new Error('请先选择项目')
-    await loadProject(this.workspaceDir(), projectId)
+    await this.ensureProject(projectId)
     return saveUpload(req, this.workspaceDir(), projectId, name, MAX_UPLOAD_BYTES)
   }
 
   async importFile(projectId: string, localPath: string): ReturnType<typeof importLocalFile> {
-    await loadProject(this.workspaceDir(), projectId)
+    await this.ensureProject(projectId)
     return importLocalFile(this.workspaceDir(), projectId, localPath)
+  }
+
+  /** Tools can run without a canvas project; their hidden workspace is created on first use. */
+  private async ensureProject(projectId: string): Promise<void> {
+    if (projectId !== TOOLS_WORKSPACE_ID) {
+      await loadProject(this.workspaceDir(), projectId)
+      return
+    }
+    try {
+      await loadProject(this.workspaceDir(), projectId)
+    } catch {
+      await createProject(this.workspaceDir(), {
+        id: TOOLS_WORKSPACE_ID,
+        title: '工具空间',
+        source: '',
+        aspectRatio: '9:16',
+        targetEpisodes: 12,
+        targetBeats: 18,
+      })
+    }
   }
 
   async runNow(projectId: string, kind: unknown, input: unknown, signal?: AbortSignal): Promise<unknown> {

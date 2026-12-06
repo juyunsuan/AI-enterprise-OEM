@@ -237,28 +237,6 @@
       (body || '<div class="empty">' + DP.t('prompts.empty') + '</div>') + '</div></div>'
   }
 
-  function renderComfyUI() {
-    var settings = (state.data && state.data.settings) || {}
-    var url = String(settings.comfyuiUrl || '').trim()
-    if (!url) {
-      return '<div class="page-shell comfy-shell">' + pageTop() +
-        '<div class="page"><div class="panel"><h2>' + DP.t('comfyui.title') + '</h2>' +
-        '<div class="empty">' + DP.t('comfyui.notConfigured') + '</div>' +
-        '<div class="actions" style="margin-top:12px"><button class="btn primary" data-act="nav" data-view="settings">' + DP.t('comfyui.configure') + '</button></div>' +
-        '</div></div></div>'
-    }
-    return '<div class="page-shell comfy-shell">' + pageTop() +
-      '<div class="comfy-body">' +
-      '<div class="tools-bar"><strong>' + DP.t('comfyui.title') + '</strong><span class="muted">' + DP.esc(url) + '</span>' +
-      '<button class="btn small" data-act="comfy-refresh">' + DP.t('comfyui.refresh') + '</button>' +
-      '<button class="btn small" data-act="comfy-open-browser">' + DP.t('comfyui.openBrowser') + '</button>' +
-      '<button class="btn small" data-act="comfy-open-panel">' + DP.t('comfyui.openPanel') + '</button>' +
-      '<span class="hint" id="comfy-panel-status"></span></div>' +
-      '<div class="comfy-hint">' + DP.t('comfyui.frameHint') + ' · ' + DP.t('comfyui.hint') + '</div>' +
-      '<iframe class="tools-frame" id="comfy-frame" src="' + DP.esc(url) + '" title="ComfyUI" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals"></iframe>' +
-      '</div></div>'
-  }
-
   function renderEmbed() {
     var url = (state.data && state.data.settings && state.data.settings.embedUrl) || ''
     if (!url) return '<div class="episode-wrap"><div class="empty">' + DP.t('embed.empty') + '</div></div>'
@@ -355,7 +333,6 @@
       '<div class="field"><label>' + DP.t('settings.mediaConcurrency') + '</label><input id="set-media-concurrency" type="number" min="1" max="8" value="' + DP.esc(settings.mediaConcurrency || 2) + '" /></div></div>' +
       '<div class="field"><label>' + DP.t('settings.workspace') + '</label><input id="set-workspace" value="' + DP.esc(settings.workspaceDir || data.workspaceDir || '') + '" /></div>' +
       '<div class="field"><label>' + DP.t('settings.embed') + '</label><input id="set-embed" value="' + DP.esc(settings.embedUrl || '') + '" placeholder="' + DP.esc(DP.t('settings.embedPlaceholder')) + '" /><div class="hint">' + DP.t('settings.embedHint') + '</div></div>' +
-      '<div class="field"><label>' + DP.t('settings.comfyuiUrl') + '</label><input id="set-comfyui-url" value="' + DP.esc(settings.comfyuiUrl || '') + '" placeholder="http://127.0.0.1:8188" /><div class="hint">' + DP.t('settings.comfyuiHint') + '</div></div>' +
       '<div class="actions"><button class="btn primary" data-act="save-settings">' + DP.t('settings.save') + '</button></div></div></div>' +
       '<div class="panel"><h2>' + DP.t('mediakit.heading') + '</h2>' +
       '<div class="hint" style="margin-bottom:12px">' + DP.t('mediakit.hint') + '</div>' +
@@ -406,12 +383,11 @@
     }
     var html
     if (state.view === 'settings') html = page(renderSettings())
-    else if (state.view === 'comfyui') html = renderComfyUI()
     else if (state.currentId) html = renderProject()
     else if (state.view === 'projects') html = page(renderProjects())
     else html = page(renderHome())
     DP.app.innerHTML = html + (state.importOpen ? renderImport() : '')
-    if (state.currentId && state.projectTab === 'canvas' && state.view !== 'settings' && state.view !== 'comfyui') {
+    if (state.currentId && state.projectTab === 'canvas' && state.view !== 'settings') {
       setTimeout(function () { DP.renderCanvasAfter() }, 0)
       // 配置层在 #app 之外，主渲染只通知它按当前选中项增量刷新。
       DP.renderConfig(state.detail)

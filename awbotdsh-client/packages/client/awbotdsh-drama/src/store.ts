@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
+import { TOOLS_WORKSPACE_ID } from './toolbox/spec.js'
 import {
   defaultEpisodeStages,
   defaultProjectStages,
@@ -139,7 +140,7 @@ export async function listProjects(workspaceDir: string): Promise<ProjectState[]
   }
   const projects: ProjectState[] = []
   for (const row of rows) {
-    if (!row.isDirectory()) continue
+    if (!row.isDirectory() || row.name === TOOLS_WORKSPACE_ID) continue
     try {
       projects.push(await loadProject(workspaceDir, row.name))
     } catch {

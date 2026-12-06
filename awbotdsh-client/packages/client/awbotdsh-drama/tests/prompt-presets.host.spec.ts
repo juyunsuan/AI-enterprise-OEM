@@ -49,7 +49,7 @@ describe('提示词预设', () => {
     const payload = promptPresetPayload(project())
     expect(payload.items).toHaveLength(6)
     expect(payload.items.every(item => item.value === item.default)).toBe(true)
-    expect(payload.items.every(item => item.isOverridden === false)).toBe(true)
+    expect(payload.items.every(item => !item.isOverridden)).toBe(true)
   })
 
   it('保存后进入生成链路，恢复默认后回到内置文本', () => {

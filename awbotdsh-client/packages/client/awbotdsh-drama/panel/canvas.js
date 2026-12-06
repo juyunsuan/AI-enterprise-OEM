@@ -2,7 +2,7 @@
   'use strict'
 
   var DP = window.DramaPanel
-  var WORLD_W = 2200
+  var WORLD_W = 2500
   var WORLD_H = 1400
   var MINI_W = 176
   var MINI_H = 108
@@ -77,11 +77,11 @@
         (hasSource ? button(DP.t('canvas.ingest'), 'ingest') : '') + '</div>'
     }
     if (def.id === 'style') {
-      return '<div class="big">' + DP.esc(project.style.aspectRatio) + '</div>' +
-        '<div class="line">' + DP.t('canvas.defaultEpisodes', { count: DP.esc(project.style.targetEpisodes) }) + '</div>' +
-        '<div class="line">' + DP.t('canvas.defaultBeats', { count: DP.esc(project.style.targetBeats) }) + '</div>' +
-        '<div class="line">' + DP.t('canvas.genre', { genre: DP.esc(project.style.genre || DP.t('canvas.genreMissing')) }) + '</div>' +
-        '<div class="muted">' + DP.t('canvas.settingsHint') + '</div>'
+      return '<div class="cv-style-face">' +
+        '<div class="cv-style-aspect">' + DP.esc(project.style.aspectRatio) + '</div>' +
+        '<div class="cv-style-meta">' + DP.t('canvas.defaultEpisodes', { count: DP.esc(project.style.targetEpisodes) }) + ' · ' + DP.t('canvas.defaultBeats', { count: DP.esc(project.style.targetBeats) }) + '</div>' +
+        '<div class="cv-style-genre">' + DP.esc(project.style.genre || DP.t('canvas.genreMissing')) + '</div>' +
+        '</div>'
     }
     if (def.id === 'screenplay') {
       var withStory = episodes.filter(function (episode) { return episode.story }).length
@@ -110,17 +110,17 @@
     if (def.id === 'storyboard') {
       var cards = []
       var beatsWithFrames = framesOf(project)
-      for (var i = 0; i < episodes.length && cards.length < 4; i += 1) {
-        for (var j = 0; j < (episodes[i].beats || []).length && cards.length < 4; j += 1) {
+      for (var i = 0; i < episodes.length && cards.length < 12; i += 1) {
+        for (var j = 0; j < (episodes[i].beats || []).length && cards.length < 12; j += 1) {
           var item = episodes[i].beats[j]
           cards.push('<div style="border:1px solid var(--drama-border-soft);border-radius:8px;padding:6px;background:var(--drama-surface)">' +
-            (item.frameFile ? '<div style="height:70px;margin-bottom:5px">' + mediaImg(project, item.frameFile) + '</div>' : '') +
+            (item.frameFile ? '<div style="height:120px;margin-bottom:6px">' + mediaImg(project, item.frameFile) + '</div>' : '') +
             '<div style="font-size:11px;color:var(--drama-text)">E' + DP.esc(episodes[i].index) + ' · ' + DP.esc(item.title) + '</div>' +
             '<div style="font-size:10px;color:var(--drama-muted);margin-top:3px">' + DP.t('beat.duration', { scene: DP.esc(item.scene), seconds: DP.esc(item.durationSec) }) + '</div></div>')
         }
       }
       return '<div class="big">' + DP.t('canvas.boardCount', { count: DP.esc(beatsWithFrames.length) }) + '</div>' +
-        '<div class="cv-preview" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start">' +
+        '<div class="cv-preview cv-storyboard-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-content:start">' +
         (cards.join('') || DP.t('canvas.waitingForScript')) + '</div>' +
         '<div class="muted">' + DP.esc(DP.mediaStatus().available ? DP.t('canvas.mediaReady') : DP.runtimeText(DP.mediaStatus().detail)) + '</div>' +
         '<div class="actions">' + button(DP.t('canvas.fillPrompts'), 'prompts') + mediaButton(DP.t('canvas.generateFrames'), 'frames') + mediaButton(DP.t('canvas.generateVideos'), 'videos') + '</div>'
@@ -134,7 +134,7 @@
       sceneImages.slice(0, 2).forEach(function (item) { thumbs.push(mediaImg(project, item.imageFile)) })
       frames.slice(0, 2).forEach(function (item) { thumbs.push(mediaImg(project, item.beat.frameFile)) })
       return '<div class="big">' + DP.t('canvas.imageCount', { portraits: DP.esc(portraits.length), scenes: DP.esc(sceneImages.length), frames: DP.esc(frames.length) }) + '</div>' +
-        '<div class="cv-preview" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start">' +
+        '<div class="cv-preview cv-storyboard-grid" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-content:start">' +
         (thumbs.length ? thumbs.join('') : DP.t('canvas.noImages')) + '</div>' +
         '<div class="muted">' + DP.esc(DP.mediaStatus().available ? DP.t('canvas.imageGateway') : DP.runtimeText(DP.mediaStatus().detail)) + '</div>' +
         '<div class="actions">' + mediaButton(DP.t('canvas.portraits'), 'portraits') + mediaButton(DP.t('canvas.scenes'), 'scenes') + mediaButton(DP.t('canvas.frames'), 'frames') +
@@ -156,23 +156,21 @@
       var firstAudio = firstOf(audios, 'audioFile')
       return '<div class="big">' + DP.t('canvas.audioCount', { count: DP.esc(audios.length) }) + '</div>' +
         '<div class="line">' + DP.t('canvas.dialogueShots', { count: DP.esc(beats) }) + '</div>' +
-        '<div class="cv-preview">' + (firstAudio
+        '<div class="cv-preview audio-preview">' + (firstAudio
           ? '<audio src="' + DP.mediaUrl(project.id, firstAudio) + '" controls style="width:100%"></audio>'
           : DP.t('canvas.audioHint')) + '</div>' +
         '<div class="actions">' + mediaButton(DP.t('canvas.generateAudio'), 'audio') + (audios.length ? mediaButton(DP.t('action.redo'), 'audio', true) : '') + '</div>'
     }
     if (def.id === 'compose') {
       var finals = (project.episodes || []).filter(function (episode) { return episode.finalFile })
-      var firstFinalFile = firstFinal(project)
-      return '<div class="big">' + DP.t('canvas.finalCount', { count: DP.esc(finals.length) }) + '</div>' +
+      return '<div class="cv-compose-face">' +
+        '<div class="cv-compose-count">' + DP.t('canvas.finalCount', { count: DP.esc(finals.length) }) + '</div>' +
         '<div class="line">' + DP.t('canvas.episodes', { count: DP.esc(episodes.length) }) + '</div>' +
-        '<div class="cv-preview">' + (firstFinalFile
-          ? '<video src="' + DP.mediaUrl(project.id, firstFinalFile) + '" controls playsinline preload="metadata" style="width:100%;height:100%;object-fit:contain;background:#000;border-radius:8px"></video>'
-          : DP.t('canvas.composeHint')) + '</div>' +
         '<div class="actions">' + mediaButton(DP.t('canvas.compose'), 'compose') +
-        '<button class="btn small" data-act="media" data-kind="enhance" data-resolution="1080p">' + DP.t('canvas.enhance') + '</button>' +
+        (finals.length ? '<button class="btn small" data-act="media" data-kind="enhance" data-resolution="1080p">' + DP.t('canvas.enhance') + '</button>' : '') +
         '</div>' +
-        '<div class="hint">' + DP.t('canvas.enhanceHint') + '</div>'
+        '<div class="muted cv-compose-hint">' + DP.t('canvas.composeHint') + '</div>' +
+        '</div>'
     }
     return '<div class="cv-preview">' + DP.t('canvas.waiting') + '</div>'
   }
@@ -187,13 +185,12 @@
 
   function nodeHtml(def, project, selected) {
     var pos = DP.nodePos(def)
-    return '<div class="cv-node' + (selected ? ' selected' : '') + '" data-node="' + DP.esc(def.id) + '"' +
-      ' style="left:' + pos.x + 'px;top:' + pos.y + 'px;width:' + def.w + 'px">' +
+    return '<div class="cv-node cv-node-' + DP.esc(def.id) + ' surface-' + DP.esc(def.surface || 'panel') + (selected ? ' selected' : '') + '" data-node="' + DP.esc(def.id) + '"' +
+      ' style="left:' + pos.x + 'px;top:' + pos.y + 'px;width:' + def.w + 'px;height:' + def.h + 'px">' +
       '<div class="cv-node-head"><span class="icon">' + DP.ICONS[def.icon] + '</span>' +
       '<span class="title">' + DP.esc(DP.t(def.titleKey)) + '</span>' +
       '<span class="badge">' + DP.esc(badgeOf(def, project)) + '</span></div>' +
-      '<div class="cv-node-body">' + nodeBody(def, project) + '</div>' +
-      '<span class="cv-handle in"></span><span class="cv-handle out"></span></div>'
+      '<div class="cv-node-body">' + nodeBody(def, project) + '</div></div>'
   }
 
   DP.renderCanvas = function (project) {
@@ -258,7 +255,10 @@
       var dx = Math.max(60, Math.abs(x2 - x1) * 0.45)
       var d = 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + dx) + ' ' + y1 + ', ' + (x2 - dx) + ' ' + y2 + ', ' + x2 + ' ' + y2
       var active = DP.state.selectedNode === pair[0] || DP.state.selectedNode === pair[1]
-      return '<path class="cv-edge' + (active ? ' active' : '') + '" d="' + d + '"></path>'
+      var dotClass = 'cv-port' + (active ? ' active' : '')
+      return '<path class="cv-edge' + (active ? ' active' : '') + '" d="' + d + '"></path>' +
+        '<circle class="' + dotClass + '" cx="' + x1 + '" cy="' + y1 + '" r="4"></circle>' +
+        '<circle class="' + dotClass + '" cx="' + x2 + '" cy="' + y2 + '" r="4"></circle>'
     }).join('')
     svg.innerHTML = paths
   }
@@ -302,7 +302,7 @@
     var width = maxX - minX
     var height = maxY - minY
     var z = Math.min((root.clientWidth - padding * 2) / width, (root.clientHeight - padding * 2) / height, 1.05)
-    z = Math.max(0.25, Math.min(1.6, z))
+    z = Math.max(0.7, Math.min(1.6, z))
     DP.state.viewport = {
       x: (root.clientWidth - width * z) / 2 - minX * z,
       y: (root.clientHeight - height * z) / 2 - minY * z,

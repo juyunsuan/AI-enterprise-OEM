@@ -266,11 +266,11 @@ describe('initProfile', () => {
     const manifest = readProfileManifest('t', dir)
     expect(manifest.dependencies).toMatchObject({
       // A default plugin's anchor follows the shipped version; a user-installed name keeps its own range.
-      '@aipdd/dsh-awbotdsh-browser': '0.2.0',
-      '@aipdd/dsh-awbotdsh-api-link': '0.1.0',
+      '@aipdd/dsh-awbotdsh-browser': '0.3.0',
+      '@aipdd/dsh-awbotdsh-api-link': '0.2.0',
       custom: '^1',
     })
-    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-api-link']).toBe('0.1.0')
+    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-api-link']).toBe('0.2.0')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-our-free-model')
     expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-persona')

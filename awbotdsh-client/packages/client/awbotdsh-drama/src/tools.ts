@@ -256,6 +256,27 @@ export function dramaTools(service: DramaService): any[] {
       },
     }),
     tool({
+      name: 'drama_research',
+      description: '选题调研：按关键词搜索小红书/抖音/微信公众号的公开内容，返回标题、作者、互动量与来源链接，供选题、故事与台词参考。中文：只读公开内容，按次计费（空结果同样计费）；不下载素材、不判断版权，改编或使用前需自行确认授权。英文: Read-only topic research across Xiaohongshu/Douyin/WeChat; billed per query, no asset download.',
+      parameters: {
+        platform: { type: 'string', required: true, enum: ['xhs', 'dy', 'wx'], description: 'xhs=小红书，dy=抖音，wx=微信公众号' },
+        keyword: { type: 'string', required: true, description: '选题/题材关键词' },
+        maxResults: { type: 'number', description: '返回条数 1-10，默认 5' },
+        billing: { type: 'string', enum: ['points', 'awcoin'], description: '付费通道覆盖：points=平台积分，awcoin=用户自己的上游 Key；省略取用户默认通道' },
+      },
+      output,
+      timeoutMs: 120_000,
+      async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
+        return json(await service.researchMedia({
+          platform: args.platform,
+          keyword: args.keyword,
+          maxResults: args.maxResults,
+          billing: args.billing,
+          signal: exec.signal,
+        }))
+      },
+    }),
+    tool({
       name: 'drama_status',
       description: '查询任务或项目状态：传 jobId 查单个任务；传 projectId 查该项目任务；都不传查最近任务。',
       parameters: {

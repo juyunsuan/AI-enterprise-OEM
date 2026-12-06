@@ -7,6 +7,7 @@ import type { Job } from './types.js'
 import type { DramaSettings, MediaStatus, ProjectState } from './types.js'
 import { JobManager, type JobControls } from './jobs.js'
 import { createLlmRunner, type LlmRunner } from './llm.js'
+import { researchMedia, type MediaApiBridge } from './media-research.js'
 import { probeMediaGateway, probeMediaGateways } from './media/backend.js'
 import { saveTosCredentials, testTos, tosStatus as tosStatusOf, uploadTosFile } from './media/tos.js'
 import { clearMediaKitKey, mediaKitKeyStatus, saveMediaKitKey, type MediaKitKeyStatus } from './media/mediakit.js'
@@ -172,6 +173,17 @@ export class DramaService {
       workspaceDir: this.workspaceDir,      projectCount: projects.length,
       ffmpeg: '合成使用本机 ffmpeg；没有时只写 compose.json 并保留逐段视频',
     }
+  }
+
+  /** 选题调研：按关键词搜索三平台公开内容；只读、按次计费，不下载素材。 */
+  async researchMedia(input: {
+    platform: unknown
+    keyword: unknown
+    maxResults?: unknown
+    billing?: unknown
+    signal?: AbortSignal
+  }): Promise<unknown> {
+    return researchMedia(this.ctx.get('awbotdshMediaApi') as MediaApiBridge | undefined, input)
   }
 
   async projects(): Promise<Array<Record<string, unknown>>> {

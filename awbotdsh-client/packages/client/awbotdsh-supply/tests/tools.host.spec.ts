@@ -23,6 +23,7 @@ function stubService (): SupplyService {
     createPreview: vi.fn(async () => ({ previewVersion: 2 })),
     confirmPreview: vi.fn(async () => ({ confirmed: true })),
     talents: vi.fn(async () => ({ items: [] })),
+    socialProfile: vi.fn(async () => ({ posts: 0 })),
   }
   return Object.assign(Object.create(SupplyService.prototype), service) as SupplyService
 }
@@ -61,7 +62,7 @@ describe('supply agent tools', () => {
     for (const name of ['supply_status', 'supply_search_market', 'supply_find_suppliers', 'supply_my_services', 'supply_conversations']) {
       expect(names).toContain(name)
     }
-    expect(names).toHaveLength(18)
+    expect(names).toHaveLength(19)
   })
 
   it.each(GATED)('refuses $tool until the model passes confirmed=true', async ({ tool, method, args }) => {
@@ -88,5 +89,11 @@ describe('supply agent tools', () => {
     const service = stubService()
     await toolOf(service, 'supply_search_market').execute({ direction: 'DEMAND' }, callCtx)
     expect(mocked(service, 'market')).toHaveBeenCalledWith({ direction: 'DEMAND' })
+    await toolOf(service, 'supply_social_profile').execute({ platform: 'xhs', accountId: 'u1' }, callCtx)
+    expect(mocked(service, 'socialProfile')).toHaveBeenCalledWith({
+      platform: 'xhs',
+      accountId: 'u1',
+      signal: expect.any(AbortSignal),
+    })
   })
 })

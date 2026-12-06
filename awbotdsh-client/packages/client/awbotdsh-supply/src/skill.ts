@@ -16,6 +16,7 @@ Key 未配置时所有工具都会失败并提示先到「供需服务 → 设�
 - \`supply_categories\`：取类目树；发布需求/服务前必须拿到 \`subcategoryId\`。
 - \`supply_search_market\` / \`supply_market_detail\`：浏览公开需求池/服务池。
 - \`supply_search_talent\`：搜索公开个人人才档案。
+- \`supply_social_profile\`：核验用户显式给出的社交账号（平台+账号 ID）近期作品与互动；只读、按次计费，不按名称猜身份；公开作品不等于商业信誉或交付能力。
 - \`supply_create_demand\`：创建私有需求草稿（不公开、不匹配）。
 - \`supply_find_suppliers\`：为已创建的需求寻找候选服务商。
 - \`supply_start_match\`：发布需求并创建匹配批次（外部写，需 confirmed=true）。

@@ -1,3 +1,6 @@
+/** Hidden workspace that lets the toolbox run without a canvas project. */
+export const TOOLS_WORKSPACE_ID = '__tools__'
+
 /** One project tool exposed by the native toolbox. */
 export type ToolKind =
   | 'oral-script'

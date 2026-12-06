@@ -18,6 +18,9 @@ export interface OnlineKbState {
   spaceName: string
   syncedAt: string
   syncStats: { pages: number; memories: number; entities: number; written: number }
+  serviceSyncedAt: string
+  serviceDir: string
+  serviceStats: { topics: number; systems: number; items: number; bytes: number }
 }
 
 const EMPTY: OnlineKbState = {
@@ -30,6 +33,9 @@ const EMPTY: OnlineKbState = {
   spaceName: '',
   syncedAt: '',
   syncStats: { pages: 0, memories: 0, entities: 0, written: 0 },
+  serviceSyncedAt: '',
+  serviceDir: '',
+  serviceStats: { topics: 0, systems: 0, items: 0, bytes: 0 },
 }
 
 function cleanBase(raw: unknown): string {
@@ -65,6 +71,9 @@ export class OnlineKb {
     this.state.spaceId = Number(this.state.spaceId) || 0
     this.state.syncedAt = String(this.state.syncedAt || '')
     this.state.syncStats = { ...EMPTY.syncStats, ...(this.state.syncStats || {}) }
+    this.state.serviceSyncedAt = String(this.state.serviceSyncedAt || '')
+    this.state.serviceDir = String(this.state.serviceDir || '')
+    this.state.serviceStats = { ...EMPTY.serviceStats, ...(this.state.serviceStats || {}) }
   }
 
   private async persist(): Promise<void> {
@@ -84,6 +93,9 @@ export class OnlineKb {
       spaceName: this.state.spaceName,
       syncedAt: this.state.syncedAt,
       syncStats: this.state.syncStats,
+      serviceSyncedAt: this.state.serviceSyncedAt,
+      serviceDir: this.state.serviceDir,
+      serviceStats: this.state.serviceStats,
       spaces: spaces || [],
     }
   }
@@ -113,6 +125,9 @@ export class OnlineKb {
     this.state.spaceName = ''
     this.state.syncedAt = ''
     this.state.syncStats = { ...EMPTY.syncStats }
+    this.state.serviceSyncedAt = ''
+    this.state.serviceDir = ''
+    this.state.serviceStats = { ...EMPTY.serviceStats }
     await this.persist()
     const spaces = await this.listSpaces().catch(() => [])
     return this.status(spaces)
@@ -170,7 +185,7 @@ export class OnlineKb {
   }
 
   async listSpaces(): Promise<any[]> {
-    const data = await this.call('/api/enterprise/kb/spaces')
+    const data = await this.call('/api/backend/enterprise/kb/spaces')
     return Array.isArray(data) ? data : []
   }
 
@@ -217,11 +232,11 @@ export class OnlineKb {
       throw this.failure('ONLINE_LOGIN', '还没有连接平台账号：请到「设置 → 知识库」填写平台账号并连接')
     }
     const spaceId = await this.ensureSpace()
-    const consolidated = await this.call('/api/enterprise/kb/consolidate', {
+    const consolidated = await this.call('/api/backend/enterprise/kb/consolidate', {
       method: 'POST',
       body: JSON.stringify({ spaceId, limit: 100 }),
     })
-    const pages = await this.call(`/api/enterprise/kb/pages?spaceId=${spaceId}&page=1&pageSize=1`)
+    const pages = await this.call(`/api/backend/enterprise/kb/pages?spaceId=${spaceId}&page=1&pageSize=1`)
     const total = Number(pages?.total ?? (Array.isArray(pages?.items) ? pages.items.length : 0)) || 0
     this.state.enabled = true
     this.state.syncedAt = new Date().toISOString()
@@ -240,7 +255,7 @@ export class OnlineKb {
     this.ensureEnabled()
     const id = Math.max(0, Math.floor(Number(pageId) || 0))
     if (!id) throw new Error('线上知识页 ID 无效')
-    return this.call(`/api/enterprise/kb/pages/${id}`)
+    return this.call(`/api/backend/enterprise/kb/pages/${id}`)
   }
 
   async search(query: string, topK = 8): Promise<unknown> {
@@ -251,17 +266,92 @@ export class OnlineKb {
       q: String(query || '').slice(0, 200),
       topK: String(Math.max(1, Math.min(20, Math.floor(topK) || 8))),
     })
-    const data = await this.call(`/api/enterprise/kb/search?${params.toString()}`)
+    const data = await this.call(`/api/backend/enterprise/kb/search?${params.toString()}`)
     return { spaceId, query, result: data }
   }
 
   async ask(question: string): Promise<unknown> {
     this.ensureEnabled()
     const spaceId = await this.ensureSpace()
-    const data = await this.call('/api/enterprise/kb/ask', {
+    const data = await this.call('/api/backend/enterprise/kb/ask', {
       method: 'POST',
       body: JSON.stringify({ spaceId, question: String(question || '').slice(0, 2000) }),
     })
     return { spaceId, question, result: data }
   }
+
+  /** 平台知识库服务目录：主题 / 知识体系 / 文件条目（需已连接平台账号）。 */
+  async serviceManifest(): Promise<any> {
+    if (!this.state.token) throw new Error('还没有连接平台账号，请先在「知识库」设置里登录')
+    return this.call('/api/backend/enterprise/kb-service/manifest')
+  }
+
+  /**
+   * 下载平台知识库服务内容到本机：按「主题 / 知识体系 / 文件名」落盘。
+   * 只要求平台登录态；是否开启线上检索开关不影响显式下载。
+   */
+  async downloadServices(): Promise<unknown> {
+    if (!this.state.token) throw new Error('还没有连接平台账号，请先在「知识库」设置里登录')
+    const manifest = await this.serviceManifest()
+    const topics = Array.isArray(manifest?.topics) ? manifest.topics : []
+    const root = join(this.home, 'awbotdsh-kb', 'services')
+    let systems = 0
+    let items = 0
+    let bytes = 0
+    for (const topic of topics) {
+      const topicName = segment(topic?.name, `topic-${Number(topic?.id) || 0}`)
+      for (const system of Array.isArray(topic?.systems) ? topic.systems : []) {
+        systems += 1
+        const systemName = segment(system?.name, `system-${Number(system?.id) || 0}`)
+        for (const item of Array.isArray(system?.items) ? system.items : []) {
+          const itemId = Number(item?.id) || 0
+          if (!itemId) continue
+          const fileName = segment(item?.fileName || item?.title, `item-${itemId}`)
+          const bytesOfItem = await this.downloadItem(itemId)
+          const target = join(root, topicName, systemName, fileName)
+          await mkdir(dirname(target), { recursive: true })
+          await writeFile(target, bytesOfItem)
+          items += 1
+          bytes += bytesOfItem.byteLength
+        }
+      }
+    }
+    this.state.serviceSyncedAt = new Date().toISOString()
+    this.state.serviceDir = root
+    this.state.serviceStats = { topics: topics.length, systems, items, bytes }
+    await this.persist()
+    const spaces = await this.listSpaces().catch(() => [])
+    return {
+      ...this.status(spaces),
+      serviceDir: root,
+      serviceStats: this.state.serviceStats,
+    }
+  }
+
+  private async downloadItem(itemId: number): Promise<Buffer> {
+    const res = await fetch(`${this.state.baseUrl}/api/backend/enterprise/kb-service/items/${itemId}/file`, {
+      headers: { authorization: `Bearer ${this.state.token}` },
+      signal: AbortSignal.timeout(120000),
+    })
+    if (res.status === 401) {
+      this.state.token = ''
+      await this.persist().catch(() => undefined)
+      throw new Error('平台登录已失效，请重新连接')
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      throw new Error((data && (data.message || data.error)) || `平台返回 HTTP ${res.status}`)
+    }
+    return Buffer.from(await res.arrayBuffer())
+  }
+}
+
+/** 路径段只保留安全字符，避免平台侧名称带出目录穿越。 */
+function segment(raw: unknown, fallback: string): string {
+  const value = String(raw || '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+    .replace(/^\.+$/, '')
+    .trim()
+    .slice(0, 120)
+  return value || fallback
 }

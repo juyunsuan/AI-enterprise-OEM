@@ -10,7 +10,7 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 
 - **工具**：直接打开插件内置的原生工具箱（21 个工具），不需要先建项目。
 - **影视画布**：只有画布需要先建 / 选择项目；进入项目后包含「画布 / 剧集 / 提示词预设」。
-- **ComfyUI**：直接打开本机 ComfyUI 工作台；地址在「设置 → 音视频 → ComfyUI 地址」配置。AI 修改工作流由 `dsh-comfyui-web` 插件提供，已安装时可用卡片里的「AI 面板」在右侧打开。
+- **ComfyUI**：直接打开插件内置的 ComfyUI 工作台（节点编辑、AI 操作、改动历史、图片库、任务队列）；连接地址在面板的「连接设置」里配置。
 
 ## 当前阶段
 
@@ -59,6 +59,7 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 | `drama_assets` | 列出项目本地文本与媒体产物路径 |
 | `drama_models` | 列出 DSH 文本模型与 AIPDD 图片/视频/语音模型 |
 | `drama_tos` | TOS 状态 / 测试 / 上传项目产物 |
+| `drama_research` | 按关键词搜索小红书/抖音/公众号公开内容做选题调研；只读、按次计费，不下载素材、不判断版权 |
 | `drama_status` | 任务状态 |
 | `drama_cancel` | 取消任务 |
 
@@ -68,7 +69,7 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 
 ## 原生工具箱（21 个工具）
 
-首页「工具」卡片打开插件内置的原生工具箱，全部 TypeScript 实现，不依赖 Python 源码目录、uv 或外部系统：
+首页「工具」卡片打开插件内置的原生工具箱，不需要先建画布项目；没有项目时自动使用隐藏的「工具空间」保存上传与产物，该空间不会出现在影视画布项目列表。工具箱全部 TypeScript 实现，不依赖 Python 源码目录、uv 或外部系统：
 
 - 文本类：短视频口播稿、公众号文章、渠道短视频、音视频提取文案、视频反推剧本。
 - 图片/视频类：视频复刻、混剪、口播智能剪辑、一句话生成、对口型、换人、换产品、视频/图片去水印。
@@ -90,11 +91,16 @@ AWBotDSH / DeepSeek Harness 的短剧生产插件。侧边栏入口「音视频�
 
 ## ComfyUI
 
-首页「ComfyUI」卡片直接嵌入本机 ComfyUI Web（默认 `http://127.0.0.1:8188`，设置页可改）。
+首页「ComfyUI」卡片直接打开插件内置的 ComfyUI 工作台，不再依赖另装 `dsh-comfyui-web`：
 
-- 「刷新」重新加载内嵌页面；「在浏览器打开」用系统浏览器打开同一地址。
-- 已安装 `dsh-comfyui-web` 插件时，「AI 面板」会在右侧栏打开其 ComfyUI 面板，获得 AI 修改节点、改动历史与图片库。
-- 插件本身不启动 ComfyUI；需要先在本机启动服务。
+- 内嵌 ComfyUI Web（默认 `http://127.0.0.1:8188`），支持改动历史、图片库、任务队列、连接设置与本机启动入口。
+- 面板通过 `mcp__comfyui__*` 工具让 Agent 读取/修改/运行当前工作流；桥接资源随包分发在 `assets/comfyui/`。
+- 宿主端注册 `/dsh-comfyui/api`、`/dsh-comfyui/events`、`/dsh-comfyui/media` 路由，配置与任务数据落在 `$DSH_HOME/comfyui/`。
+- 需要先在本机启动 ComfyUI；首次使用按面板提示配置 ComfyUI 前端目录或 `custom_nodes`。
+- ComfyUI 未在 DSH 启动时运行也没关系：从面板启动或打开面板后，宿主会重试连接并自动注册 `mcp__comfyui__*` 工具。
+- 主工作台的 ComfyUI 面板使用独立的本地会话；图片库和画布写租约与对话右侧的 ComfyUI 面板相互隔离。需要和某次对话共享任务/图片库时，从该对话右侧的 ComfyUI 面板操作。
+- 本集成移植自 MIT 许可的 [dsh-comfyui-web](https://github.com/mangfufu/dsh-comfyui-web) 0.5.19，源码与桥接资源保留在其原始许可下。
+- 如果之前单独安装过 `dsh-comfyui-web`，请卸载后再启用新版音视频，避免两边注册同一组 `/dsh-comfyui/*` 路由和 `mcp__comfyui__*` 工具。
 
 ## 与 AIPDD-VectCut 插件的分工
 
@@ -149,7 +155,7 @@ pnpm --filter @aipdd/dsh-awbotdsh-drama smoke
 
 ## 边界
 
-- 核心链路纯 Node，不依赖 Python、ComfyUI；ffmpeg 用于本地成片，随包 Chromium 用于白板/讲解/动效渲染。工具箱与 Agent 工具都不再引用任何外部源码目录或 Python 后端。
+- 核心短剧链路纯 Node，不依赖 Python；ComfyUI 面板作为内置可选工作台，未启动 ComfyUI 时不影响短剧主链；ffmpeg 用于本地成片，随包 Chromium 用于白板/讲解/动效渲染。工具箱与 Agent 工具都不再引用任何外部源码目录或 Python 后端。
 - 文本模型调用消耗宿主模型额度；图片 / 视频 / 语音消耗 AIPDD 额度；执行 `drama_run(through=media|final)` 前先向用户确认。
 - 删除项目会等待该项目任务取消并落为 `cancelled` 后再删除本地产物，必须显式确认。
 - 插件卸载会取消并等待在途任务，关闭本插件启动的 MCP / 后端子进程，并撤回工具、路由、Skill 与 Client 槽位注册。
