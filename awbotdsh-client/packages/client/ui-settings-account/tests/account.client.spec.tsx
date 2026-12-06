@@ -16,7 +16,7 @@ import type { AccountAvatarSnapshot } from '../src/client/account-avatar.ts'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-const FINANCIAL = 'https://app.aipdd.work/#/cn/financial'
+const FINANCIAL = 'https://app.aipdd.work/wallet'
 
 /** One resolved theme snapshot per scheme; the slot's theme hook serves these in the application. */
 const themeOf = (colorScheme: 'light' | 'dark'): ThemeSnapshot => ({

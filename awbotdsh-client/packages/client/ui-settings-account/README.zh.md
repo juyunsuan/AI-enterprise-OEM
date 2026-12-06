@@ -81,7 +81,7 @@ Desktop preload 标记在账号凭证已存储后启用引导。进度属于本�
 
 账户状态流的终止错误会显示在登录对话框或账户设置中。插件卸载后不再报告延迟到达的错误。
 
-页面拆成两张卡片。DeepSeek 卡片展示账号身份、DeepSeek充值余额与赠金余额；它的“查询用量”“充值”以及读取失败回退链接使用 Host 提供的 Platform 地址，Desktop 仍走共享原生页面。AIPDD 卡片展示共享 AIPDD API Key 是否已配置、AWcoin充值余额，其“查询用量”“充值”在新标签页打开 `https://app.aipdd.work/#/cn/financial`。AWcoin 由 Host 用共享的 `AIPDD_API_KEY` 读取上游用户资料，`AIPDD_ACCOUNT_BASE_URL` 与 `AIPDD_BALANCE_PATH` 可覆盖探测；渲染进程只拿到数字余额。未登录 DeepSeek 时两张卡片都保留。不同币种分别显示；日期只在服务端自己的消息中出现。
+页面拆成两张卡片。DeepSeek 卡片展示账号身份、DeepSeek充值余额与赠金余额；它的“查询用量”“充值”以及读取失败回退链接使用 Host 提供的 Platform 地址，Desktop 仍走共享原生页面。AIPDD 卡片展示共享 AIPDD API Key 是否已配置、AWcoin充值余额，其“查询用量”“充值”在新标签页打开 `https://app.aipdd.work/wallet`。AWcoin 由 Host 用共享的 `AIPDD_API_KEY` 读取上游用户资料，`AIPDD_ACCOUNT_BASE_URL` 与 `AIPDD_BALANCE_PATH` 可覆盖探测；渲染进程只拿到数字余额。未登录 DeepSeek 时两张卡片都保留。不同币种分别显示；日期只在服务端自己的消息中出现。
 
 登录成功时，若其他提供方均未配置 API key，则将 `deepseek-account` 的第一个可用模型设为默认值，即使此前保存过默认选择。其他提供方只要配置了 key，就保留原默认值，即使其没有可用模型。会话内的显式选择保持不变。
 

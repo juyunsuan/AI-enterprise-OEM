@@ -108,8 +108,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 export type AccountSectionProps =
   PropsRuntime<'settings.section'> & PropsLocale<'settings.account'> & PropsRenderSlots<'settings.account.top'>
   & InjectFace<AccountSectionInjected>
-/** Both AIPDD actions and the AWcoin fallback open the platform financial page. */
-const FINANCIAL_URL = 'https://app.aipdd.work/#/cn/financial'
+/** Both AIPDD actions and the AWcoin fallback open the platform wallet page. */
+const FINANCIAL_URL = 'https://app.aipdd.work/wallet'
 /** @param props - localized actions and the shared account and theme subscriptions. @returns account settings UI. */
 export function AccountSection({ t, renderSlot, useAccount, useTheme, cancel, openPlatformPage, avatarFailed }: AccountSectionProps) {
   const { view: state, details, avatar, awcoin, aipddKey, failed: streamFailed } = useAccount(value => value)
