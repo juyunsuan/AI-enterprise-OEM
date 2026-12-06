@@ -100,6 +100,7 @@
 html, body {
   margin: 0;
   height: 100%;
+  overflow: hidden;
   background: radial-gradient(1200px 520px at 12% -10%, color-mix(in srgb, var(--drama-accent) 10%, transparent), transparent 60%), var(--drama-bg);
   color: var(--drama-text);
   font: 14px/1.5 "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -108,7 +109,7 @@ html, body {
 button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--drama-accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
-.app { height: 100%; }
+.app { height: 100%; overflow: auto; }
 .page-shell { min-height: 100%; }
 
 .page { max-width: 1320px; margin: 0 auto; padding: 22px 28px 64px; }
@@ -267,7 +268,7 @@ a:hover { text-decoration: underline; }
 .prompt-status.bad { color: var(--drama-danger); }
 
 /* ── 项目外壳 ───────────────────────────────────────────────── */
-.project-shell { height: 100%; display: flex; flex-direction: column; background: var(--drama-bg); }
+.project-shell { height: 100%; overflow: hidden; display: flex; flex-direction: column; background: var(--drama-bg); }
 .project-top {
   height: 56px; flex: 0 0 auto; display: flex; align-items: center; gap: 14px;
   padding: 0 28px; border-bottom: 1px solid var(--drama-border); background: var(--drama-bar);
@@ -333,7 +334,6 @@ a:hover { text-decoration: underline; }
   position: absolute; top: -28px; left: 4px; right: 4px; z-index: 10;
   display: flex; align-items: baseline; gap: 4px;
   color: rgba(255, 255, 255, .55); font-size: 14px; font-weight: 400;
-  pointer-events: none;
 }
 .cv-node-head .icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, .55); }
 .cv-node-head .icon svg { width: 16px; height: 16px; }
@@ -342,6 +342,7 @@ a:hover { text-decoration: underline; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .cv-node-head .badge { font-size: 12px; color: #8b8f9c; font-weight: 400; white-space: nowrap; margin-left: 8px; }
+.cv-node-head .badge::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, .36); margin-right: 4px; vertical-align: 1px; }
 .cv-node-body { flex: 1; min-height: 0; padding: 8px; display: flex; flex-direction: column; gap: 8px; overflow: hidden; }
 .cv-preview {
   flex: 1 1 auto; min-height: 120px; height: auto; border-radius: 10px; overflow: auto;
@@ -371,6 +372,29 @@ a:hover { text-decoration: underline; }
   border: 1px solid rgba(255, 255, 255, .12); background: rgba(13, 14, 20, .85);
   color: var(--drama-text); padding: 8px; font-size: 12px; line-height: 1.5;
 }
+
+/* 媒体节点：媒体满铺节点，计数/网关/操作悬浮在画面上 */
+.cv-node-image .cv-node-body, .cv-node-video .cv-node-body { padding: 0; }
+.cv-media-body { position: relative; flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; }
+.cv-media-preview { position: absolute; inset: 0; border-radius: 14px; overflow: hidden; background: #282828; }
+.cv-media-preview img, .cv-media-preview video { width: 100%; height: 100%; object-fit: cover; border-radius: 0 !important; }
+.cv-video-preview video { object-fit: contain; background: #000; }
+.cv-image-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.cv-image-preview > img { min-width: 0; min-height: 0; }
+.cv-media-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: rgba(255, 255, 255, .34); font-size: 12px; }
+.cv-media-meta, .cv-media-gateway {
+  position: absolute; z-index: 2; display: inline-flex; align-items: center;
+  border-radius: 6px; border: 1px solid rgba(255, 255, 255, .10);
+  background: rgba(0, 0, 0, .55); color: rgba(255, 255, 255, .78);
+  font-size: 11px; line-height: 1; padding: 5px 7px; backdrop-filter: blur(6px);
+  max-width: calc(50% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cv-media-meta { top: 8px; left: 8px; }
+.cv-media-gateway { top: 8px; right: 8px; color: rgba(255, 255, 255, .55); font-size: 10px; }
+.cv-media-actions { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 6px; flex-wrap: wrap; }
+.cv-media-actions .btn { background: rgba(0, 0, 0, .62); border-color: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .85); backdrop-filter: blur(8px); }
+.cv-media-actions .btn:hover { background: rgba(0, 0, 0, .78); }
+.cv-media-actions .btn.primary { background: rgba(103, 232, 249, .2); border-color: rgba(103, 232, 249, .32); color: #cffafe; }
 
 /* 节点级布局：参考 aipdd-drama-agent-main 的节点表面与内部区域 */
 .cv-node-style .cv-node-body { padding: 0; }

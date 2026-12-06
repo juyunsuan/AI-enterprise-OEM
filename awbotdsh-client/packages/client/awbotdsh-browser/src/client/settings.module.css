@@ -31,7 +31,7 @@
 .danger { color: var(--dsw-alias-state-error-primary); }
 .sm { min-height: 24px; padding: 3px 8px; font-size: 11px; }
 .form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.input, .select { min-height: 30px; padding: 5px 9px; border: 1px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-input-bg); color: var(--dsw-alias-label-primary); font-size: 12px; }
+.input, .select { box-sizing: border-box; min-height: 30px; padding: 5px 9px; border: 1px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-input-bg); color: var(--dsw-alias-label-primary); font-size: 12px; }
 .input { flex: 1; min-width: 140px; }
 .input::placeholder { color: var(--dsw-alias-label-tertiary); }
 .input:focus, .select:focus { outline: 2px solid color-mix(in srgb, var(--dsw-alias-button-primary-fill) 25%, transparent); border-color: var(--dsw-alias-button-primary-fill); }

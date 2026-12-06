@@ -45,7 +45,7 @@ describe('web e2e: AWBotDSH insight shared big data', () => {
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       const origin = new URL(scaffold.authenticatedUrl).origin
       await page.goto(`${origin}/insight`, { waitUntil: 'load' })
-      const card = page.locator('.feature-card', { hasText: '大数据' })
+      const card = page.locator('.feature-card', { hasText: 'BIG DATA' })
       await card.waitFor({ timeout: 30_000 })
       await card.getByRole('button').click()
       const join = page.getByRole('button', { name: '入网并开始运营', exact: true })

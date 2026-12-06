@@ -51,10 +51,11 @@ describe('web e2e: AWBotDSH drama integration', () => {
   })
 
   it.each([
-    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, settings: '设置', title: '音视频', panelTitle: '音视频工作台', heading: '项目' },
-    { locale: 'en', browserLocale: 'en-US', settings: 'Settings', title: 'Audio / video', panelTitle: 'Audio / video workspace', heading: 'Projects' },
+    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, settings: '设置', title: '音视频', panelTitle: '音视频工作台', heading: '影视画布' },
+    { locale: 'en', browserLocale: 'en-US', settings: 'Settings', title: 'Audio / video', panelTitle: 'Audio / video workspace', heading: 'Canvas' },
   ] as const)('renders the workspace and settings frame in $locale', async ({ locale, browserLocale, settings, title, panelTitle, heading }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: browserLocale })
+    await page.addInitScript(() => { localStorage.setItem('awbotdsh.welcome.seen.v1', '1') })
     const tripwire = watchConsole(page)
     try {
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
