@@ -82,9 +82,9 @@ describe('画布配置层', () => {
     await flush()
     const duration = dp.configLayer.querySelector('[data-key="duration"]')
     expect(duration.value).toBe('5')
-    const chips = dp.configLayer.querySelectorAll('.dp-choice')
+    const chips = Array.from(dp.configLayer.querySelectorAll('.dp-choice') as NodeListOf<HTMLElement>)
     expect(chips.length).toBe(2)
-    expect(Array.from(chips).filter(chip => chip.classList.contains('is-on')).length).toBe(0)
+    expect(chips.filter(chip => chip.classList.contains('is-on')).length).toBe(0)
   })
 
   it('输入时 DOM 不重建：同一元素与焦点都保住', async () => {
@@ -120,7 +120,7 @@ describe('画布配置层', () => {
       await Promise.resolve()
       const saved = api.mock.calls.filter(call => call[0] === '/canvas')
       expect(saved.length).toBe(1)
-      expect(saved[0][1]).toMatchObject({ projectId: 'p1' })
+      expect(saved[0]?.[1]).toMatchObject({ projectId: 'p1' })
     } finally {
       vi.useRealTimers()
     }

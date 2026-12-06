@@ -13,10 +13,11 @@ const actionOf = (routePath: string, url: string): string => new URL(url, 'http:
 
 describe('宿主路由前缀别名', () => {
   it('主路径与别名解析出同一个 action', () => {
-    for (const [primary, alias] of [
+    const pairs: ReadonlyArray<readonly [string, string]> = [
       ['/api/platform/link', '/api/link'],
       ['/api/platform/media-api', '/api/media-api'],
-    ]) {
+    ]
+    for (const [primary, alias] of pairs) {
       for (const tail of ['status', 'settings', 'env/scan', 'awcoin-balance']) {
         // 查询串与尾段都不能影响解析结果，两条前缀必须给出同一个 action。
         assert.equal(actionOf(primary, `${primary}/${tail}?fresh=1`), tail)

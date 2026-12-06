@@ -421,6 +421,9 @@
     },
     {
       "path": "./packages/client/awbotdsh-api-link/tsconfig.client.json"
+    },
+    {
+      "path": "./packages/client/awbotdsh-api-link/tsconfig.host.json"
     }
   ]
 }
