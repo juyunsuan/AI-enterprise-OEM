@@ -89,8 +89,36 @@ export function assertBaseUrl(value: unknown, provider: string) {
 }
 
 /**
+ * 上游没给 aipdd.kind 时按模型名兜底：AIPDD 的 /models 只回 id/object/created/owned_by，
+ * 不补这一层会让所有模型都落进 other，模型设置的下拉就全空。
+ * 认不出的名字按文本模型处理——清单里绝大多数是对话模型。
+ */
+function kindFromName(name: string): ContentMediaType {
+  const id = name.toLowerCase();
+  if (id.includes('embedding') || /(^|[-_/])embed($|[-_/])/.test(id))
+    return 'embedding';
+  if (/(whisper|asr|transcri|paraformer|sensevoice)/.test(id)) return 'asr';
+  if (/(^|[-_/])(tts|speech|voice|audio)($|[-_/])|indextts|cosyvoice/.test(id))
+    return 'audio';
+  if (/(music|suno|udio)/.test(id)) return 'music';
+  if (
+    /(seedance|sora|veo|video|kling|hailuo|runway|pika|wan2|hunyuan-video|minimax-h3)/.test(
+      id,
+    )
+  )
+    return 'video';
+  if (
+    /(image|seedream|seededit|dall-e|flux|sdxl|stable-diffusion|midjourney|kolors|wanx|imagen|gpt-image|nano-banana|ap-nano)/.test(
+      id,
+    )
+  )
+    return 'image';
+  return 'text';
+}
+
+/**
  * 上游 /v1/models 每条的 aipdd 元数据归一：kind 决定它能进哪个槽位，
- * modalities.input 含 image 才算视觉模型；没有元数据时按名字兜底并标注（inferred）。
+ * modalities.input 含 image 才算视觉模型；没有元数据时按名字兜底。
  */
 export function classifyModel(entry: Record<string, unknown>) {
   const meta = (entry.aipdd || {}) as Record<string, unknown>;
@@ -100,10 +128,11 @@ export function classifyModel(entry: Record<string, unknown>) {
   const name = readText(entry.id).trim();
   // 嵌入模型是「向量嵌入」槽位的候选：它不生成内容，但同样要指定默认模型
   const mapped = kind === 'llm' || kind === 'decision' ? 'text' : kind;
+  const resolved = (CONTENT_MEDIA_TYPES as readonly string[]).includes(mapped)
+    ? (mapped as ContentMediaType)
+    : kindFromName(name);
   const vision =
-    inputs.includes('image') ||
-    /(vision|vl|multimodal|omni)/i.test(name) ||
-    (mapped === 'text' && modalities.output === undefined && false);
+    inputs.includes('image') || /(vision|vl|multimodal|omni)/i.test(name);
   const endpoints = Array.isArray(meta.endpoint)
     ? meta.endpoint.map((item) => readText(item))
     : meta.endpoint
@@ -112,9 +141,7 @@ export function classifyModel(entry: Record<string, unknown>) {
   const capabilities = modelCapabilities(meta);
   return {
     id: name,
-    kind: (CONTENT_MEDIA_TYPES as readonly string[]).includes(mapped)
-      ? mapped
-      : 'other',
+    kind: resolved,
     vision,
     endpoints,
     ...(capabilities ? { capabilities } : {}),
