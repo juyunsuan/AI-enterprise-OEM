@@ -226,7 +226,7 @@ export class OnlineKb {
    */
   async sync(): Promise<unknown> {
     if (!(await this.devicePaired())) {
-      throw this.failure('DEVICE_UNBOUND', '设备尚未绑定：请先到「设置 → 账号与余额」完成 6 位连接码配对')
+      throw this.failure('DEVICE_UNBOUND', '设备尚未绑定：请先到「设置 → 账号与余额」用平台生成的配对码完成设备绑定')
     }
     if (!this.state.token) {
       throw this.failure('ONLINE_LOGIN', '还没有连接平台账号：请到「设置 → 知识库」填写平台账号并连接')

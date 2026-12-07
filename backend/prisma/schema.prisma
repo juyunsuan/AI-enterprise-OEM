@@ -24091,7 +24091,7 @@ model RemoteBindCode {
   serverUrl  String    @map("server_url") @db.VarChar(300)
   expiresAt  DateTime  @map("expires_at")
   consumedAt DateTime? @map("consumed_at")
-  consumedBy Json?
+  consumedBy Json?     @map("consumed_by")
   createdAt  DateTime  @default(now()) @map("created_at")
 
   @@index([userId, createdAt])

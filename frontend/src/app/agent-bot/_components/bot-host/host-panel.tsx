@@ -6,7 +6,6 @@ import {
   Alert,
   Button,
   Image,
-  Input,
   Modal,
   Select,
   Space,
@@ -23,6 +22,7 @@ import { EmptyState, Panel } from "@/components/ui/panel";
 import { useI18n } from "@/lib/i18n/i18n";
 import type { BotClientKind, BotHostView } from "@enterprise/contracts";
 import { contentApi } from "@/api/content";
+import { remoteBindApi } from "@/api/remote-bind";
 import {
   HOST_STATUS_LABEL,
   fmtTime,
@@ -33,7 +33,8 @@ import {
 
 /**
  * Bot 主机台账：一台主机＝本人机器上跑着的 AWBotDSH 客户端。
- * 配对成功后令牌明文只回一次，库内只存 sha256；界面只显前缀，丢了就「重置令牌」重新粘。
+ * 配对码由平台生成、客户端输入；库内只存令牌 sha256，界面只显前缀。
+ * 重置配对会作废旧令牌，客户端需用新的平台配对码重新绑定。
  */
 export function HostPanel({
   hosts,
@@ -51,23 +52,26 @@ export function HostPanel({
   const { t } = useI18n();
   const { request, modal } = usePasswordConfirm();
   const [origin, setOrigin] = useState("");
-  const [pairOpen, setPairOpen] = useState(false);
-  const [pairForm, setPairForm] = useState({ name: "", code: "" });
-  const [busy, setBusy] = useState(false);
+  /** 桌面配对码：平台生成、AWBotDSH 输入，弹窗打开时自动出码。 */
+  const [bindOpen, setBindOpen] = useState(false);
+  const [bindBusy, setBindBusy] = useState(false);
+  const [bindError, setBindError] = useState("");
+  const [bind, setBind] = useState<{
+    serverUrl: string;
+    code: string;
+    expiresAt: string;
+  } | null>(null);
+  const bindStart = useRef<Map<number, string>>(new Map());
   /** 扫码配对：一次性二维码与手输码同源，5 分钟内有效。 */
   const [qrOpen, setQrOpen] = useState(false);
   const [qrBusy, setQrBusy] = useState(false);
-  const [qrName, setQrName] = useState("");
   const [qr, setQr] = useState<{
     code: string;
     expiresAt: string;
     image: string;
+    siteUrl: string;
   } | null>(null);
   const qrStartIds = useRef<number[]>([]);
-  /** 一次性令牌：只在这次配对响应里存在，关掉弹窗即丢。 */
-  const [issued, setIssued] = useState<{ name: string; token: string } | null>(
-    null,
-  );
   /** 平台模型授权弹窗：一台主机同一时刻一个渠道 + 一个模型。 */
   const [grantHost, setGrantHost] = useState<BotHostView | null>(null);
   const [channels, setChannels] = useState<{ id: number; name: string }[]>([]);
@@ -159,64 +163,82 @@ export function HostPanel({
     }
   };
 
-  const submitPair = async () => {
-    const code = pairForm.code.trim();
-    const name = pairForm.name.trim();
-    if (!code && !name) {
-      message.warning("填配对码或给主机起个名字，二选一即可");
-      return;
-    }
-    if (isMobile && !code) {
-      message.warning("请填写 AWBot 手机「连接平台」页显示的 6 位连接码");
-      return;
-    }
-    setBusy(true);
+  const generateBind = useCallback(async () => {
+    setBindBusy(true);
+    setBindError("");
     try {
-      const result = await botHostApi.pair({
-        code: code || undefined,
-        name,
-        clientKind: kind,
+      const result = await remoteBindApi.createCode({
+        body: { kind: "DESKTOP", siteUrl: window.location.origin },
       });
-      setPairOpen(false);
-      setPairForm({ name: "", code: "" });
-      // 手机端令牌由 App 自行取走，不在平台界面显示。
-      if (!isMobile) setIssued({ name: result.host.name, token: result.token });
-      await reload();
+      if (!result?.code) throw new Error("生成配对码失败");
+      setBind(result.code);
     } catch (error) {
-      message.error((error as Error).message);
+      setBind(null);
+      setBindError((error as Error).message);
     } finally {
-      setBusy(false);
+      setBindBusy(false);
+    }
+  }, []);
+
+  const openBindDialog = () => {
+    bindStart.current = new Map(hosts.map((row) => [row.id, row.tokenPrefix]));
+    setBind(null);
+    setBindError("");
+    setBindOpen(true);
+    void generateBind();
+  };
+
+  const copyBind = async () => {
+    if (!bind) return;
+    try {
+      await navigator.clipboard.writeText(`${bind.serverUrl}\n${bind.code}`);
+      message.success("已复制站点地址和配对码");
+    } catch {
+      message.warning("复制失败，请手动选择复制");
     }
   };
 
-  const generateQr = useCallback(
-    async (name: string) => {
-      setQrBusy(true);
-      try {
-        const result = await botHostApi.createPairQr({
-          name: name.trim() || undefined,
-          siteUrl: window.location.origin,
-        });
-        setQr({
-          code: result.code,
-          expiresAt: result.expiresAt,
-          image: result.image,
-        });
-      } catch (error) {
-        message.error((error as Error).message);
-      } finally {
-        setQrBusy(false);
-      }
-    },
-    [message],
-  );
+  // 配对码有效期内轻量轮询台账：新主机或令牌变化即视为 AWBotDSH 已完成绑定。
+  useEffect(() => {
+    if (!bindOpen) return;
+    const timer = window.setInterval(() => void reload(), 3000);
+    return () => window.clearInterval(timer);
+  }, [bindOpen, reload]);
+
+  useEffect(() => {
+    if (!bindOpen) return;
+    const paired = hosts.find(
+      (row) => bindStart.current.get(row.id) !== row.tokenPrefix,
+    );
+    if (!paired) return;
+    setBindOpen(false);
+    setBind(null);
+    message.success(`已配对「${paired.name}」`);
+  }, [hosts, bindOpen, message]);
+
+  const generateQr = useCallback(async () => {
+    setQrBusy(true);
+    try {
+      const siteUrl = window.location.origin;
+      const result = await botHostApi.createPairQr({ siteUrl });
+      setQr({
+        code: result.code,
+        expiresAt: result.expiresAt,
+        image: result.image,
+        siteUrl,
+      });
+    } catch (error) {
+      message.error((error as Error).message);
+    } finally {
+      setQrBusy(false);
+    }
+  }, [message]);
 
   const openQrDialog = () => {
     qrStartIds.current = hosts.map((row) => row.id);
-    setQrName("");
     setQr(null);
     setQrOpen(true);
-    void generateQr("");
+    void generateQr();
   };
 
   // 手机扫码兑换后，设备台账会多出一台 AWBOT；看到新机就收掉二维码。
@@ -239,16 +261,6 @@ export function HostPanel({
     return () => window.clearInterval(timer);
   }, [qrOpen, reload]);
 
-  const copyToken = async () => {
-    if (!issued) return;
-    try {
-      await navigator.clipboard.writeText(issued.token);
-      message.success("令牌已复制，粘贴到客户端的配对框里");
-    } catch {
-      message.warning("浏览器不允许直接复制，请手动选中复制");
-    }
-  };
-
   const toggleEnabled = async (row: BotHostView, enabled: boolean) => {
     try {
       await botHostApi.setStatus(row.id, enabled);
@@ -261,25 +273,22 @@ export function HostPanel({
 
   const rotate = (row: BotHostView) => {
     request({
-      title: isMobile ? "重置 AWBot 配对（需密码）" : "重置主机令牌（需密码）",
+      title: isMobile ? "重置 AWBot 配对（需密码）" : "重置主机配对（需密码）",
       content: (
         <div>
-          {isMobile
-            ? "重置后旧令牌立刻失效，手机需要重新申请连接码并配对。"
-            : "重置后旧令牌立刻失效，客户端要重新粘贴新令牌才能继续配对。"}
+          重置后旧配对立即失效，{isMobile ? "手机" : "AWBotDSH"} 会掉线；请重新生成配对码并重新绑定。
           <br />
-          确认重置「{row.name}」的{isMobile ? "配对" : "令牌"}？
+          确认重置「{row.name}」的配对？
         </div>
       ),
-      okText: isMobile ? "重置配对" : "重置并显示新令牌",
+      okText: "重置配对",
       onOk: async () => {
-        const result = await botHostApi.rotateToken(row.id);
-        // 手机令牌由 App 自行取走；平台只提示重新配对，不显示明文。
-        if (isMobile) {
-          message.success("已重置配对，请在 AWBot 重新申请连接码");
-        } else {
-          setIssued({ name: row.name, token: result.token });
-        }
+        await botHostApi.rotateToken(row.id);
+        message.success(
+          isMobile
+            ? "已重置配对，请在 AWBot 重新扫码或输入配对码"
+            : "已重置配对，请生成新的配对码并在 AWBotDSH 设备绑定里重新提交",
+        );
         await reload();
       },
     });
@@ -478,7 +487,7 @@ export function HostPanel({
             title="打开对话"
           />
           <Button size="small" onClick={() => rotate(row)}>
-            {isMobile ? "重置配对" : "重置令牌"}
+            重置配对
           </Button>
           <Button size="small" danger onClick={() => remove(row)}>
             删
@@ -494,28 +503,12 @@ export function HostPanel({
       titleBadge={`${hosts.length} 台`}
       extra={
         isMobile ? (
-          <Space>
-            <Button type="primary" onClick={openQrDialog}>
-              扫码配对
-            </Button>
-            <Button
-              onClick={() => {
-                setPairForm({ name: "", code: "" });
-                setPairOpen(true);
-              }}
-            >
-              6 位码
-            </Button>
-          </Space>
+          <Button type="primary" onClick={openQrDialog}>
+            配对手机
+          </Button>
         ) : (
-          <Button
-            type="primary"
-            onClick={() => {
-              setPairForm({ name: "", code: "" });
-              setPairOpen(true);
-            }}
-          >
-            配对主机
+          <Button type="primary" onClick={openBindDialog}>
+            生成配对码
           </Button>
         )
       }
@@ -527,7 +520,7 @@ export function HostPanel({
           style={{ marginBottom: 12 }}
           title={
             <span>
-              DS Harness Remote 设备连接域名：
+              平台地址：
               <Typography.Text code copyable={{ text: origin || undefined }}>
                 {origin || "当前站点地址"}
               </Typography.Text>
@@ -538,8 +531,8 @@ export function HostPanel({
           }
           description={
             <div className="text-12">
-              本地 AWBotDSH 打开「设置 → DS Harness Remote」，填写上面的连接地址和本页配对生成的连接码后提交；
-              表格状态变为绿色「在线」即表示连接成功。连接码 5 分钟内有效、单次使用，过期后重新配对即可。
+              配对码由本站生成：点右上角「生成配对码」，在 AWBotDSH 打开「设置 → 账号与余额 → 设备绑定」，
+              填弹窗里的平台地址和配对码即可。配对码 10 分钟内有效、一码一设备；配对成功后本页状态变为「在线」。
             </div>
           }
         />
@@ -557,33 +550,17 @@ export function HostPanel({
         <EmptyState
           text={
             isMobile
-              ? "还没有 AWBot 手机：点「扫码配对」出二维码，用手机 AWBot 扫一下即可；旧版 App 仍可用 6 位连接码。"
-              : "还没有 Bot 主机：在本机装好 AWBotDSH 客户端（自带 Agent），在客户端里配好模型后用配对码完成配对，或直接粘贴令牌"
+              ? "还没有 AWBot 手机：点「配对手机」生成二维码和配对码，用手机 AWBot「连接平台」扫码，或手动输入站点地址和配对码。"
+              : "还没有 AWBotDSH 主机：点「生成配对码」，在客户端「设置 → 账号与余额 → 设备绑定」填入平台地址和配对码。"
           }
           action={
             isMobile ? (
-              <Space>
-                <Button type="primary" onClick={openQrDialog}>
-                  扫码配对
-                </Button>
-                <Button
-                  onClick={() => {
-                    setPairForm({ name: "", code: "" });
-                    setPairOpen(true);
-                  }}
-                >
-                  6 位码
-                </Button>
-              </Space>
+              <Button type="primary" onClick={openQrDialog}>
+                配对手机
+              </Button>
             ) : (
-              <Button
-                type="primary"
-                onClick={() => {
-                  setPairForm({ name: "", code: "" });
-                  setPairOpen(true);
-                }}
-              >
-                配对主机
+              <Button type="primary" onClick={openBindDialog}>
+                生成配对码
               </Button>
             )
           }
@@ -591,59 +568,68 @@ export function HostPanel({
       )}
 
       <Modal
-        open={pairOpen}
-        title={isMobile ? "配对 AWBot 手机" : "配对 Bot 主机"}
-        onCancel={() => setPairOpen(false)}
-        onOk={() => void submitPair()}
-        okText={busy ? "配对中" : "配对"}
-        cancelText="取消"
-        confirmLoading={busy}
+        open={bindOpen}
+        title="生成 AWBotDSH 配对码"
+        onCancel={() => setBindOpen(false)}
+        footer={
+          <Space>
+            <Button onClick={() => void generateBind()} loading={bindBusy}>
+              重新生成
+            </Button>
+            <Button type="primary" onClick={() => setBindOpen(false)}>
+              完成
+            </Button>
+          </Space>
+        }
         destroyOnHidden
         width={560}
       >
-        <div className="data-table-form">
-          <label className="data-table-form-item">
-            <span className="data-table-form-label">配对码</span>
-            <Input
-              value={pairForm.code}
-              maxLength={12}
-              placeholder={
-                isMobile
-                  ? "AWBot「连接平台」页里的 6 位码"
-                  : "AWBotDSH「配对」页里的 6 位码（推荐）"
-              }
-              onChange={(event) =>
-                setPairForm((prev) => ({ ...prev, code: event.target.value }))
-              }
-            />
-          </label>
-          <label className="data-table-form-item">
-            <span className="data-table-form-label">主机名</span>
-            <Input
-              value={pairForm.name}
-              maxLength={80}
-              placeholder="留空＝用客户端自报的机器名"
-              onChange={(event) =>
-                setPairForm((prev) => ({ ...prev, name: event.target.value }))
-              }
-            />
-          </label>
-          <div className="text-12 muted" style={{ gridColumn: "1 / -1" }}>
-            {isMobile
-              ? "只在 AWBot 手机「连接平台」页申请并展示 6 位码，再用同一账号在本页认领；令牌由手机直接取走，平台不再显示明文，库内只保存 sha256。"
-              : "填配对码：客户端登录的平台账号与这个 6 位码双重校验，码只能由生成它的那个账号在本页认领；客户端拿回令牌后本站不再显示明文。留空只填主机名：本站直接生成一把令牌，你在下一个弹窗里复制并粘贴进客户端的「已有令牌」框。两种方式都只在库内保存令牌的 sha256。"}
-          </div>
-        </div>
+        <Space orientation="vertical" size={12} style={{ width: "100%" }}>
+          <Alert
+            type="info"
+            showIcon
+            title="在 AWBotDSH 打开「设置 → 账号与余额 → 设备绑定」，填下面的平台地址和配对码即可；主机名由客户端自报，不用手填。"
+          />
+          {bindError ? <Alert type="error" showIcon title={bindError} /> : null}
+          {bind ? (
+            <>
+              <div className="text-12 muted">平台地址</div>
+              <Typography.Text code copyable={{ text: bind.serverUrl }}>
+                {bind.serverUrl}
+              </Typography.Text>
+              <div className="text-12 muted">配对码</div>
+              <div
+                style={{
+                  fontSize: 28,
+                  letterSpacing: 4,
+                  fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                }}
+              >
+                {bind.code}
+              </div>
+              <Button icon={<CopyOutlined aria-hidden />} onClick={() => void copyBind()}>
+                复制地址和配对码
+              </Button>
+              <div className="text-12 muted">
+                有效期至 {fmtTime(bind.expiresAt)}，一码一设备；配对成功后本弹窗会自动收掉。
+              </div>
+            </>
+          ) : (
+            <div className="text-12 muted">
+              {bindBusy ? "正在生成配对码…" : "还没有生成配对码"}
+            </div>
+          )}
+        </Space>
       </Modal>
 
       <Modal
         open={qrOpen}
-        title="扫码配对 AWBot 手机"
+        title="配对 AWBot 手机"
         onCancel={() => setQrOpen(false)}
         footer={
           <Space>
-            <Button onClick={() => void generateQr(qrName)} loading={qrBusy}>
-              用上面的设备名重新生成
+            <Button onClick={() => void generateQr()} loading={qrBusy}>
+              重新生成
             </Button>
             <Button type="primary" onClick={() => setQrOpen(false)}>
               完成
@@ -654,22 +640,17 @@ export function HostPanel({
         width={560}
       >
         <Space orientation="vertical" size={12} style={{ width: "100%" }}>
-          <label className="data-table-form-item">
-            <span className="data-table-form-label">设备名（可选）</span>
-            <Input
-              value={qrName}
-              maxLength={80}
-              placeholder="留空＝用手机自报的机型"
-              onChange={(event) => setQrName(event.target.value)}
-            />
-          </label>
           {qr ? (
             <>
               <Alert
                 type="info"
                 showIcon
-                title="在 AWBot 手机 →「连接平台」→「扫码配对」，扫描下面的二维码即可；手机不需要登录平台账号。"
+                title="手机打开 AWBot →「连接平台」→「扫码配对」扫描二维码；扫不了时手动输入站点地址和配对码。主机名由手机自报，不用手填。"
               />
+              <div className="text-12 muted">站点地址</div>
+              <Typography.Text code copyable={{ text: qr.siteUrl }}>
+                {qr.siteUrl}
+              </Typography.Text>
               <div style={{ display: "flex", justifyContent: "center" }}>
                 <Image
                   src={qr.image}
@@ -680,7 +661,7 @@ export function HostPanel({
                 />
               </div>
               <div className="text-12 muted" style={{ textAlign: "center" }}>
-                扫不了码时可手动输入配对码：
+                扫不了码时手动输入配对码：
                 <Typography.Text code>
                   {qr.code.replace(/(.{4})/g, "$1 ").trim()}
                 </Typography.Text>
@@ -693,41 +674,6 @@ export function HostPanel({
             <div className="text-12 muted">正在生成二维码…</div>
           )}
         </Space>
-      </Modal>
-
-      <Modal
-        open={Boolean(issued)}
-        title="主机令牌（只显示这一次）"
-        onCancel={() => setIssued(null)}
-        onOk={() => setIssued(null)}
-        okText="我已粘贴"
-        cancelText="关闭"
-        destroyOnHidden
-        width={620}
-      >
-        {issued ? (
-          <Space orientation="vertical" size={12} style={{ width: "100%" }}>
-            <Alert
-              type="warning"
-              showIcon
-              title="关掉本弹窗就再也取不到这串令牌；丢失请对该主机「重置令牌」重新生成。"
-            />
-            <div className="text-12 muted">{`主机「${issued.name}」`}</div>
-            <Input.TextArea
-              readOnly
-              autoSize={{ minRows: 2, maxRows: 4 }}
-              value={issued.token}
-              className="mono"
-            />
-            <Button icon={<CopyOutlined aria-hidden />} onClick={() => void copyToken()}>
-              复制令牌
-            </Button>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              到 AWBotDSH 客户端 →「配对」→ 选「粘贴令牌」，粘进来保存后客户端即开始心跳；
-              平台 BaseURL 要在客户端设置里填成本站地址，再在「Agent」页配好模型渠道与模型。
-            </Typography.Text>
-          </Space>
-        ) : null}
       </Modal>
 
       <Modal

@@ -65,7 +65,9 @@ export default function AccountDevicesPage() {
     setBusy(kind);
     setError("");
     try {
-      const value = await remoteBindApi.createCode({ body: { kind } });
+      const value = await remoteBindApi.createCode({
+        body: { kind, siteUrl: window.location.origin },
+      });
       if (!value) throw new Error("生成绑定码失败");
       setBind(value.code);
     } catch (reason) {
@@ -80,7 +82,7 @@ export default function AccountDevicesPage() {
     const text = `${bind.serverUrl}\n${bind.code}`;
     try {
       await navigator.clipboard.writeText(text);
-      message.success("已复制服务器地址和绑定码");
+      message.success("已复制服务器地址和配对码");
     } catch {
       message.warning("复制失败，请手动选择文本复制");
     }
@@ -156,7 +158,7 @@ export default function AccountDevicesPage() {
     <>
       <PageHero
         title="我的设备"
-        desc="用服务器地址 + 绑定码把 AWBotDSH 或 DSH Go 绑定到本平台。一码一设备，10 分钟内有效。"
+        desc="用服务器地址 + 配对码把 AWBotDSH 或 DSH Go 绑定到本平台。一码一设备，10 分钟内有效。"
         extra={
           <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
             刷新
@@ -166,8 +168,8 @@ export default function AccountDevicesPage() {
       {error ? <Notice variant="error">{error}</Notice> : null}
 
       <Panel
-        title="生成绑定码"
-        titleExtra="桌面端会同时注册主机与控制端；手机端只注册控制端。"
+        title="生成配对码"
+        titleExtra="桌面端会同时注册主机与控制端；手机端只注册控制端。服务器地址取当前访问地址，没配置站点域名也可用 IP。"
       >
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <Button
@@ -176,14 +178,14 @@ export default function AccountDevicesPage() {
             loading={busy === "DESKTOP"}
             onClick={() => void create("DESKTOP")}
           >
-            生成桌面绑定码
+            生成桌面配对码
           </Button>
           <Button
             icon={<MobileOutlined />}
             loading={busy === "MOBILE"}
             onClick={() => void create("MOBILE")}
           >
-            生成手机绑定码
+            生成手机配对码
           </Button>
         </div>
         {bind ? (
@@ -197,7 +199,7 @@ export default function AccountDevicesPage() {
           >
             <div style={{ fontSize: 12, opacity: 0.6 }}>服务器地址</div>
             <div style={{ fontSize: 16, marginBottom: 8 }}>{bind.serverUrl}</div>
-            <div style={{ fontSize: 12, opacity: 0.6 }}>绑定码</div>
+            <div style={{ fontSize: 12, opacity: 0.6 }}>配对码</div>
             <div
               style={{
                 fontSize: 28,
@@ -216,7 +218,7 @@ export default function AccountDevicesPage() {
               </Button>
             </div>
             <div style={{ marginTop: 10, fontSize: 13, opacity: 0.7 }}>
-              在客户端「设置 → 设备绑定」输入上面的服务器地址和绑定码；绑定成功后会自动注册到本平台。
+              在客户端「设置 → 设备绑定」输入上面的服务器地址和配对码；绑定成功后会自动注册到本平台。
             </div>
           </div>
         ) : null}

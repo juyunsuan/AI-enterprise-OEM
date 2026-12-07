@@ -54,10 +54,9 @@ class AWBotPairPayload {
   }
 }
 
-/// The 6-digit flow: sign in with the platform account, show a code, wait until the user
-/// types it into 工作台 → Agent-Bot → AWBot 手机, then hold on to the device token.
-///
-/// The code itself is only kept in memory by the page: it dies in ten minutes.
+/// The platform generates the one-time pairing code; this phone scans it or types
+/// the same site + code, then keeps the device token. The code never originates on
+/// the phone and dies in ten minutes.
 class AWBotPairer {
   AWBotPairer({required this.api, required this.store, this.deviceInfo = const {}});
 
@@ -88,22 +87,11 @@ class AWBotPairer {
     await store.writeSessionToken(null);
   }
 
-  Future<String> requestCode() => api.requestPairCode(deviceInfo: deviceInfo);
-
   /// Pairs with the one-time code from the platform's QR (or the same code typed
-  /// by hand). No platform account is involved; the token is kept like [poll]'s.
+  /// by hand). No platform account is involved; a paired answer stores the token,
+  /// which is the signal for the caller to start [AWBotLink].
   Future<PairOutcome?> pairWithCode(String code) async {
     final outcome = await api.redeemPairCode(code: code, deviceInfo: deviceInfo);
-    if (!outcome.paired || outcome.token.isEmpty) return null;
-    api.hostToken = outcome.token;
-    await store.writeHostToken(outcome.token);
-    return outcome;
-  }
-
-  /// Null while nobody has claimed the code yet. A paired answer stores the token, which
-  /// is the signal for the caller to start [AWBotLink].
-  Future<PairOutcome?> poll(String code) async {
-    final outcome = await api.pollPairCode(code);
     if (!outcome.paired || outcome.token.isEmpty) return null;
     api.hostToken = outcome.token;
     await store.writeHostToken(outcome.token);

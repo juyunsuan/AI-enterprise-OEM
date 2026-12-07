@@ -17,7 +17,7 @@ void main() {
       pairer = AWBotPairer(api: api, store: store, deviceInfo: {'brand': 'Pixel 7'});
     });
 
-    test('登录落会话，认领后落设备令牌', () async {
+    test('登录只落账号会话，不生成设备令牌', () async {
       transport.on(
         '/api/public/awbot/login',
         (call) => {
@@ -25,26 +25,11 @@ void main() {
           'user': {'username': '张三'},
         },
       );
-      transport.on('/api/public/awbot/pair', (call) => {'code': '482913'});
-      transport.on('/api/public/awbot/pair/poll', (call) => {'paired': true, 'token': 'awb_9', 'hostName': '我的手机'});
 
       expect(await pairer.restore(), isFalse);
       final profile = await pairer.signIn(username: 'zhang', password: 'pw');
       expect(profile.username, '张三');
       expect(await store.readSessionToken(), 'jwt-1');
-
-      final code = await pairer.requestCode();
-      expect(transport.last('/api/public/awbot/pair').body['deviceInfo'], {'brand': 'Pixel 7'});
-
-      final outcome = await pairer.poll(code);
-      expect(outcome?.hostName, '我的手机');
-      expect(api.hostToken, 'awb_9');
-      expect(await store.readHostToken(), 'awb_9');
-    });
-
-    test('没人认领时不落令牌', () async {
-      transport.on('/api/public/awbot/pair/poll', (call) => {'paired': false});
-      expect(await pairer.poll('111111'), isNull);
       expect(await store.readHostToken(), isNull);
     });
 

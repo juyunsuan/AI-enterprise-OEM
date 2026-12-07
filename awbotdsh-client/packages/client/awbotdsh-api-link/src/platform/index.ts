@@ -1,10 +1,9 @@
 /**
- * AWBotDSH 平台账号（Host 半）：登录、6 位连接码配对、主机状态与环境监测。
+ * AWBotDSH 平台账号（Host 半）：平台配对码绑定、主机状态与环境监测。
  *
  * 协议与桌面客户端一致：
  *   POST /api/public/awbotdsh/login      账号密码 → 30 天会话令牌
- *   POST /api/public/awbotdsh/pair       申请 6 位码
- *   POST /api/public/awbotdsh/pair/poll  认领后取 bot_ 主机令牌
+ *   POST /api/v1/bind/claim              平台生成的 XXXX-XXXX 配对码 → 平台会话 + bot_ 主机令牌
  * 密码只在登录时使用一次，不落盘；会话令牌与主机令牌存本机 0600 文件。
  * 心跳负责两件事：同步平台下发的模型授权（写入 llm-pi-ai provider）与轮询 RPA 任务；
  * 平台 Agent 指令的执行桥接尚未接入，领到后按失败回执。
@@ -13,7 +12,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir, hostname } from 'node:os'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { anyKeyConfigured, awcoinBalance, clearKey, describeKey, saveKey, testKey } from './api-key.ts'
@@ -334,44 +333,12 @@ class LinkStore {
       this.state.userToken = ''
       this.state.token = ''
       await this.persist().catch(() => undefined)
-      throw new Error('平台登录已失效，请重新登录')
+      throw new Error('平台配对已失效，请重新完成设备绑定')
     }
     if (!res.ok || !data || data.ok !== true) {
       throw new Error((data && data.message) || `平台返回 HTTP ${res.status}`)
     }
     return data
-  }
-
-  async login(baseUrl: unknown, username: unknown, password: unknown) {
-    this.state.baseUrl = cleanBase(baseUrl)
-    const user = String(username || '').trim()
-    const pass = typeof password === 'string' ? password : ''
-    if (!user || !pass) throw new Error('请填写账号和密码')
-    const data = await this.call('/api/public/awbotdsh/login', {
-      method: 'POST',
-      body: JSON.stringify({ username: user, password: pass }),
-    }, false)
-    if (!data.token) throw new Error('平台没有返回登录令牌')
-    this.state.username = user
-    this.state.siteName = String(data.site?.name || '')
-    this.state.userToken = String(data.token)
-    this.persistProfile()
-    await this.persist()
-    await ensurePlatformProvider(this)
-    return this.status()
-  }
-
-  async pairOpen() {
-    if (!this.state.userToken) throw new Error('请先登录平台账号')
-    const data = await this.call('/api/public/awbotdsh/pair', {
-      method: 'POST',
-      body: JSON.stringify({
-        clientKind: 'DESKTOP',
-        deviceInfo: { os: process.platform, hostname: hostname(), clientVersion: '0.3.0' },
-      }),
-    })
-    if (!data.code) throw new Error('平台没有返回连接码')
-    return { code: String(data.code), expiresAt: String(data.expiresAt || '') }
   }
 
   /**
@@ -382,7 +349,7 @@ class LinkStore {
     instruction: unknown,
     signal?: AbortSignal,
   ): Promise<{ hostName: string; text: string }> {
-    if (!this.state.userToken) throw new Error('请先在「设置 → 账号与余额」里登录平台账号')
+    if (!this.state.userToken) throw new Error('请先在「设置 → 账号与余额」完成设备绑定')
     const text = String(instruction || '').trim()
     if (!text) throw new Error('用法：/AWBot <要手机做的事>')
 
@@ -436,28 +403,9 @@ class LinkStore {
     throw new Error(`等待手机「${hostName}」执行超时（10 分钟）`)
   }
 
-  async pairPoll(code: unknown) {
-    if (!this.state.userToken) throw new Error('请先登录平台账号')
-    const value = String(code || '').trim()
-    if (!/^\d{6}$/.test(value)) throw new Error('请输入 6 位连接码')
-    const data = await this.call('/api/public/awbotdsh/pair/poll', {
-      method: 'POST',
-      body: JSON.stringify({ code: value }),
-    })
-    if (!data.paired) return { paired: false }
-    this.state.token = String(data.token || '')
-    this.state.hostId = Number(data.hostId) || 0
-    this.state.hostName = String(data.hostName || '')
-    this.state.pairedAt = new Date().toISOString()
-    this.persistProfile()
-    await this.persist()
-    void this.syncModelChannels(true)
-    return this.status()
-  }
-
   /**
-   * 一次绑定：URL + 平台绑定码。Remote 插件在同一 Server 上注册 host/client，
-   * 平台内部解析顺带登记 Bot 主机并返回令牌，因此不再需要 6 位连接码。
+   * 一次绑定：URL + 平台配对码。Remote 插件在同一 Server 上注册 host/client，
+   * 平台内部解析顺带登记 Bot 主机并返回令牌；配对码由平台生成，客户端只负责输入。
    */
   async claim(baseUrl: unknown, code: unknown) {
     const url = cleanBase(baseUrl)
@@ -670,7 +618,7 @@ class LinkStore {
       if (commands.length) this.enqueue(commands as PlatformCommand[])
       if (Array.isArray(data.stop)) this.cancel(data.stop.map(String))
     } catch (error: any) {
-      if (String(error.message || '').includes('登录已失效')) {
+      if (String(error.message || '').includes('配对已失效')) {
         if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
         this.heartbeatTimer = null
       }
@@ -1089,9 +1037,6 @@ export async function apply(ctx: any): Promise<void> {
           const data = req.method === 'POST' ? await readBody(req) : {}
           let result: any
           if (action === 'status') result = store.status()
-          else if (action === 'login') result = await store.login(data.baseUrl, data.username, data.password)
-          else if (action === 'pair') result = await store.pairOpen()
-          else if (action === 'poll') { result = await store.pairPoll(data.code); if (result.paired) void store.startHeartbeat() }
           else if (action === 'claim') result = await store.claim(data.baseUrl, data.code)
           else if (action === 'switch') result = await store.switchServer(data.baseUrl)
           else if (action === 'unbind') result = await store.unbind()

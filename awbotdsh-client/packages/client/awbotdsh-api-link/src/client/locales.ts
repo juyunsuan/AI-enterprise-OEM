@@ -28,7 +28,7 @@ const platformZh = {
   'api.clearConfirm': '清除后供需服务、模型 → AIPDD、小世界等将立即失去授权，确认清除？',
   'api.hint': '与「模型 → AIPDD」共用同一凭据：在任一处保存或清除，另一处即时同步。',
   'welcome.title': '开始使用',
-  'welcome.body': '登录平台账号，或添加 API Key，即可开始使用。你的项目和文件保存在本地。',
+  'welcome.body': '完成设备绑定，或添加 API Key，即可开始使用。你的项目和文件保存在本地。',
   'welcome.addKey': '添加 API Key',
   'welcome.device': '设备绑定',
 } satisfies Record<string, string>
@@ -60,7 +60,7 @@ const platformEn = {
   'api.clearConfirm': 'Clearing removes authorization from Supply & Demand, Models → AIPDD, Small World and more. Continue?',
   'api.hint': 'Shares one credential with Models → AIPDD: saving or clearing in either place updates the other immediately.',
   'welcome.title': 'Get started',
-  'welcome.body': 'Sign in to your platform account or add an API key to get started. Your projects and files stay on this device.',
+  'welcome.body': 'Complete device binding or add an API key to get started. Your projects and files stay on this device.',
   'welcome.addKey': 'Add API key',
   'welcome.device': 'Device binding',
 } satisfies Record<keyof typeof platformZh, string>

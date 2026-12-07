@@ -817,7 +817,7 @@ export const PAGE_META: Record<
   "/agent-bot": {
     title: "Agent-Bot",
     description:
-      "四个页签把「跑活的 Agent」收在一处：AWBotDSH 主机（本机客户端配对成在线主机，说人话下发指令、选工作区、排定时任务）、AWBot 手机（6 位连接码配对，心跳领取 Prompt 由手机本地 Agent 执行回传）、WorkBuddy 企业云（一个腾讯云企业账号即一条执行通道：账号对话、定时任务、SecretId/SecretKey 密文保存）与 AI 调用账号（第三方平台口令 / API Key / Cookie 加密保存）。三类通道各自的「Agent 绑定账号」页签按设备授权：客户端凭主机令牌、任务侧凭平台 API Key 按 kind + Agent ID 取用，未绑定的一律取不到。模型密钥、技能与本机文件永不离开这台设备，平台只传「做什么」与「做到哪了」。",
+      "四个页签把「跑活的 Agent」收在一处：AWBotDSH 主机（平台生成配对码，客户端设备绑定后成为在线主机，说人话下发指令、选工作区、排定时任务）、AWBot 手机（平台出二维码/配对码，手机扫码或手输后心跳领取 Prompt，由手机本地 Agent 执行回传）、WorkBuddy 企业云（一个腾讯云企业账号即一条执行通道：账号对话、定时任务、SecretId/SecretKey 密文保存）与 AI 调用账号（第三方平台口令 / API Key / Cookie 加密保存）。三类通道各自的「Agent 绑定账号」页签按设备授权：客户端凭主机令牌、任务侧凭平台 API Key 按 kind + Agent ID 取用，未绑定的一律取不到。模型密钥、技能与本机文件永不离开这台设备，平台只传「做什么」与「做到哪了」。",
   },
   "/app-center": {
     title: "应用中心",

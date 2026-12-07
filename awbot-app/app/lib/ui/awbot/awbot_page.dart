@@ -20,8 +20,8 @@ import 'awbot_pair_page.dart';
 /// AWBot 手机: this phone's link to the platform — the site, the account, the
 /// pairing and what the link is doing.
 ///
-/// Nothing on this page is answered for the person: the pairing code is typed on
-/// the platform, and an approval a command runs into still waits on this screen.
+/// Pairing is code-first: the platform generates the code, this phone scans it or
+/// types site + code, and an approval a command runs into still waits on this screen.
 class AWBotPage extends ConsumerWidget {
   const AWBotPage({super.key});
 

@@ -76,7 +76,11 @@ export const remoteBindEndpoints = {
     path: "/enterprise/remote-bind/codes",
     params: z.object({}),
     query: emptyQuery,
-    body: z.object({ kind: remoteBindDeviceKindSchema }),
+    body: z.object({
+      kind: remoteBindDeviceKindSchema,
+      /** 当前访问地址（可含 IP）；留空才回落到站点设置。 */
+      siteUrl: z.string().max(300).optional(),
+    }),
     response: envelope(z.object({ code: remoteBindCodeViewSchema })),
   },
   RemoteBind_devices: {

@@ -39,7 +39,7 @@ void main() {
       expect(call.sessionToken, isNull, reason: '登录本身不带身份');
     });
 
-    test('会话校验带 Bearer，配对与轮询也带账号会话', () async {
+    test('会话校验带 Bearer', () async {
       api.sessionToken = 'jwt-1';
       transport.on(
         '/api/public/awbot/session',
@@ -47,35 +47,11 @@ void main() {
           'user': {'username': '张三'},
         },
       );
-      transport.on('/api/public/awbot/pair', (call) => {'code': '482913'});
-      transport.on(
-        '/api/public/awbot/pair/poll',
-        (call) => {'paired': true, 'token': 'awb_abcdef', 'hostName': 'AWBot 一号'},
-      );
 
       final profile = await api.session();
-      final code = await api.requestPairCode(deviceInfo: {'brand': 'Pixel'});
-      final outcome = await api.pollPairCode(code);
 
       expect(profile.username, '张三');
-      expect(code, '482913');
-      expect(outcome.paired, isTrue);
-      expect(outcome.token, 'awb_abcdef');
-      expect(outcome.hostName, 'AWBot 一号');
-
-      expect(transport.last('/api/public/awbot/pair').sessionToken, 'jwt-1');
-      expect(transport.last('/api/public/awbot/pair').body['deviceInfo'], {'brand': 'Pixel'});
-      expect(transport.last('/api/public/awbot/pair/poll').body, {'code': '482913'});
-    });
-
-    test('未认领的连接码轮询回来 paired=false', () async {
-      transport.on(
-        '/api/public/awbot/pair/poll',
-        (call) => {'paired': false, 'token': '', 'hostName': '', 'hostId': 0},
-      );
-      final outcome = await api.pollPairCode('123456');
-      expect(outcome.paired, isFalse);
-      expect(outcome.token, isEmpty);
+      expect(transport.last('/api/public/awbot/session').sessionToken, 'jwt-1');
     });
 
     test('心跳解析指令、取消、授权与积分', () async {
@@ -191,17 +167,16 @@ void main() {
     });
 
     test('业务失败（200 + ok:false）同样抛出，但不算令牌失效', () async {
-      api.sessionToken = 'jwt-1';
-      transport.fail('/api/public/awbot/pair/poll', 200, '这个连接码不是当前账号生成的，请退出后重新登录');
+      transport.fail('/api/public/awbot/pair/qr', 200, '配对码无效或已过期，请在平台重新生成二维码');
       await expectLater(
-        api.pollPairCode('123456'),
+        api.redeemPairCode(code: 'QRABCDEFGHJK', deviceInfo: const {}),
         throwsA(
           isA<AWBotApiException>()
               // 服务端用 HTTP 状态表意，这里原样保留：200 + ok:false 是业务拒绝，
               // 只有真 401 才让调用方认定「配对已失效」。
               .having((e) => e.status, 'status', 200)
               .having((e) => e.unauthorized, 'unauthorized', false)
-              .having((e) => e.message, 'message', contains('不是当前账号生成的')),
+              .having((e) => e.message, 'message', contains('配对码无效')),
         ),
       );
     });

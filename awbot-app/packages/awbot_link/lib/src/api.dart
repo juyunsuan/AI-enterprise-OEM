@@ -5,7 +5,7 @@ import 'transport.dart';
 ///
 /// Two identities, exactly as the channel defines them:
 /// * [sessionToken] — the account session (`Authorization: Bearer`), only used by
-///   login, session refresh, and pairing;
+///   login and session refresh;
 /// * [hostToken] — the `awb_` device token (`x-bot-token`), used by everything that
 ///   runs as the paired device.
 class AWBotApi {
@@ -27,16 +27,6 @@ class AWBotApi {
 
   /// Validates the stored session and refreshes what the page shows.
   Future<PlatformProfile> session() async => PlatformProfile.fromJson(await _post('/session', const {}, session: true));
-
-  /// Asks for a fresh 6-digit code, valid ten minutes and claimable by this account only.
-  Future<String> requestPairCode({required Map<String, Object?> deviceInfo}) async {
-    final json = await _post('/pair', {'deviceInfo': deviceInfo}, session: true);
-    return readString(json['code']);
-  }
-
-  /// Polls a code. `paired: false` simply means nobody has typed it in yet.
-  Future<PairOutcome> pollPairCode(String code) async =>
-      PairOutcome.fromJson(await _post('/pair/poll', {'code': code}, session: true));
 
   /// Redeems the one-time code from the platform's pairing QR — no account login.
   Future<PairOutcome> redeemPairCode({

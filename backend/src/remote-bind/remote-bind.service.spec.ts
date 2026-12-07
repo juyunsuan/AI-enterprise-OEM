@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { RemoteBindResolveRequest } from '@enterprise/contracts';
+import type { CurrentUser } from '../auth/current-user';
 import type { BotHostService } from '../bot-host/bot-host.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import { RemoteBindService } from './remote-bind.service';
@@ -9,6 +10,7 @@ const codeHash = (code: string) =>
 
 const prisma = {
   remoteBindCode: {
+    create: jest.fn(),
     findUnique: jest.fn(),
     updateMany: jest.fn(),
   },
@@ -80,6 +82,25 @@ beforeEach(() => {
     hostId: 7,
     token: 'bot_x',
     hostName: 'PC',
+  });
+});
+
+describe('RemoteBindService.createCode', () => {
+  it('uses the current browser origin without requiring site settings', async () => {
+    prisma.remoteBindCode.create.mockResolvedValue({});
+    const result = await service.createCode(
+      { userId: '42' } as CurrentUser,
+      'DESKTOP',
+      'http://192.168.1.10:15890',
+    );
+    expect(result.serverUrl).toBe('http://192.168.1.10:15890');
+    expect(prisma.remoteBindCode.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: '42',
+        kind: 'DESKTOP',
+        serverUrl: 'http://192.168.1.10:15890',
+      }),
+    });
   });
 });
 

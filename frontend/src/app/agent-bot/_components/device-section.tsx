@@ -163,7 +163,7 @@ export function DeviceSection({
           }))}
           emptyDevices={
             isMobile
-              ? "还没有配对的 AWBot 手机：先在「设备」页签用 6 位连接码配对，再回来把 AI 调用账号授权给它"
+              ? "还没有配对的 AWBot 手机：先在「设备」页签生成配对码并让手机扫码，再回来把 AI 调用账号授权给它"
               : "还没有配对的 AWBotDSH 主机：先在「主机」页签配对，再回来把 AI 调用账号授权给它"
           }
         />

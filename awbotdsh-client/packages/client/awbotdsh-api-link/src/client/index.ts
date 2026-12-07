@@ -1,6 +1,7 @@
 /**
  * AWBotDSH 平台绑定（Client 半）：设备绑定卡片挂在「账号与余额」顶部，环境监测仍是独立设置页。
- * 一次输入「服务器地址 + 绑定码」，同时完成平台账号、Remote Host/Client 与手机任务通道。
+ * 平台在「Agent-Bot → AWBotDSH 主机」生成配对码，这里填「服务器地址 + 配对码」，
+ * 同时完成平台账号、Remote Host/Client 与手机任务通道。
  * 环境监测检查本机运行时与随包依赖，缺失项可由所有者在本页一键安装。
  */
 import { createElement as h, useEffect, useState } from 'react'
@@ -34,9 +35,6 @@ function Panel(): ReturnType<typeof h> {
   const [status, setStatus] = useState<any>(null)
   const [baseUrl, setBaseUrl] = useState('')
   const [code, setCode] = useState('')
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
-  const [advanced, setAdvanced] = useState(false)
   const [busy, setBusy] = useState('')
   const [message, setMessage] = useState('')
 
@@ -96,31 +94,25 @@ function Panel(): ReturnType<typeof h> {
     },
     h('div', { style: row },
       h('strong', { style: { fontSize: 16 } }, '设备绑定'),
-      h('span', { style: muted }, 'URL + 绑定码，一次完成平台账号、Remote 主机与手机任务通道')),
+      h('span', { style: muted }, '平台生成配对码，这里填「服务器地址 + 配对码」，一次完成平台账号、Remote 主机与手机任务通道')),
     h('div', { style: row },
       h('span', { style: label }, '服务器地址'),
       h('input', { style: input, value: baseUrl, placeholder: 'https://your-platform.example.com', onChange: (e: any) => setBaseUrl(e.target.value) })),
     h('div', { style: row },
-      h('span', { style: label }, '绑定码'),
+      h('span', { style: label }, '配对码'),
       h('input', {
         style: input, value: code, maxLength: 9, autoComplete: 'one-time-code',
-        placeholder: 'XXXX-XXXX（平台「我的设备」生成）',
+        placeholder: 'XXXX-XXXX（平台「Agent-Bot → AWBotDSH 主机」生成）',
         onChange: (e: any) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '')),
       })),
+    h('div', { style: muted },
+      '配对码由平台生成：Agent-Bot → AWBotDSH 主机 → 生成配对码。主机名由客户端自报，不需要在平台填写。'),
     h('div', { style: row },
       h('button', {
         style: primary,
         disabled: !!busy || !baseUrl || !codeValid,
         onClick: () => void run('claim', { baseUrl, code }, (data) => '已绑定：' + (data.siteName || data.username || data.baseUrl)),
-      }, busy === 'claim' ? '绑定中…' : '绑定'),
-      h('button', { style: button, disabled: !!busy, onClick: () => setAdvanced(!advanced) }, advanced ? '收起账号登录' : '改用账号登录')),
-    advanced
-      ? h('div', { style: { display: 'flex', flexDirection: 'column' as const, gap: 8 } },
-          h('div', { style: row }, h('span', { style: label }, '账号'), h('input', { style: input, value: username, autoComplete: 'username', onChange: (e: any) => setUsername(e.target.value) })),
-          h('div', { style: row }, h('span', { style: label }, '密码'), h('input', { style: input, type: 'password', value: password, autoComplete: 'current-password', onChange: (e: any) => setPassword(e.target.value) })),
-          h('div', { style: row },
-            h('button', { style: button, disabled: !!busy || !baseUrl || !username || !password, onClick: () => void run('login', { baseUrl, username, password }, (data) => '已登录：' + data.username) }, '登录')))
-      : null,
+      }, busy === 'claim' ? '绑定中…' : '绑定')),
     h('div', { style: { fontSize: 12, color: message.includes('成功') || message.startsWith('已') ? 'var(--dsw-alias-state-success-primary,#047857)' : 'var(--dsw-alias-state-error-primary,#b91c1c)' } }, message || ''),
     servers.length
       ? h('div', { style: { ...row, alignItems: 'stretch', flexDirection: 'column' as const, borderTop: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', paddingTop: 10 } },

@@ -61,7 +61,6 @@ export const commandStatusColor = commandColor;
 
 const api = {
   list: endpoint(endpoints.BotHost_list),
-  pair: endpoint(endpoints.BotHost_pair),
   createPairQr: endpoint(endpoints.BotHost_createPairQr),
   setStatus: endpoint(endpoints.BotHost_setStatus),
   remove: endpoint(endpoints.BotHost_remove),
@@ -108,12 +107,6 @@ export type HostConversation = {
 export const botHostApi = {
   hosts: (kind?: BotClientKind) =>
     load<{ list: BotHostView[] }>(api.list({ query: kind ? { kind } : {} })),
-  /** 配对：填了配对码走设备码通道，留空＝直接建主机并当场回一次令牌。 */
-  pair: (body: {
-    name?: string;
-    code?: string;
-    clientKind?: BotClientKind;
-  }) => mutate<{ host: BotHostView; token: string }>(api.pair({ body })),
   /** 扫码配对：站内生成一次性二维码，手机扫码后免登录取走设备令牌。 */
   createPairQr: (body: { name?: string; siteUrl?: string; hostId?: number }) =>
     mutate<{ code: string; expiresAt: string; payload: string; image: string }>(

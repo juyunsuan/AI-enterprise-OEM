@@ -69,16 +69,22 @@ export class RemoteBindService {
     private readonly botHost: BotHostService,
   ) {}
 
-  /** 生成一次性绑定码：一码一设备、10 分钟。 */
+  /**
+   * 生成一次性绑定码：一码一设备、10 分钟。
+   * 平台地址优先用调用方传入的当前访问地址（含 IP），未传时才回落到站点设置，
+   * 因此没配置站点域名也能用 IP 直接配对。
+   */
   async createCode(
     user: CurrentUser,
     kind: RemoteBindDeviceKind,
+    siteUrlRaw?: string,
   ): Promise<RemoteBindCodeView> {
-    const serverUrl = await resolveSiteUrl(this.prisma);
+    const serverUrl =
+      normalizeSiteUrl(siteUrlRaw) || (await resolveSiteUrl(this.prisma));
     if (!serverUrl) {
       throw new BusinessException(
         ErrorCode.BAD_REQUEST,
-        '请先在平台后台「站点设置」配置站点域名',
+        '无法确定平台访问地址，请通过浏览器页面生成配对码',
       );
     }
     const code = makeCode();

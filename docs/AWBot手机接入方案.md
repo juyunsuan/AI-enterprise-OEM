@@ -5,6 +5,8 @@
 > 原则：**不改造 AWBot 主体代码结构**，不改引擎、运行时、插件框架、聊天与模型框架；只新增伴生模块、注册入口与少量构建/清单配置。平台侧尽量复用 Bot 主机（Workbuddy Host）现有能力。
 >
 > 状态更新（2026-12-03）：**已实施**——设备端通道落在 `awbot-app/packages/awbot_link`（登录/配对/扫码免登录/心跳/进度/结果/登出），平台侧落在 `backend/src/bot-host/bot-host.public.ts` 的 `/api/public/awbot` 命名空间，模型 grant 随心跳同步。文中「BotBuddy 客户端」已迁移更名为 **AWBotDSH 主机**（`awbotdsh-client`，源码已入仓），Workbuddy Host 表名等持久化命名保留不改。
+>
+> **2026-12-07 配对修订**：配对码统一由平台生成——AWBot 手机在平台「Agent-Bot → AWBot 手机 → 配对手机」生成二维码/`QR...` 配对码，手机扫码或手输站点地址 + 配对码；主机名由手机自报，平台不再手填。旧 6 位连接码的申请/轮询入口已从平台与 App 界面移除，`/api/public/awbot/pair`、`/pair/poll` 仅保留后端兼容。
 
 ---
 
