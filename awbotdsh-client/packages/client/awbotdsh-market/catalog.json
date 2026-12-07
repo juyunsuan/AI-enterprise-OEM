@@ -41,8 +41,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-drama",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-drama-0.4.0.tgz",
-      "version": "0.4.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-drama-0.4.1.tgz",
+      "version": "0.4.1",
       "description": "AWBotDSH 音视频：小说/剧集/画布、提示词预设与内置 ComfyUI 工作台",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [
