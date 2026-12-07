@@ -2509,6 +2509,19 @@ it('updates each source-offered plugin in turn and reports every outcome', async
   expect(listPluginUpdates).toHaveBeenCalledWith(true)
 })
 
+it('counts an install that takes effect after a restart as updated', async () => {
+  const listPluginUpdates = vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY])))
+  const updateBundle = vi.fn(() => Promise.resolve(ok({
+    ...UPDATE_RESULT,
+    result: { ...APPLIED, application: 'restart-required' as const, restartReason: 'no-hmr' as const },
+  })))
+  const { controller, face, state } = bench({ listPluginUpdates, updateBundle })
+  await controller.load()
+  face.updateAllSources()
+  await vi.waitFor(() => { expect(state().bulk?.phase).toBe('done') })
+  expect(state().bulk?.items[0]).toMatchObject({ state: 'done', reason: null })
+})
+
 it('reads a refused Host update as that item\'s failure reason', async () => {
   const listPluginUpdates = vi.fn(() => Promise.resolve(ok([SOURCE_ENTRY])))
   const updateBundle = vi.fn(() => Promise.resolve(ok({

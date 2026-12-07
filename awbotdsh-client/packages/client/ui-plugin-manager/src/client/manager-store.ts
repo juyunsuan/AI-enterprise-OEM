@@ -1062,10 +1062,11 @@ export class PluginManagerController {
       items = items.map(item => item.name === entry.name ? { ...item, state: 'running' } : item)
       publish('running')
       const answer = await this.ctx.remote.pluginManager.updateBundle(entry.name, entry.available, {})
+      const applied = answer.ok && (answer.value.result.application === 'applied'
+        || answer.value.result.application === 'restart-required')
       const reason = !answer.ok ? answer.error.message
-        : answer.value.result.application !== 'applied'
-          ? answer.value.result.error?.diagnostic ?? answer.value.result.application
-          : null
+        : applied ? null
+          : answer.value.result.error?.diagnostic ?? answer.value.result.application
       items = items.map(item => item.name === entry.name
         ? { ...item, state: reason === null ? 'done' : 'failed', reason }
         : item)
