@@ -445,6 +445,7 @@ it('hides dependencies provided by a parent desktop runtime when the CLI anchor 
   const anchor = join(cli, 'package.json')
   mkdirSync(cli, { recursive: true })
   writeFileSync(anchor, '{}\n')
+  writeFileSync(join(runtime, 'package.json'), JSON.stringify({ dependencies: { '@aipdd/dsh-awbotdsh-api-link': '0.1.0' } }))
   context.installAnchor = anchor
   const builtin = '@aipdd/dsh-awbotdsh-api-link'
   mkdirSync(join(runtime, 'node_modules', builtin), { recursive: true })

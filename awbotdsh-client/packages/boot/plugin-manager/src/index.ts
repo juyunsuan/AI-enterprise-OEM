@@ -28,7 +28,7 @@ import {
 import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-hmr'
 import type { ProfileContext, ProfileManifest } from '@deepseek-ai/dsh-app-boot'
-import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
+import { bundleManifest, installationProvidesPackage, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
 import { classifyInstallFailure } from './install-failure.ts'
 import { officialBundleInstallTarget } from './official-install-target.ts'
 import { dependencySpec, InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin, type ParsedInstallSpec } from './install-spec.ts'
@@ -542,7 +542,10 @@ export class PluginManager extends TypertRemoteService {
       const installed = dependencies.includes(name)
       const optional = OPTIONAL_BUNDLES.includes(name)
       const enabled = selected.includes(name)
+      // A parent desktop runtime can resolve packages the anchor manifest does not declare; those copies
+      // still make the profile dependency an update anchor rather than the loaded copy.
       const shipped = Object.hasOwn(installation.dependencies ?? {}, name)
+        || installationProvidesPackage(this.profile.installAnchor, name)
       const offered = catalog.get(name)
       const official = optional || offered !== undefined
       let target: Pick<BundleInfo, 'installTarget'> = {}
@@ -825,7 +828,10 @@ export class PluginManager extends TypertRemoteService {
     const previousRegistry = this.installedFrom.get(name)
     announce('removing')
     const removal = await settled('remove', name, this.removeBundle(name))
-    if (removal.application === 'failed' || removal.application === 'cancelled') return { from, to: version, step: 'remove', result: removal }
+    if (removal.application === 'failed' || removal.application === 'cancelled') {
+      if (enabled) await this.reselectAfterUpdate(name)
+      return { from, to: version, step: 'remove', result: removal }
+    }
     announce('installing')
     const result = await installTarget()
     if (result.application !== 'failed' && result.application !== 'cancelled') return { from, to: version, step: 'install', result }
@@ -839,7 +845,28 @@ export class PluginManager extends TypertRemoteService {
     const restore = await settled('install', previous, this.installBundle(previous, {
       saveExact, enabled, ...previousRegistry === undefined ? {} : { registry: previousRegistry },
     }))
+    if (enabled && (restore.application === 'failed' || restore.application === 'cancelled')) {
+      await this.reselectAfterUpdate(name)
+    }
     return { from, to: version, step: 'install', result, restore }
+  }
+
+  /**
+   * Select a bundle again after a failed update left it deselected. Removal deselects the bundle
+   * before running pnpm, and neither a refused removal nor a failed reinstallation may leave the
+   * plugin switched off.
+   * @param name The bundle's package name.
+   */
+  private async reselectAfterUpdate(name: string): Promise<void> {
+    if (bundleSelection(readProfileManifest('dsh', this.profile.dir)).includes(name)) return
+    try {
+      await this.configure(async () => {
+        await this.selectBundle(name, true)
+        await this.publishAndReload(this.bundleRows(name).map(row => row.id))
+      })
+    } catch (error) {
+      this.ownerContext.logger.warn(`Could not select ${name} again after its update failed`, error)
+    }
   }
 
   /**

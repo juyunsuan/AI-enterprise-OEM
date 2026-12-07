@@ -2290,13 +2290,17 @@ it('refuses an update before changing anything when the target is not a newer co
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
 })
 
-it('reports a removal the profile refuses as the update\'s last step', async () => {
-  const { manager, dir, bundle } = await fixture()
+it('reports a removal the profile refuses as the update\'s last step and selects the bundle again', async () => {
+  const { ctx, manager, dir, bundle } = await fixture()
   viewAnswers(extraRegistry)
   const pnpm = extraPnpm(dir, bundle)
   pnpm.mockResolvedValueOnce({ exitCode: 1, output: 'EBUSY', truncated: false, logPath: '/remove.log', kind: 'unknown' })
   expect(await manager.updateBundle('extra', '1.2.0')).toMatchObject({ step: 'remove', result: { application: 'failed', stage: 'remove' } })
   expect(pnpm).toHaveBeenCalledOnce()
+  // Removal deselects the bundle before pnpm runs, so a refused removal must switch it back on.
+  expect(readProfileManifest('test', dir).dsh?.profile?.bundles).toContain('extra')
+  expect((await manager.listBundles()).find(row => row.name === 'extra')).toMatchObject({ enabled: true })
+  await vi.waitFor(() => { expect(ctx.get('managedProbe')).toBe(true) }, { timeout: 10000 })
 })
 
 it('installs over the running version without HMR and reports the restart', async () => {
@@ -2658,6 +2662,91 @@ it('installs a source update over an installation-shipped copy it cannot remove'
   // Nothing was removed, so pnpm only ever ran the replacement install.
   expect(pnpm.mock.calls.map(call => call[1]?.[0])).toEqual(['add'])
   expect(readProfileManifest('test', dir).dependencies?.[name]).toBe(tarball)
+})
+
+it('treats a bundle a parent runtime manifest declares as installation-owned', async () => {
+  const { manager, dir, profile } = await fixture()
+  const name = 'parent-runtime-plugin'
+  const home = resolve(dir, '..', '..')
+  // The desktop runtime manifest declares this plugin; the anchor inside its node_modules does not.
+  const anchor = join(home, 'node_modules', '@deepseek-ai', 'dsh', 'package.json')
+  mkdirSync(join(home, 'node_modules', '@deepseek-ai', 'dsh'), { recursive: true })
+  writeFileSync(anchor, JSON.stringify({ name: '@deepseek-ai/dsh', version: '1.8.1', dependencies: {} }))
+  const parent = JSON.parse(readFileSync(join(home, 'package.json'), 'utf8')) as { dependencies?: Record<string, string> }
+  parent.dependencies = { ...parent.dependencies, [name]: '1.0.0' }
+  writeFileSync(join(home, 'package.json'), JSON.stringify(parent))
+  sourceBundle(home, name, '1.0.0')
+  profileDepends(dir, { [name]: `${name}@1.0.0` })
+  Object.assign(profile, { installAnchor: anchor })
+  const tarball = `https://github.com/acme/oem/releases/download/v1.1.0/${name}-1.1.0.tgz`
+  const pnpm = vi.spyOn(operations, 'runProfilePnpm').mockImplementation(async (_context, args) => {
+    if (args[0] === 'add') {
+      sourceBundle(dir, name, specVersion(String(args[1])))
+      profileDepends(dir, { [name]: String(args[1]) })
+    } else {
+      const manifest = readProfileManifest('test', dir)
+      delete manifest.dependencies?.[name]
+      writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+    }
+    return { exitCode: 0, output: 'ok', truncated: false, logPath: join(dir, 'pnpm.log') }
+  })
+  onTestFinished(() => { pnpm.mockRestore(); vi.unstubAllGlobals() })
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    assets: [{ name: `${name}-1.1.0.tgz`, browser_download_url: tarball }],
+  }), { status: 200 })))
+  const before = (await manager.listBundles()).find(row => row.name === name)
+  expect(before).toMatchObject({ availability: 'installation', update: 'source', removable: false, version: '1.0.0' })
+  expect(await manager.updateBundle(name, '1.1.0')).toMatchObject({
+    to: '1.1.0', step: 'install', result: { application: 'applied' },
+  })
+  // The copy the installation supplies is not removed first; only the target installs.
+  expect(pnpm.mock.calls.map(call => call[1]?.[0])).toEqual(['add'])
+  expect(readProfileManifest('test', dir).dependencies?.[name]).toBe(tarball)
+})
+
+it('links installation-provided packages as pnpm overrides, keeping the update target out', async () => {
+  const { dir } = await fixture()
+  const home = resolve(dir, '..', '..')
+  const anchor = join(home, 'package.json')
+  const names = ['host-lib', 'host-bundle', 'other-bundle']
+  const manifest = JSON.parse(readFileSync(anchor, 'utf8')) as { dependencies?: Record<string, string> }
+  manifest.dependencies = { ...manifest.dependencies, ...Object.fromEntries(names.map(name => [name, '1.8.1'])) }
+  writeFileSync(anchor, JSON.stringify(manifest))
+  for (const name of names) {
+    mkdirSync(join(home, 'node_modules', name), { recursive: true })
+    writeFileSync(join(home, 'node_modules', name, 'package.json'), JSON.stringify({
+      name, version: '1.8.1',
+      ...name === 'host-lib' ? {} : { dsh: { bundle: { patch: './cordis.patch.yml' } } },
+    }))
+    if (name !== 'host-lib') writeFileSync(join(home, 'node_modules', name, 'cordis.patch.yml'), JSON.stringify([{ insert: [] }]))
+  }
+  const workspaceFile = join(dir, 'pnpm-workspace.yaml')
+  const reset = () => writeFileSync(workspaceFile, 'packages:\n  - .\noverrides:\n  operator-choice: 1.0.0\n')
+  const readWorkspace = () => parseDocument(readFileSync(workspaceFile, 'utf8')).toJS() as {
+    packages: string[]
+    overrides: Record<string, string>
+  }
+  expect(operations.installationProvidesPackage(anchor, 'host-lib')).toBe(true)
+  reset()
+  await operations.ensureInstallationOverrides(dir, anchor)
+  let workspace = readWorkspace()
+  expect(workspace.packages).toEqual(['.'])
+  expect(workspace.overrides['operator-choice']).toBe('1.0.0')
+  expect(workspace.overrides['host-lib']).toBe(`link:${join(home, 'node_modules', 'host-lib')}`)
+  // Without a known target, bundles stay out so no update is shadowed.
+  expect(workspace.overrides).not.toHaveProperty('host-bundle')
+  reset()
+  // A known target is the only bundle left out; a plugin may depend on another bundle.
+  await operations.ensureInstallationOverrides(dir, anchor, 'host-bundle')
+  workspace = readWorkspace()
+  expect(workspace.overrides['other-bundle']).toBe(`link:${join(home, 'node_modules', 'other-bundle')}`)
+  expect(workspace.overrides).not.toHaveProperty('host-bundle')
+  // The next target rebuilds the app-owned links, so the previous bundle link cannot shadow it.
+  await operations.ensureInstallationOverrides(dir, anchor, 'other-bundle')
+  workspace = readWorkspace()
+  expect(workspace.overrides['host-bundle']).toBe(`link:${join(home, 'node_modules', 'host-bundle')}`)
+  expect(workspace.overrides).not.toHaveProperty('other-bundle')
+  expect(workspace.overrides['operator-choice']).toBe('1.0.0')
 })
 
 it('reports profile read, lock, and disposal failures with error codes', async () => {
