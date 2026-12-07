@@ -2,9 +2,9 @@
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, open, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { execa } from 'execa'
+import { parseDocument } from 'yaml'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import {
@@ -272,15 +272,153 @@ function isLocalPathSpec(spec: string): boolean {
     || spec.startsWith('/') || spec.startsWith('\\') || /^[A-Za-z]:/u.test(spec)
 }
 
-function installationProvidesPackage(anchor: string, name: string): boolean {
-  try {
-    for (const searchPath of createRequire(anchor).resolve.paths(name) ?? []) {
-      if (existsSync(join(searchPath, name, 'package.json'))) return true
+/**
+ * The installation's own module directory: the first `node_modules` segment of the anchor path,
+ * or the anchor's sibling `node_modules` for a source checkout.
+ * @param anchor - Absolute `package.json` path inside the dsh installation.
+ * @returns The directory packages supplied by the installation are installed in.
+ */
+function installationNodeModules(anchor: string): string {
+  const parts = anchor.split(/[\\/]/u)
+  const index = parts.indexOf('node_modules')
+  return index === -1 ? join(dirname(anchor), 'node_modules') : join(...parts.slice(0, index + 1))
+}
+
+/**
+ * Resolve the directory of one package installed in the installation's own module directory.
+ * @param anchor - Absolute `package.json` path inside the dsh installation.
+ * @param name - Package name.
+ * @returns The package directory, or undefined when the installation does not carry it.
+ */
+function resolveInstallationPackageDir(anchor: string, name: string): string | undefined {
+  const dir = join(installationNodeModules(anchor), name)
+  return existsSync(join(dir, 'package.json')) ? dir : undefined
+}
+
+/**
+ * Whether the installation can resolve a package from its own dependency tree. A parent desktop
+ * runtime may supply packages its anchor manifest does not declare; only manifests on the path
+ * from the anchor up to the installation root count, so an unrelated module directory does not.
+ * @param anchor - Absolute `package.json` path inside the dsh installation.
+ * @param name - Package name.
+ * @returns Whether the installation carries the package.
+ */
+export function installationProvidesPackage(anchor: string, name: string): boolean {
+  if (!installationRuntimeDependencies(anchor).has(name)) return false
+  return resolveInstallationPackageDir(anchor, name) !== undefined
+}
+
+/** Dependency names declared by the anchor and the runtime manifests above it, up to the installation root. */
+function installationRuntimeDependencies(anchor: string): Set<string> {
+  const names = new Set<string>()
+  const stop = dirname(installationNodeModules(anchor))
+  for (let dir = dirname(anchor); ; dir = dirname(dir)) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as ProfileManifest
+      for (const name of dependencyNames(manifest)) names.add(name)
+    } catch {
+      // A level without a readable manifest contributes no names.
     }
-  } catch {
-    return false
+    if (dir === stop) break
+    const parent = dirname(dir)
+    if (parent === dir) break
   }
-  return false
+  return names
+}
+
+/** One package reachable from the installation manifest. */
+interface InstallationPackageFacts {
+  readonly dir: string
+  /** The package contributes a bundle patch, so it is an installable plugin rather than a host library. */
+  readonly bundle: boolean
+}
+
+/**
+ * Every package the installation manifest reaches through resolvable dependencies, peers, and
+ * optional dependencies.
+ * @param anchor - Absolute `package.json` path inside the dsh installation.
+ * @returns Package name to directory and bundle facts; empty when the manifest cannot be read.
+ */
+function installationPackages(anchor: string): Map<string, InstallationPackageFacts> {
+  const packages = new Map<string, InstallationPackageFacts>()
+  let root: ProfileManifest
+  try {
+    root = JSON.parse(readFileSync(anchor, 'utf8')) as ProfileManifest
+  } catch {
+    return packages
+  }
+  const queue: { anchor: string; manifest: ProfileManifest }[] = [{ anchor, manifest: root }]
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const name of dependencyNames(next.manifest)) {
+      if (packages.has(name)) continue
+      const dir = resolveInstallationPackageDir(next.anchor, name)
+      if (dir === undefined) continue
+      const manifestPath = join(dir, 'package.json')
+      let manifest: ProfileManifest
+      try {
+        manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ProfileManifest
+      } catch {
+        // A package whose manifest cannot be read contributes no dependency edges.
+        continue
+      }
+      packages.set(name, { dir, bundle: manifest.dsh?.bundle !== undefined })
+      queue.push({ anchor: manifestPath, manifest })
+    }
+  }
+  return packages
+}
+
+/** Dependency names a manifest can resolve, in declaration order. */
+function dependencyNames(manifest: ProfileManifest): string[] {
+  const extra = manifest as ProfileManifest & {
+    devDependencies?: Record<string, string>
+    optionalDependencies?: Record<string, string>
+  }
+  return [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {}),
+    ...Object.keys(extra.optionalDependencies ?? {})]
+}
+
+/**
+ * Link installation-provided packages in the profile's pnpm overrides. Packed plugins declare host
+ * packages at the installation's versions, which a public registry may not publish; the
+ * installation already carries them, so pnpm resolves the links instead of downloading. A known
+ * target is left out so the update still installs from its own spec; other bundles stay available
+ * because a plugin may depend on one. Without a known target, bundles stay out. Existing operator
+ * overrides win.
+ * @param dir - Profile directory holding `pnpm-workspace.yaml`.
+ * @param anchor - Absolute `package.json` path inside the dsh installation.
+ * @param exclude - Package the running operation installs or removes.
+ */
+export async function ensureInstallationOverrides(dir: string, anchor: string, exclude?: string): Promise<void> {
+  const installationRoot = installationNodeModules(anchor)
+  const overrides = [...installationPackages(anchor)]
+    .filter(([name, facts]) => name !== exclude && (exclude !== undefined || !facts.bundle))
+  if (overrides.length === 0) return
+  const file = join(dir, 'pnpm-workspace.yaml')
+  let document
+  try {
+    document = parseDocument(existsSync(file) ? readFileSync(file, 'utf8') : '')
+  } catch {
+    return
+  }
+  let changed = false
+  // Rebuild the app-owned links each run: a bundle linked for another plugin's dependency must not
+  // shadow it when that bundle becomes the target, and operator overrides elsewhere stay untouched.
+  const installed = (document.toJS() as { overrides?: Record<string, unknown> }).overrides
+  if (installed !== undefined && typeof installed === 'object' && !Array.isArray(installed)) {
+    for (const [name, value] of Object.entries(installed)) {
+      if (typeof value !== 'string' || !value.startsWith(`link:${installationRoot}`)) continue
+      document.deleteIn(['overrides', name])
+      changed = true
+    }
+  }
+  for (const [name, facts] of overrides) {
+    // After the app-owned links are gone, anything left is an operator override and wins.
+    if (document.hasIn(['overrides', name])) continue
+    document.setIn(['overrides', name], `link:${facts.dir}`)
+    changed = true
+  }
+  if (changed) await writeFileAtomic(file, String(document), { mode: 0o600 })
 }
 
 function installationOwnedDependencies(manifest: ProfileManifest, anchor: string): Record<string, string> {
@@ -297,6 +435,22 @@ function installationOwnedDependencies(manifest: ProfileManifest, anchor: string
     && typeof spec === 'string'
     && !NON_REGISTRY_SPEC.test(spec)
     && !isLocalPathSpec(spec)))
+}
+
+/**
+ * The dependencies to keep out of a pnpm run's manifest. A remove keeps its own target visible:
+ * hiding every installation-owned package can empty the manifest, and pnpm then refuses to remove
+ * anything (`ERR_PNPM_CANNOT_REMOVE_MISSING_DEPS`) even though the package is installed.
+ * @param hidden Installation-owned dependencies that would be hidden for this run.
+ * @param args The pnpm arguments about to run.
+ * @returns The dependencies to hide for this run.
+ */
+export function hiddenDependenciesForRun(hidden: Readonly<Record<string, string>>, args: readonly string[]): Readonly<Record<string, string>> {
+  const target = args[0] === 'remove' ? args[1] : undefined
+  if (target === undefined || !Object.hasOwn(hidden, target)) return hidden
+  const next = { ...hidden }
+  delete next[target]
+  return next
 }
 
 /** Take installation-owned dependencies out of the manifest for one pnpm resolution. */
@@ -465,7 +619,11 @@ export async function runProfilePnpm(
   const grouped = leadsOwnGroup(options.execution)
   // pnpm resolves every direct dependency on add, remove, and install. Packages this installation already
   // ships have no registry copy, so they leave the manifest only for this resolution and return below.
-  const hidden = installationOwnedDependencies(before, context.installAnchor)
+  const hidden = hiddenDependenciesForRun(installationOwnedDependencies(before, context.installAnchor), args)
+  // Packed plugins declare host packages at the installation's versions, which a public registry need not
+  // publish. Link those names to the copies the installation carries so pnpm resolves them without a download.
+  const target = options.expected?.name ?? (args[0] === 'remove' ? args[1] : undefined)
+  try { await ensureInstallationOverrides(dir, context.installAnchor, target) } catch (error) { void error }
   const startPnpm = () => execa(options.command ?? 'pnpm', [...options.args ?? [], ...args.map(arg => anchorPathSpec(arg, context.cwd))], {
     cwd: dir, env: environment, extendEnv: false, reject: false,
     stdout: options.execution === 'cli' ? 'inherit' : 'pipe',
