@@ -1,6 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import type { IncomingMessage } from 'node:http'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { Job } from './types.js'
@@ -10,6 +11,10 @@ import { createLlmRunner, type LlmRunner } from './llm.js'
 import { researchMedia, type MediaApiBridge } from './media-research.js'
 import { probeMediaGateway, probeMediaGateways } from './media/backend.js'
 import { saveTosCredentials, testTos, tosStatus as tosStatusOf, uploadTosFile } from './media/tos.js'
+import { assetChannelStatus as assetChannelStatusOf, saveAssetChannelCredentials, uploadAssetExternal } from './media/asset-oss.js'
+import { createAssetToken, localAssetUrl } from './assets/link.js'
+import { attachExternal, createFolder, deleteFolder, listLibrary, removeEntry, syncMainline, upsertEntry, type AssetKind } from './assets/library.js'
+import { saveUploadStream } from './assets/files.js'
 import { clearMediaKitKey, mediaKitKeyStatus, saveMediaKitKey, type MediaKitKeyStatus } from './media/mediakit.js'
 import {
   generatePrompts,
@@ -67,6 +72,7 @@ export interface DramaState {
   workspaceDir: string
   media: MediaStatus
   tos: unknown
+  assetChannel: unknown
   mediakit: MediaKitKeyStatus
   defaultSelection: { provider: string; model: string } | null
   projects: Array<Record<string, unknown>>
@@ -147,6 +153,7 @@ export class DramaService {
       workspaceDir: this.workspaceDir,
       media: await probeMediaGateway(this.ctx),
       tos: await tosStatusOf(this.ctx, this.settings),
+      assetChannel: await assetChannelStatusOf(this.ctx, this.settings),
       mediakit: await mediaKitKeyStatus(this.ctx),
       defaultSelection: this.defaultSelection(),
       projects,
@@ -398,6 +405,7 @@ export class DramaService {
         scripts: project.episodes.map(episode => ({ episode: episode.index, script: item(episode.scriptFile), markdown: item(episode.scriptMdFile) })),
         subtitles: project.episodes.map(episode => withFile({ episode: episode.index }, episode.srtFile)).filter(row => row.relative),
       },
+      library: await listLibrary(this.workspaceDir, id),
       media: {
         portraits: project.characters.map(character => withFile({ name: character.name }, character.portraitFile)).filter(row => row.relative),
         scenes: project.scenes.map(scene => withFile({ name: scene.name }, scene.imageFile)).filter(row => row.relative),
@@ -409,6 +417,121 @@ export class DramaService {
         compose: project.episodes.map(episode => withFile({ episode: episode.index }, episode.composeFile)).filter(row => row.relative),
       },
     }
+  }
+
+  async assetChannel(): Promise<Record<string, unknown>> {
+    return assetChannelStatusOf(this.ctx, this.settings)
+  }
+
+  async saveAssetChannel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const patch: Partial<DramaSettings> = {}
+    if (input.assetChannel === 'local' || input.assetChannel === 'aliyun' || input.assetChannel === 'tencent' || input.assetChannel === 'tos') patch.assetChannel = input.assetChannel
+    if (typeof input.assetPublicBaseUrl === 'string') patch.assetPublicBaseUrl = input.assetPublicBaseUrl
+    if (typeof input.aliyunOssRegion === 'string') patch.aliyunOssRegion = input.aliyunOssRegion
+    if (typeof input.aliyunOssBucket === 'string') patch.aliyunOssBucket = input.aliyunOssBucket
+    if (typeof input.aliyunOssEndpoint === 'string') patch.aliyunOssEndpoint = input.aliyunOssEndpoint
+    if (typeof input.aliyunOssPrefix === 'string') patch.aliyunOssPrefix = input.aliyunOssPrefix
+    if (typeof input.tencentCosRegion === 'string') patch.tencentCosRegion = input.tencentCosRegion
+    if (typeof input.tencentCosBucket === 'string') patch.tencentCosBucket = input.tencentCosBucket
+    if (typeof input.tencentCosPrefix === 'string') patch.tencentCosPrefix = input.tencentCosPrefix
+    if (Object.keys(patch).length > 0) await this.updateSettings(patch)
+    await saveAssetChannelCredentials(this.ctx, input)
+    return { settings: this.getSettings(), channel: await assetChannelStatusOf(this.ctx, this.settings) }
+  }
+
+  async uploadAsset(req: IncomingMessage, projectId: string, rawName: string, folderId: string): Promise<Record<string, unknown>> {
+    const id = String(projectId || '').trim()
+    if (!id) throw new Error('请先选择项目')
+    await loadProject(this.workspaceDir, id)
+    const dir = join(projectDir(this.workspaceDir, id), 'assets', 'uploads')
+    const saved = await saveUploadStream(req, dir, 'assets/uploads', rawName, 200 * 1024 * 1024)
+    const entry = await upsertEntry(this.workspaceDir, id, { name: saved.name, relative: saved.relative, kind: 'uploads', folderId: folderId || null })
+    if (this.settings.assetChannel !== 'local') {
+      const external = await uploadAssetExternal(this.ctx, this.settings, { filePath: saved.path, projectId: id, relative: saved.relative })
+      const updated = await attachExternal(this.workspaceDir, id, saved.relative, external)
+      return { entry: updated || entry, bytes: saved.bytes, channel: this.settings.assetChannel }
+    }
+    return { entry, bytes: saved.bytes, channel: 'local' }
+  }
+
+  async uploadReference(req: IncomingMessage, projectId: string, rawName: string): Promise<Record<string, unknown>> {
+    const id = String(projectId || '').trim()
+    if (!id) throw new Error('请先选择项目')
+    await loadProject(this.workspaceDir, id)
+    const dir = join(projectDir(this.workspaceDir, id), 'references')
+    const saved = await saveUploadStream(req, dir, 'references', rawName, 100 * 1024 * 1024)
+    const entry = await upsertEntry(this.workspaceDir, id, { name: saved.name, relative: saved.relative, kind: 'references' })
+    let url = ''
+    if (this.settings.assetChannel === 'local') {
+      const link = await createAssetToken(id, saved.relative)
+      url = localAssetUrl(this.settings.assetPublicBaseUrl, link.token)
+    } else {
+      const external = await uploadAssetExternal(this.ctx, this.settings, { filePath: saved.path, projectId: id, relative: saved.relative })
+      await attachExternal(this.workspaceDir, id, saved.relative, external)
+      url = external.url
+    }
+    return { entry, bytes: saved.bytes, url, channel: this.settings.assetChannel }
+  }
+
+  async createAssetFolder(projectId: string, name: string): Promise<Record<string, unknown>> {
+    return { ...await createFolder(this.workspaceDir, String(projectId || ''), String(name || '')) }
+  }
+
+  async deleteAssetFolder(projectId: string, id: string): Promise<Record<string, unknown>> {
+    return deleteFolder(this.workspaceDir, String(projectId || ''), String(id || ''))
+  }
+
+  async removeAsset(projectId: string, id: string): Promise<Record<string, unknown>> {
+    return { removed: await removeEntry(this.workspaceDir, String(projectId || ''), String(id || '')) }
+  }
+
+  async syncAssets(projectId: string): Promise<Record<string, unknown>> {
+    const project = await loadProject(this.workspaceDir, String(projectId || ''))
+    return { ...await syncMainline(this.workspaceDir, project) }
+  }
+
+  async assetLink(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const projectId = String(input.projectId || '').trim()
+    const relative = String(input.relative || '').replace(/\\/g, '/').replace(/^\/+/, '')
+    if (!projectId || !relative) throw new Error('请提供 projectId 与 relative')
+    await loadProject(this.workspaceDir, projectId)
+    await this.mediaFilePath(projectId, relative)
+    const kindRaw = String(input.kind || '')
+    const kinds: AssetKind[] = ['uploads', 'references', 'portraits', 'scenes', 'frames', 'videos', 'audios', 'finals']
+    const kind = kinds.includes(kindRaw as AssetKind) ? kindRaw as AssetKind : relative.startsWith('references/') ? 'references' : 'uploads'
+    let entry = (await listLibrary(this.workspaceDir, projectId)).entries.find(item => item.relative === relative)
+    if (!entry) {
+      entry = await upsertEntry(this.workspaceDir, projectId, {
+        name: String(input.name || relative.split('/').pop() || relative),
+        relative,
+        kind,
+        folderId: typeof input.folderId === 'string' ? input.folderId : null,
+      })
+    }
+    if (this.settings.assetChannel === 'local') {
+      const link = await createAssetToken(projectId, relative)
+      return { url: localAssetUrl(this.settings.assetPublicBaseUrl, link.token), expiresAt: link.expiresAt, channel: 'local', entry }
+    }
+    if (!entry.externalUrl) {
+      const filePath = await this.mediaFilePath(projectId, relative)
+      const external = await uploadAssetExternal(this.ctx, this.settings, { filePath, projectId, relative })
+      entry = (await attachExternal(this.workspaceDir, projectId, relative, external)) || entry
+    }
+    return { url: entry.externalUrl, channel: this.settings.assetChannel, entry }
+  }
+
+  async assetChannelTest(): Promise<Record<string, unknown>> {
+    if (this.settings.assetChannel === 'local') {
+      const link = await createAssetToken('_healthcheck', 'healthcheck.txt')
+      return { ok: Boolean(link.token), channel: 'local', url: localAssetUrl(this.settings.assetPublicBaseUrl, link.token) }
+    }
+    const dir = join(pluginRoot(), 'asset-test')
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    await mkdir(dir, { recursive: true })
+    const filePath = join(dir, 'healthcheck.txt')
+    await writeFile(filePath, 'AWBotDSH drama asset channel healthcheck\n', 'utf8')
+    const external = await uploadAssetExternal(this.ctx, this.settings, { filePath, projectId: '_asset-channel-test', relative: 'healthcheck.txt' })
+    return { ok: true, channel: external.channel, url: external.url, key: external.key }
   }
 
   async startRun(id: string, options: { through?: 'text' | 'media' | 'final'; force?: boolean; targetEpisodes?: number; targetBeats?: number } = {}): Promise<Job> {
@@ -652,8 +775,9 @@ export function mediaParamsOf(raw: Record<string, unknown> | undefined): {
   ratio?: string
   durationSec?: number
   resolution?: string
+  references?: string[]
 } {
-  const result: { prompt?: string; size?: string; ratio?: string; durationSec?: number; resolution?: string } = {}
+  const result: { prompt?: string; size?: string; ratio?: string; durationSec?: number; resolution?: string; references?: string[] } = {}
   if (!raw || typeof raw !== 'object') return result
   const prompt = typeof raw.prompt === 'string' ? raw.prompt.trim() : ''
   if (prompt) result.prompt = prompt.slice(0, 4000)
@@ -663,6 +787,15 @@ export function mediaParamsOf(raw: Record<string, unknown> | undefined): {
   if ((RATIOS as readonly string[]).includes(ratio)) result.ratio = ratio
   const resolution = typeof raw.resolution === 'string' ? raw.resolution.trim() : ''
   if (resolution === '720p' || resolution === '1080p') result.resolution = resolution
+  const referenceUrl = (item: unknown): string => {
+    if (typeof item === 'string') return item.trim()
+    if (item && typeof item === 'object' && typeof (item as { url?: unknown }).url === 'string') return String((item as { url: string }).url).trim()
+    return ''
+  }
+  const references = Array.isArray(raw.references)
+    ? [...new Set(raw.references.map(referenceUrl).filter(url => /^(https?:\/\/|\/drama-asset\/)/i.test(url)).map(url => url.slice(0, 2000)))]
+    : []
+  if (references.length > 0) result.references = references.slice(0, 8)
   const duration = Number(raw.durationSec)
   if (Number.isFinite(duration) && duration >= 2 && duration <= 30) result.durationSec = Math.round(duration)
   return result

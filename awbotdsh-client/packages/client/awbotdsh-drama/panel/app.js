@@ -301,6 +301,9 @@
     var data = state.data || {}
     var settings = data.settings || {}
     var tos = data.tos || {}
+    var channel = data.assetChannel || {}
+    var aliyun = channel.aliyun || {}
+    var tencent = channel.tencent || {}
     var mediakit = data.mediakit || { configured: false, masked: '', source: '' }
     var appearance = settings.appearance === 'light' || settings.appearance === 'dark' ? settings.appearance : 'follow'
     var models = state.models || { providers: [] }
@@ -347,6 +350,33 @@
       '<div class="k">' + DP.t('gateway.ownershipLabel') + '</div><div>' + DP.t('gateway.ownership') + '</div>' +
       '<div class="k">' + DP.t('settings.dataDirectory') + '</div><div>' + DP.esc(data.workspaceDir || '') + '</div></div>' +
       '<div class="media-note" style="margin-top:12px">' + DP.t('gateway.localFiles') + '</div></div>' +
+      '<div class="panel"><h2>' + DP.t('assetChannel.heading') + '</h2>' +
+      '<div class="hint" style="margin-bottom:12px">' + DP.t('assetChannel.hint') + '</div>' +
+      '<div class="form">' +
+      '<div class="row2"><div class="field"><label>' + DP.t('assetChannel.channel') + '</label><select id="set-asset-channel">' +
+      [['local', 'assetChannel.local'], ['aliyun', 'assetChannel.aliyun'], ['tencent', 'assetChannel.tencent'], ['tos', 'assetChannel.tos']].map(function (item) {
+        return '<option value="' + item[0] + '"' + (channel.channel === item[0] ? ' selected' : '') + '>' + DP.t(item[1]) + '</option>'
+      }).join('') + '</select><div class="hint">' + DP.t('assetChannel.channelHint') + '</div></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.publicUrl') + '</label><input id="set-asset-public" value="' + DP.esc(channel.publicBaseUrl || '') + '" placeholder="http://[240e::1]:3080" /><div class="hint">' + DP.t('assetChannel.publicUrlHint') + '</div></div></div>' +
+      '<div class="section-title"><strong>' + DP.t('assetChannel.aliyun') + '</strong></div>' +
+      '<div class="row2"><div class="field"><label>' + DP.t('assetChannel.region') + '</label><input id="set-aliyun-region" value="' + DP.esc(aliyun.region || 'cn-hangzhou') + '" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.bucket') + '</label><input id="set-aliyun-bucket" value="' + DP.esc(aliyun.bucket || '') + '" placeholder="my-bucket" /></div></div>' +
+      '<div class="row2"><div class="field"><label>' + DP.t('assetChannel.endpoint') + '</label><input id="set-aliyun-endpoint" value="' + DP.esc(aliyun.endpoint || '') + '" placeholder="https://oss-cn-hangzhou.aliyuncs.com" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.prefix') + '</label><input id="set-aliyun-prefix" value="' + DP.esc(aliyun.prefix || 'drama-assets/') + '" /></div></div>' +
+      '<div class="row3"><div class="field"><label>' + DP.t('assetChannel.accessKeyId') + '</label><input id="set-aliyun-ak" type="password" autocomplete="off" placeholder="' + DP.esc(DP.t(aliyun.hasAccessKey ? 'settings.secretSaved' : 'settings.secretMissing')) + '" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.accessKeySecret') + '</label><input id="set-aliyun-sk" type="password" autocomplete="off" placeholder="' + DP.esc(DP.t(aliyun.hasSecretKey ? 'settings.secretSaved' : 'settings.secretMissing')) + '" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.sessionToken') + '</label><input id="set-aliyun-token" type="password" autocomplete="off" placeholder="' + DP.esc(DP.t('assetChannel.optional')) + '" /></div></div>' +
+      '<div class="section-title"><strong>' + DP.t('assetChannel.tencent') + '</strong></div>' +
+      '<div class="row3"><div class="field"><label>' + DP.t('assetChannel.region') + '</label><input id="set-tencent-region" value="' + DP.esc(tencent.region || 'ap-guangzhou') + '" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.bucket') + '</label><input id="set-tencent-bucket" value="' + DP.esc(tencent.bucket || '') + '" placeholder="bucket-1250000000" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.prefix') + '</label><input id="set-tencent-prefix" value="' + DP.esc(tencent.prefix || 'drama-assets/') + '" /></div></div>' +
+      '<div class="row3"><div class="field"><label>' + DP.t('assetChannel.secretId') + '</label><input id="set-tencent-id" type="password" autocomplete="off" placeholder="' + DP.esc(DP.t(tencent.hasSecretId ? 'settings.secretSaved' : 'settings.secretMissing')) + '" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.secretKey') + '</label><input id="set-tencent-key" type="password" autocomplete="off" placeholder="' + DP.esc(DP.t(tencent.hasSecretKey ? 'settings.secretSaved' : 'settings.secretMissing')) + '" /></div>' +
+      '<div class="field"><label>' + DP.t('assetChannel.sessionToken') + '</label><input id="set-tencent-token" type="password" autocomplete="off" placeholder="' + DP.esc(DP.t('assetChannel.optional')) + '" /></div></div>' +
+      '<div class="actions"><button class="btn primary" data-act="save-asset-channel">' + DP.t('assetChannel.save') + '</button>' +
+      '<button class="btn" data-act="test-asset-channel">' + DP.t('assetChannel.test') + '</button></div>' +
+      '<div class="hint">' + DP.t('settings.status', { detail: DP.esc(DP.runtimeText(channel.detail || '')) }) + '</div>' +
+      '</div></div>' +
       '<div class="panel"><h2>' + DP.t('tos.heading') + '</h2>' +
       '<div class="hint" style="margin-bottom:12px">' + DP.t('tos.hint') + '</div>' +
       '<div class="form">' +

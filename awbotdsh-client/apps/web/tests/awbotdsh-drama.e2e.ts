@@ -70,6 +70,7 @@ describe('web e2e: AWBotDSH drama integration', () => {
       await dialog.getByRole('button', { name: title, exact: true }).click()
       const frame = page.frameLocator(`iframe[title="${locale === 'zh' ? '音视频设置' : 'Audio / video settings'}"]`)
       await frame.getByRole('heading', { name: locale === 'zh' ? '短剧生产设置' : 'Drama production settings', exact: true }).waitFor({ timeout: 30_000 })
+      await frame.locator('#set-asset-channel').waitFor()
       await expectFrameLocale(frame, locale)
       expect(tripwire.pageErrors).toEqual([])
     } finally {
@@ -117,10 +118,46 @@ describe('web e2e: AWBotDSH drama integration', () => {
         }
       })
       expect(placement).toEqual({ below: true, centered: true, inWorld: true })
+      await page.evaluate(async (publicBaseUrl) => {
+        await fetch('/api/drama/asset-channel', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ assetChannel: 'local', assetPublicBaseUrl: publicBaseUrl }),
+        })
+      }, origin)
       await page.locator('#config-layer [data-asset-library]').click()
       const library = page.getByRole('dialog', { name: '资产库', exact: true })
       await library.waitFor({ timeout: 10_000 })
-      await library.getByRole('button', { name: '关闭', exact: true }).click()
+      page.once('dialog', dialog => void dialog.accept('参考'))
+      await library.getByRole('button', { name: '新建文件夹', exact: true }).click()
+      await library.getByText('参考', { exact: true }).first().waitFor()
+      await library.locator('.dp-asset-file').setInputFiles({
+        name: 'ref.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'),
+      })
+      await library.getByText('ref.png', { exact: true }).waitFor({ timeout: 15_000 })
+      await library.getByText('ref.png', { exact: true }).click()
+      await library.getByRole('button', { name: '用作参考', exact: true }).click()
+      await page.locator('#config-layer .dp-ref-chip').waitFor()
+      const referenceState = await page.evaluate(() => {
+        const DP = (window as unknown as { DramaPanel: Record<string, any> }).DramaPanel
+        const bag = DP.state.configs?.video?.video || {}
+        return { references: bag.references || [] }
+      })
+      expect(referenceState.references).toHaveLength(1)
+      const publicUrl = String(referenceState.references[0].url)
+      expect(publicUrl).toMatch(/^http:\/\/.+\/drama-asset\//)
+      const fetched = await page.request.get(publicUrl)
+      expect(fetched.status()).toBe(200)
+      expect(fetched.headers()['content-type']).toContain('image/png')
+      const sync = await page.evaluate(async () => {
+        const response = await fetch('/api/drama/asset-sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: (window as any).DramaPanel.state.currentId }) })
+        return response.json()
+      })
+      expect(sync.error).toBeUndefined()
+      await page.locator('#config-layer [data-asset-library]').click()
+      await page.getByRole('dialog', { name: '资产库', exact: true }).getByRole('button', { name: '关闭', exact: true }).click()
       expect(tripwire.pageErrors).toEqual([])
     } finally {
       await page.close()

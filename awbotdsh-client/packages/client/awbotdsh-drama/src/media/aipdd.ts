@@ -176,6 +176,8 @@ export interface VideoRequest {
   model: string
   firstFramePath?: string
   firstFrameUrl?: string
+  /** 资产库参考素材的公开 URL。 */
+  referenceUrls?: string[]
   durationSec: number
   ratio: string
   resolution: string
@@ -198,6 +200,10 @@ export async function generateVideoFile(ctx: Context, request: VideoRequest): Pr
     video_resolution: request.resolution,
   }
   if (firstFrame) payload.first_frame = firstFrame
+  if (request.referenceUrls && request.referenceUrls.length > 0) {
+    payload.reference_urls = request.referenceUrls
+    payload.references = request.referenceUrls
+  }
   const result = await api.apiJson(ctx, api.AIPDD_ENDPOINTS.videos, {
     json: payload,
     signal: request.signal,

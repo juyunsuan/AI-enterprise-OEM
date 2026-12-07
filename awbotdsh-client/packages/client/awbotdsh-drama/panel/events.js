@@ -295,6 +295,27 @@
       }, 'message.tosSaved')
       return
     }
+    if (action === 'save-asset-channel') {
+      DP.act('asset-channel', {
+        assetChannel: readValue('set-asset-channel') || 'local',
+        assetPublicBaseUrl: readValue('set-asset-public'),
+        aliyunOssRegion: readValue('set-aliyun-region'),
+        aliyunOssBucket: readValue('set-aliyun-bucket'),
+        aliyunOssEndpoint: readValue('set-aliyun-endpoint'),
+        aliyunOssPrefix: readValue('set-aliyun-prefix'),
+        aliyunAccessKeyId: readValue('set-aliyun-ak'),
+        aliyunAccessKeySecret: readValue('set-aliyun-sk'),
+        aliyunSecurityToken: readValue('set-aliyun-token'),
+        tencentCosRegion: readValue('set-tencent-region'),
+        tencentCosBucket: readValue('set-tencent-bucket'),
+        tencentCosPrefix: readValue('set-tencent-prefix'),
+        tencentSecretId: readValue('set-tencent-id'),
+        tencentSecretKey: readValue('set-tencent-key'),
+        tencentSessionToken: readValue('set-tencent-token')
+      }, 'message.assetChannelSaved')
+      return
+    }
+    if (action === 'test-asset-channel') { DP.act('asset-channel-test', {}, 'message.assetChannelTested'); return }
     if (action === 'save-mediakit') {
       var mediakitKey = readValue('set-mediakit-key').trim()
       if (!mediakitKey) return DP.notify('error', 'message.mediakitKeyRequired')

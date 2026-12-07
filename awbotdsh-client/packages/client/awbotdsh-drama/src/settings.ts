@@ -36,6 +36,15 @@ export function defaultSettings(): DramaSettings {
     tosPrefix: 'drama/',
     tosPublicBaseUrl: '',
     tosUseForVideoFrame: true,
+    assetChannel: 'local',
+    assetPublicBaseUrl: '',
+    aliyunOssRegion: 'cn-hangzhou',
+    aliyunOssBucket: '',
+    aliyunOssEndpoint: '',
+    aliyunOssPrefix: 'drama-assets/',
+    tencentCosRegion: 'ap-guangzhou',
+    tencentCosBucket: '',
+    tencentCosPrefix: 'drama-assets/',
   }
 }
 
@@ -83,6 +92,15 @@ export function normalizeSettings(raw: unknown, base: DramaSettings = defaultSet
     tosPrefix: cleanText(input.tosPrefix ?? base.tosPrefix, 200) || 'drama/',
     tosPublicBaseUrl: cleanText(input.tosPublicBaseUrl ?? base.tosPublicBaseUrl, 500),
     tosUseForVideoFrame: input.tosUseForVideoFrame !== false,
+    assetChannel: input.assetChannel === 'aliyun' || input.assetChannel === 'tencent' || input.assetChannel === 'tos' ? input.assetChannel : 'local',
+    assetPublicBaseUrl: cleanText(input.assetPublicBaseUrl ?? base.assetPublicBaseUrl, 500),
+    aliyunOssRegion: cleanText(input.aliyunOssRegion ?? base.aliyunOssRegion, 80) || 'cn-hangzhou',
+    aliyunOssBucket: cleanText(input.aliyunOssBucket ?? base.aliyunOssBucket, 200),
+    aliyunOssEndpoint: cleanText(input.aliyunOssEndpoint ?? base.aliyunOssEndpoint, 500),
+    aliyunOssPrefix: cleanText(input.aliyunOssPrefix ?? base.aliyunOssPrefix, 200) || 'drama-assets/',
+    tencentCosRegion: cleanText(input.tencentCosRegion ?? base.tencentCosRegion, 80) || 'ap-guangzhou',
+    tencentCosBucket: cleanText(input.tencentCosBucket ?? base.tencentCosBucket, 200),
+    tencentCosPrefix: cleanText(input.tencentCosPrefix ?? base.tencentCosPrefix, 200) || 'drama-assets/',
   }
 }
 

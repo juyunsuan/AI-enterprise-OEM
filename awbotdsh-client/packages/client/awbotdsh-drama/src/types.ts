@@ -185,6 +185,17 @@ export interface DramaSettings {
   tosPrefix: string
   tosPublicBaseUrl: string
   tosUseForVideoFrame: boolean
+  /** 资产库外链通道：本地直连或对象存储。 */
+  assetChannel: 'local' | 'aliyun' | 'tencent' | 'tos'
+  /** 本地直连外链的公开基址，例如 http://[240e::1]:3080。 */
+  assetPublicBaseUrl: string
+  aliyunOssRegion: string
+  aliyunOssBucket: string
+  aliyunOssEndpoint: string
+  aliyunOssPrefix: string
+  tencentCosRegion: string
+  tencentCosBucket: string
+  tencentCosPrefix: string
 }
 
 export interface MediaStatus {

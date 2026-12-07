@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-drama",
   "description": "AWBotDSH 音视频：小说/剧集/画布与提示词预设，内置 ComfyUI 工作台（节点编辑、AI 操作、改动历史与图片库）",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-drama",
     "name": "音视频",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "permissions": "读取用户导入的小说与本地文本；调用宿主已配置的文本模型生成设定、分集、故事、剧本与分镜提示词；在 $DSH_HOME/awbotdsh-drama 保存项目与产物；内置 ComfyUI 工作台连接本机 ComfyUI 服务并在 $DSH_HOME/comfyui 保存配置与任务；不保存任何模型密钥。",
     "client": {
       "inject": [

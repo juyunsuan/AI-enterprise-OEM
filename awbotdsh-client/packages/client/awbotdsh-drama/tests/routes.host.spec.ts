@@ -157,7 +157,10 @@ describe('drama media route', () => {
     const service: DramaService = Object.create(DramaService.prototype)
     registerRoutes(ctx, service)
     expect(routes.length).toBeGreaterThan(0)
-    for (const route of routes) expect(route.auth).toBe('required')
+    for (const route of routes) {
+      if (route.path === '/drama-asset') expect(route.auth).toBe('anonymous')
+      else expect(route.auth).toBe('required')
+    }
 
     for (const path of ['/drama', '/api/drama', '/drama-media']) {
       const route = routes.find(candidate => candidate.path === path)

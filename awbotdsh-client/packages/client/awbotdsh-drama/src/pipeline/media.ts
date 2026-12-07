@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
-import { mkdir, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, stat, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { generateImageFile, generateVideoFile, resolveMediaModel, synthesizeSpeechFile } from '../media/aipdd.js'
 import { enhanceVideoFile, probeVolc } from '../media/volc.js'
@@ -29,6 +30,8 @@ export interface MediaOptions {
   durationSec?: number
   /** 节点配置：视频分辨率（720p / 1080p）。 */
   resolution?: string
+  /** 资产库生成的公开参考 URL（外链或本地签名链接）。 */
+  references?: string[]
 }
 
 interface MediaOutcome {
@@ -110,7 +113,15 @@ export async function generatePortraits(pipe: PipelineContext, options: MediaOpt
     }
     try {
       const prompt = options.prompt || character.portraitPrompt || portraitImagePrompt(project, character, options.ratio)
-      const file = await generateImageFile(pipe.ctx, { prompt, model, size, destWithoutExt, signal: pipe.signal })
+      const references = await materializeReferenceUrls(pipe, options.references)
+      const file = await generateImageFile(pipe.ctx, {
+        prompt,
+        model,
+        size,
+        ...(references.length ? { referencePaths: references } : {}),
+        destWithoutExt,
+        signal: pipe.signal,
+      })
       character.portraitFile = relativeOf(pipe, file)
       outcome.done += 1
       outcome.files.push(character.portraitFile)
@@ -149,7 +160,15 @@ export async function generateSceneImages(pipe: PipelineContext, options: MediaO
     }
     try {
       const prompt = options.prompt || scene.imagePrompt || sceneImagePrompt(project, scene, options.ratio)
-      const file = await generateImageFile(pipe.ctx, { prompt, model, size, destWithoutExt, signal: pipe.signal })
+      const references = await materializeReferenceUrls(pipe, options.references)
+      const file = await generateImageFile(pipe.ctx, {
+        prompt,
+        model,
+        size,
+        ...(references.length ? { referencePaths: references } : {}),
+        destWithoutExt,
+        signal: pipe.signal,
+      })
       scene.imageFile = relativeOf(pipe, file)
       outcome.done += 1
       outcome.files.push(scene.imageFile)
@@ -164,6 +183,33 @@ export async function generateSceneImages(pipe: PipelineContext, options: MediaO
   await pipe.save()
   if (failures.length > 0) throw new Error(`场景图有 ${failures.length} 项失败：${failures.slice(0, 3).join('；')}`)
   return outcome
+}
+
+
+const REFERENCE_MAX_BYTES = 20 * 1024 * 1024
+
+/** 把资产库给的参考 URL 物化为本地文件，供需要 multipart 的图片接口使用。 */
+async function materializeReferenceUrls(pipe: PipelineContext, urls: string[] | undefined): Promise<string[]> {
+  const list = (urls || []).filter(url => /^https?:\/\//i.test(url)).slice(0, 4)
+  const out: string[] = []
+  for (const url of list) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(60_000) })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const bytes = Buffer.from(await response.arrayBuffer())
+      if (bytes.byteLength > REFERENCE_MAX_BYTES) throw new Error('参考文件超过 20MB')
+      const type = String(response.headers.get('content-type') || '')
+      const ext = type.includes('png') ? '.png' : type.includes('jpeg') ? '.jpg' : type.includes('webp') ? '.webp' : type.includes('mp4') ? '.mp4' : '.bin'
+      const dir = join(projectDir(pipe.workspaceDir, pipe.project.id), '.media-refs')
+      await mkdir(dir, { recursive: true })
+      const file = join(dir, `${createHash('sha256').update(url).digest('hex').slice(0, 24)}${ext}`)
+      await writeFile(file, bytes)
+      out.push(file)
+    } catch (error) {
+      pipe.log(`参考素材拉取失败（${url.slice(0, 80)}）：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return out
 }
 
 function frameReferences(pipe: PipelineContext, episode: EpisodeState, beatIndex: number): string[] {
@@ -207,11 +253,12 @@ export async function generateFrames(pipe: PipelineContext, options: MediaOption
       try {
         const scene = project.scenes.find(item => item.name === beat.scene)
         const prompt = options.prompt || beat.imagePrompt || buildImagePrompt(project, beat, scene, project.characters)
+        const references = await materializeReferenceUrls(pipe, options.references)
         const file = await generateImageFile(pipe.ctx, {
           prompt,
           model,
           size,
-          referencePaths: frameReferences(pipe, episode, index),
+          referencePaths: [...frameReferences(pipe, episode, index), ...references].slice(0, 4),
           destWithoutExt,
           signal: pipe.signal,
         })
@@ -281,6 +328,7 @@ export async function generateVideos(pipe: PipelineContext, options: MediaOption
         durationSec: options.durationSec || beat.durationSec,
         ratio: options.ratio || project.style.aspectRatio,
         resolution,
+        ...(options.references && options.references.length ? { referenceUrls: options.references.slice(0, 8) } : {}),
         destWithoutExt,
         signal: pipe.signal,
       })

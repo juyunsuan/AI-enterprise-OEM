@@ -698,3 +698,35 @@ a:hover { text-decoration: underline; }
   background: #e8eaf0; color: #111318; font-size: 13px; font-weight: 600; cursor: pointer;
 }
 .dp-asset-insert:disabled { opacity: .4; cursor: default }
+
+.dp-refs { display: flex; flex-wrap: wrap; gap: 6px; }
+.dp-ref-chip {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  padding: 3px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(255, 255, 255, .05); color: rgba(255, 255, 255, .72); font-size: 11px;
+}
+.dp-ref-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-ref-remove {
+  width: 16px; height: 16px; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: rgba(255, 255, 255, .4); cursor: pointer; line-height: 1;
+}
+.dp-ref-remove:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.dp-asset-sync, .dp-asset-newfolder, .dp-asset-upload {
+  height: 28px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px;
+  background: rgba(255, 255, 255, .04); color: rgba(255, 255, 255, .6); font-size: 12px; cursor: pointer;
+}
+.dp-asset-sync:hover, .dp-asset-newfolder:hover, .dp-asset-upload:hover { border-color: rgba(255, 255, 255, .2); color: #fff; }
+.dp-asset-folder-row { display: flex; align-items: center; gap: 2px; }
+.dp-asset-folder-row .dp-asset-folder { flex: 1; min-width: 0; }
+.dp-asset-folder-del {
+  width: 22px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+  color: rgba(255, 255, 255, .3); cursor: pointer; line-height: 1;
+}
+.dp-asset-folder-del:hover { background: rgba(239, 68, 68, .16); color: #fca5a5; }
+.dp-asset-foot { gap: 8px; }
+.dp-asset-reference {
+  height: 32px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px;
+  background: rgba(255, 255, 255, .04); color: rgba(255, 255, 255, .75); font-size: 13px; cursor: pointer;
+}
+.dp-asset-reference:hover { border-color: rgba(255, 255, 255, .24); color: #fff; }
+.dp-asset-reference:disabled { opacity: .4; cursor: default; }
