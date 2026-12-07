@@ -27,6 +27,7 @@ import { gunzipSync } from 'node:zlib'
 import { inflateRawSync } from 'node:zlib'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import Schema from '@deepseek-ai/schemastery'
+import { mergeCatalogs, readRemoteCatalog } from './remote-catalog.js'
 
 const tool: any = defineTool
 
@@ -40,6 +41,9 @@ export const Config = Schema.object({
   profile: Schema.string().default('desktop').description('插件安装目标 profile'),
   timeoutMs: Schema.number().default(20000).description('上游请求超时（毫秒）'),
   userAgent: Schema.string().default('AWBotDSH-Market/0.1').description('请求 UA'),
+  catalogUrl: Schema.string().default('https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/latest/download/plugins-index.json').description('远程插件目录（plugins-index.json 或 catalog.json）'),
+  catalogCacheMinutes: Schema.number().default(30).description('远程目录缓存分钟数'),
+  catalogAllowedSpecs: Schema.string().default('https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/').description('允许的远程插件 spec 前缀，逗号分隔'),
 })
 
 type Cfg = {
@@ -49,6 +53,9 @@ type Cfg = {
   profile: string
   timeoutMs: number
   userAgent: string
+  catalogUrl: string
+  catalogCacheMinutes: number
+  catalogAllowedSpecs: string
 }
 
 type MarketPlugin = {
@@ -61,7 +68,7 @@ type MarketPlugin = {
   builtin?: boolean
 }
 
-const CATALOG = (() => {
+const BUNDLED_CATALOG = (() => {
   try {
     return JSON.parse(readFileSync(new URL('../catalog.json', import.meta.url), 'utf8')) as {
       plugins: MarketPlugin[]
@@ -70,6 +77,42 @@ const CATALOG = (() => {
     return { plugins: [] as MarketPlugin[] }
   }
 })()
+
+interface CatalogStatus {
+  url: string
+  fetchedAt: number | null
+  stale: boolean
+  error: string | null
+  remote: number
+  total: number
+}
+
+async function marketCatalog(cfg: Cfg, refresh = false): Promise<{ plugins: Array<MarketPlugin & { source?: 'bundled' | 'remote' }>; status: CatalogStatus }> {
+  const prefixes = String(cfg.catalogAllowedSpecs || '')
+    .split(/[,\n]/u)
+    .map(value => value.trim())
+    .filter(Boolean)
+  const remote = await readRemoteCatalog({
+    url: cfg.catalogUrl,
+    cacheFile: join(dshHome(), 'awbotdsh-market', 'catalog-cache.json'),
+    ttlMs: Math.max(1, Number(cfg.catalogCacheMinutes) || 30) * 60_000,
+    allowedSpecPrefixes: prefixes,
+    userAgent: cfg.userAgent,
+    timeoutMs: Math.max(5_000, Math.min(cfg.timeoutMs, 60_000)),
+  }, refresh)
+  const merged = mergeCatalogs(BUNDLED_CATALOG.plugins, remote.plugins) as Array<MarketPlugin & { source?: 'bundled' | 'remote' }>
+  return {
+    plugins: merged,
+    status: {
+      url: remote.url,
+      fetchedAt: remote.fetchedAt,
+      stale: remote.stale,
+      error: remote.error,
+      remote: remote.plugins.length,
+      total: merged.length,
+    },
+  }
+}
 
 const ENV = process.env as Record<string, string | undefined>
 
@@ -465,10 +508,11 @@ function readInstalledPlugins(cfg: Cfg): Record<string, string> {
 }
 
 function pluginCards(
+  catalog: ReadonlyArray<MarketPlugin & { source?: 'bundled' | 'remote' }>,
   installed: Record<string, string>,
   availability: Map<string, string> = new Map(),
 ): Array<MarketPlugin & { installed: boolean }> {
-  return CATALOG.plugins.map((item) => {
+  return catalog.map((item) => {
     const state = availability.get(item.name)
     return {
       ...item,
@@ -607,7 +651,8 @@ async function installNpm(spec: string, cfg: Cfg): Promise<any> {
 
 async function installPlugin(cfg: Cfg, rawName: unknown) {
   const name = String(rawName || '').trim()
-  const item = CATALOG.plugins.find((entry) => entry.name === name || entry.spec === name)
+  const catalog = (await marketCatalog(cfg)).plugins
+  const item = catalog.find((entry) => entry.name === name || entry.spec === name)
   if (!item) throw new Error('插件不在默认市场清单内')
   if (!item.spec) throw new Error('该插件尚未发布，当前仅展示')
   if (readInstalledPlugins(cfg)[item.name]) return { installed: true, name: item.name, restartRequired: false }
@@ -706,7 +751,8 @@ async function handleApi(req: any, res: any, cfg: Cfg, host?: any) {
     if (method === 'plugins.search') {
       const query = String(body.query || '').trim().toLowerCase()
       const availability = await bundleAvailability(host)
-      const local = pluginCards(readInstalledPlugins(cfg), availability).filter(
+      const catalog = await marketCatalog(cfg, body.refresh === true)
+      const local = pluginCards(catalog.plugins, readInstalledPlugins(cfg), availability).filter(
         (item) => !query || `${item.name} ${item.description} ${(item.tags || []).join(' ')}`.toLowerCase().includes(query)
       )
       const remote = await searchRemotePlugins(cfg, query)
@@ -714,7 +760,16 @@ async function handleApi(req: any, res: any, cfg: Cfg, host?: any) {
       return sendJson(res, 200, {
         ok: true,
         items: [...local, ...remote.filter((item) => !seen.has(String(item.name)))],
+        catalog: catalog.status,
       })
+    }
+    if (method === 'plugins.catalog') {
+      const catalog = await marketCatalog(cfg, body.refresh === true)
+      return sendJson(res, 200, { ok: true, catalog: catalog.status, items: catalog.plugins })
+    }
+    if (method === 'plugins.refreshCatalog') {
+      const catalog = await marketCatalog(cfg, true)
+      return sendJson(res, 200, { ok: true, catalog: catalog.status, items: catalog.plugins })
     }
     if (method === 'plugins.install') {
       return sendJson(res, 200, { ok: true, ...(await installPlugin(cfg, body.name)) })
@@ -789,7 +844,12 @@ export function apply(ctx: any, config: Cfg): void {
     profile: String(profileContext?.name || config.profile || 'desktop'),
     timeoutMs: Number(config.timeoutMs) || 20000,
     userAgent: config.userAgent || 'AWBotDSH-Market/0.1',
+    catalogUrl: config.catalogUrl || 'https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/latest/download/plugins-index.json',
+    catalogCacheMinutes: Number(config.catalogCacheMinutes) || 30,
+    catalogAllowedSpecs: config.catalogAllowedSpecs || 'https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/',
   }
+  // 预热远程目录：失败时只保留内置目录，不阻塞插件页。
+  void marketCatalog(cfg).catch(() => undefined)
 
   ctx.tools.register(
     tool({
@@ -854,7 +914,8 @@ export function apply(ctx: any, config: Cfg): void {
       output: { schema: { type: 'object', additionalProperties: true } } as any,
       async execute(args: any): Promise<any> {
         const query = String(args.query || '').trim().toLowerCase()
-        const local = pluginCards(readInstalledPlugins(cfg)).filter(
+        const catalog = await marketCatalog(cfg)
+        const local = pluginCards(catalog.plugins, readInstalledPlugins(cfg)).filter(
           (item) =>
             !query || `${item.name} ${item.description} ${(item.tags || []).join(' ')}`.toLowerCase().includes(query)
         )

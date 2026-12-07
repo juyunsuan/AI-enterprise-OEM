@@ -96,6 +96,7 @@ function PluginCard(props: { item: Card; busy: boolean; onInstall: () => void; o
       h('span', { className: 'adm-name', title: item.name }, item.name),
       item.builtin ? h('span', { className: 'adm-badge' }, '内置') : null,
       item.installed && !item.builtin ? h('span', { className: 'adm-badge' }, '已安装') : null,
+      item.source === 'remote' ? h('span', { className: 'adm-badge plain' }, '远程目录') : null,
       item.source === 'skillhub' ? h('span', { className: 'adm-badge plain' }, 'SkillHub') : null
     ),
     h('div', { className: 'adm-desc' }, item.description || ''),
@@ -436,6 +437,19 @@ function MarketPanel({ openPackage }: { openPackage?: (name: string) => void }):
         onKeyDown: (event: any) => { if (event.key === 'Enter') void load(query) },
       }),
       h('button', { className: 'adm-btn', onClick: () => void load(query) }, '搜索'),
+      h('button', { className: 'adm-btn', onClick: () => {
+        void (async () => {
+          let note = ''
+          try {
+            const data = await api('plugins.refreshCatalog')
+            note = data.catalog?.error ? '目录刷新失败：' + data.catalog.error : '目录已刷新（远端 ' + (data.catalog?.remote || 0) + ' 项）'
+          } catch (error) {
+            note = error instanceof Error ? error.message : String(error)
+          }
+          await load(query)
+          setStatus(note)
+        })()
+      } }, '刷新目录'),
       h('button', { className: 'adm-btn', onClick: () => { setQuery(''); void load('') } }, '重置')
     ),
     loading

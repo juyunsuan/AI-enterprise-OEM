@@ -100,8 +100,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-market",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-market-0.2.2.tgz",
-      "version": "0.2.2",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-market-0.2.3.tgz",
+      "version": "0.2.3",
       "description": "AIPDD 技能与插件市场：搜索、安装、管理 DSH 插件与 SkillHub 技能",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [

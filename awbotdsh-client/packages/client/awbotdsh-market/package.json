@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-market",
   "description": "AIPDD 技能与插件市场：搜索、安装、管理 DSH 插件与 SkillHub 技能",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -27,7 +27,7 @@
       "patch": "./cordis.patch.yml"
     },
     "name": "AIPDD 技能",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "update": {
       "sources": [
         {
@@ -45,11 +45,10 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/dsh-tools": "workspace:*"
-  },
-  "dependencies": {
+    "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   },
+  "dependencies": {},
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-tools": "workspace:*",
