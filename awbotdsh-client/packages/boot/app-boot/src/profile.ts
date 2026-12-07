@@ -199,7 +199,7 @@ autoInstallPeers: false
  * the dsh release, because it is part of the in-box DSH surface.
  */
 export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
-  '@aipdd/dsh-awbotdsh-drama': '0.4.1',
+  '@aipdd/dsh-awbotdsh-drama': '0.4.2',
   '@aipdd/dsh-awbotdsh-insight': '0.2.0',
   '@aipdd/dsh-awbotdsh-knowledge': '0.5.0',
   '@aipdd/dsh-awbotdsh-market': '0.2.2',
