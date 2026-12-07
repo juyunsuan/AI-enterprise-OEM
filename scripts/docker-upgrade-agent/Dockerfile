@@ -5,6 +5,7 @@ RUN apk add --no-cache \
     nodejs \
     mariadb-client \
     postgresql-client \
+    docker-cli-compose \
     tar \
     gzip \
     git

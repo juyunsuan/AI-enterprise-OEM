@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -947,6 +948,22 @@ export class UpgradeJobService {
 
   private async sync(job: PlatformUpgradeJob) {
     const dir = job.jobDir || resolve(jobsDir(), String(job.id));
+    const dockerRequest = resolve(dir, 'docker-request');
+    let requestAge = 0;
+    try {
+      requestAge = Date.now() - statSync(dockerRequest).mtimeMs;
+    } catch {
+      requestAge = 0;
+    }
+    if (requestAge > 5 * 60_000) {
+      rmSync(dockerRequest, { force: true });
+      await this.finish(
+        job,
+        'FAILED',
+        'Docker 升级助手未接管任务，请检查 upgrade-agent 是否运行',
+      );
+      return;
+    }
     const file = resolve(dir, 'state.json');
     if (!existsSync(file)) {
       if (Date.now() - job.updatedAt.getTime() > STALE_MS) {

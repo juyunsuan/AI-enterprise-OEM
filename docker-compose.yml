@@ -95,13 +95,14 @@ services:
       - --log-file=stdout
       - --lt-cred-mech
       - --use-auth-secret
-      - --static-auth-secret=${AWBOT_TURN_SECRET:?set AWBOT_TURN_SECRET}
+      # 只有 --profile turn 时才需要这两项；主 compose 不再强制插值，避免 api/web 的 compose 命令被无关服务阻断。
+      - --static-auth-secret=${AWBOT_TURN_SECRET:-}
       - --realm=${AWBOT_TURN_REALM:-awbot}
       - --fingerprint
       - --no-cli
       - --min-port=49160
       - --max-port=49200
-      - --external-ip=${AWBOT_TURN_EXTERNAL_IP:?set AWBOT_TURN_EXTERNAL_IP}
+      - --external-ip=${AWBOT_TURN_EXTERNAL_IP:-}
     ports:
       - "${AWBOT_TURN_PORT:-3478}:3478/udp"
       - "${AWBOT_TURN_PORT:-3478}:3478/tcp"
@@ -131,15 +132,15 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: mysql://${MYSQL_USER:-enterprise}:${MYSQL_PASSWORD:-enterprise}@mysql:3306/${MYSQL_DATABASE:-enterprise}
+      DATABASE_URL: ${DATABASE_URL:-mysql://${MYSQL_USER:-enterprise}:${MYSQL_PASSWORD:-enterprise}@mysql:3306/${MYSQL_DATABASE:-enterprise}}
       UPGRADE_AGENT_UPDATE_DIR: /app/update
       UPGRADE_AGENT_HOST_DIR: /host-app
-      UPGRADE_AGENT_COMPOSE_FILES: /host-app/docker-compose.yml
-      UPGRADE_AGENT_PROJECT: oem-enterprise
-      UPGRADE_AGENT_SERVICES: api web
-      UPGRADE_AGENT_STRATEGY: build
-      UPGRADE_AGENT_HEALTH_URL: http://api:1690/health/ready
-      UPGRADE_AGENT_RUNNER: /host-app/scripts/upgrade-runner.mjs
+      UPGRADE_AGENT_COMPOSE_FILES: ${UPGRADE_AGENT_COMPOSE_FILES:-/host-app/docker-compose.yml}
+      UPGRADE_AGENT_PROJECT: ${UPGRADE_AGENT_PROJECT:-oem-enterprise}
+      UPGRADE_AGENT_SERVICES: ${UPGRADE_AGENT_SERVICES:-api web}
+      UPGRADE_AGENT_STRATEGY: ${UPGRADE_AGENT_STRATEGY:-build}
+      UPGRADE_AGENT_HEALTH_URL: ${UPGRADE_AGENT_HEALTH_URL:-http://api:1690/health/ready}
+      UPGRADE_AGENT_RUNNER: ${UPGRADE_AGENT_RUNNER:-/host-app/scripts/upgrade-runner.mjs}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - .:/host-app

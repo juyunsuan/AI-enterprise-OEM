@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { installDir } from './upgrade.config';
+import { installDir, updateDir } from './upgrade.config';
 
 function git(args: string[]) {
   try {
@@ -17,17 +17,24 @@ function git(args: string[]) {
 }
 
 function manifest() {
-  const file = resolve(installDir(), 'release-manifest.json');
-  if (!existsSync(file)) return null;
-  try {
-    return JSON.parse(readFileSync(file, 'utf8')) as {
-      version?: string;
-      commit?: string;
-      publishedAt?: string;
-    };
-  } catch {
-    return null;
+  const files = [
+    resolve(installDir(), 'release-manifest.json'),
+    // Docker 容器重建后源码目录是镜像内的，发布清单从共享 update 目录兜底。
+    resolve(updateDir(), 'release-manifest.json'),
+  ];
+  for (const file of files) {
+    if (!existsSync(file)) continue;
+    try {
+      return JSON.parse(readFileSync(file, 'utf8')) as {
+        version?: string;
+        commit?: string;
+        publishedAt?: string;
+      };
+    } catch {
+      // 换下一个候选
+    }
   }
+  return null;
 }
 
 /** 版本优先级：显式环境变量 → release-manifest.json → git tag → unknown。 */

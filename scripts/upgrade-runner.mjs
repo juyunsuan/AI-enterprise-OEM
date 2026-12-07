@@ -72,6 +72,16 @@ async function dockerCompose(args, options = {}) {
   });
 }
 
+/** 镜像模式：让 compose 里的 `${APP_VERSION}` 指向本次目标版本。 */
+function dockerImageEnv() {
+  return {
+    ...process.env,
+    APP_VERSION: job.toVersion,
+    ENTERPRISE_RELEASE_VERSION: job.toVersion,
+    ENTERPRISE_RELEASE_COMMIT: String(job.release?.commit || ''),
+  };
+}
+
 function now() {
   return new Date().toISOString();
 }
@@ -465,11 +475,16 @@ function writeReleaseManifest() {
   const publishedAt = String(job.release.publishedAt || '');
   if (!version && !commit) return;
   try {
-    writeFileSync(
-      resolve(installDir, 'release-manifest.json'),
-      `${JSON.stringify({ version, commit, publishedAt }, null, 2)}\n`,
-      { mode: 0o600 },
-    );
+    const content = `${JSON.stringify({ version, commit, publishedAt }, null, 2)}\n`;
+    writeFileSync(resolve(installDir, 'release-manifest.json'), content, {
+      mode: 0o600,
+    });
+    // API 与宿主机升级助手共享 update 目录；容器重建后要从这里读到新版本。
+    if (dockerMode) {
+      writeFileSync(resolve(updateDir, 'release-manifest.json'), content, {
+        mode: 0o600,
+      });
+    }
     log(`已写入发布清单：${version}${commit ? `（${commit.slice(0, 7)}）` : ''}`);
   } catch (error) {
     log(`发布清单写入失败（不影响升级结果）：${error.message}`);
@@ -488,7 +503,10 @@ async function installDependencies() {
 async function buildProject() {
   if (dockerMode) {
     if (deployConfig.strategy === 'pull') {
-      await dockerCompose(['pull', ...composeServices], { timeoutMs: 60 * 60_000 });
+      await dockerCompose(['pull', ...composeServices], {
+        timeoutMs: 60 * 60_000,
+        env: dockerImageEnv(),
+      });
       return;
     }
     await dockerCompose(['build', ...composeServices], { timeoutMs: 90 * 60_000 });
@@ -512,7 +530,12 @@ async function migrateDatabase() {
         'aiworkin-enterprise-api',
         'prisma:migrate:deploy',
       ],
-      { timeoutMs: 30 * 60_000 },
+      {
+        timeoutMs: 30 * 60_000,
+        ...(deployConfig.strategy === 'pull'
+          ? { env: dockerImageEnv() }
+          : {}),
+      },
     );
     return;
   }
@@ -607,10 +630,10 @@ async function stopServices() {
 async function startServices() {
   const deploy = job.deployment || {};
   if (deploy.mode === 'docker') {
-    await dockerCompose(
-      ['up', '-d', '--no-deps', ...composeServices],
-      { timeoutMs: 30 * 60_000 },
-    );
+    await dockerCompose(['up', '-d', '--no-deps', ...composeServices], {
+      timeoutMs: 30 * 60_000,
+      ...(deployConfig.strategy === 'pull' ? { env: dockerImageEnv() } : {}),
+    });
     return;
   }
   if (deploy.mode === 'pm2') {

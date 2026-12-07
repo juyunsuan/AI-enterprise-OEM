@@ -9,6 +9,7 @@ import {
   renameSync,
   rmSync,
   statfsSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { resolve } from 'node:path';
@@ -82,9 +83,10 @@ function toolsReport() {
     dump,
     restore,
     archive: 'tar',
-    available: dumpAvailable && restoreAvailable && archiveAvailable,
+    available: dumpAvailable && archiveAvailable,
     dumpAvailable,
     archiveAvailable,
+    restoreAvailable,
     dialect,
   };
 }
@@ -198,6 +200,28 @@ function findJob() {
     return null;
   }
   for (const jobDir of entries) {
+    const runningFile = resolve(jobDir, 'docker-running');
+    if (existsSync(runningFile)) {
+      let status = '';
+      try {
+        status = String(
+          JSON.parse(readFileSync(resolve(jobDir, 'state.json'), 'utf8'))
+            .status || '',
+        );
+      } catch {
+        status = '';
+      }
+      const stale = Date.now() - statSync(runningFile).mtimeMs > 2 * 3600_000;
+      if (stale) {
+        markFailed(jobDir, '升级助手重启或任务超时，未收到执行器结果');
+        rmSync(runningFile, { force: true });
+      } else if (
+        ['SUCCESS', 'FAILED', 'CANCELLED', 'ROLLED_BACK'].includes(status)
+      ) {
+        rmSync(runningFile, { force: true });
+      }
+      continue;
+    }
     if (!hasRequest(jobDir)) continue;
     const jobFile = resolve(jobDir, 'job.json');
     if (!existsSync(jobFile)) continue;

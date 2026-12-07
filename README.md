@@ -576,7 +576,11 @@ pnpm --filter aiworkin-enterprise-api exec tsx scripts/seed-admin.ts
 docker compose up --build
 # 需要自定义口令 / 域名时，在根目录新建 .env 覆盖 MYSQL_* / JWT_SECRET / EXTERNAL_CRED_KEY 等
 # 后端 http://localhost:1690  前端 http://localhost:15890
+# 如需在后台「平台升级」里对 Docker 部署一键升级，再启用宿主机升级助手：
+docker compose --profile upgrade up -d
 ```
+
+> `upgrade-agent` 是独立容器，持有 Docker socket 与宿主机源码目录，负责在 api/web 重建期间执行备份、构建/重建、迁移与回滚；业务容器本身不挂 socket。不需要一键升级时不要启用该 profile。详见 [`docs/平台升级设计方案.md`](docs/平台升级设计方案.md#八之二docker-一键升级2026-12-07)。
 
 首次启动后端会自动执行 `prisma migrate deploy` 建表。首次启动后还需在容器内创建平台管理员（compose 已注入
 `ADMIN_USERNAME` / `ADMIN_PASSWORD`，默认 `admin` / `admin-Startup-2026`，可在根目录 `.env` 覆盖）：
