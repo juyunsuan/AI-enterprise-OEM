@@ -331,7 +331,7 @@
       }).join('')
     }
     var insert = dialog.querySelector('.dp-asset-insert')
-    insert.disabled = !assetPicked
+    insert.disabled = !assetPicked || !(assetNodeId || DP.state.selectedNode)
   }
 
   function closeAssetModal() {
@@ -415,6 +415,15 @@
     if (modal && modal.contains(target) && target.type === 'search') {
       assetQuery = target.value
       renderAssetModal()
+    }
+  })
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return
+    if (document.getElementById('drama-asset-modal')) { closeAssetModal(); return }
+    if (DP.state.selectedNode) {
+      DP.state.selectedNode = ''
+      if (DP.hideConfig) DP.hideConfig()
     }
   })
 
