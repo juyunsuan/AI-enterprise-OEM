@@ -862,17 +862,25 @@ export function UpgradeTab() {
         <Alert
           type="error"
           showIcon
-          title="当前是 Docker 部署，不能由容器内自动替换自身"
+          title="当前是 Docker 部署，尚未启用一键升级助手"
           description={
             <Space orientation="vertical" size={6}>
               <span>
-                升级包仍可下载与分析；执行时请复制下面的命令到宿主机运行：
+                一次性在宿主机启用升级助手后，本页即可一键升级；助手会在宿主机执行备份、重建 api/web、迁移与健康检查，失败自动回滚。
+                请在宿主机运行：
               </span>
               <Typography.Text code copyable>
                 {deployment?.hostCommand || ""}
               </Typography.Text>
             </Space>
           }
+        />
+      ) : deployment?.mode === "docker" && deployment.dockerAgent?.available ? (
+        <Alert
+          type="success"
+          showIcon
+          title="Docker 一键升级已启用"
+          description="升级任务会交给宿主机 upgrade-agent 执行；升级期间 api/web 会短暂重建，页面会自动重连，失败时助手会回滚代码与数据库。"
         />
       ) : (
         <Alert
@@ -931,7 +939,9 @@ export function UpgradeTab() {
               <Tag color="green">当前已包含最新提交</Tag>
             ) : null}
             {dockerBlocked ? (
-              <span className="muted">Docker 部署请在宿主机升级</span>
+              <span className="muted">请先启用 Docker 升级助手</span>
+            ) : deployment?.mode === "docker" ? (
+              <span className="muted">由宿主机升级助手执行</span>
             ) : null}
             {!toolsReady ? (
               <span className="muted">备份工具未就绪，暂不能自动更新</span>

@@ -197,6 +197,15 @@ export const upgradeOverviewSchema = z.object({
     hostUpgradeRequired: z.boolean(),
     hostCommand: z.string().default(""),
     updateDir: z.string(),
+    /** Docker 部署的宿主机升级助手状态；非 Docker 或未启用时为空。 */
+    dockerAgent: z
+      .object({
+        available: z.boolean(),
+        hostDir: z.string().default(""),
+        message: z.string().default(""),
+        busyJob: z.number().int().nullable().default(null),
+      })
+      .optional(),
   }),
   latestPackage: upgradePackageSchema.nullable(),
   activeJob: upgradeJobSchema.nullable(),

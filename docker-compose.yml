@@ -56,6 +56,9 @@ services:
     command: sh -c 'pnpm --filter aiworkin-enterprise-api prisma:migrate:deploy && pnpm --filter aiworkin-enterprise-api start'
     ports:
       - "1690:1690"
+    volumes:
+      # 平台升级的包、任务状态与备份；与 upgrade-agent 共享，容器重建后不丢。
+      - upgrade-data:/app/update
 
   # AWBotDSH ↔ 手机 Remote：平台账号直连的自建服务端。
   # 登录走平台账号；域名默认跟随平台站点设置（/api/site-config）。
@@ -118,6 +121,31 @@ services:
     ports:
       - "15890:15890"
 
+  # 宿主机 Docker 升级助手：仅用 --profile upgrade 启用。
+  # 它持有 docker.sock 与宿主机源码目录，负责在 api/web 重建期间继续执行升级任务；
+  # 不把 socket 挂进 api/web 业务容器。启用后后台「平台升级」即可一键执行。
+  upgrade-agent:
+    profiles: ["upgrade"]
+    build:
+      context: ./scripts/docker-upgrade-agent
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-enterprise}:${MYSQL_PASSWORD:-enterprise}@mysql:3306/${MYSQL_DATABASE:-enterprise}
+      UPGRADE_AGENT_UPDATE_DIR: /app/update
+      UPGRADE_AGENT_HOST_DIR: /host-app
+      UPGRADE_AGENT_COMPOSE_FILES: /host-app/docker-compose.yml
+      UPGRADE_AGENT_PROJECT: oem-enterprise
+      UPGRADE_AGENT_SERVICES: api web
+      UPGRADE_AGENT_STRATEGY: build
+      UPGRADE_AGENT_HEALTH_URL: http://api:1690/health/ready
+      UPGRADE_AGENT_RUNNER: /host-app/scripts/upgrade-runner.mjs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/host-app
+      - upgrade-data:/app/update
+
 volumes:
   mysql-data:
   awbot-remote-data:
+  upgrade-data:

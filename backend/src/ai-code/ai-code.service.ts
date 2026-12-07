@@ -139,8 +139,12 @@ export class AiCodeService {
         hostCommand: deploy.hostCommand,
       },
       activeJob: active,
-      diskFreeBytes: diskFreeBytes(),
-      tools: upgradeTools(),
+      diskFreeBytes: deploy.dockerAgent?.available
+        ? deploy.dockerAgent.diskFreeBytes
+        : diskFreeBytes(),
+      tools: deploy.dockerAgent?.available
+        ? deploy.dockerAgent.tools
+        : upgradeTools(),
       model,
       limits: {
         maxFiles: aiCodeMaxFiles(),

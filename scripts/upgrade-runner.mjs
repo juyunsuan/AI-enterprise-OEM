@@ -46,6 +46,31 @@ const installDir = job.installDir;
 const updateDir = job.updateDir;
 const backupsDir = resolve(jobDir, 'backups');
 const pnpm = isWindows ? 'pnpm.cmd' : 'pnpm';
+const deployConfig = job.deployment || {};
+const dockerMode = deployConfig.mode === 'docker';
+const composeFileList = String(deployConfig.composeFiles || '')
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
+const composeServiceList = (
+  Array.isArray(deployConfig.services)
+    ? deployConfig.services.map(String)
+    : String(deployConfig.services || '').split(/\s+/)
+).filter(Boolean);
+const composeServices = composeServiceList.length
+  ? composeServiceList
+  : ['api', 'web'];
+const apiService = String(deployConfig.apiService || composeServices[0] || 'api');
+
+async function dockerCompose(args, options = {}) {
+  const base = ['compose'];
+  for (const file of composeFileList) base.push('-f', file);
+  if (deployConfig.project) base.push('--project-name', String(deployConfig.project));
+  await run('docker', [...base, ...args], {
+    ...options,
+    timeoutMs: options.timeoutMs || 60 * 60_000,
+  });
+}
 
 function now() {
   return new Date().toISOString();
@@ -452,17 +477,45 @@ function writeReleaseManifest() {
 }
 
 async function installDependencies() {
+  if (dockerMode) {
+    log('Docker 部署：依赖由镜像构建完成，跳过宿主机安装');
+    return;
+  }
   const args = ['install', '--frozen-lockfile'];
   await run(pnpm, args, { shell: true, timeoutMs: 30 * 60_000 });
 }
 
 async function buildProject() {
+  if (dockerMode) {
+    if (deployConfig.strategy === 'pull') {
+      await dockerCompose(['pull', ...composeServices], { timeoutMs: 60 * 60_000 });
+      return;
+    }
+    await dockerCompose(['build', ...composeServices], { timeoutMs: 90 * 60_000 });
+    return;
+  }
   await run(pnpm, ['--filter', '@enterprise/contracts', 'build'], { shell: true, timeoutMs: 20 * 60_000 });
   await run(pnpm, ['--filter', 'aiworkin-enterprise-api', 'build'], { shell: true, timeoutMs: 20 * 60_000 });
   await run(pnpm, ['--filter', 'aiworkin-enterprise-web', 'build'], { shell: true, timeoutMs: 40 * 60_000 });
 }
 
 async function migrateDatabase() {
+  if (dockerMode) {
+    await dockerCompose(
+      [
+        'run',
+        '--rm',
+        '--no-deps',
+        apiService,
+        'pnpm',
+        '--filter',
+        'aiworkin-enterprise-api',
+        'prisma:migrate:deploy',
+      ],
+      { timeoutMs: 30 * 60_000 },
+    );
+    return;
+  }
   // 与安装/部署共用同一方言策略：MySQL 迁移历史，PostgreSQL 派生 schema + db push。
   applySchema({
     backendDir: resolve(installDir, 'backend'),
@@ -530,7 +583,8 @@ function shellRun(command) {
 async function stopServices() {
   const deploy = job.deployment || {};
   if (deploy.mode === 'docker') {
-    throw new Error('Docker 部署不能在容器内重启，请在宿主机执行升级');
+    await dockerCompose(['stop', ...composeServices], { timeoutMs: 10 * 60_000 });
+    return;
   }
   if (deploy.mode === 'pm2') {
     await run('pm2', ['stop', 'all'], { shell: true });
@@ -552,6 +606,13 @@ async function stopServices() {
 
 async function startServices() {
   const deploy = job.deployment || {};
+  if (deploy.mode === 'docker') {
+    await dockerCompose(
+      ['up', '-d', '--no-deps', ...composeServices],
+      { timeoutMs: 30 * 60_000 },
+    );
+    return;
+  }
   if (deploy.mode === 'pm2') {
     await run('pm2', ['restart', 'all'], { shell: true });
     return;
@@ -610,6 +671,17 @@ function diskFree() {
 
 async function preflight() {
   begin('preflight', '检查执行环境');
+  if (dockerMode) {
+    if (!existsSync(installDir)) {
+      throw new Error(`宿主机项目目录不存在：${installDir}`);
+    }
+    if (!composeFileList.length) {
+      throw new Error('Docker 升级缺少 compose 文件配置');
+    }
+    if (!available('docker', ['compose', 'version'])) {
+      throw new Error('升级助手缺少 docker compose，请检查升级助手容器');
+    }
+  }
   if (job.type === 'UPGRADE') {
     if (!job.candidateDir || !existsSync(job.candidateDir)) {
       throw new Error('升级包候选目录不存在，请重新下载或上传');
@@ -690,8 +762,12 @@ async function runUpgrade() {
   ok('stop', '服务已停止');
 
   begin('apply', '应用新代码');
-  applyCode(job.candidateDir, job.options?.conflictStrategy || 'overwrite');
-  ok('apply', `已应用 ${job.toVersion} 代码`);
+  if (dockerMode && deployConfig.strategy === 'pull') {
+    ok('apply', '镜像模式：跳过源码覆盖，按目标镜像重建');
+  } else {
+    applyCode(job.candidateDir, job.options?.conflictStrategy || 'overwrite');
+    ok('apply', `已应用 ${job.toVersion} 代码`);
+  }
 
   begin('install', '安装依赖');
   await installDependencies();

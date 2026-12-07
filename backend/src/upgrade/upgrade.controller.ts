@@ -45,16 +45,18 @@ export class UpgradeController {
         this.prisma.platformBackup.count(),
         this.settings.slotOf(user, 'text').catch(() => null),
       ]);
+    const deploy = deployment();
+    const agent = deploy.dockerAgent;
     return {
       currentVersion: currentVersion(),
       currentCommit: currentCommit(),
-      deployment: { ...deployment(), updateDir: updateDir() },
+      deployment: { ...deploy, updateDir: updateDir() },
       latestPackage: latest ? packageView(latest) : null,
       activeJob,
       maintenance: maintenance.on,
       backupCount,
-      diskFreeBytes: diskFreeBytes(),
-      tools: upgradeTools(),
+      diskFreeBytes: agent?.available ? agent.diskFreeBytes : diskFreeBytes(),
+      tools: agent?.available ? agent.tools : upgradeTools(),
       analysisModel: slot?.model || '',
     };
   }

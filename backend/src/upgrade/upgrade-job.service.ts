@@ -17,6 +17,7 @@ import { IdentityService } from '../identity/identity.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   deployment,
+  dockerRunnerDeployment,
   installDir,
   jobsDir,
   runnerDeploymentConfig,
@@ -118,6 +119,19 @@ type MaintenanceState = {
 
 const STALE_MS = 30 * 60_000;
 
+/** Docker 部署使用宿主机升级助手时，工具与磁盘状态以助手上报为准。 */
+function effectiveTools(deploy: ReturnType<typeof deployment>) {
+  return deploy.dockerAgent?.available
+    ? deploy.dockerAgent.tools
+    : upgradeTools();
+}
+
+function effectiveDiskFree(deploy: ReturnType<typeof deployment>) {
+  return deploy.dockerAgent?.available
+    ? deploy.dockerAgent.diskFreeBytes
+    : diskFreeBytes();
+}
+
 function timestamp() {
   return new Date().toISOString();
 }
@@ -186,7 +200,7 @@ export class UpgradeJobService {
         `当前是 Docker 部署，容器内不能替换自身镜像。请在宿主机执行：${deploy.hostCommand}`,
       );
     }
-    const tools = upgradeTools();
+    const tools = effectiveTools(deploy);
     if (!tools.available) {
       const missing = [
         !tools.dumpAvailable ? tools.dump : '',
@@ -199,7 +213,8 @@ export class UpgradeJobService {
         `升级预检未通过：服务器缺少 ${missing || tools.dump}。请按「平台升级」页的安装指引处理后重启后端`,
       );
     }
-    if (diskFreeBytes() > 0 && diskFreeBytes() < 512 * 1024 * 1024) {
+    const free = effectiveDiskFree(deploy);
+    if (free > 0 && free < 512 * 1024 * 1024) {
       throw new BusinessException(
         ErrorCode.BAD_REQUEST,
         '升级预检未通过：update 目录所在磁盘剩余空间不足 512MB，请先清理空间',
@@ -266,7 +281,7 @@ export class UpgradeJobService {
         `当前是 Docker 部署，容器内不能替换自身镜像。请在宿主机执行：${deploy.hostCommand}`,
       );
     }
-    const tools = upgradeTools();
+    const tools = effectiveTools(deploy);
     if (!tools.available) {
       const missing = [
         !tools.dumpAvailable ? tools.dump : '',
@@ -280,7 +295,8 @@ export class UpgradeJobService {
       );
     }
     // 自动更新要同时容纳源码包、解压副本与代码/数据库备份，最低按 2GB 预留。
-    if (diskFreeBytes() > 0 && diskFreeBytes() < 2 * 1024 * 1024 * 1024) {
+    const free = effectiveDiskFree(deploy);
+    if (free > 0 && free < 2 * 1024 * 1024 * 1024) {
       throw new BusinessException(
         ErrorCode.BAD_REQUEST,
         '自动更新预检未通过：update 目录所在磁盘剩余空间不足 2GB（需存放源码包、解压副本与备份），请先清理空间',
@@ -475,7 +491,7 @@ export class UpgradeJobService {
         `当前是 Docker 部署，容器内不能替换自身。请在宿主机执行：${deploy.hostCommand}`,
       );
     }
-    const tools = upgradeTools();
+    const tools = effectiveTools(deploy);
     if (!tools.available) {
       const missing = [
         !tools.dumpAvailable ? tools.dump : '',
@@ -488,7 +504,8 @@ export class UpgradeJobService {
         `改码预检未通过：服务器缺少 ${missing || tools.dump}。请按「平台升级」页的安装指引处理后重启后端`,
       );
     }
-    if (diskFreeBytes() > 0 && diskFreeBytes() < 512 * 1024 * 1024) {
+    const free = effectiveDiskFree(deploy);
+    if (free > 0 && free < 512 * 1024 * 1024) {
       throw new BusinessException(
         ErrorCode.BAD_REQUEST,
         '改码预检未通过：update 目录所在磁盘剩余空间不足 512MB，请先清理空间',
@@ -808,10 +825,15 @@ export class UpgradeJobService {
         : payload.type === 'CODE_EDIT'
           ? CODE_EDIT_STEPS
           : UPGRADE_STEPS;
+    const deploy = deployment();
+    const agent =
+      deploy.mode === 'docker' && deploy.dockerAgent?.available
+        ? deploy.dockerAgent
+        : null;
     const config = {
       jobId: job.id,
       type: payload.type,
-      installDir: installDir(),
+      installDir: agent ? agent.hostDir : installDir(),
       updateDir: updateDir(),
       jobDir: dir,
       fromVersion: job.fromVersion,
@@ -822,7 +844,9 @@ export class UpgradeJobService {
       restore: payload.restore || null,
       /** 自动更新时由 runner 在成功后写入 release-manifest.json，避免 git HEAD 不前进导致版本误判 */
       release: payload.release || null,
-      deployment: runnerDeploymentConfig(),
+      deployment: agent
+        ? dockerRunnerDeployment(agent)
+        : runnerDeploymentConfig(),
       steps: steps.map(([key, label]) => ({ key, label })),
     };
     writeFileSync(resolve(dir, 'job.json'), JSON.stringify(config, null, 2), {
@@ -853,6 +877,26 @@ export class UpgradeJobService {
       startedAt: current.manual ? current.startedAt : timestamp(),
       manual: current.manual,
     });
+    if (agent) {
+      writeFileSync(
+        resolve(dir, 'docker-request'),
+        `${JSON.stringify({ createdAt: timestamp() })}\n`,
+        { mode: 0o600 },
+      );
+      await this.audit(
+        { userId: job.operatorId } as CurrentUser,
+        '交给 Docker 升级助手',
+        `#${job.id} agent=${agent.hostDir}`,
+      );
+      return;
+    }
+    if (deploy.mode === 'docker') {
+      await this.failLaunch(
+        job.id,
+        `Docker 升级助手不可用，请先在宿主机执行：${deploy.hostCommand}`,
+      );
+      return;
+    }
     const runner = runnerScript();
     if (!existsSync(runner)) {
       await this.failLaunch(
