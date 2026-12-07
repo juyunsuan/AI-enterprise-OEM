@@ -265,6 +265,7 @@
     if (action === 'toggle-ep') { state.openEpisode = state.openEpisode === episode ? 0 : episode; DP.render(); return }
     if (action === 'tab-episodes') { state.projectTab = 'episodes'; DP.render(); return }
     if (action === 'toggle-add') { state.addPanel = !state.addPanel; DP.render(); return }
+    if (action === 'asset-library') { if (DP.openAssetLibrary) DP.openAssetLibrary(state.selectedNode); return }
     if (action === 'add-node') {
       var nodeId = button.getAttribute('data-node') || ''
       state.addPanel = false

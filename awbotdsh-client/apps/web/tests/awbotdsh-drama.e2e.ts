@@ -106,6 +106,21 @@ describe('web e2e: AWBotDSH drama integration', () => {
       await page.locator('[data-node="video"] .cv-node-head').click()
       await page.locator('#config-layer.is-on').waitFor({ timeout: 5_000 })
       expect(await page.locator('#config-layer .dp-field').count()).toBe(4)
+      expect(await page.locator('#config-layer .dp-prompt-input').count()).toBe(1)
+      const placement = await page.evaluate(() => {
+        const node = document.querySelector('[data-node="video"]')!.getBoundingClientRect()
+        const panel = document.querySelector('#config-layer')!.getBoundingClientRect()
+        return {
+          below: panel.top >= node.bottom,
+          centered: Math.abs((panel.left + panel.width / 2) - (node.left + node.width / 2)) < 1,
+          inWorld: Boolean(document.querySelector('#cv-world')?.contains(document.querySelector('#config-layer'))),
+        }
+      })
+      expect(placement).toEqual({ below: true, centered: true, inWorld: true })
+      await page.locator('#config-layer [data-asset-library]').click()
+      const library = page.getByRole('dialog', { name: '资产库', exact: true })
+      await library.waitFor({ timeout: 10_000 })
+      await library.getByRole('button', { name: '关闭', exact: true }).click()
       expect(tripwire.pageErrors).toEqual([])
     } finally {
       await page.close()

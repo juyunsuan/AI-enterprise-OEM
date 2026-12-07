@@ -23,7 +23,7 @@ const source = ['locales.js', 'core.js', 'config.js']
 type Harness = { dp: Record<string, any>; api: ReturnType<typeof vi.fn> }
 
 function boot(options: { configs?: Record<string, unknown> } = {}): Harness {
-  document.body.innerHTML = '<div id="app"></div><div id="config-layer" class="dp-config"></div>'
+  document.body.innerHTML = '<div id="app"></div><div id="cv-world"></div><div id="config-layer" class="dp-config"></div>'
   const api = vi.fn(async () => ({ ok: true }))
   const runtimeWindow: Record<string, any> = {
     addEventListener() {},
@@ -147,7 +147,7 @@ describe('画布配置层', () => {
   it('关闭按钮收起配置层并取消选中', () => {
     const { dp } = boot()
     dp.renderConfig()
-    const close = dp.configLayer.querySelector('.dp-config-close') as HTMLElement
+    const close = dp.configLayer.querySelector('[data-close]') as HTMLElement
     close.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(dp.state.selectedNode).toBe('')
     expect(dp.configLayer.classList.contains('is-on')).toBe(false)

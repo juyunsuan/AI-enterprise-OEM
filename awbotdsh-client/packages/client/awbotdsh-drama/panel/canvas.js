@@ -138,8 +138,6 @@
         '<div class="cv-media-gateway">' + DP.esc(DP.mediaStatus().available ? DP.t('canvas.imageGateway') : DP.runtimeText(DP.mediaStatus().detail)) + '</div>' +
         '<div class="cv-media-preview cv-image-preview">' +
         (thumbs.length ? thumbs.join('') : '<div class="cv-media-empty">' + DP.t('canvas.noImages') + '</div>') + '</div>' +
-        '<div class="cv-media-actions">' + mediaButton(DP.t('canvas.portraits'), 'portraits') + mediaButton(DP.t('canvas.scenes'), 'scenes') + mediaButton(DP.t('canvas.frames'), 'frames') +
-        (thumbs.length ? mediaButton(DP.t('action.redo'), 'portraits', true) : '') + '</div>' +
         '</div>'
     }
     if (def.id === 'video') {
@@ -151,7 +149,6 @@
         '<div class="cv-media-preview cv-video-preview">' + (firstVideo
           ? '<video src="' + DP.mediaUrl(project.id, firstVideo) + '" controls playsinline preload="metadata"></video>'
           : '<div class="cv-media-empty">' + DP.t('canvas.videoHint') + '</div>') + '</div>' +
-        '<div class="cv-media-actions">' + mediaButton(DP.t('canvas.generateVideos'), 'videos') + (videos.length ? mediaButton(DP.t('action.redo'), 'videos', true) : '') + '</div>' +
         '</div>'
     }
     if (def.id === 'audio') {
@@ -206,26 +203,29 @@
     }).join('')
     return '<div class="cv-root" id="cv-root">' +
       '<div class="cv-viewport" id="cv-viewport">' +
-      '<div class="cv-world">' +
+      '<div class="cv-world" id="cv-world">' +
       '<svg class="cv-edges" id="cv-edges" width="' + WORLD_W + '" height="' + WORLD_H + '"></svg>' +
       nodes + '</div></div>' +
       '<div class="cv-toolbar">' +
-      '<button class="tool primary" data-act="open-import"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/></svg>' + DP.t('canvas.upload') + '</button>' +
-      '<button class="tool" data-act="toggle-add"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' + DP.t('canvas.addNode') + '</button>' +
+      '<button class="tool primary" data-act="toggle-add"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' + DP.t('canvas.addNode') + '</button>' +
       '<span class="divider"></span>' +
-      '<button class="tool" data-act="zoom-in" title="' + DP.esc(DP.t('canvas.zoomIn')) + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg></button>' +
-      '<button class="tool" data-act="zoom-out" title="' + DP.esc(DP.t('canvas.zoomOut')) + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/></svg></button>' +
-      '<button class="tool" data-act="fit" title="' + DP.esc(DP.t('canvas.fit')) + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>' +
+      '<button class="tool" data-act="zoom-in" title="' + DP.esc(DP.t('canvas.zoomIn')) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg></button>' +
+      '<button class="tool" data-act="zoom-out" title="' + DP.esc(DP.t('canvas.zoomOut')) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/></svg></button>' +
+      '<button class="tool" data-act="fit" title="' + DP.esc(DP.t('canvas.fit')) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>' +
       '<span class="divider"></span>' +
       '<button class="tool" data-act="toggle-lock" title="' + DP.esc(DP.t(DP.state.locked ? 'canvas.unlock' : 'canvas.lock')) + '">' +
       (DP.state.locked
-        ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
-        : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7-2"/></svg>') + '</button>' +
-      '<button class="tool" data-act="organize" title="' + DP.esc(DP.t('canvas.resetLayout')) + '"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>' +
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7-2"/></svg>') + '</button>' +
+      '<button class="tool danger" data-act="organize" title="' + DP.esc(DP.t('canvas.resetLayout')) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>' +
       '</div>' +
       (DP.state.addPanel ? '<div class="cv-add"><h4>' + DP.t('canvas.addOrLocate') + '</h4><div class="cv-add-grid">' + addItems + '</div></div>' : '') +
-      '<div class="cv-zoom"><button data-act="zoom-in">+</button><button data-act="zoom-out">−</button><button data-act="fit">⛶</button></div>' +
+      '<div class="cv-quick">' +
+      '<button class="cv-quick-btn is-primary" data-act="toggle-add" title="' + DP.esc(DP.t('canvas.addNode')) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>' +
+      '<button class="cv-quick-btn" data-act="asset-library" title="' + DP.esc(DP.t('canvas.assetLibrary')) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="16" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></button>' +
+      '</div>' +
       '<div class="cv-minimap" id="cv-minimap"></div>' +
+      '<div class="cv-zoombar"><button data-act="zoom-out" title="' + DP.esc(DP.t('canvas.zoomOut')) + '">−</button><button class="cv-zoom-pct" data-act="fit" title="' + DP.esc(DP.t('canvas.fit')) + '">100%</button><button data-act="zoom-in" title="' + DP.esc(DP.t('canvas.zoomIn')) + '">+</button></div>' +
       (project.sourceChars === 0 ? '<div class="cv-empty-hint">' + DP.t('canvas.emptyHint') + '</div>' : '') +
       '</div>'
   }
@@ -234,6 +234,8 @@
     var viewport = document.getElementById('cv-viewport')
     if (!viewport) return
     viewport.style.transform = 'translate(' + DP.state.viewport.x + 'px,' + DP.state.viewport.y + 'px) scale(' + DP.state.viewport.z + ')'
+    var pct = document.querySelector('.cv-zoom-pct')
+    if (pct) pct.textContent = Math.round(DP.state.viewport.z * 100) + '%'
     drawMinimap()
   }
 
@@ -380,6 +382,11 @@
         DP.renderConfig(DP.state.detail)
         node.classList.add('dragging')
         return
+      }
+      if (DP.state.selectedNode) {
+        DP.state.selectedNode = ''
+        if (DP.hideConfig) DP.hideConfig()
+        Array.prototype.forEach.call(root.querySelectorAll('.cv-node.selected'), function (node) { node.classList.remove('selected') })
       }
       DP.state.pan = { startX: event.clientX, startY: event.clientY, x: DP.state.viewport.x, y: DP.state.viewport.y, moved: false }
       root.classList.add('panning')

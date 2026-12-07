@@ -1,13 +1,7 @@
-/**
- * 画布节点参数配置层。
- *
- * 为什么它在 #app 之外：面板主渲染是整页 `DP.app.innerHTML = ...`，
- * 配置区若落在重绘区域内，用户每敲一个字符都会被下一次重绘抹掉输入焦点与滚动位置。
- * 本层只在自己的容器里增量更新：节点与字段集合不变时绝不重建 DOM。
- *
- * 画布节点是固定的 9 个 NODE_DEFS（按 id 区分，没有 type 字段），
- * 字段表直接内置在面板里：只有后端真正兑现的参数才暴露（出图与出视频）。
- * 参数一律展开显示，不折叠进下拉；值随 /project 带回、经 /configs 落盘。
+/** 画布节点操作区与资产库：对齐原项目的节点内浮层交互。
+ * 选中图片/视频节点后，操作区浮在节点正下方（随画布缩放），提示词就地编辑；
+ * 资产库从操作区打开为独立弹窗，素材可插入提示词。
+ * 所在容器 #config-layer 位于 #app 之外，整页重绘不会抹掉正在输入的字段。
  */
 (function () {
   'use strict'
@@ -15,63 +9,66 @@
   var DP = window.DramaPanel
   if (!DP) return
 
-  /** 保存去抖：连续输入只落一次盘。 */
   var SAVE_DEBOUNCE_MS = 400
-  /** 当前配置层渲染的签名，用于判断能否复用 DOM。 */
   var mounted = null
   var saveTimer = null
+  var assetCache = null
+  var assetOpen = false
+  var assetFolder = 'all'
+  var assetQuery = ''
+  var assetPicked = null
+  var assetNodeId = ''
 
-  /**
-   * 节点 id → 字段表。
-   * label/hint/placeholder 是 locale 键，文案归 locales.js；
-   * key 与 mediaParamsOf 的白名单一一对应，写多了也会被后端丢弃。
-   */
   var NODE_FIELDS = {
     image: [
       { key: 'prompt', type: 'textarea', label: 'canvas.fieldPrompt', hint: 'canvas.fieldPromptHint' },
       {
-        key: 'ratio',
-        type: 'choice',
-        label: 'canvas.fieldRatio',
-        options: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+        key: 'ratio', type: 'choice', label: 'canvas.fieldRatio',
+        options: ['16:9', '9:16', '1:1', '4:3', '3:4']
       },
-      { key: 'size', type: 'text', label: 'canvas.fieldSize', placeholder: 'canvas.fieldSizeHint' },
+      { key: 'size', type: 'text', label: 'canvas.fieldSize', placeholder: 'canvas.fieldSizeHint' }
     ],
     video: [
       { key: 'prompt', type: 'textarea', label: 'canvas.fieldPrompt', hint: 'canvas.fieldPromptHint' },
       {
-        key: 'resolution',
-        type: 'choice',
-        label: 'canvas.fieldResolution',
-        options: [
-          { value: '720p', text: '720P' },
-          { value: '1080p', text: '1080P' },
-        ],
+        key: 'resolution', type: 'choice', label: 'canvas.fieldResolution',
+        options: [{ value: '720p', text: '720P' }, { value: '1080p', text: '1080P' }]
       },
       {
-        key: 'ratio',
-        type: 'choice',
-        label: 'canvas.fieldRatio',
-        options: ['16:9', '9:16', '1:1', '4:3', '3:4'],
+        key: 'ratio', type: 'choice', label: 'canvas.fieldRatio',
+        options: ['16:9', '9:16', '1:1', '4:3', '3:4']
       },
-      { key: 'durationSec', type: 'number', label: 'canvas.fieldDuration', min: 2, max: 30 },
-    ],
+      { key: 'durationSec', type: 'number', label: 'canvas.fieldDuration', min: 2, max: 30 }
+    ]
   }
 
-  function fieldsOf(nodeId) {
-    return NODE_FIELDS[nodeId] || []
+  var TARGETS = {
+    image: [
+      { kind: 'portraits', label: 'canvas.portraits' },
+      { kind: 'scenes', label: 'canvas.scenes' },
+      { kind: 'frames', label: 'canvas.frames' }
+    ],
+    video: [{ kind: 'videos', label: 'canvas.generateVideos' }]
   }
+
+  function fieldsOf(nodeId) { return NODE_FIELDS[nodeId] || [] }
 
   function selectedDef() {
     var defs = DP.NODE_DEFS || []
     return defs.filter(function (def) { return def.id === DP.state.selectedNode })[0]
   }
 
-  /** 该节点该节点 id 的已存配置（结构：configs[id][id]）。 */
   function configOf(nodeId) {
     var all = DP.state.configs || {}
     var bag = all[nodeId] || {}
     return bag[nodeId] || {}
+  }
+
+  function positionOf(nodeId) {
+    var def = DP.NODE_MAP && DP.NODE_MAP[nodeId]
+    if (!def) return { x: 0, y: 0, w: 380, h: 320 }
+    var pos = DP.nodePos ? DP.nodePos(def) : { x: def.x, y: def.y }
+    return { x: pos.x, y: pos.y, w: def.w, h: def.h }
   }
 
   function optionParts(option) {
@@ -79,26 +76,28 @@
     return { value: String(option.value), text: option.text || String(option.value) }
   }
 
+  function el(tag, className) {
+    var node = document.createElement(tag)
+    if (className) node.className = className
+    return node
+  }
+
   function fieldNode(field, value) {
-    var wrap = document.createElement('div')
-    wrap.className = 'dp-field'
-    var name = document.createElement('div')
-    name.className = 'dp-field-label'
+    var wrap = el('div', 'dp-field dp-field-' + field.key)
+    var name = el('div', 'dp-field-label')
     name.textContent = DP.t(field.label)
     wrap.appendChild(name)
 
     if (field.type === 'choice') {
-      // 展开成一组可选项，不用下拉：参数要一眼看全。
-      var group = document.createElement('div')
-      group.className = 'dp-field-choices'
+      var group = el('div', 'dp-field-choices')
       ;(field.options || []).forEach(function (option) {
         var parts = optionParts(option)
-        var chip = document.createElement('button')
+        var chip = el('button', 'dp-choice' + (parts.value === String(value) ? ' is-on' : ''))
         chip.type = 'button'
-        chip.className = 'dp-choice' + (parts.value === String(value) ? ' is-on' : '')
-        chip.textContent = parts.text
         chip.dataset.key = field.key
         chip.dataset.value = parts.value
+        chip.textContent = parts.text
+        chip.title = DP.t(field.label) + ' ' + parts.text
         group.appendChild(chip)
       })
       wrap.appendChild(group)
@@ -107,67 +106,114 @@
 
     var input
     if (field.type === 'textarea') {
-      input = document.createElement('textarea')
-      input.rows = 3
+      input = el('textarea', 'dp-field-input dp-prompt-input')
+      input.rows = 4
+      input.placeholder = DP.t('canvas.promptPlaceholder')
     } else if (field.type === 'number') {
-      input = document.createElement('input')
+      input = el('input', 'dp-field-input')
       input.type = 'number'
+      input.placeholder = DP.t('canvas.fieldDurationPlaceholder')
       if (field.min !== undefined) input.min = String(field.min)
       if (field.max !== undefined) input.max = String(field.max)
     } else {
-      input = document.createElement('input')
+      input = el('input', 'dp-field-input')
       input.type = 'text'
       var hint = field.placeholder ? DP.t(field.placeholder) : ''
       if (hint) input.placeholder = hint
     }
     input.value = value === undefined || value === null ? '' : String(value)
-    input.className = 'dp-field-input'
     input.dataset.key = field.key
+    input.setAttribute('aria-label', DP.t(field.label))
     wrap.appendChild(input)
-
-    var note = field.hint ? DP.t(field.hint) : ''
-    if (note) {
-      var tip = document.createElement('div')
-      tip.className = 'dp-field-hint'
-      tip.textContent = note
-      wrap.appendChild(tip)
-    }
     return wrap
+  }
+
+  function targetOf(nodeId) {
+    var key = 'mediaTarget:' + nodeId
+    return DP.state[key] || (TARGETS[nodeId] && TARGETS[nodeId][0] ? TARGETS[nodeId][0].kind : 'frames')
+  }
+
+  function targetRow(def) {
+    var targets = TARGETS[def.id]
+    if (!targets || targets.length < 2) return ''
+    var active = targetOf(def.id)
+    return '<div class="dp-targets">' + targets.map(function (target) {
+      return '<button type="button" class="dp-target' + (target.kind === active ? ' is-on' : '') +
+        '" data-target="' + target.kind + '">' + DP.t(target.label) + '</button>'
+    }).join('') + '</div>'
   }
 
   function build(def, fields) {
     var layer = DP.configLayer
     layer.innerHTML = ''
-    var head = document.createElement('div')
-    head.className = 'dp-config-head'
-    var title = document.createElement('strong')
-    title.textContent = DP.t('canvas.configTitle') + ' · ' + DP.t(def.titleKey)
-    head.appendChild(title)
-    var close = document.createElement('button')
-    close.type = 'button'
-    close.className = 'dp-config-close'
-    close.dataset.close = '1'
-    close.textContent = '×'
-    head.appendChild(close)
-    layer.appendChild(head)
+    layer.className = 'dp-config dp-ops'
+    layer.dataset.node = def.id
 
-    var body = document.createElement('div')
-    body.className = 'dp-config-body'
+    var top = el('div', 'dp-ops-top')
+    var library = el('button', 'dp-chip')
+    library.type = 'button'
+    library.dataset.assetLibrary = '1'
+    library.innerHTML = '<span class="dp-chip-icon">▤</span>' + DP.t('canvas.assetLibrary')
+    top.appendChild(library)
+    var spacer = el('span', 'dp-ops-spacer')
+    top.appendChild(spacer)
+    var expand = el('button', 'dp-icon-btn')
+    expand.type = 'button'
+    expand.dataset.expand = '1'
+    expand.title = DP.t('canvas.expandPanel')
+    expand.textContent = '⤢'
+    top.appendChild(expand)
+    var close = el('button', 'dp-icon-btn')
+    close.type = 'button'
+    close.dataset.close = '1'
+    close.title = DP.t('canvas.closePanel')
+    close.textContent = '×'
+    top.appendChild(close)
+    layer.appendChild(top)
+
     var saved = configOf(def.id)
+    var body = el('div', 'dp-ops-body')
     fields.forEach(function (field) {
       body.appendChild(fieldNode(field, saved[field.key]))
     })
     layer.appendChild(body)
+
+    var foot = el('div', 'dp-ops-foot')
+    var targets = el('div', 'dp-ops-targets')
+    targets.innerHTML = targetRow(def)
+    foot.appendChild(targets)
+    var generate = el('button', 'dp-generate')
+    generate.type = 'button'
+    generate.dataset.act = 'media'
+    generate.dataset.kind = targetOf(def.id)
+    generate.textContent = DP.t('canvas.generate')
+    foot.appendChild(generate)
+    layer.appendChild(foot)
   }
 
-  /** 渲染选中节点的配置层；没有字段表的节点（剧本、分镜等）直接收起。 */
+  function placeLayer(def) {
+    var pos = positionOf(def.id)
+    var layer = DP.configLayer
+    layer.style.left = (pos.x + pos.w / 2) + 'px'
+    layer.style.top = (pos.y + pos.h + 12) + 'px'
+    layer.style.width = (def.id === 'video' ? 400 : 380) + 'px'
+  }
+
+  function ensureInWorld() {
+    var world = document.getElementById('cv-world')
+    if (!world) return false
+    if (DP.configLayer.parentNode !== world) world.appendChild(DP.configLayer)
+    return true
+  }
+
   DP.renderConfig = function () {
     var layer = DP.configLayer
     if (!layer) return
     var def = selectedDef()
     var fields = def ? fieldsOf(def.id) : []
-    if (!def || fields.length === 0) {
+    if (!def || fields.length === 0 || DP.state.locked || !ensureInWorld()) {
       layer.classList.remove('is-on')
+      layer.style.display = 'none'
       layer.innerHTML = ''
       mounted = null
       return
@@ -177,19 +223,20 @@
       build(def, fields)
       mounted = signature
     }
+    placeLayer(def)
+    layer.style.display = 'flex'
     layer.classList.add('is-on')
   }
 
-  /** 收起配置层并清掉复用签名，下次选中节点时重新构建。 */
   DP.hideConfig = function () {
-    var layer = DP.configLayer
     mounted = null
+    var layer = DP.configLayer
     if (!layer) return
     layer.classList.remove('is-on')
+    layer.style.display = 'none'
     layer.innerHTML = ''
   }
 
-  /** 写入配置并去抖保存到 /configs。 */
   function store(nodeId, key, value) {
     if (!nodeId || !key) return
     var configs = DP.state.configs || (DP.state.configs = {})
@@ -203,32 +250,244 @@
     }, SAVE_DEBOUNCE_MS)
   }
 
-  // 事件委托：配置层内部的输入不触发整页重绘。
+  function promptInput() {
+    return DP.configLayer ? DP.configLayer.querySelector('.dp-prompt-input') : null
+  }
+
+  /* ── 资产库 ─────────────────────────────────────────────── */
+
+  function assetGroups(data) {
+    var media = (data && data.media) || {}
+    return [
+      { key: 'all', label: 'canvas.assetAll' },
+      { key: 'portraits', label: 'canvas.assetPeople', rows: media.portraits || [] },
+      { key: 'scenes', label: 'canvas.assetScenes', rows: media.scenes || [] },
+      { key: 'frames', label: 'canvas.assetFrames', rows: media.frames || [] },
+      { key: 'videos', label: 'canvas.assetVideos', rows: media.videos || [] },
+      { key: 'audios', label: 'canvas.assetAudios', rows: media.audios || [] },
+      { key: 'finals', label: 'canvas.assetFinals', rows: media.finals || [] }
+    ]
+  }
+
+  function allAssets(groups) {
+    var rows = []
+    groups.forEach(function (group) {
+      if (!group.rows) return
+      group.rows.forEach(function (row) {
+        rows.push({ group: group.key, name: row.name || ('E' + row.episode + ' · ' + row.beat), relative: row.relative, row: row })
+      })
+    })
+    return rows
+  }
+
+  function visibleAssets(groups) {
+    var rows = assetFolder === 'all' ? allAssets(groups) : (groups.filter(function (g) { return g.key === assetFolder })[0] || {}).rows || []
+    var mapped = rows.map(function (row) {
+      return row.relative ? row : { group: assetFolder, name: row.name || ('E' + row.episode + ' · ' + row.beat), relative: row.relative, row: row }
+    })
+    var query = assetQuery.trim().toLowerCase()
+    if (!query) return mapped
+    return mapped.filter(function (row) { return String(row.name || '').toLowerCase().indexOf(query) >= 0 })
+  }
+
+  function mediaPreview(item, group) {
+    var src = DP.mediaUrl(DP.state.currentId, item.relative)
+    if (group === 'videos' || group === 'finals') return '<video src="' + src + '" muted playsinline preload="metadata"></video>'
+    if (group === 'audios') return '<span class="dp-asset-audio">♪</span>'
+    return '<img src="' + src + '" alt="" loading="lazy" />'
+  }
+
+  function renderAssetModal() {
+    var mask = document.getElementById('drama-asset-modal')
+    if (!mask) return
+    var groups = assetGroups(assetCache)
+    var active = groups.filter(function (g) { return g.key === assetFolder })[0]
+    var items = visibleAssets(groups)
+    var dialog = mask.querySelector('.dp-asset-dialog')
+    if (!dialog) return
+    var aside = dialog.querySelector('.dp-asset-aside')
+    aside.innerHTML = '<button type="button" class="dp-asset-folder' + (assetFolder === 'all' ? ' is-on' : '') + '" data-folder="all">' +
+      '<span class="dp-asset-folder-icon">▤</span><span class="dp-asset-folder-name">' + DP.t('canvas.assetAll') + '</span>' +
+      '<span class="dp-asset-folder-count">' + allAssets(groups).length + '</span></button>' +
+      '<div class="dp-asset-folder-title">' + DP.t('canvas.assetFolders') + '</div>' +
+      groups.filter(function (g) { return g.key !== 'all' }).map(function (group) {
+        var count = (group.rows || []).length
+        return '<button type="button" class="dp-asset-folder' + (assetFolder === group.key ? ' is-on' : '') + '" data-folder="' + group.key + '">' +
+          '<span class="dp-asset-folder-icon">▤</span><span class="dp-asset-folder-name">' + DP.t(group.label) + '</span>' +
+          '<span class="dp-asset-folder-count">' + count + '</span></button>'
+      }).join('')
+    var title = dialog.querySelector('.dp-asset-scope')
+    title.textContent = DP.t(active ? active.label : 'canvas.assetAll')
+    var count = dialog.querySelector('.dp-asset-count')
+    count.textContent = DP.t('canvas.assetItemCount', { count: items.length })
+    var grid = dialog.querySelector('.dp-asset-grid')
+    if (items.length === 0) {
+      grid.innerHTML = '<div class="dp-asset-empty">' + DP.t('canvas.assetEmpty') + '</div>'
+    } else {
+      grid.innerHTML = items.map(function (item) {
+        return '<button type="button" class="dp-asset-card' + (assetPicked === item.relative ? ' is-on' : '') + '" data-asset="' + DP.esc(item.relative) + '">' +
+          '<span class="dp-asset-thumb">' + mediaPreview(item, item.group) + '</span>' +
+          '<span class="dp-asset-name">' + DP.esc(item.name) + '</span></button>'
+      }).join('')
+    }
+    var insert = dialog.querySelector('.dp-asset-insert')
+    insert.disabled = !assetPicked
+  }
+
+  function closeAssetModal() {
+    var mask = document.getElementById('drama-asset-modal')
+    if (mask) mask.parentNode.removeChild(mask)
+    assetOpen = false
+    assetPicked = null
+  }
+
+  DP.openAssetLibrary = function (nodeId) {
+    if (assetOpen) { closeAssetModal() }
+    if (assetCache && assetCache.project && assetCache.project.id !== DP.state.currentId) assetCache = null
+    assetNodeId = nodeId || DP.state.selectedNode || ''
+    assetOpen = true
+    assetFolder = 'all'
+    assetQuery = ''
+    assetPicked = null
+    var mask = el('div', 'dp-asset-mask')
+    mask.id = 'drama-asset-modal'
+    mask.innerHTML = '<div class="dp-asset-dialog" role="dialog" aria-modal="true" aria-label="' + DP.esc(DP.t('canvas.assetLibrary')) + '">' +
+      '<div class="dp-asset-head"><div><h2>' + DP.t('canvas.assetLibrary') + '</h2>' +
+      '<p>' + DP.t('canvas.assetSubtitle') + '</p></div>' +
+      '<div class="dp-asset-head-actions">' +
+      '<button type="button" class="dp-asset-refresh">' + DP.t('canvas.assetRefresh') + '</button>' +
+      '<label class="dp-asset-search"><span>⌕</span><input type="search" placeholder="' + DP.esc(DP.t('canvas.assetSearch')) + '" /></label>' +
+      '<button type="button" class="dp-asset-close" aria-label="' + DP.esc(DP.t('canvas.assetClose')) + '">×</button></div></div>' +
+      '<div class="dp-asset-main">' +
+      '<aside class="dp-asset-aside"></aside>' +
+      '<section class="dp-asset-section"><div class="dp-asset-scope-row"><div><h3 class="dp-asset-scope"></h3>' +
+      '<p class="dp-asset-count"></p></div></div>' +
+      '<div class="dp-asset-grid"></div>' +
+      '<div class="dp-asset-foot"><button type="button" class="dp-asset-insert" disabled>' + DP.t('canvas.assetInsert') + '</button></div>' +
+      '</section></div></div>'
+    document.body.appendChild(mask)
+    if (!assetCache) {
+      DP.api('/assets?id=' + encodeURIComponent(DP.state.currentId)).then(function (data) {
+        assetCache = data
+        renderAssetModal()
+      }).catch(function (error) {
+        assetCache = { media: {} }
+        var grid = mask.querySelector('.dp-asset-grid')
+        if (grid) grid.innerHTML = '<div class="dp-asset-empty">' + DP.esc(error.message) + '</div>'
+      })
+    }
+    renderAssetModal()
+  }
+
+  function insertAsset(relative, name) {
+    var nodeId = assetNodeId || DP.state.selectedNode
+    if (!nodeId) return
+    var input = promptInput()
+    var token = '@' + name
+    if (input) {
+      input.value = input.value ? input.value.replace(/\s+$/, '') + ' ' + token : token
+      store(nodeId, 'prompt', input.value)
+    } else {
+      var saved = configOf(nodeId)
+      var prompt = (saved.prompt ? saved.prompt + ' ' : '') + token
+      store(nodeId, 'prompt', prompt)
+    }
+    closeAssetModal()
+  }
+
+  function insertPicked() {
+    if (!assetPicked) return
+    var item = visibleAssets(assetGroups(assetCache)).filter(function (row) { return row.relative === assetPicked })[0]
+    if (item) insertAsset(item.relative, item.name)
+  }
+
+  /* ── 事件 ───────────────────────────────────────────────── */
+
   document.addEventListener('input', function (event) {
     var layer = DP.configLayer
     var target = event.target
-    if (!layer || !layer.contains(target)) return
-    var key = target.dataset && target.dataset.key
-    if (!key) return
-    store(DP.state.selectedNode, key, target.value)
+    if (layer && layer.contains(target)) {
+      var key = target.dataset && target.dataset.key
+      if (key) store(DP.state.selectedNode, key, target.value)
+      return
+    }
+    var modal = document.getElementById('drama-asset-modal')
+    if (modal && modal.contains(target) && target.type === 'search') {
+      assetQuery = target.value
+      renderAssetModal()
+    }
   })
 
   document.addEventListener('click', function (event) {
+    var target = event.target
     var layer = DP.configLayer
-    var node = event.target
-    if (!layer || !layer.contains(node)) return
-    if (node.dataset && node.dataset.close) {
-      DP.state.selectedNode = ''
-      layer.classList.remove('is-on')
-      layer.innerHTML = ''
-      mounted = null
+    if (layer && layer.contains(target)) {
+      if (target.closest('[data-close]')) {
+        DP.state.selectedNode = ''
+        DP.hideConfig()
+        Array.prototype.forEach.call(document.querySelectorAll('.cv-node.selected'), function (node) {
+          node.classList.remove('selected')
+        })
+        return
+      }
+      if (target.closest('[data-expand]')) {
+        layer.classList.toggle('is-wide')
+        return
+      }
+      if (target.closest('[data-asset-library]')) {
+        DP.openAssetLibrary(DP.state.selectedNode)
+        return
+      }
+      var targetChip = target.closest('[data-target]')
+      if (targetChip) {
+        DP.state['mediaTarget:' + DP.state.selectedNode] = targetChip.dataset.target
+        Array.prototype.forEach.call(targetChip.parentNode.children, function (row) {
+          row.classList.toggle('is-on', row === targetChip)
+        })
+        var generate = layer.querySelector('.dp-generate')
+        if (generate) generate.dataset.kind = targetChip.dataset.target
+        return
+      }
+      var chip = target.closest('.dp-choice')
+      if (chip) {
+        store(DP.state.selectedNode, chip.dataset.key, chip.dataset.value)
+        Array.prototype.forEach.call(chip.parentNode.children, function (row) {
+          row.classList.toggle('is-on', row === chip)
+        })
+      }
       return
     }
-    var chip = node.closest ? node.closest('.dp-choice') : null
-    if (!chip) return
-    store(DP.state.selectedNode, chip.dataset.key, chip.dataset.value)
-    Array.prototype.forEach.call(chip.parentNode.children, function (row) {
-      row.classList.toggle('is-on', row === chip)
-    })
+
+    var modal = document.getElementById('drama-asset-modal')
+    if (!modal) return
+    if (target === modal) { closeAssetModal(); return }
+    if (target.closest('.dp-asset-close')) { closeAssetModal(); return }
+    if (target.closest('.dp-asset-refresh')) {
+      assetCache = null
+      var grid = modal.querySelector('.dp-asset-grid')
+      if (grid) grid.innerHTML = '<div class="dp-asset-empty">' + DP.t('canvas.loading') + '</div>'
+      DP.api('/assets?id=' + encodeURIComponent(DP.state.currentId)).then(function (data) {
+        assetCache = data
+        renderAssetModal()
+      }).catch(function (error) {
+        assetCache = { media: {} }
+        if (grid) grid.innerHTML = '<div class="dp-asset-empty">' + DP.esc(error.message) + '</div>'
+      })
+      return
+    }
+    var folder = target.closest('[data-folder]')
+    if (folder) {
+      assetFolder = folder.dataset.folder
+      assetPicked = null
+      renderAssetModal()
+      return
+    }
+    var card = target.closest('[data-asset]')
+    if (card) {
+      assetPicked = card.dataset.asset
+      renderAssetModal()
+      return
+    }
+    if (target.closest('.dp-asset-insert')) { insertPicked(); return }
   })
 })()
