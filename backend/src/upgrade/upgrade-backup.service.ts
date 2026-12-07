@@ -330,9 +330,12 @@ const CODE_EXCLUDES = [
   '.backup',
   '.tmp',
   '*.log',
+  // 备份不落根凭据：还原代码时由现场 .env / Docker secrets 继续提供。
+  '.env',
+  '.env.*',
 ];
 
-/** 代码备份：归档当前安装目录（保留 .env 与本地改动），供一键还原使用。 */
+/** 代码备份：归档当前安装目录（数据库与代码），不包含 .env 等根凭据。 */
 export async function backupCode(jobDir: string, log: (line: string) => void) {
   const dir = resolve(jobDir, 'backups');
   mkdirSync(dir, { recursive: true, mode: 0o700 });

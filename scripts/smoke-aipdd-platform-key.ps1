@@ -32,7 +32,7 @@ function Call($method, $uri, $session, $body) {
 
 Write-Host '== S1 admin login =='
 $admin = $null
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable admin | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable admin | Out-Null
 Check 'admin session issued' ($null -ne $admin) ''
 
 Write-Host '== S2 platform key view is masked and shape-stable =='

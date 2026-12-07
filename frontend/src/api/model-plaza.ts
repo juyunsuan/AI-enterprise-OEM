@@ -8,8 +8,13 @@ export const modelPlazaApi = {
   trial: endpoint(endpoints.Mp_trial),
   usage: endpoint(endpoints.Mp_usage),
   usageSummary: endpoint(endpoints.Mp_usageSummary),
+  usageLines: endpoint(endpoints.Mp_usageLines),
   connection: endpoint(endpoints.Mp_connection),
   platformStatus: endpoint(endpoints.Mp_platformStatus),
+  mediaEstimate: endpoint(endpoints.Mp_mediaEstimate),
+  mediaSubmit: endpoint(endpoints.Mp_mediaSubmit),
+  mediaTasks: endpoint(endpoints.Mp_mediaTasks),
+  mediaTask: endpoint(endpoints.Mp_mediaTask),
 };
 
 export const modelPlazaAdminApi = {
@@ -29,4 +34,12 @@ export const modelPlazaAdminApi = {
   platformDefaults: endpoint(endpoints.AdminMp_platformDefaults),
   savePlatformDefaults: endpoint(endpoints.AdminMp_savePlatformDefaults),
   usage: endpoint(endpoints.AdminMp_usageList),
+  mediaTools: endpoint(endpoints.AdminMp_mediaTools),
+  importMediaTools: endpoint(endpoints.AdminMp_importMediaTools),
+  saveMediaTool: endpoint(endpoints.AdminMp_saveMediaTool),
+  billing: endpoint(endpoints.AdminMp_billing),
+  saveBillingCredentials: endpoint(endpoints.AdminMp_saveBillingCredentials),
+  reconcileBilling: endpoint(endpoints.AdminMp_reconcileBilling),
+  importBilling: endpoint(endpoints.AdminMp_importBilling),
+  billingSnapshots: endpoint(endpoints.AdminMp_billingSnapshots),
 };

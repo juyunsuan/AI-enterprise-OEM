@@ -1,12 +1,17 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 /** 访客粘性 Cookie：`base64url(payload).base64url(hmac)`，密钥由 EXTERNAL_CRED_KEY 派生。 */
-const secret = () =>
-  createHash('sha256')
-    .update(
-      `${process.env.EXTERNAL_CRED_KEY || 'livecode'}:aiworkin-livecode-sticky`,
-    )
+const secret = () => {
+  const source = String(process.env.EXTERNAL_CRED_KEY || '').trim();
+  if (!source) {
+    throw new Error(
+      'EXTERNAL_CRED_KEY 未配置，无法签发活码访客 Cookie；请运行 pnpm setup:env',
+    );
+  }
+  return createHash('sha256')
+    .update(`${source}:aiworkin-livecode-sticky`)
     .digest();
+};
 
 export type StickyPayload = {
   /** 访客随机 id */

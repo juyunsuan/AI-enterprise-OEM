@@ -37,7 +37,7 @@ Check 'transferMin returned' ($null -ne $cfg.data.transferMin)
 Check 'wechatConfigured boolean' ($cfg.data.wechatConfigured -is [bool])
 
 Write-Host '== P9.2 admin login + points settings =='
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable adminSess | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable adminSess | Out-Null
 $aset = Invoke-RestMethod "$BE/enterprise/admin/points/settings" -WebSession $adminSess
 Check 'admin settings readable' ($aset.code -eq 0 -and $null -ne $aset.data.rate)
 Check 'admin sees wechatConfigured flag' ($aset.data.wechatConfigured -is [bool])

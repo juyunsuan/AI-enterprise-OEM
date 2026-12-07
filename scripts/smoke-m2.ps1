@@ -39,7 +39,7 @@ Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'a
 J (Invoke-RestMethod "$B/enterprise/account/aipdd-key" -WebSession $carol)
 
 Write-Host '== 8. admin login + settings + ban alice =='
-$admin = Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable adminSess
+$admin = Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable adminSess
 J $admin
 J (Invoke-RestMethod "$B/enterprise/admin/account/settings" -WebSession $adminSess)
 J (Invoke-RestMethod -Method Post -Uri "$B/enterprise/admin/account/users/2/ban" -ContentType 'application/json' -Headers $H -Body '{"reason":"smoke test ban"}' -WebSession $adminSess)

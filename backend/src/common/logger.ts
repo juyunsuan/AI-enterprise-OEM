@@ -3,12 +3,25 @@
  * 密文进日志同样是泄漏面（密钥轮换后旧日志就能被解开来）。
  */
 const credentialField =
-  /^(authorization|cookie|set-cookie|password|passwd|api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|database_url|credential|key[-_]?cipher|comfy[-_]?api[-_]?key)$/i;
+  /^(authorization|cookie|set-cookie|password|passwd|api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|database_url|credential|key[-_]?cipher|comfy[-_]?api[-_]?key|secret[-_]?id|secret[-_]?key|access[-_]?key(?:[-_]?id|[-_]?secret)?|security[-_]?token|private[-_]?key|client[-_]?secret)$/i;
 function redactText(value: string) {
   return value
     .replace(/\bBearer\s+[^\s"<>]+/gi, 'Bearer [redacted]')
     .replace(/\bpostgres(?:ql)?:\/\/[^\s"<>]+/gi, '[database]')
     .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, '$1[redacted]@')
+    .replace(/\b(LTAI|AKID)[A-Za-z0-9]+/g, '$1[redacted]')
+    .replace(
+      /\b(?:gh[pousr]_|github_pat_|xox[baprs]-|AIza|sk_live_|rk_live_|whsec_|SG\.|sk-(?:ant-|proj-)?)[A-Za-z0-9_-]+/g,
+      '[redacted-key]',
+    )
+    .replace(
+      /(x-(?:oss|cos|tos)-security-token)\s*[:=]\s*[^\s,;]+/gi,
+      '$1=[redacted]',
+    )
+    .replace(
+      /-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|$)/g,
+      '[private-key]',
+    )
     .replace(
       /((?:api[-_]?key|access[-_]?token|refresh[-_]?token|password|secret)=)[^&\s"<>]+/gi,
       '$1[redacted]',

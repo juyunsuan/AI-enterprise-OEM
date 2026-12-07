@@ -9,7 +9,7 @@ Write-Host '== M4.1 public GET /api/site-config =='
 J (Invoke-RestMethod "$base/api/site-config")
 
 Write-Host '== M4.2 admin login =='
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable admin | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable admin | Out-Null
 
 Write-Host '== M4.3 PUT admin/site-settings (name/logo/icp) =='
 $site = '{"siteName":"OEM Workbench","siteLogo":"/logo.png","siteDesc":"open source enterprise","icpRecord":"ICP-00000001","footerLinks":[{"label":"about","url":"/about"}]}'

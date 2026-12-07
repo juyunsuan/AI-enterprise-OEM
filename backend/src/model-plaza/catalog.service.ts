@@ -2,6 +2,7 @@ import type { PrismaService } from '../prisma/prisma.service';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
 import { pageParam, text } from '../common/api';
+import { toJsonInput } from '../common/json-input';
 import { AipddKeyService } from '../account/aipdd-key.service';
 import { aipddBaseUrl } from '../content/content-shared';
 import type { PointsService } from '../points/points.service';
@@ -14,6 +15,8 @@ import {
 import type { PlazaBillingUnit } from './model-plaza.pricing';
 import { categoryOf } from './model-plaza.category';
 import { ensurePlazaSeed } from './model-plaza.seed';
+import { mediaMetaOf, parseMediaMetering } from './media.pricing';
+import type { MediaProvider } from './media.types';
 import { ModelUpstreamService } from './upstream.service';
 import type { CurrentUser } from '../auth/current-user';
 
@@ -37,6 +40,7 @@ type CatalogRow = {
   minimumRmb: unknown;
   tiers: unknown;
   components: unknown;
+  metering: unknown;
   discountRate: unknown;
   contextWindow: number;
   maxOutputTokens: number;
@@ -202,6 +206,17 @@ export class ModelCatalogService {
   ) {
     const upstream = availability.get(row.upstreamId);
     const price = effectivePrice(row, rate);
+    const endpointList = strings(row.endpoints);
+    const media =
+      row.metering && endpointList.includes('/media/tasks')
+        ? mediaMetaOf(
+            parseMediaMetering(
+              row.metering,
+              (row.provider as MediaProvider) || 'MediaKit',
+              row.modelKey,
+            ),
+          )
+        : null;
     return {
       id: row.id,
       provider: row.provider,
@@ -210,7 +225,8 @@ export class ModelCatalogService {
       vendor: row.vendor,
       description: row.description,
       billingUnit: price.billingUnit,
-      category: categoryOf(strings(row.endpoints), row.category),
+      category: categoryOf(endpointList, row.category),
+      media,
       price,
       contextWindow: row.contextWindow,
       maxOutputTokens: row.maxOutputTokens,
@@ -239,6 +255,7 @@ export class ModelCatalogService {
       ...this.view(row, rate, availability),
       upstreamId: row.upstreamId,
       upstreamModelKey: row.upstreamModelKey || row.modelKey,
+      metering: (row.metering as Record<string, unknown>) || {},
       enabled: row.enabled,
       sort: row.sort,
       remark: row.remark,
@@ -556,10 +573,26 @@ export class ModelCatalogService {
         '同一渠道下已存在该模型标识',
       );
     }
+    const meteringPatch =
+      body.metering &&
+      typeof body.metering === 'object' &&
+      Object.keys(body.metering).length
+        ? toJsonInput(body.metering)
+        : null;
     const row = id
-      ? await this.prisma.modelCatalog.update({ where: { id }, data: payload })
+      ? await this.prisma.modelCatalog.update({
+          where: { id },
+          data: {
+            ...payload,
+            ...(meteringPatch ? { metering: meteringPatch } : {}),
+          },
+        })
       : await this.prisma.modelCatalog.create({
-          data: { ...payload, createdBy: userId },
+          data: {
+            ...payload,
+            metering: meteringPatch ?? toJsonInput({}),
+            createdBy: userId,
+          },
         });
     await this.prisma.auditLog
       .create({
@@ -705,6 +738,11 @@ export class ModelCatalogService {
         minimumRmb: Number(item.minimumRmb || 0),
         tiers: Array.isArray(item.tiers) ? item.tiers : [],
         components: Array.isArray(item.components) ? item.components : [],
+        metering: toJsonInput(
+          item.metering && typeof item.metering === 'object'
+            ? item.metering
+            : {},
+        ),
         enabled,
         createdBy: userId,
       };

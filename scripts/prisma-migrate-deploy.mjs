@@ -5,6 +5,25 @@ import { parseEnv } from 'node:util';
 import { loadEnvironment, redact } from './lib/enterprise-environment.mjs';
 import { applySchema } from './lib/schema-deploy.mjs';
 
+// Docker secrets：数据库连接串可由 DATABASE_URL_FILE / MIGRATION_DATABASE_URL_FILE 注入。
+// MIGRATION_DATABASE_URL 允许迁移使用独立账号，运行时账号可以只保留 DML 权限。
+const migrationUrlFile = String(
+  process.env.MIGRATION_DATABASE_URL_FILE || '',
+).trim();
+if (migrationUrlFile) {
+  process.env.MIGRATION_DATABASE_URL = readFileSync(
+    migrationUrlFile,
+    'utf8',
+  ).trim();
+}
+if (process.env.MIGRATION_DATABASE_URL) {
+  process.env.DATABASE_URL = process.env.MIGRATION_DATABASE_URL;
+}
+const databaseUrlFile = String(process.env.DATABASE_URL_FILE || '').trim();
+if (!process.env.DATABASE_URL && databaseUrlFile) {
+  process.env.DATABASE_URL = readFileSync(databaseUrlFile, 'utf8').trim();
+}
+
 // `new URL(...).pathname` yields `/E:/...` on Windows and `resolve()` turns it into `E:\E:\...`.
 const backendDir = resolve(fileURLToPath(new URL('../backend', import.meta.url)));
 const DEV_ENV_FILES = ['.env.development.local', '.env.development', '.env.local', '.env'];

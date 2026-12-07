@@ -116,4 +116,38 @@ export function registerOssSettingsRoutes(
       },
     );
   }
+
+  {
+    const endpoint = endpoints['OssSettings_clear'];
+    app.openapi(
+      createRoute({
+        method: endpoint.method,
+        path: endpoint.path.replace(/:([A-Za-z0-9_]+)/g, '{$1}'),
+        operationId: 'OssSettings_clear',
+        tags: ['OssSettings'],
+        request: {},
+        responses: {
+          200: {
+            description: 'Success',
+            content: { 'application/json': { schema: endpoint.response } },
+          },
+          400: errorResponse,
+          401: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+          500: errorResponse,
+          413: errorResponse,
+          422: errorResponse,
+          503: errorResponse,
+        },
+      }),
+      async (c) => {
+        const result = await services.controllers.ossSettingsController.clear(
+          c.get('user')!,
+        );
+        return c.json(serializeResponse(endpoint.response, result), 200);
+      },
+    );
+  }
 }

@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { ApiEnv } from '../http/types';
 import type { Services } from '../http/services';
+import { CurrentUser } from '../auth/current-user';
 import { text } from '../common/api';
 import { ErrorCode } from '../common/error-code';
 import { httpRequest, TransportError } from '../http/transport';
@@ -423,6 +424,118 @@ export function registerModelPlazaPublic(
     }
     return usageOf({ endpoint, payload, parsed: {}, form });
   };
+
+  // 媒体任务：MediaKit / 方舟视频 / 豆包语音统一走 /v1/media/tasks，异步任务按 id 回查。
+  app.post('/v1/media/tasks', async (c) => {
+    const principal = await authenticate(c);
+    if (principal instanceof Response) return principal;
+    if (
+      !(await services.feature.toggle.isOpen('model-plaza', principal.userId))
+    ) {
+      return errorResponse(
+        403,
+        '模型广场已被管理员关闭',
+        'permission_error',
+        'feature_closed',
+      );
+    }
+    let payload: Record<string, unknown>;
+    try {
+      payload = await c.req.json();
+    } catch {
+      return errorResponse(
+        400,
+        '请求体不是合法 JSON',
+        'invalid_request_error',
+        'invalid_json',
+      );
+    }
+    const modelKey = text(payload.model).trim();
+    const modelId = Number(payload.modelId || 0);
+    if (!modelKey && !(modelId > 0)) {
+      return errorResponse(
+        400,
+        '请求体需要 model 或 modelId',
+        'invalid_request_error',
+        'missing_model',
+      );
+    }
+    const row = modelKey
+      ? await services.prisma.modelCatalog.findFirst({
+          where: { modelKey, enabled: true },
+        })
+      : await services.prisma.modelCatalog.findUnique({
+          where: { id: modelId },
+        });
+    if (!row || !row.enabled) {
+      return errorResponse(
+        404,
+        `模型 ${modelKey || modelId} 不存在或未上架`,
+        'invalid_request_error',
+        'model_not_found',
+      );
+    }
+    try {
+      const task = await plaza.media.submit(
+        new CurrentUser(principal.userId, principal.userId, 'user'),
+        {
+          modelId: row.id,
+          input: (payload.input || payload.params || {}) as Record<
+            string,
+            unknown
+          >,
+          callbackUrl: text(payload.callback_url || payload.callbackUrl),
+        },
+        { source: 'API', apiKeyId: principal.apiKeyId },
+      );
+      if (principal.apiKeyId) await plaza.usage.touchKey(principal.apiKeyId);
+      return c.json(task);
+    } catch (error) {
+      const code =
+        error instanceof Error && 'errorCode' in error
+          ? (error as { errorCode: { code: number } }).errorCode.code
+          : 0;
+      return errorResponse(
+        toOpenAiStatus(code),
+        error instanceof Error ? error.message : '媒体任务提交失败',
+        'invalid_request_error',
+        'media_task_failed',
+      );
+    }
+  });
+
+  app.get('/v1/media/tasks/:id', async (c) => {
+    const principal = await authenticate(c);
+    if (principal instanceof Response) return principal;
+    if (
+      !(await services.feature.toggle.isOpen('model-plaza', principal.userId))
+    ) {
+      return errorResponse(
+        403,
+        '模型广场已被管理员关闭',
+        'permission_error',
+        'feature_closed',
+      );
+    }
+    try {
+      const task = await plaza.media.query(
+        new CurrentUser(principal.userId, principal.userId, 'user'),
+        Number(c.req.param('id')),
+      );
+      return c.json(task);
+    } catch (error) {
+      const code =
+        error instanceof Error && 'errorCode' in error
+          ? (error as { errorCode: { code: number } }).errorCode.code
+          : 0;
+      return errorResponse(
+        toOpenAiStatus(code),
+        error instanceof Error ? error.message : '媒体任务不存在',
+        'invalid_request_error',
+        'task_not_found',
+      );
+    }
+  });
 
   app.all('/v1/*', async (c) => {
     const path = c.req.path.replace(/\/+$/, '') || '/v1';

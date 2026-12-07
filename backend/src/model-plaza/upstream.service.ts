@@ -7,6 +7,7 @@ import { AccountCrypto } from '../account/account-crypto';
 import { aipddBaseUrl, classifyModel } from '../content/content-shared';
 import { protocolHeaders } from '../content/model-catalog.service';
 import { text } from '../common/api';
+import { toJsonInput } from '../common/json-input';
 import { parseComponents, parseTiers } from './model-plaza.pricing';
 import type {
   PlazaBillingUnit,
@@ -28,7 +29,8 @@ export const PLAZA_ENDPOINTS = [
   '/videos',
 ] as const;
 
-export type PlazaProtocol = 'openai' | 'anthropic';
+export type PlazaProtocol =
+  'openai' | 'anthropic' | 'mediakit' | 'ark' | 'doubao-speech';
 
 export type PlazaCredentials = {
   upstreamId: number;
@@ -37,7 +39,26 @@ export type PlazaCredentials = {
   apiKey: string;
   protocol: PlazaProtocol;
   upstreamName: string;
+  config: Record<string, unknown>;
 };
+
+function configOf(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function protocolOf(value: string): PlazaProtocol {
+  if (
+    value === 'anthropic' ||
+    value === 'mediakit' ||
+    value === 'ark' ||
+    value === 'doubao-speech'
+  ) {
+    return value;
+  }
+  return 'openai';
+}
 
 export type DiscoveredModel = {
   modelKey: string;
@@ -164,6 +185,7 @@ export class ModelUpstreamService {
       apiKey,
       protocol: 'openai',
       upstreamName: 'AIPDD',
+      config: {},
     };
   }
 
@@ -205,8 +227,9 @@ export class ModelUpstreamService {
       provider: row.provider,
       baseUrl: row.baseUrl,
       apiKey,
-      protocol: row.protocol === 'anthropic' ? 'anthropic' : 'openai',
+      protocol: protocolOf(row.protocol),
       upstreamName: row.name,
+      config: configOf(row.config),
     };
   }
 
@@ -227,7 +250,8 @@ export class ModelUpstreamService {
         name: row.name,
         provider: row.provider,
         baseUrl: row.baseUrl,
-        protocol: row.protocol === 'anthropic' ? 'anthropic' : 'openai',
+        protocol: protocolOf(row.protocol),
+        config: configOf(row.config),
         enabled: row.enabled,
         remark: row.remark,
         keyMasked: row.keyCipher ? this.mask(row.keyCipher) : '',
@@ -258,6 +282,7 @@ export class ModelUpstreamService {
       baseUrl: string;
       protocol: PlazaProtocol;
       apiKey: string;
+      config: Record<string, unknown>;
       enabled: boolean;
       remark: string;
     },
@@ -279,17 +304,22 @@ export class ModelUpstreamService {
       );
     }
     const plainKey = body.apiKey.trim();
+    const isMedia =
+      body.protocol === 'mediakit' ||
+      body.protocol === 'ark' ||
+      body.protocol === 'doubao-speech';
     let keyCipher = existing?.keyCipher ?? '';
     if (plainKey) {
-      // 校验通过才加密落库；失败直接抛出可读错误
-      await this.discover(body.baseUrl, plainKey, body.protocol);
+      // OpenAI/Anthropic 渠道先拉 /models 校验；媒体产品线没有统一 /models，
+      // 由管理端「测试连接」逐个工具验证，不在保存时臆造一个不存在的探测接口。
+      if (!isMedia) await this.discover(body.baseUrl, plainKey, body.protocol);
       keyCipher = this.crypto.encrypt(plainKey);
     } else if (!keyCipher) {
       throw new BusinessException(
         ErrorCode.BAD_REQUEST,
         '请填写 API Key：未配置且校验通过的渠道不能用于调用模型',
       );
-    } else if (body.enabled) {
+    } else if (body.enabled && !isMedia) {
       // 只改名称/地址而没重填 Key：用已存 Key 再验一次，防止地址改错后变成「能选但调不通」
       await this.discover(
         body.baseUrl,
@@ -297,6 +327,7 @@ export class ModelUpstreamService {
         body.protocol,
       );
     }
+    const config = toJsonInput(body.config ?? {});
     const row = existing
       ? await this.prisma.modelUpstream.update({
           where: { id: existing.id },
@@ -306,6 +337,7 @@ export class ModelUpstreamService {
             baseUrl: body.baseUrl,
             protocol: body.protocol,
             keyCipher,
+            config,
             enabled: body.enabled,
             remark: body.remark,
           },
@@ -317,6 +349,7 @@ export class ModelUpstreamService {
             baseUrl: body.baseUrl,
             protocol: body.protocol,
             keyCipher,
+            config,
             enabled: body.enabled,
             remark: body.remark,
             createdBy: userId,
@@ -387,6 +420,7 @@ export class ModelUpstreamService {
         apiKey,
         protocol: input.protocol,
         upstreamName: '临时渠道',
+        config: {},
       };
     } else {
       credentials = await this.credentials(input.upstreamId);
@@ -419,7 +453,10 @@ export class ModelUpstreamService {
     let response;
     try {
       response = await httpRequest<string>(`${base}/models`, {
-        headers: protocolHeaders(apiKey, protocol),
+        headers: protocolHeaders(
+          apiKey,
+          protocol === 'anthropic' ? 'anthropic' : 'openai',
+        ),
         timeoutMs: DISCOVER_TIMEOUT_MS,
         readAs: 'text',
         operation: 'model-plaza:models',

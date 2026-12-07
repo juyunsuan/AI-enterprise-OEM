@@ -523,6 +523,8 @@ import { ModelUsageService } from '../model-plaza/usage.service';
 import { ModelRelayService } from '../model-plaza/relay.service';
 import { ModelPlazaController } from '../model-plaza/model-plaza.controller';
 import { PlatformDefaultsService } from '../model-plaza/platform-defaults.service';
+import { MediaTaskService } from '../model-plaza/media.service';
+import { MediaBillingService } from '../model-plaza/media.reconcile.service';
 // API 广场：按次计费的第三方接口目录 + 背靠背计量 + 与上游同契约的对外网关。
 import { ApiCatalogService } from '../api-plaza/catalog.service';
 import { ApiCallService } from '../api-plaza/call.service';
@@ -3068,6 +3070,15 @@ export function createServices() {
     pointsService,
     pointsSettingsService,
   );
+  const mediaTaskService = new MediaTaskService(
+    prismaService,
+    pointsService,
+    pointsSettingsService,
+    modelUpstreamService,
+    modelUsageService,
+    systemAssetService,
+  );
+  const mediaBillingService = new MediaBillingService(prismaService);
   const modelPlazaController = new ModelPlazaController(
     prismaService,
     modelCatalogService,
@@ -3078,6 +3089,8 @@ export function createServices() {
     pointsSettingsService,
     contentChannelPolicyService,
     platformDefaultsService,
+    mediaTaskService,
+    mediaBillingService,
     requireAdmin,
   );
   const apiUsageService = new ApiUsageService(prismaService, pointsService);
@@ -4479,6 +4492,8 @@ export function createServices() {
       catalog: modelCatalogService,
       usage: modelUsageService,
       relay: modelRelayService,
+      media: mediaTaskService,
+      billing: mediaBillingService,
     },
     // API 广场：按次接口目录、背靠背计量执行、对账收敛与对外网关。
     apiPlaza: {

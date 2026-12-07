@@ -33,6 +33,8 @@ export type OssSettingsView = OssConfig & {
   updatedAt: string | null;
   /** 只回显掩码，Secret 与密文不出后端。 */
   accessKeyIdMasked: string;
+  /** 是否使用 STS 临时凭据；仅用于前端提示最小权限，不回显 Token。 */
+  securityTokenConfigured: boolean;
 };
 
 const LIMITS = {
@@ -212,6 +214,7 @@ export class OssSettingsService {
         source: configured ? 'env' : 'none',
         updatedAt: null,
         accessKeyIdMasked: maskKey(env.accessKeyId),
+        securityTokenConfigured: Boolean(env.securityToken),
       };
     }
     const config = await this.resolve();
@@ -221,6 +224,7 @@ export class OssSettingsService {
       source: 'db',
       updatedAt: row.updatedAt.toISOString(),
       accessKeyIdMasked: maskKey(config.accessKeyId),
+      securityTokenConfigured: Boolean(config.securityToken),
     };
   }
 
@@ -338,7 +342,17 @@ export class OssSettingsService {
       source: 'db' as const,
       updatedAt: row.updatedAt.toISOString(),
       accessKeyIdMasked: maskKey(payload.accessKeyId),
+      securityTokenConfigured: Boolean(payload.securityToken),
     };
+  }
+
+  /** 清除后台保存的 OSS 配置：回落到部署环境变量/默认桶，便于轮换或停用。 */
+  async clear(): Promise<OssSettingsView> {
+    await this.prisma.systemSetting.deleteMany({
+      where: { key: OSS_SETTINGS_KEY },
+    });
+    this.cache = this.environment();
+    return this.status();
   }
 
   private base(config: OssConfig & { provider?: OssProvider }) {

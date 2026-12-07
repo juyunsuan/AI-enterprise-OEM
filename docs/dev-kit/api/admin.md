@@ -98,20 +98,28 @@
 | `MiniProgramAdmin_settings` | GET | `/enterprise/admin/miniprogram/settings` | 设置 | 读 | admin(平台管理员) |  |  |  | data |
 | `MiniProgramAdmin_saveSettings` | PUT | `/enterprise/admin/miniprogram/settings` | 保存设置 | 写 | admin(平台管理员) |  |  | enabled, appName, appId, appSecret, siteDomain, themeColor, features | data |
 | `MiniProgramAdmin_test` | POST | `/enterprise/admin/miniprogram/settings/test` | 测试 | 写 | admin(平台管理员) |  |  |  | data |
+| `AdminMp_billing` | GET | `/enterprise/admin/model-plaza/billing` | 计费 | 读 | admin(平台管理员) |  |  |  | data |
+| `AdminMp_saveBillingCredentials` | PUT | `/enterprise/admin/model-plaza/billing/credentials` | 保存计费凭据 | 写 | admin(平台管理员) |  |  | accessKey, secretKey, region, action, version, enabled | data |
+| `AdminMp_importBilling` | POST | `/enterprise/admin/model-plaza/billing/import` | 导入计费 | 写 | admin(平台管理员) |  |  | period, provider, rows | data |
+| `AdminMp_reconcileBilling` | POST | `/enterprise/admin/model-plaza/billing/reconcile` | RECONCILE计费 | 写 | admin(平台管理员) |  |  | period, provider | data |
+| `AdminMp_billingSnapshots` | GET | `/enterprise/admin/model-plaza/billing/snapshots` | 计费SNAPSHOTS | 读 | admin(平台管理员) |  | page, pageSize, period, provider |  | data |
 | `AdminMp_listCatalog` | GET | `/enterprise/admin/model-plaza/catalog` | 列表目录 | 读 | admin(平台管理员) |  | page, pageSize, keyword, provider, category, enabled |  | data |
-| `AdminMp_saveCatalog` | POST | `/enterprise/admin/model-plaza/catalog` | 保存目录 | 写 | admin(平台管理员) |  |  | id, upstreamId, provider, modelKey, upstreamModelKey, displayName, vendor, description, billingUnit, category, inputRmbPrice, outputRmbPrice, callRmbPrice, cacheReadRmbPrice, cacheWriteRmbPrice, minimumRmb, tiers, components, discountRate, contextWindow, maxOutputTokens, modalities, endpoints, tags, enabled, sort, remark | data |
+| `AdminMp_saveCatalog` | POST | `/enterprise/admin/model-plaza/catalog` | 保存目录 | 写 | admin(平台管理员) |  |  | id, upstreamId, provider, modelKey, upstreamModelKey, displayName, vendor, description, billingUnit, category, inputRmbPrice, outputRmbPrice, callRmbPrice, cacheReadRmbPrice, cacheWriteRmbPrice, minimumRmb, tiers, components, discountRate, contextWindow, maxOutputTokens, modalities, metering, endpoints, tags, enabled, sort, remark | data |
 | `AdminMp_removeCatalog` | DELETE | `/enterprise/admin/model-plaza/catalog/:id` | 删除目录 | 写 | admin(平台管理员) | id |  |  | data |
 | `AdminMp_toggleCatalog` | POST | `/enterprise/admin/model-plaza/catalog/:id/toggle` | 启停目录 | 写 | admin(平台管理员) | id |  | enabled | data |
 | `AdminMp_channelPolicy` | GET | `/enterprise/admin/model-plaza/channel-policy` | 渠道策略 | 读 | admin(平台管理员) |  |  |  | data |
 | `AdminMp_saveChannelPolicy` | PUT | `/enterprise/admin/model-plaza/channel-policy` | 保存渠道策略 | 写 | admin(平台管理员) |  |  | allowCustom, presetTypes, disabledProviders | data |
 | `AdminMp_importModels` | POST | `/enterprise/admin/model-plaza/import` | 导入模型 | 写 | admin(平台管理员) |  |  | upstreamId, models, enabled, disableMissing | data |
+| `AdminMp_mediaTools` | GET | `/enterprise/admin/model-plaza/media/tools` | MEDIA工具 | 读 | admin(平台管理员) |  |  |  | data |
+| `AdminMp_saveMediaTool` | POST | `/enterprise/admin/model-plaza/media/tools/:id` | 保存MEDIA工具 | 写 | admin(平台管理员) | id |  | enabled, billingUnit, metering | data |
+| `AdminMp_importMediaTools` | POST | `/enterprise/admin/model-plaza/media/tools/import` | 导入MEDIA工具 | 写 | admin(平台管理员) |  |  | upstreamId | data |
 | `AdminMp_overview` | GET | `/enterprise/admin/model-plaza/overview` | 概览 | 读 | admin(平台管理员) |  |  |  | data |
 | `AdminMp_platformDefaults` | GET | `/enterprise/admin/model-plaza/platform-defaults` | PLATFORMDEFAULTS | 读 | admin(平台管理员) |  |  |  | data |
 | `AdminMp_savePlatformDefaults` | PUT | `/enterprise/admin/model-plaza/platform-defaults` | 保存PLATFORMDEFAULTS | 写 | admin(平台管理员) |  |  | enabled, limits, models | data |
 | `AdminMp_pullModels` | POST | `/enterprise/admin/model-plaza/pull` | 拉群模型 | 写 | admin(平台管理员) |  |  | upstreamId, baseUrl, apiKey, protocol | data |
 | `AdminMp_seed` | POST | `/enterprise/admin/model-plaza/seed` | SEED | 写 | admin(平台管理员) |  |  |  | data |
 | `AdminMp_upstreams` | GET | `/enterprise/admin/model-plaza/upstreams` | UPSTREAMS | 读 | admin(平台管理员) |  |  |  | data |
-| `AdminMp_saveUpstream` | POST | `/enterprise/admin/model-plaza/upstreams` | 保存UPSTREAM | 写 | admin(平台管理员) |  |  | id, name, provider, baseUrl, protocol, apiKey, enabled, remark | data |
+| `AdminMp_saveUpstream` | POST | `/enterprise/admin/model-plaza/upstreams` | 保存UPSTREAM | 写 | admin(平台管理员) |  |  | id, name, provider, baseUrl, protocol, apiKey, config, enabled, remark | data |
 | `AdminMp_removeUpstream` | DELETE | `/enterprise/admin/model-plaza/upstreams/:id` | 删除UPSTREAM | 写 | admin(平台管理员) | id |  |  | data |
 | `AdminMp_usageList` | GET | `/enterprise/admin/model-plaza/usage` | 用量列表 | 读 | admin(平台管理员) |  | page, pageSize, source, modelKey, from, to, userId |  | data |
 | `OnsiteAdmin_settings` | GET | `/enterprise/admin/onsite/settings` | 设置 | 读 | admin(平台管理员) |  |  |  | data |
@@ -119,6 +127,7 @@
 | `OnsiteAdmin_shops` | GET | `/enterprise/admin/onsite/shops` | SHOPS | 读 | admin(平台管理员) |  | page, pageSize, keyword, status |  | data |
 | `OnsiteAdmin_resumeShop` | POST | `/enterprise/admin/onsite/shops/:id/resume` | 简历SHOP | 写 | admin(平台管理员) | id |  |  | data |
 | `OnsiteAdmin_suspendShop` | POST | `/enterprise/admin/onsite/shops/:id/suspend` | SUSPENDSHOP | 写 | admin(平台管理员) | id |  | reason | data |
+| `OssSettings_clear` | DELETE | `/enterprise/admin/oss-settings` | 清空 | 写 | admin(平台管理员) |  |  |  | data |
 | `OssSettings_view` | GET | `/enterprise/admin/oss-settings` | 查看 OSS 配置 | 读 | admin(平台管理员) |  |  |  | data |
 | `OssSettings_save` | PUT | `/enterprise/admin/oss-settings` | 保存 OSS 配置 | 写 | admin(平台管理员) |  |  | provider, bucket, endpoint, region, dir, accessKeyId, accessKeySecret, securityToken | data |
 | `OssSettings_test` | POST | `/enterprise/admin/oss-settings/test` | 测试 OSS 连接 | 写 | admin(平台管理员) |  |  |  | data |

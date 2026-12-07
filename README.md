@@ -572,9 +572,10 @@ pnpm --filter aiworkin-enterprise-api exec tsx scripts/seed-admin.ts
 根目录 `docker-compose.yml` 编排 **MySQL + 后端 + 前端** 三个服务，适合一键体验：
 
 ```bash
-# 全部服务依赖均自带本地演示默认值（${VAR:-default}），直接拉起即可：
+# 先生成随机 .env（管理员密码只打印一次）：
+pnpm setup:env
 docker compose up --build
-# 需要自定义口令 / 域名时，在根目录新建 .env 覆盖 MYSQL_* / JWT_SECRET / EXTERNAL_CRED_KEY 等
+# 根凭据在 ./secrets/（Docker secrets）；.env 只放 MYSQL_DATABASE / MYSQL_USER / ADMIN_USERNAME 等非敏感参数
 # 后端 http://localhost:1690  前端 http://localhost:15890
 # 如需在后台「平台升级」里对 Docker 部署一键升级，再启用宿主机升级助手：
 docker compose --profile upgrade up -d
@@ -582,15 +583,13 @@ docker compose --profile upgrade up -d
 
 > `upgrade-agent` 是独立容器，持有 Docker socket 与宿主机源码目录，负责在 api/web 重建期间执行备份、构建/重建、迁移与回滚；业务容器本身不挂 socket。不需要一键升级时不要启用该 profile。详见 [`docs/平台升级设计方案.md`](docs/平台升级设计方案.md#八之二docker-一键升级2026-12-07)。
 
-首次启动后端会自动执行 `prisma migrate deploy` 建表。首次启动后还需在容器内创建平台管理员（compose 已注入
-`ADMIN_USERNAME` / `ADMIN_PASSWORD`，默认 `admin` / `admin-Startup-2026`，可在根目录 `.env` 覆盖）：
+首次启动后端会自动执行 `prisma migrate deploy` 建表。首次启动后还需在容器内创建平台管理员（`ADMIN_USERNAME` 在 `.env`，`ADMIN_PASSWORD` 在 `./secrets/admin_password`，由 `pnpm setup:env` 生成；密码只在该命令输出里显示一次）：
 
 ```bash
 docker compose exec api pnpm --filter aiworkin-enterprise-api exec tsx scripts/seed-admin.ts
 ```
 
-生产部署请替换 `JWT_SECRET` / `EXTERNAL_CRED_KEY`
-为强随机值，并使用独立的数据库与反向代理（`infra/nginx/` 提供样例配置）。
+生产部署请确认 `.env` 里的 `JWT_SECRET` / `EXTERNAL_CRED_KEY` / 数据库口令均为强随机值（`pnpm setup:env` 已生成），并使用独立的数据库与反向代理（`infra/nginx/` 提供样例配置）。
 
 ---
 

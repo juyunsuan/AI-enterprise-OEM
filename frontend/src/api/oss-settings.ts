@@ -5,4 +5,5 @@ export const ossSettingsApi = {
   view: endpoint(endpoints.OssSettings_view),
   save: endpoint(endpoints.OssSettings_save),
   test: endpoint(endpoints.OssSettings_test),
+  clear: endpoint(endpoints.OssSettings_clear),
 };

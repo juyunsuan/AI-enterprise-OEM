@@ -67,8 +67,9 @@ import {
   StatCard,
   StatGrid,
 } from "@/components/ui/panel";
+import { ModelPlazaMediaPanel } from "./model-plaza-media-panel";
 
-type Tab = "catalog" | "upstreams" | "policy" | "platform" | "usage";
+type Tab = "catalog" | "media" | "upstreams" | "policy" | "platform" | "usage";
 
 type PlatformDraft = {
   enabled: boolean;
@@ -180,7 +181,12 @@ type UpstreamDraft = {
   name: string;
   provider: string;
   baseUrl: string;
-  protocol: "openai" | "anthropic";
+  protocol:
+    | "openai"
+    | "anthropic"
+    | "mediakit"
+    | "ark"
+    | "doubao-speech";
   apiKey: string;
   enabled: boolean;
   remark: string;
@@ -1060,6 +1066,11 @@ export function ModelPlazaAdminTab() {
               ),
             },
             {
+              key: "media",
+              label: "媒体与对账",
+              children: <ModelPlazaMediaPanel />,
+            },
+            {
               key: "upstreams",
               label: "上游通道",
               children: (
@@ -1664,7 +1675,10 @@ export function ModelPlazaAdminTab() {
               style={{ width: "100%" }}
               value={upstreamDraft.protocol}
               onChange={(value) =>
-                setUpstreamDraft((prev) => ({ ...prev, protocol: value }))
+                setUpstreamDraft((prev) => ({
+                  ...prev,
+                  protocol: value as UpstreamDraft["protocol"],
+                }))
               }
               options={[
                 {
@@ -1672,6 +1686,15 @@ export function ModelPlazaAdminTab() {
                   label: "OpenAI 兼容（/chat/completions、/models）",
                 },
                 { value: "anthropic", label: "Anthropic 原生（/messages）" },
+                {
+                  value: "mediakit",
+                  label: "火山 AI MediaKit（/tools + /tasks）",
+                },
+                { value: "ark", label: "火山方舟（豆包模型 / 生成）" },
+                {
+                  value: "doubao-speech",
+                  label: "豆包语音识别（openspeech）",
+                },
               ]}
             />
           </div>
@@ -1860,6 +1883,10 @@ export function ModelPlazaAdminTab() {
                   },
                   { value: "image", label: "按张（图像）" },
                   { value: "second", label: "按秒（视频 / 语音识别）" },
+                  { value: "minute", label: "按分钟（MediaKit 视频 / 音频）" },
+                  { value: "thousand", label: "按千次（MediaKit 图像工具）" },
+                  { value: "gib", label: "按 GiB（图像处理量）" },
+                  { value: "character", label: "按字符（豆包 TTS）" },
                   { value: "call", label: "按次（上游确实按次计费时）" },
                 ]}
               />

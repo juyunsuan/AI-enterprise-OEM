@@ -24,28 +24,44 @@ export const UNIT_LABEL: Record<MpBillingUnit, string> = {
   token: "按 Token",
   image: "按张",
   second: "按秒",
+  minute: "按分钟",
   call: "按次",
+  thousand: "按千次",
+  gib: "按 GiB",
+  character: "按字符",
 };
 
 export const UNIT_SUFFIX: Record<MpBillingUnit, string> = {
   token: "每百万 tokens",
   image: "/张",
   second: "/秒",
+  minute: "/分钟",
   call: "/次",
+  thousand: "/千次",
+  gib: "/GiB",
+  character: "/字符",
 };
 
 export const UNIT_TAG_COLOR: Record<MpBillingUnit, string> = {
   token: "blue",
   image: "green",
   second: "orange",
+  minute: "volcano",
   call: "purple",
+  thousand: "cyan",
+  gib: "gold",
+  character: "magenta",
 };
 
 export const UNIT_SHORT: Record<MpBillingUnit, string> = {
   token: "tokens",
   image: "张",
   second: "秒",
+  minute: "分钟",
   call: "次",
+  thousand: "千次",
+  gib: "GiB",
+  character: "字符",
 };
 
 /** 0.8 → 8 折，0.85 → 8.5 折；整数不带小数尾巴。 */
@@ -58,12 +74,21 @@ export function hasDiscount(model: MpModel) {
   return model.price.discountRate < 0.9999;
 }
 
+/** 媒体工具的展示单位：字符类按 unitScale 显示为 /千字符、/万字符。 */
+function unitSuffixOf(model: MpModel) {
+  if (model.media && model.billingUnit === "character") {
+    if (model.media.unitScale >= 10000) return "/万字符";
+    if (model.media.unitScale >= 1000) return "/千字符";
+  }
+  return UNIT_SUFFIX[model.billingUnit];
+}
+
 /** 官方原价（人民币）：token 看输入/输出，媒体类看每张/每秒/每次单价。 */
 export function officialText(model: MpModel) {
   const price = model.price.official;
   if (model.billingUnit === "token")
     return `${money(price.inputRmb)} / ${money(price.outputRmb)} 元 · 每百万 tokens（入/出）`;
-  return `${money(price.unitRmb)} 元${UNIT_SUFFIX[model.billingUnit]}`;
+  return `${money(price.unitRmb)} 元${unitSuffixOf(model)}`;
 }
 
 /** 折后实际收费（人民币）。 */
@@ -71,7 +96,7 @@ export function effectiveText(model: MpModel) {
   const price = model.price.effective;
   if (model.billingUnit === "token")
     return `${money(price.inputRmb)} / ${money(price.outputRmb)} 元 · 每百万 tokens（入/出）`;
-  return `${money(price.unitRmb)} 元${UNIT_SUFFIX[model.billingUnit]}`;
+  return `${money(price.unitRmb)} 元${unitSuffixOf(model)}`;
 }
 
 /** 卡片价格块：token 拆输入/输出，媒体类给单价；折后价与官方原价成对返回。 */
@@ -102,7 +127,7 @@ export function priceCells(model: MpModel): { cells: PriceCell[]; suffix: string
     };
   }
   return {
-    suffix: `元${UNIT_SUFFIX[model.billingUnit]}`,
+    suffix: `元${unitSuffixOf(model)}`,
     cells: [
       {
         now: cardMoney(effective.unitRmb),
@@ -119,7 +144,7 @@ export function pointsText(model: MpModel) {
     return `${points(price.inputPoints)} / ${points(price.outputPoints)} 积分`;
   const minimum =
     price.minimumPoints > 0 ? `（最低 ${points(price.minimumPoints)} 积分）` : "";
-  return `${points(price.unitPoints)} 积分${UNIT_SUFFIX[model.billingUnit]}${minimum}`;
+  return `${points(price.unitPoints)} 积分${unitSuffixOf(model)}${minimum}`;
 }
 
 /** 卡片缓存价（紧凑版）：`缓存 读 ¥0.10 / 写 ¥3.00`。 */
@@ -144,7 +169,7 @@ export function priceText(model: MpModel) {
     return `${points(price.inputPoints)} / ${points(price.outputPoints)} 积分 · 每百万 tokens（入/出）`;
   const minimum =
     price.minimumPoints > 0 ? `（最低 ${points(price.minimumPoints)} 积分）` : "";
-  return `${points(price.unitPoints)} 积分${UNIT_SUFFIX[model.billingUnit]}${minimum}`;
+  return `${points(price.unitPoints)} 积分${unitSuffixOf(model)}${minimum}`;
 }
 
 export function cacheText(model: MpModel) {
@@ -160,6 +185,19 @@ export function cacheText(model: MpModel) {
  * 优先展示像素尺寸，其次分辨率，最后才是 quality 别名，避免同一价格的重复项刷屏。
  */
 export function tierSummary(model: MpModel, effective = true) {
+  if (model.media) {
+    const parts: string[] = [];
+    for (const tier of model.media.resolutionTiers) {
+      parts.push(`≤${tier.maxShortEdge}P ×${tier.coefficient}`);
+    }
+    for (const tier of model.media.fpsTiers) {
+      parts.push(`≤${tier.max}fps ×${tier.coefficient}`);
+    }
+    if (model.media.minChargeRmb > 0) {
+      parts.push(`最低 ${compactMoney(model.media.minChargeRmb)}`);
+    }
+    if (parts.length) return parts.join(" · ");
+  }
   const specs = tierSpecs(model, effective);
   if (!specs.length) return "";
   return specs.map((item) => `${item.labels.join("/")} ${compactMoney(item.price)}`).join(" · ");

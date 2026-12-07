@@ -1,9 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { App, Button, Form, Input, Radio, Space, Spin, Tag } from "antd";
+import {
+  App,
+  Button,
+  Form,
+  Input,
+  Popconfirm,
+  Radio,
+  Space,
+  Spin,
+  Tag,
+} from "antd";
 import { Notice, Panel } from "@/components/ui/panel";
 import {
+  useClearOssSettings,
   useOssSettings,
   useSaveOssSettings,
   useTestOssSettings,
@@ -70,6 +81,7 @@ export function OssSettingsPanel() {
   const settingsQuery = useOssSettings();
   const saveMutation = useSaveOssSettings();
   const testMutation = useTestOssSettings();
+  const clearMutation = useClearOssSettings();
   const data = settingsQuery.data;
   const loading = settingsQuery.isPending;
   const saving = saveMutation.isPending;
@@ -134,6 +146,16 @@ export function OssSettingsPanel() {
     }
   };
 
+  const clear = async () => {
+    try {
+      await clearMutation.mutateAsync();
+      setProbe(null);
+      message.success("OSS 后台配置已清除，已回退到部署环境变量/默认桶");
+    } catch {
+      // 操作错误由统一 Mutation Hook 呈现。
+    }
+  };
+
   return (
     <Panel
       title="文件存储（OSS）"
@@ -175,6 +197,12 @@ export function OssSettingsPanel() {
               <span className="text-12 muted">最近保存：{fmtTime(data.updatedAt)}</span>
             ) : null}
           </Space>
+          <Notice variant="info">
+            当前桶按公开读使用，请勿存放敏感文件。
+            {data.configured && !data.securityTokenConfigured
+              ? " 当前使用长期 AccessKey；生产建议改用 STS 临时凭据，并把 RAM 权限限制到该 Bucket / 目录。"
+              : ""}
+          </Notice>
           <Form<OssForm>
             form={form}
             layout="vertical"
@@ -287,6 +315,19 @@ export function OssSettingsPanel() {
               <Button onClick={() => void probeConnection()} loading={testing}>
                 测试连接
               </Button>
+              {data.configured ? (
+                <Popconfirm
+                  title="清除 OSS 后台配置？"
+                  description="清除后回退到部署环境变量/默认桶；已上传的对象不会被删除。"
+                  okText="清除"
+                  cancelText="取消"
+                  onConfirm={() => void clear()}
+                >
+                  <Button danger loading={clearMutation.isPending}>
+                    清除配置
+                  </Button>
+                </Popconfirm>
+              ) : null}
             </Space>
           </Form>
           {probe ? (

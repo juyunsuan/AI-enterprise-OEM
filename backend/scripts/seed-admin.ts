@@ -5,6 +5,8 @@
  */
 import { config } from 'dotenv';
 config({ path: new URL('../.env', import.meta.url).pathname.replace(/^\/(\w:)/, '$1') });
+import { applySecretFiles } from '../src/common/secret-files';
+applySecretFiles(['DATABASE_URL', 'ADMIN_USERNAME', 'ADMIN_PASSWORD']);
 import { PrismaClient } from '../generated/prisma';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes, createHash } from 'node:crypto';

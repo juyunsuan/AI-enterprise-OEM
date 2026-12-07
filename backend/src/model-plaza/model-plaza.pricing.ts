@@ -13,13 +13,25 @@ export const TOKENS_PER_PRICE_UNIT = 1_000_000;
 /** 积分账本最小单元，与 PointsService 的 4 位精度一致。 */
 export const LEDGER_MIN_POINTS = 0.0001;
 
-export type PlazaBillingUnit = 'token' | 'image' | 'second' | 'call';
+export type PlazaBillingUnit =
+  | 'token'
+  | 'image'
+  | 'second'
+  | 'minute'
+  | 'call'
+  | 'thousand'
+  | 'gib'
+  | 'character';
 
 export const PLAZA_BILLING_UNITS: PlazaBillingUnit[] = [
   'token',
   'image',
   'second',
+  'minute',
   'call',
+  'thousand',
+  'gib',
+  'character',
 ];
 
 /** 上游分档：match 里的键值全部命中才采用该档单价（人民币，官方价）。 */
@@ -140,13 +152,8 @@ export function billingUnitOf(row: {
   const unit = String(row.billingUnit || '')
     .trim()
     .toLowerCase();
-  if (
-    unit === 'token' ||
-    unit === 'image' ||
-    unit === 'second' ||
-    unit === 'call'
-  ) {
-    return unit;
+  if ((PLAZA_BILLING_UNITS as string[]).includes(unit)) {
+    return unit as PlazaBillingUnit;
   }
   return row.quotaType === 'CALL' ? 'call' : 'token';
 }
@@ -360,10 +367,18 @@ export function effectivePrice(
 /** 计量数量：图像/按次取整至少 1，按秒保留 3 位小数。 */
 export function quantityOf(unit: PlazaBillingUnit, raw: unknown): number {
   const n = Number(raw);
-  if (unit === 'second') {
+  if (
+    unit === 'second' ||
+    unit === 'minute' ||
+    unit === 'gib' ||
+    unit === 'character'
+  ) {
     return Number.isFinite(n) && n > 0
       ? Math.max(0.001, Number(n.toFixed(3)))
       : 1;
+  }
+  if (unit === 'thousand') {
+    return Number.isFinite(n) && n > 0 ? Math.max(1, Math.floor(n)) : 1;
   }
   return Number.isFinite(n) && n > 0 ? Math.max(1, Math.floor(n)) : 1;
 }

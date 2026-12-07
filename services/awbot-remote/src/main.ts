@@ -1,4 +1,17 @@
+import { readFileSync } from 'node:fs'
 import { createRemoteServer } from './server.js'
+
+function secret(name: string): string {
+  const file = String(process.env[`${name}_FILE`] || '').trim()
+  if (file) {
+    try {
+      return readFileSync(file, 'utf8').trim()
+    } catch {
+      throw new Error(`${name}_FILE 无法读取：${file}`)
+    }
+  }
+  return String(process.env[name] || '').trim()
+}
 
 const port = Number(process.env.DSH_SERVER_PORT || 8081)
 const platformUrl = process.env.AIPDD_PLATFORM_URL || 'http://127.0.0.1:1690'
@@ -26,7 +39,7 @@ const { server } = createRemoteServer({
   dataFile,
   publicUrl,
   platformUrl,
-  platformInternalSecret: process.env.AWBOT_REMOTE_INTERNAL_SECRET || '',
+  platformInternalSecret: secret('AWBOT_REMOTE_INTERNAL_SECRET'),
 })
 server.listen(port, process.env.DSH_SERVER_HOST || '0.0.0.0', () => {
   console.log(`awbot-remote listening on ${port}, public ${publicUrl}, platform ${platformUrl}`)

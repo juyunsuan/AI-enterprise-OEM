@@ -26,7 +26,16 @@ const httpUrl = z
  * AIPDD 系列固定用平台级 Key，用户自带渠道仍留在「模型服务 → 模型设置」，不进广场、不扣积分。
  */
 
-export const mpBillingUnitSchema = z.enum(["token", "image", "second", "call"]);
+export const mpBillingUnitSchema = z.enum([
+  "token",
+  "image",
+  "second",
+  "minute",
+  "call",
+  "thousand",
+  "gib",
+  "character",
+]);
 export type MpBillingUnit = z.infer<typeof mpBillingUnitSchema>;
 
 /** 能力分类：文本 / 图片 / 视频 / 音频 / 向量 / 其他（按模型端点归类）。 */
@@ -40,6 +49,256 @@ export const modelPlazaCategorySchema = z.enum([
 ]);
 export type ModelPlazaCategory = z.infer<typeof modelPlazaCategorySchema>;
 
+/** 三条火山产品线：MediaKit 媒体工具、方舟模型、豆包语音识别。 */
+export const mpMediaProviderSchema = z.enum([
+  "MediaKit",
+  "VolcengineArk",
+  "DoubaoSpeech",
+]);
+export type MpMediaProvider = z.infer<typeof mpMediaProviderSchema>;
+
+export const mpMediaTaskStatusSchema = z.enum([
+  "QUEUED",
+  "RUNNING",
+  "SUCCEEDED",
+  "FAILED",
+  "UNKNOWN",
+]);
+export type MpMediaTaskStatus = z.infer<typeof mpMediaTaskStatusSchema>;
+
+export const mpMediaSettleStateSchema = z.enum([
+  "RESERVED",
+  "SETTLED",
+  "REFUNDED",
+  "UNKNOWN",
+  "FREE",
+]);
+export type MpMediaSettleState = z.infer<typeof mpMediaSettleStateSchema>;
+
+/** 媒体工具的公开计价说明（不含采购折扣等管理端字段）。 */
+export const mpMediaMetaSchema = z.object({
+  provider: z.string(),
+  tool: z.string(),
+  basis: z.string(),
+  unit: z.string(),
+  unitScale: z.number(),
+  listPriceRmb: z.number(),
+  salePriceRmb: z.number(),
+  minChargeRmb: z.number(),
+  maxDurationSec: z.number().int().nonnegative(),
+  callMode: z.string(),
+  resolutionTiers: z.array(
+    z.object({ maxShortEdge: z.number(), coefficient: z.number() }),
+  ),
+  fpsTiers: z.array(z.object({ max: z.number(), coefficient: z.number() })),
+  versionCoefficients: z.record(z.string(), z.number()),
+  inputParams: z.array(z.string()),
+});
+export type MpMediaMeta = z.infer<typeof mpMediaMetaSchema>;
+
+export const mpMediaUsageInputSchema = z.record(z.string(), z.unknown());
+export type MpMediaUsageInput = z.infer<typeof mpMediaUsageInputSchema>;
+
+export const mpMediaEstimateInputSchema = z.object({
+  modelId: z.coerce.number().int().positive(),
+  input: mpMediaUsageInputSchema.default({}),
+});
+export type MpMediaEstimateInput = z.infer<typeof mpMediaEstimateInputSchema>;
+
+export const mpMediaEstimateSchema = z.object({
+  modelId: z.number().int(),
+  modelKey: z.string(),
+  provider: z.string(),
+  billingUnit: mpBillingUnitSchema,
+  quantity: z.number(),
+  unitScale: z.number(),
+  coefficient: z.number(),
+  listRmb: z.number(),
+  saleRmb: z.number(),
+  points: z.number(),
+  note: z.string(),
+});
+export type MpMediaEstimate = z.infer<typeof mpMediaEstimateSchema>;
+
+export const mpMediaSubmitInputSchema = mpMediaEstimateInputSchema.extend({
+  callbackUrl: z
+    .string()
+    .trim()
+    .max(300)
+    .default("")
+    .refine(
+      (value) => !value || /^https?:\/\//i.test(value),
+      "回调地址只支持 http/https",
+    ),
+});
+export type MpMediaSubmitInput = z.infer<typeof mpMediaSubmitInputSchema>;
+
+export const mpMediaAssetSchema = z.object({
+  id: z.number().int(),
+  assetId: z.number().int(),
+  kind: z.string(),
+  name: z.string(),
+  url: z.string(),
+  expiresAt: z.string().nullable(),
+});
+export type MpMediaAsset = z.infer<typeof mpMediaAssetSchema>;
+
+export const mpMediaTaskSchema = z.object({
+  id: z.number().int(),
+  requestId: z.string(),
+  catalogId: z.number().int(),
+  modelKey: z.string(),
+  displayName: z.string(),
+  provider: z.string(),
+  status: mpMediaTaskStatusSchema,
+  settleState: mpMediaSettleStateSchema,
+  billingUnit: mpBillingUnitSchema,
+  estimatedPoints: z.number(),
+  chargedPoints: z.number(),
+  rmbCost: z.number(),
+  upstreamCostRmb: z.number(),
+  result: z.record(z.string(), z.unknown()),
+  assets: z.array(mpMediaAssetSchema),
+  error: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type MpMediaTask = z.infer<typeof mpMediaTaskSchema>;
+
+export const mpUsageLineSchema = z.object({
+  id: z.number().int(),
+  taskId: z.number().int().nullable(),
+  provider: z.string(),
+  modelKey: z.string(),
+  unit: z.string(),
+  dimension: z.string(),
+  quantity: z.number(),
+  unitScale: z.number(),
+  coefficient: z.number(),
+  listUnitPriceRmb: z.number(),
+  saleUnitPriceRmb: z.number(),
+  upstreamCostRmb: z.number(),
+  saleRmb: z.number(),
+  pointsCost: z.number(),
+  settleState: z.string(),
+  createdAt: z.string(),
+});
+export type MpUsageLine = z.infer<typeof mpUsageLineSchema>;
+
+export const mpMediaToolSchema = z.object({
+  id: z.number().int(),
+  upstreamId: z.number().int(),
+  upstreamName: z.string(),
+  provider: z.string(),
+  modelKey: z.string(),
+  displayName: z.string(),
+  category: modelPlazaCategorySchema,
+  billingUnit: mpBillingUnitSchema,
+  metering: z.record(z.string(), z.unknown()),
+  enabled: z.boolean(),
+  available: z.boolean(),
+  unavailableReason: z.string(),
+  updatedAt: z.string(),
+});
+export type MpMediaTool = z.infer<typeof mpMediaToolSchema>;
+
+export const mpMediaToolSaveSchema = z.object({
+  enabled: z.boolean().default(false),
+  billingUnit: mpBillingUnitSchema,
+  metering: z.record(z.string(), z.unknown()),
+});
+export type MpMediaToolSave = z.infer<typeof mpMediaToolSaveSchema>;
+
+export const mpBillingCredentialSaveSchema = z.object({
+  accessKey: z.string().max(256).default(""),
+  secretKey: z.string().max(256).default(""),
+  region: z.string().trim().max(32).default("cn-beijing"),
+  action: z.string().trim().max(64).default("ListBillOverviewByProd"),
+  version: z.string().trim().max(16).default("2022-01-01"),
+  enabled: z.boolean().default(false),
+});
+export type MpBillingCredentialSave = z.infer<
+  typeof mpBillingCredentialSaveSchema
+>;
+
+export const mpBillingSnapshotSchema = z.object({
+  id: z.number().int(),
+  provider: z.string(),
+  period: z.string(),
+  product: z.string(),
+  tool: z.string(),
+  unit: z.string(),
+  quantity: z.number(),
+  amountRmb: z.number(),
+  internalCostRmb: z.number(),
+  varianceRmb: z.number(),
+  source: z.string(),
+  createdAt: z.string(),
+});
+export type MpBillingSnapshot = z.infer<typeof mpBillingSnapshotSchema>;
+
+export const mpBillingReconcileRunSchema = z.object({
+  id: z.number().int(),
+  provider: z.string(),
+  period: z.string(),
+  status: z.string(),
+  scanned: z.number().int(),
+  matched: z.number().int(),
+  drift: z.number().int(),
+  message: z.string(),
+  startedAt: z.string(),
+  finishedAt: z.string().nullable(),
+});
+export type MpBillingReconcileRun = z.infer<
+  typeof mpBillingReconcileRunSchema
+>;
+
+export const mpBillingViewSchema = z.object({
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  region: z.string(),
+  action: z.string(),
+  version: z.string(),
+  accessKeyMasked: z.string(),
+  lastRun: mpBillingReconcileRunSchema.nullable(),
+  snapshots: z.array(mpBillingSnapshotSchema),
+});
+export type MpBillingView = z.infer<typeof mpBillingViewSchema>;
+
+export const mpBillingReconcileInputSchema = z.object({
+  period: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "期间格式为 YYYY-MM-DD"),
+  provider: z.enum(["ALL", "MediaKit", "VolcengineArk", "DoubaoSpeech"]).default("ALL"),
+});
+export type MpBillingReconcileInput = z.infer<
+  typeof mpBillingReconcileInputSchema
+>;
+
+export const mpBillingImportInputSchema = z.object({
+  period: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "期间格式为 YYYY-MM-DD"),
+  provider: mpMediaProviderSchema,
+  rows: z
+    .array(
+      z.object({
+        product: z.string().trim().max(128),
+        tool: z.string().trim().max(128).default(""),
+        unit: z.string().trim().max(16).default(""),
+        quantity: z.coerce.number().nonnegative().default(0),
+        amountRmb: z.coerce.number().nonnegative().default(0),
+      }),
+    )
+    .min(1)
+    .max(2000),
+});
+export type MpBillingImportInput = z.infer<typeof mpBillingImportInputSchema>;
+
+/** 能力分类：文本 / 图片 / 视频 / 音频 / 向量 / 其他（按模型端点归类）。 */
 export const mpSourceSchema = z.enum(["IN_APP", "API"]);
 export type MpSource = z.infer<typeof mpSourceSchema>;
 
@@ -131,6 +390,8 @@ export const mpModelSchema = z.object({
   billingUnit: mpBillingUnitSchema,
   /** 能力分类，用于目录筛选与卡片标识 */
   category: modelPlazaCategorySchema,
+  /** 媒体工具计价说明；普通模型为 null */
+  media: mpMediaMetaSchema.nullable().default(null),
   price: mpPriceSchema,
   contextWindow: z.number().int().nonnegative(),
   maxOutputTokens: z.number().int().nonnegative(),
@@ -287,7 +548,14 @@ export const mpUpstreamSchema = z.object({
   name: z.string(),
   provider: z.string(),
   baseUrl: z.string(),
-  protocol: z.enum(["openai", "anthropic"]),
+  protocol: z.enum([
+    "openai",
+    "anthropic",
+    "mediakit",
+    "ark",
+    "doubao-speech",
+  ]),
+  config: z.record(z.string(), z.unknown()).default({}),
   enabled: z.boolean(),
   remark: z.string(),
   /** 只回掩码，密文与明文都不出接口 */
@@ -310,6 +578,7 @@ export type MpAipddView = z.infer<typeof mpAipddViewSchema>;
 export const mpAdminModelSchema = mpModelSchema.extend({
   upstreamId: z.number().int().nonnegative(),
   upstreamModelKey: z.string(),
+  metering: z.record(z.string(), z.unknown()).default({}),
   enabled: z.boolean(),
   sort: z.number().int(),
   remark: z.string(),
@@ -389,6 +658,8 @@ export const mpCatalogSaveSchema = z.object({
   contextWindow: z.coerce.number().int().nonnegative().max(10000000).default(0),
   maxOutputTokens: z.coerce.number().int().nonnegative().max(1000000).default(0),
   modalities: mpModalitiesSchema.default({ input: ["text"], output: ["text"] }),
+  /** 媒体工具的计量规则；普通模型留空 */
+  metering: z.record(z.string(), z.unknown()).default({}),
   endpoints: z.array(z.string().trim().min(1).max(64)).max(16).default(["/chat/completions"]),
   tags: z.array(z.string().trim().min(1).max(32)).max(16).default([]),
   enabled: z.boolean().default(false),
@@ -402,9 +673,13 @@ export const mpUpstreamSaveSchema = z.object({
   name: z.string().trim().min(1).max(64),
   provider: z.string().trim().min(1).max(24).default("LocalAPI"),
   baseUrl: httpUrl,
-  protocol: z.enum(["openai", "anthropic"]).default("openai"),
+  protocol: z
+    .enum(["openai", "anthropic", "mediakit", "ark", "doubao-speech"])
+    .default("openai"),
   /** 留空＝沿用已存密文（编辑时不必重填 Key） */
   apiKey: z.string().max(512).default(""),
+  /** 非敏感配置：AppID、ResourceId、区域、默认接入点等 */
+  config: z.record(z.string(), z.unknown()).default({}),
   enabled: z.boolean().default(true),
   remark: z.string().trim().max(200).default(""),
 });
@@ -416,7 +691,9 @@ export const mpPullInputSchema = z.object({
   /** 临时试拉：不入库，直接给地址与 Key */
   baseUrl: z.string().trim().max(300).default(""),
   apiKey: z.string().max(512).default(""),
-  protocol: z.enum(["openai", "anthropic"]).default("openai"),
+  protocol: z
+    .enum(["openai", "anthropic", "mediakit", "ark", "doubao-speech"])
+    .default("openai"),
 });
 export type MpPullInput = z.infer<typeof mpPullInputSchema>;
 
@@ -600,6 +877,55 @@ export const modelPlazaEndpoints = {
     body: z.undefined(),
     response: envelope(mpUsageSummarySchema),
   },
+  Mp_usageLines: {
+    method: "get" as const,
+    path: "/enterprise/model-plaza/usage/lines",
+    params: z.object({}),
+    query: pageQuerySchema.extend({
+      provider: z.string().trim().max(24).default(""),
+      unit: z.string().trim().max(16).default(""),
+      modelKey: z.string().trim().max(128).default(""),
+      from: z.string().trim().max(32).default(""),
+      to: z.string().trim().max(32).default(""),
+    }),
+    body: z.undefined(),
+    response: envelope(pageSchema(mpUsageLineSchema)),
+  },
+  Mp_mediaEstimate: {
+    method: "post" as const,
+    path: "/enterprise/model-plaza/media/estimate",
+    params: z.object({}),
+    query: emptyQuery,
+    body: mpMediaEstimateInputSchema,
+    response: envelope(mpMediaEstimateSchema),
+  },
+  Mp_mediaSubmit: {
+    method: "post" as const,
+    path: "/enterprise/model-plaza/media/tasks",
+    params: z.object({}),
+    query: emptyQuery,
+    body: mpMediaSubmitInputSchema,
+    response: envelope(mpMediaTaskSchema),
+  },
+  Mp_mediaTasks: {
+    method: "get" as const,
+    path: "/enterprise/model-plaza/media/tasks",
+    params: z.object({}),
+    query: pageQuerySchema.extend({
+      provider: z.string().trim().max(24).default(""),
+      status: z.string().trim().max(16).default(""),
+    }),
+    body: z.undefined(),
+    response: envelope(pageSchema(mpMediaTaskSchema)),
+  },
+  Mp_mediaTask: {
+    method: "get" as const,
+    path: "/enterprise/model-plaza/media/tasks/:id",
+    params: idParams,
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(mpMediaTaskSchema),
+  },
   Mp_connection: {
     method: "get" as const,
     path: "/enterprise/model-plaza/connection",
@@ -781,5 +1107,78 @@ export const modelPlazaAdminEndpoints = {
         summary: mpUsageSummarySchema,
       }),
     ),
+  },
+  AdminMp_mediaTools: {
+    method: "get" as const,
+    path: "/enterprise/admin/model-plaza/media/tools",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(z.object({ list: z.array(mpMediaToolSchema) })),
+  },
+  AdminMp_importMediaTools: {
+    method: "post" as const,
+    path: "/enterprise/admin/model-plaza/media/tools/import",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.object({ upstreamId: z.coerce.number().int().nonnegative().default(0) }),
+    response: envelope(
+      z.object({
+        created: z.number().int().nonnegative(),
+        updated: z.number().int().nonnegative(),
+        skipped: z.number().int().nonnegative(),
+      }),
+    ),
+  },
+  AdminMp_saveMediaTool: {
+    method: "post" as const,
+    path: "/enterprise/admin/model-plaza/media/tools/:id",
+    params: idParams,
+    query: emptyQuery,
+    body: mpMediaToolSaveSchema,
+    response: envelope(mpMediaToolSchema),
+  },
+  AdminMp_billing: {
+    method: "get" as const,
+    path: "/enterprise/admin/model-plaza/billing",
+    params: z.object({}),
+    query: emptyQuery,
+    body: z.undefined(),
+    response: envelope(mpBillingViewSchema),
+  },
+  AdminMp_saveBillingCredentials: {
+    method: "put" as const,
+    path: "/enterprise/admin/model-plaza/billing/credentials",
+    params: z.object({}),
+    query: emptyQuery,
+    body: mpBillingCredentialSaveSchema,
+    response: envelope(mpBillingViewSchema),
+  },
+  AdminMp_reconcileBilling: {
+    method: "post" as const,
+    path: "/enterprise/admin/model-plaza/billing/reconcile",
+    params: z.object({}),
+    query: emptyQuery,
+    body: mpBillingReconcileInputSchema,
+    response: envelope(mpBillingReconcileRunSchema),
+  },
+  AdminMp_importBilling: {
+    method: "post" as const,
+    path: "/enterprise/admin/model-plaza/billing/import",
+    params: z.object({}),
+    query: emptyQuery,
+    body: mpBillingImportInputSchema,
+    response: envelope(z.object({ imported: z.number().int().nonnegative() })),
+  },
+  AdminMp_billingSnapshots: {
+    method: "get" as const,
+    path: "/enterprise/admin/model-plaza/billing/snapshots",
+    params: z.object({}),
+    query: pageQuerySchema.extend({
+      period: z.string().trim().max(10).default(""),
+      provider: z.string().trim().max(24).default(""),
+    }),
+    body: z.undefined(),
+    response: envelope(pageSchema(mpBillingSnapshotSchema)),
   },
 };

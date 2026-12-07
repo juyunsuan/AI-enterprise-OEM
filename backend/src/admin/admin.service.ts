@@ -10,6 +10,7 @@ import {
   subItemsOf,
 } from '../common/constants';
 import { ErrorCode } from '../common/error-code';
+import { isSensitiveSettingKey } from '../common/sensitive-settings';
 import { UserLookupService } from '../directory/user-lookup.service';
 import { decorateProviderApp } from '../identity/identity.service';
 import {
@@ -449,11 +450,8 @@ export class AdminService {
       rows
         .filter(
           (row) =>
-            row.key !== QXY_SETTINGS_KEY &&
-            row.key !== QXY_ACCOUNTS_KEY &&
             row.key !== CAPABILITY_OPEN_DATES_KEY &&
-            row.key !== OSS_SETTINGS_KEY &&
-            row.key !== AIPDD_PLATFORM_KEY_SETTINGS,
+            !isSensitiveSettingKey(row.key),
         )
         .map((row) => [row.key, row.value]),
     );

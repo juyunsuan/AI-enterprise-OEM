@@ -30,6 +30,8 @@ jobs:
           --health-retries 12
     steps:
       - uses: actions/checkout@v4
+      # 只扫 Git 跟踪文件：真实云厂商 Key / 私钥 / 带口令连接串；测试 fixture 有显式 allowlist。
+      - run: node scripts/scan-secrets.mjs
       # runner 上下文不能用在 job 级 env（会让整个 workflow 校验失败、不产生任何 job），
       # 临时目录改为在步骤里导出给后续步骤使用。
       - run: echo "ENTERPRISE_TEMP_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"

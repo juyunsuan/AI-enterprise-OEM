@@ -30,7 +30,7 @@ $user = "comm$rnd"
 $publishedCode = ''
 
 Write-Host '== C.1 登录（平台管理员 + 新建作者账号）=='
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable adminSess | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable adminSess | Out-Null
 Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/register" -ContentType 'application/json' -Headers $H -Body ('{"mode":"USERNAME","username":"' + $user + '","password":"Community-1234"}') | Out-Null
 Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"' + $user + '","password":"Community-1234"}') -SessionVariable UA | Out-Null
 Check 'author login ok' ($UA -ne $null)

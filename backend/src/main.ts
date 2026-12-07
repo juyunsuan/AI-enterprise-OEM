@@ -18,6 +18,7 @@ import { TakeoutScheduler } from './takeout/takeout.scheduler';
 import { MpScheduler } from './marketplace/mp.scheduler';
 import { CardShopScheduler } from './card-shop/card-shop.scheduler';
 import { ApiPlazaScheduler } from './api-plaza/api-plaza.scheduler';
+import { MediaTaskScheduler } from './model-plaza/media.scheduler';
 import { KuaidiScheduler } from './kuaidi/kuaidi.scheduler';
 import { CircleScheduler } from './circle/circle.scheduler';
 import { ErrandScheduler } from './errand/errand.scheduler';
@@ -109,6 +110,11 @@ async function bootstrap() {
   const cardShopScheduler = new CardShopScheduler(services.cardShop.orders);
   // API 广场：上游 pending/502 的调用要拿 task_id 核对，否则扣分与成本会一直悬着
   const apiPlazaScheduler = new ApiPlazaScheduler(services.apiPlaza.reconcile);
+  // 模型广场：MediaKit/方舟异步任务收敛 + 可选火山账单自动对账
+  const mediaScheduler = new MediaTaskScheduler(
+    services.modelPlaza.media,
+    services.modelPlaza.billing,
+  );
   // 快递寄件：超时未付订单要关掉，否则「待支付」会一直占着用户的下单位
   const kuaidiScheduler = new KuaidiScheduler(services.kuaidi.orders);
   // 圈子社区：推荐位热度按时间衰减重算，避免老帖长期霸榜
@@ -156,6 +162,7 @@ async function bootstrap() {
     mpScheduler.onModuleInit();
     cardShopScheduler.onModuleInit();
     apiPlazaScheduler.onModuleInit();
+    mediaScheduler.onModuleInit();
     kuaidiScheduler.onModuleInit();
     circleScheduler.onModuleInit();
     errandScheduler.onModuleInit();
@@ -191,6 +198,7 @@ async function bootstrap() {
     mpScheduler.onModuleDestroy();
     cardShopScheduler.onModuleDestroy();
     apiPlazaScheduler.onModuleDestroy();
+    mediaScheduler.onModuleDestroy();
     kuaidiScheduler.onModuleDestroy();
     circleScheduler.onModuleDestroy();
     errandScheduler.onModuleDestroy();
@@ -238,6 +246,7 @@ async function bootstrap() {
     mpScheduler.onModuleDestroy();
     cardShopScheduler.onModuleDestroy();
     apiPlazaScheduler.onModuleDestroy();
+    mediaScheduler.onModuleDestroy();
     kuaidiScheduler.onModuleDestroy();
     circleScheduler.onModuleDestroy();
     errandScheduler.onModuleDestroy();

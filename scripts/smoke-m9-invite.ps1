@@ -59,7 +59,7 @@ try {
 Check 'invalid code rejected' $rejected
 
 Write-Host '== M9.5 admin users list carries invite columns =='
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable adminSess | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable adminSess | Out-Null
 $users = Invoke-RestMethod "$BE/enterprise/admin/users" -WebSession $adminSess
 $rowB = @($users.data | Where-Object { $_.username -eq $userB })
 Check 'admin sees B row' ($rowB.Count -eq 1)

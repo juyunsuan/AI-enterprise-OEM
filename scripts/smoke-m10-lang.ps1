@@ -21,7 +21,7 @@ for ($i = 0; $i -lt 20; $i++) {
 Check 'backend health up' $up
 
 Write-Host '== M10.1 admin login =='
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable adminSess | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable adminSess | Out-Null
 Check 'admin logged in' ($null -ne $adminSess)
 
 Write-Host '== M10.2 site-settings view carries defaultLanguage =='

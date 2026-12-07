@@ -10,7 +10,7 @@
 | `access` | access | 2 | `access.md` |
 | `accounting` | accounting | 53 | `accounting.md` |
 | `acquisition` | AI 获客 | 44 | `acquisition.md` |
-| `admin` | 平台管理后台 | 181 | `admin.md` |
+| `admin` | 平台管理后台 | 190 | `admin.md` |
 | `agent` | 智能体记忆 | 5 | `agent.md` |
 | `agent-dispatch` | agent-dispatch | 4 | `agent-dispatch.md` |
 | `ai` | AI 能力 | 26 | `ai.md` |
@@ -81,7 +81,7 @@
 | `mini-guide` | mini-guide | 3 | `mini-guide.md` |
 | `miniprogram` | miniprogram | 2 | `miniprogram.md` |
 | `mkt` | 营销技能库 | 19 | `mkt.md` |
-| `model-plaza` | 模型广场 | 7 | `model-plaza.md` |
+| `model-plaza` | 模型广场 | 12 | `model-plaza.md` |
 | `my-tasks` | 我的任务 | 10 | `my-tasks.md` |
 | `notifications` | 站内通知 | 6 | `notifications.md` |
 | `oa` | OA审批 | 33 | `oa.md` |

@@ -13151,8 +13151,10 @@ model ModelUpstream {
   provider  String   @default("LocalAPI") @db.VarChar(24)
   baseUrl   String   @map("base_url") @db.VarChar(300)
   keyCipher String   @default("") @map("key_cipher") @db.VarChar(1024)
-  /// openai | anthropic
+  /// openai | anthropic | mediakit | ark | doubao-speech
   protocol  String   @default("openai") @db.VarChar(16)
+  /// 非敏感渠道配置：AppID / ResourceId / 区域 / 默认接入点等
+  config    Json?
   enabled   Boolean  @default(true)
   remark    String   @default("") @db.VarChar(200)
   createdBy String   @default("") @map("created_by") @db.VarChar(64)
@@ -13196,6 +13198,8 @@ model ModelCatalog {
   tiers              Json?
   /// 上游附加计费：[{ code, freeUnits, unit, unitRmb, tiers }]
   components         Json?
+  /// 媒体工具/方舟模型计量规则（单位、系数、售价、Token 价、调用方式等）
+  metering           Json?
   /// 平台折扣：0.8 = 8 折；1 = 官方原价
   discountRate       Decimal  @default(1) @map("discount_rate") @db.Decimal(6, 4)
   /// 历史积分覆写价（已停用，保留列用于兼容旧数据）
@@ -13265,6 +13269,169 @@ model ModelUsageLog {
   @@index([apiKeyId, createdAt])
   @@index([userCardId])
   @@map("model_usage_logs")
+}
+
+/// 模型广场·异步媒体任务（MediaKit 工具 / 方舟视频生成 / 豆包语音识别）
+model ModelTask {
+  id               Int       @id @default(autoincrement())
+  userId           String    @map("user_id") @db.VarChar(64)
+  apiKeyId         Int?      @map("api_key_id")
+  catalogId        Int       @map("catalog_id")
+  upstreamId       Int       @map("upstream_id")
+  provider         String    @db.VarChar(24)
+  modelKey         String    @map("model_key") @db.VarChar(128)
+  /// IN_APP | API
+  source           String    @db.VarChar(16)
+  requestId        String    @unique @map("request_id") @db.VarChar(64)
+  upstreamTaskId   String    @default("") @map("upstream_task_id") @db.VarChar(128)
+  /// QUEUED | RUNNING | SUCCEEDED | FAILED | UNKNOWN
+  status           String    @default("QUEUED") @db.VarChar(16)
+  /// RESERVED | SETTLED | REFUNDED | UNKNOWN | FREE
+  settleState      String    @default("RESERVED") @map("settle_state") @db.VarChar(16)
+  requestJson      Json?     @map("request_json")
+  resultJson       Json?     @map("result_json")
+  /// 提交时固化的价格与系数，后续调价不影响历史账单
+  priceSnapshot    Json?     @map("price_snapshot")
+  estimatedPoints  Decimal   @default(0) @map("estimated_points") @db.Decimal(18, 4)
+  reservedPoints   Decimal   @default(0) @map("reserved_points") @db.Decimal(18, 4)
+  chargedPoints    Decimal   @default(0) @map("charged_points") @db.Decimal(18, 4)
+  rmbCost          Decimal   @default(0) @map("rmb_cost") @db.Decimal(18, 6)
+  upstreamCostRmb  Decimal   @default(0) @map("upstream_cost_rmb") @db.Decimal(18, 6)
+  errorCode        String    @default("") @map("error_code") @db.VarChar(64)
+  errorMessage     String    @default("") @map("error_message") @db.VarChar(500)
+  callbackToken    String    @default("") @map("callback_token") @db.VarChar(64)
+  expiresAt        DateTime? @map("expires_at")
+  finishedAt       DateTime? @map("finished_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt])
+  @@index([settleState, updatedAt])
+  @@index([upstreamTaskId])
+  @@index([catalogId, createdAt])
+  @@map("model_tasks")
+}
+
+/// 模型广场·多单位用量明细：一个任务可同时产生分钟、Token、张、字符等多行
+model ModelUsageLine {
+  id               Int      @id @default(autoincrement())
+  usageLogId       Int?     @map("usage_log_id")
+  taskId           Int?     @map("task_id")
+  userId           String   @map("user_id") @db.VarChar(64)
+  catalogId        Int?     @map("catalog_id")
+  upstreamId       Int      @default(0) @map("upstream_id")
+  provider         String   @default("") @db.VarChar(24)
+  modelKey         String   @map("model_key") @db.VarChar(128)
+  unit             String   @db.VarChar(16)
+  /// input_duration / output_duration / erase_duration / success_count / token_in / token_out / characters / audio_duration
+  dimension        String   @default("") @db.VarChar(32)
+  quantity         Decimal  @default(0) @db.Decimal(18, 6)
+  unitScale        Decimal  @default(1) @map("unit_scale") @db.Decimal(18, 6)
+  coefficient      Decimal  @default(1) @db.Decimal(18, 6)
+  listUnitPriceRmb Decimal  @default(0) @map("list_unit_price_rmb") @db.Decimal(18, 6)
+  saleUnitPriceRmb Decimal  @default(0) @map("sale_unit_price_rmb") @db.Decimal(18, 6)
+  upstreamCostRmb  Decimal  @default(0) @map("upstream_cost_rmb") @db.Decimal(18, 6)
+  saleRmb          Decimal  @default(0) @map("sale_rmb") @db.Decimal(18, 6)
+  pointsCost       Decimal  @default(0) @map("points_cost") @db.Decimal(18, 4)
+  tierJson         Json?    @map("tier_json")
+  settleState      String   @default("SETTLED") @map("settle_state") @db.VarChar(16)
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@index([usageLogId])
+  @@index([taskId])
+  @@index([userId, createdAt])
+  @@index([catalogId, createdAt])
+  @@index([unit, createdAt])
+  @@map("model_usage_lines")
+}
+
+/// 模型广场·任务产物转存台账（MediaKit 链接 24 小时过期）
+model ModelTaskAsset {
+  id          Int       @id @default(autoincrement())
+  taskId      Int       @map("task_id")
+  assetId     Int       @default(0) @map("asset_id")
+  kind        String    @default("file") @db.VarChar(16)
+  name        String    @default("") @db.VarChar(200)
+  url         String    @default("") @db.VarChar(500)
+  upstreamUrl String    @default("") @map("upstream_url") @db.VarChar(500)
+  expiresAt   DateTime? @map("expires_at")
+  /// SAVED | FAILED
+  status      String    @default("SAVED") @db.VarChar(16)
+  message     String    @default("") @db.VarChar(200)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([taskId])
+  @@map("model_task_assets")
+}
+
+/// 火山账单快照：可选自动对账的事实源
+model UpstreamBillSnapshot {
+  id              Int      @id @default(autoincrement())
+  provider        String   @db.VarChar(24)
+  period          String   @db.VarChar(10)
+  product         String   @default("") @db.VarChar(128)
+  tool            String   @default("") @db.VarChar(128)
+  unit            String   @default("") @db.VarChar(16)
+  quantity        Decimal  @default(0) @db.Decimal(18, 6)
+  amountRmb       Decimal  @default(0) @map("amount_rmb") @db.Decimal(18, 6)
+  internalCostRmb Decimal  @default(0) @map("internal_cost_rmb") @db.Decimal(18, 6)
+  varianceRmb     Decimal  @default(0) @map("variance_rmb") @db.Decimal(18, 6)
+  source          String   @default("API") @db.VarChar(16)
+  raw             Json?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@unique([provider, period, product, tool, unit])
+  @@index([period])
+  @@map("upstream_bill_snapshots")
+}
+
+/// 对账运行记录：失败只影响对账页，不阻塞调用与积分
+model BillingReconcileRun {
+  id         Int       @id @default(autoincrement())
+  provider   String    @default("ALL") @db.VarChar(24)
+  period     String    @db.VarChar(10)
+  status     String    @default("RUNNING") @db.VarChar(16)
+  scanned    Int       @default(0)
+  matched    Int       @default(0)
+  drift      Int       @default(0)
+  message    String    @default("") @db.VarChar(500)
+  startedAt  DateTime  @default(now()) @map("started_at")
+  finishedAt DateTime? @map("finished_at")
+
+  @@index([period, provider])
+  @@map("billing_reconcile_runs")
+}
+
+/// 火山账单 AK/SK（可选）：未配置时自动对账停用，不影响媒体调用
+model BillingCredential {
+  id              Int      @id @default(autoincrement())
+  provider        String   @default("Volcengine") @db.VarChar(24)
+  accessKeyCipher String   @default("") @map("access_key_cipher") @db.VarChar(1024)
+  secretKeyCipher String   @default("") @map("secret_key_cipher") @db.VarChar(1024)
+  region          String   @default("cn-beijing") @db.VarChar(32)
+  action          String   @default("ListBillOverviewByProd") @db.VarChar(64)
+  version         String   @default("2022-01-01") @db.VarChar(16)
+  enabled         Boolean  @default(false)
+  remark          String   @default("") @db.VarChar(200)
+  updatedBy       String   @default("") @map("updated_by") @db.VarChar(64)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([provider])
+  @@map("billing_credentials")
+}
+
+/// 火山账单产品名 → Provider/工具 的映射（管理员可维护）
+model BillingProductMap {
+  id      Int    @id @default(autoincrement())
+  product String @db.VarChar(128)
+  provider String @db.VarChar(24)
+  tool    String @default("") @db.VarChar(128)
+  unit    String @default("") @db.VarChar(16)
+  remark  String @default("") @db.VarChar(200)
+
+  @@unique([product])
+  @@map("billing_product_map")
 }
 
 /// API 广场·接口目录（平台级，管理员维护）：按次计费转售的第三方查询接口

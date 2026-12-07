@@ -19,7 +19,7 @@ Check 'site-config carries siteUrl' ($null -ne $pub0.data.PSObject.Properties['s
 $origin = [string]$pub0.data.siteUrl
 
 Write-Host '== S2 admin login =='
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable admin | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable admin | Out-Null
 
 Write-Host '== S3 scheme omitted -> normalized to https origin =='
 $r = Put '{"siteUrl":"oa.example.com"}' $admin

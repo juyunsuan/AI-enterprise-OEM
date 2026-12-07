@@ -32,6 +32,13 @@ export function useSaveOssSettings() {
 export function useTestOssSettings() {
   return useBusinessMutation(() => ossSettingsApi.test(), []);
 }
+export function useClearOssSettings() {
+  const { me } = useSession();
+  const scope = queryKeys.scope(me?.userId ?? "", me?.currentIdentity ?? "");
+  return useBusinessMutation(() => ossSettingsApi.clear(), [
+    [...scope, "admin", "oss-settings"],
+  ]);
+}
 /** 平台级 AIPDD APIKey（基础数据通道）：只回掩码，保存后需重新输入才能更换。 */
 export const useAipddPlatformKey = () =>
   useBusinessQuery("admin", "aipdd-platform-key", {}, (signal) =>

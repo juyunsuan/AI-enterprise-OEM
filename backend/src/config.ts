@@ -1,5 +1,6 @@
 import { config } from 'dotenv';
 import { resolve } from 'node:path';
+import { applySecretFiles } from './common/secret-files';
 const environment = process.env.NODE_ENV || 'development';
 // This module must be evaluated before business modules read configuration.
 config({
@@ -11,6 +12,7 @@ config({
   ].map((file) => resolve(__dirname, '..', file)),
   quiet: true,
 });
+applySecretFiles();
 export function validateConfig() {
   for (const key of ['DATABASE_URL', 'JWT_SECRET', 'EXTERNAL_CRED_KEY']) {
     if (!process.env[key]?.trim()) throw new Error(`${key} 未配置，拒绝启动`);

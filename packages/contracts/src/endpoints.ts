@@ -12343,6 +12343,7 @@ const localEndpoints = {
               region: z.string(),
               dir: z.string(),
               accessKeyIdMasked: z.string(),
+              securityTokenConfigured: z.boolean().default(false),
             })
             .passthrough(),
         ]),
@@ -12383,6 +12384,7 @@ const localEndpoints = {
               region: z.string(),
               dir: z.string(),
               accessKeyIdMasked: z.string(),
+              securityTokenConfigured: z.boolean().default(false),
             })
             .passthrough(),
         ]),
@@ -12409,6 +12411,36 @@ const localEndpoints = {
               contentType: z.string(),
               bucket: z.string(),
               endpoint: z.string(),
+            })
+            .passthrough(),
+        ]),
+      })
+      .passthrough(),
+  },
+  OssSettings_clear: {
+    method: "delete",
+    path: "/enterprise/admin/oss-settings",
+    params: z.object({}),
+    query: z.object({}).passthrough(),
+    body: z.undefined(),
+    response: z
+      .object({
+        code: z.number(),
+        message: z.string(),
+        data: z.union([
+          z.null(),
+          z
+            .object({
+              configured: z.boolean(),
+              source: z.string(),
+              provider: z.string(),
+              updatedAt: z.union([z.null(), z.string()]),
+              bucket: z.string(),
+              endpoint: z.string(),
+              region: z.string(),
+              dir: z.string(),
+              accessKeyIdMasked: z.string(),
+              securityTokenConfigured: z.boolean().default(false),
             })
             .passthrough(),
         ]),

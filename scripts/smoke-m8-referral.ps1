@@ -14,7 +14,7 @@ $user = "m8alice$rnd"
 $fakeKey = 'sk-a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6'
 
 Write-Host '== M8.1 admin login =='
-Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body '{"account":"admin","password":"admin-Startup-2026"}' -SessionVariable adminSess | Out-Null
+Invoke-RestMethod -Method Post -Uri "$base/api/auth/local/login" -ContentType 'application/json' -Headers $H -Body ('{"account":"admin","password":"' + $env:ADMIN_PASSWORD + '"}') -SessionVariable adminSess | Out-Null
 Check 'admin login ok' ($adminSess -ne $null)
 
 $orig = Invoke-RestMethod "$BE/enterprise/admin/site-settings" -WebSession $adminSess

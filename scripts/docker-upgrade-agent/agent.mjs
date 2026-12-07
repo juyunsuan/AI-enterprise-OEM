@@ -36,6 +36,16 @@ const runnerPath =
 const jobsDir = resolve(updateDir, 'jobs');
 const heartbeatFile = resolve(updateDir, 'docker-agent.json');
 
+// Docker secrets：runner 需要 DATABASE_URL，可由 DATABASE_URL_FILE 注入。
+const databaseUrlFile = String(process.env.DATABASE_URL_FILE || '').trim();
+if (!process.env.DATABASE_URL && databaseUrlFile) {
+  try {
+    process.env.DATABASE_URL = readFileSync(databaseUrlFile, 'utf8').trim();
+  } catch {
+    // 心跳会通过 tools/disk 状态暴露问题；这里不阻塞进程启动
+  }
+}
+
 let busyJob = null;
 let running = false;
 let dockerCache = { at: 0, ok: false };

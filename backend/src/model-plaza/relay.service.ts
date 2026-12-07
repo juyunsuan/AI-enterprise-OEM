@@ -7,7 +7,7 @@ export type RelayCredentials = {
   provider: string;
   baseUrl: string;
   apiKey: string;
-  protocol: 'openai' | 'anthropic';
+  protocol: string;
   upstreamName: string;
 };
 

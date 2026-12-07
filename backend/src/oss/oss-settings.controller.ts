@@ -26,4 +26,11 @@ export class OssSettingsController {
     this.identity.requireAdmin(user);
     return ok(await this.oss.testConnection());
   }
+
+  async clear(user: CurrentUser) {
+    this.identity.requireAdmin(user);
+    const result = await this.settings.clear();
+    await this.identity.audit(user.userId, '清除 OSS 文件存储配置', '后台配置');
+    return ok(result);
+  }
 }

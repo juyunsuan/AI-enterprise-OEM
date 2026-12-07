@@ -1,9 +1,10 @@
 "use client";
 
-import { CopyOutlined, ExperimentOutlined } from "@ant-design/icons";
+import { CopyOutlined, ExperimentOutlined, PlayCircleOutlined } from "@ant-design/icons";
 import { App, Button, Drawer, Input, Select, Space, Tag } from "antd";
 import { useMemo, useState } from "react";
-import type { MpModel } from "@enterprise/contracts";
+import type { MpMediaEstimate, MpMediaTask, MpModel } from "@enterprise/contracts";
+import { modelPlazaApi } from "@/api/model-plaza";
 import { Notice, PillTabs } from "@/components/ui/panel";
 import { HelpTopicButton } from "@/components/ui/help-topic-button";
 import {
@@ -36,6 +37,7 @@ const ENDPOINT_LABEL: Record<string, string> = {
   "/audio/speech": "语音合成",
   "/audio/transcriptions": "语音识别",
   "/videos": "视频",
+  "/media/tasks": "媒体任务",
 };
 
 type Snippet = Record<Language, string>;
@@ -56,6 +58,56 @@ function json(value: unknown) {
 function buildSnippets(baseUrl: string, model: string, endpoint: string): Snippet {
   const key = "$MODEL_PLAZA_API_KEY";
   const url = `${baseUrl}${endpoint}`;
+
+  if (endpoint === "/media/tasks") {
+    const payload = {
+      model,
+      input: { prompt: "示例输入（按媒体工具参数填写）" },
+    };
+    return {
+      curl: `curl -X POST ${url} \\
+  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\
+  -d '${json(payload)}'
+# 返回任务 id 后：GET ${baseUrl}/media/tasks/{id}`,
+      python: `import requests
+
+resp = requests.post(
+    "${url}",
+    headers={"Authorization": "Bearer ${key}"},
+    json={"model": "${model}", "input": {"prompt": "示例输入"}},
+)
+task = resp.json()
+print(task["id"], task["status"])
+# 轮询 GET ${baseUrl}/media/tasks/{id}`,
+      typescript: `const resp = await globalThis.fetch("${url}", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.MODEL_PLAZA_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "${model}",
+    input: { prompt: "示例输入" },
+  }),
+});
+const task = await resp.json();
+console.log(task.id, task.status);`,
+      javascript: `const resp = await globalThis.fetch("${url}", {
+  method: "POST",
+  headers: {
+    Authorization: \`Bearer \${process.env.MODEL_PLAZA_API_KEY}\`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "${model}",
+    input: { prompt: "示例输入" },
+  }),
+});
+const task = await resp.json();
+console.log(task.id, task.status);`,
+    };
+  }
 
   if (endpoint === "/chat/completions") {
     const payload = {
@@ -401,6 +453,185 @@ console.log(await resp.json());`,
   };
 }
 
+function defaultMediaInput(model: MpModel): string {
+  const params = model.media?.inputParams ?? [];
+  const body: Record<string, unknown> = {};
+  if (params.includes("video_url")) body.video_url = "https://example.com/input.mp4";
+  if (params.includes("audio_url")) body.audio_url = "https://example.com/input.mp3";
+  if (params.includes("image_url")) body.image_url = "https://example.com/input.png";
+  if (params.includes("prompt")) body.prompt = "示例输入";
+  if (params.includes("resolution")) body.resolution = "1080p";
+  if (params.includes("fps")) body.fps = 30;
+  if (params.includes("text")) body.text = "你好，欢迎使用语音合成。";
+  if (params.includes("messages"))
+    body.messages = [{ role: "user", content: "你好" }];
+  if (params.includes("duration")) body.duration = 5;
+  if (model.media?.basis === "audio_duration" && !("duration" in body)) {
+    body.duration = 60;
+  }
+  return JSON.stringify(body, null, 2);
+}
+
+/** 媒体工具站内执行器：预估 → 提交 → 轮询 → 展示产物与结算状态。 */
+function MediaTaskPanel({ model }: { model: MpModel }) {
+  const { message } = App.useApp();
+  const [value, setValue] = useState(() => defaultMediaInput(model));
+  const [estimate, setEstimate] = useState<MpMediaEstimate | null>(null);
+  const [task, setTask] = useState<MpMediaTask | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const inputOf = () => {
+    const parsed = JSON.parse(value) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  };
+
+  const runEstimate = async () => {
+    setBusy(true);
+    try {
+      const next = await modelPlazaApi.mediaEstimate({
+        body: { modelId: model.id, input: inputOf() },
+      });
+      if (!next) throw new Error("预估结果为空");
+      setEstimate(next);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "预估失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const poll = async (id: number) => {
+    for (let index = 0; index < 40; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const next = await modelPlazaApi.mediaTask({ params: { id: String(id) } });
+      if (!next) return;
+      setTask(next);
+      if (next.status === "SUCCEEDED" || next.status === "FAILED") return;
+    }
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const next = await modelPlazaApi.mediaSubmit({
+        body: { modelId: model.id, input: inputOf(), callbackUrl: "" },
+      });
+      if (!next) throw new Error("提交结果为空");
+      setTask(next);
+      message.success(`任务 #${next.id} 已提交`);
+      if (next.status !== "SUCCEEDED" && next.status !== "FAILED") {
+        void poll(next.id);
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "提交失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refresh = async () => {
+    if (!task) return;
+    setBusy(true);
+    try {
+      const next = await modelPlazaApi.mediaTask({
+        params: { id: String(task.id) },
+      });
+      if (next) setTask(next);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : "刷新失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="text-12 muted" style={{ marginBottom: 6 }}>
+        媒体任务（{model.provider}）：按工具参数填写 JSON，提交后自动轮询。
+      </div>
+      <Input.TextArea
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        autoSize={{ minRows: 6, maxRows: 14 }}
+        className="mono"
+      />
+      <Space size={8} style={{ marginTop: 8 }} wrap>
+        <Button onClick={() => void runEstimate()} loading={busy}>
+          预估费用
+        </Button>
+        <Button
+          type="primary"
+          icon={<PlayCircleOutlined aria-hidden />}
+          onClick={() => void submit()}
+          loading={busy}
+        >
+          提交任务
+        </Button>
+        <Button onClick={() => void refresh()} disabled={!task || busy}>
+          刷新任务
+        </Button>
+      </Space>
+      {estimate ? (
+        <div style={{ marginTop: 10 }}>
+          <Notice variant="info">
+            预计 {estimate.points.toFixed(4)} 积分（¥{estimate.saleRmb.toFixed(4)}，
+            {estimate.quantity.toFixed(3)} {UNIT_LABEL[estimate.billingUnit]}，系数{" "}
+            {estimate.coefficient}）。
+            {estimate.note ? ` ${estimate.note}` : ""}
+          </Notice>
+        </div>
+      ) : null}
+      {task ? (
+        <div style={{ marginTop: 10 }}>
+          <Space size={6} wrap>
+            <Tag>#{task.id}</Tag>
+            <Tag color={task.status === "SUCCEEDED" ? "green" : task.status === "FAILED" ? "red" : "blue"}>
+              {task.status}
+            </Tag>
+            <Tag>{task.settleState}</Tag>
+            <Tag color="gold">{task.chargedPoints.toFixed(4)} 积分</Tag>
+          </Space>
+          {task.error ? (
+            <div style={{ marginTop: 6 }}>
+              <Notice variant="warn">{task.error}</Notice>
+            </div>
+          ) : null}
+          {task.assets.length ? (
+            <div style={{ marginTop: 6 }}>
+              <div className="text-12 muted">产物（已转存平台资产）</div>
+              {task.assets.map((asset) => (
+                <div key={asset.id} className="text-12">
+                  <a href={asset.url} target="_blank" rel="noreferrer">
+                    {asset.name || asset.kind}
+                  </a>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {Object.keys(task.result).length ? (
+            <pre
+              className="mono"
+              style={{
+                marginTop: 6,
+                padding: 10,
+                background: "var(--bg-subtle, #f7f8fa)",
+                borderRadius: 8,
+                overflowX: "auto",
+                fontSize: 12,
+                maxHeight: 220,
+              }}
+            >
+              {JSON.stringify(task.result, null, 2)}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * 单个模型的调用说明：端点切换 + 四种语言示例 + 支持参数 + 速率限制。
  * baseURL 来自「接入方式」的站点地址，不在前端硬编码。
@@ -527,6 +758,8 @@ export function CallGuideDrawer({
               端点：<span className="mono">{activeEndpoint}</span>
             </div>
           )}
+
+          {model.media ? <MediaTaskPanel model={model} /> : null}
 
           <div>
             <PillTabs

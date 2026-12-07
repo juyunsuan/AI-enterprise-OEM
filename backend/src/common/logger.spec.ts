@@ -21,4 +21,24 @@ describe('structured log redaction', () => {
       expect(output).not.toContain(secret);
     expect(output).toContain('[redacted]');
   });
+
+  it('redacts cloud provider keys and STS tokens', () => {
+    const value = redactLog({
+      aliyun: 'LTAI1234567890abcdef',
+      tencent: 'AKID1234567890abcdef',
+      model: 'sk-ant-1234567890abcdefghij',
+      ossHeader: 'x-oss-security-token: sts-token-value',
+      pem: '-----BEGIN RSA PRIVATE KEY----- MIIEow',
+    });
+    const output = JSON.stringify(value);
+    for (const secret of [
+      'LTAI1234567890abcdef',
+      'AKID1234567890abcdef',
+      'sk-ant-1234567890abcdefghij',
+      'sts-token-value',
+      'MIIEow',
+    ])
+      expect(output).not.toContain(secret);
+    expect(output).toContain('[redacted]');
+  });
 });

@@ -1,6 +1,7 @@
 # 一键演示编排：MySQL + 后端(Hono) + 前端(Next.js)。
-# 首次拉起：docker compose up --build   （后端容器启动时自动 prisma migrate deploy 建表）
-# 所有凭据均为本地演示占位值，可用根目录 .env 覆盖；生产请按 backend/.env.production.example 单独配置。
+# 首次拉起：pnpm setup:env && docker compose up --build
+# 根凭据通过 Docker secrets（./secrets/*）注入，不写入镜像、不提交 Git；
+# .env 只保留 MYSQL_DATABASE / MYSQL_USER / ADMIN_USERNAME 等非敏感参数。
 name: oem-enterprise
 
 services:
@@ -8,16 +9,24 @@ services:
     image: mysql:8.0
     command: --default-authentication-plugin=mysql_native_password
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-oem-root}
+      # 口令由 Docker secrets 文件注入，不提供默认值。
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
       MYSQL_DATABASE: ${MYSQL_DATABASE:-enterprise}
       MYSQL_USER: ${MYSQL_USER:-enterprise}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-enterprise}
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_password
+    secrets:
+      - mysql_root_password
+      - mysql_password
     volumes:
       - mysql-data:/var/lib/mysql
     ports:
       - "${MYSQL_PORT:-13306}:3306"
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-p${MYSQL_PASSWORD:-enterprise}", "-u${MYSQL_USER:-enterprise}"]
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -uroot --password=\"$$(cat /run/secrets/mysql_root_password)\"",
+        ]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -34,25 +43,32 @@ services:
       NODE_ENV: development
       # 演示编排固定内置 MySQL；改用 PostgreSQL 时请用 pnpm setup 或直接覆盖这两个变量。
       DB_PROVIDER: mysql
-      DATABASE_URL: mysql://${MYSQL_USER:-enterprise}:${MYSQL_PASSWORD:-enterprise}@mysql:3306/${MYSQL_DATABASE:-enterprise}
+      # 根凭据从 Docker secrets 读取；见 backend/src/common/secret-files.ts。
+      DATABASE_URL_FILE: /run/secrets/database_url
       HOST: 0.0.0.0
       PORT: 1690
       JWT_ISSUER: ${JWT_ISSUER:-oem-enterprise}
-      JWT_SECRET: ${JWT_SECRET:-please-change-me-local-demo-secret}
-      EXTERNAL_CRED_KEY: ${EXTERNAL_CRED_KEY:-please-change-me-local-cred-key}
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      EXTERNAL_CRED_KEY_FILE: /run/secrets/external_cred_key
       AIWORKIN_ENABLED: ${AIWORKIN_ENABLED:-false}
       AIWORKIN_BASE_URL: ${AIWORKIN_BASE_URL:-https://api.aiworkin.com}
       CORS_ORIGIN_PATTERNS: ${CORS_ORIGIN_PATTERNS:-http://localhost:15890,http://127.0.0.1:15890}
       # 站点对外地址兜底：留空时前端跟随访客访问地址；固定域名请在「平台管理后台 → 站点设置 → 站点域名」填写（库内值优先）
       SITE_URL: ${SITE_URL:-}
       # Remote 设备绑定：平台内部解析绑定码时与 awbot-remote 共享的密钥（两端必须一致）
-      AWBOT_REMOTE_INTERNAL_SECRET: ${AWBOT_REMOTE_INTERNAL_SECRET:-}
+      AWBOT_REMOTE_INTERNAL_SECRET_FILE: /run/secrets/awbot_remote_internal_secret
       AWBOT_REMOTE_URL: http://awbot-remote:8081
       AIPDD_KEY_VERIFY: ${AIPDD_KEY_VERIFY:-off}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-Startup-2026}
+      ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       AUTH_COOKIE_SECURE: "false"
       DEV_AUTO_LOGIN: "false"
+    secrets:
+      - database_url
+      - jwt_secret
+      - external_cred_key
+      - admin_password
+      - awbot_remote_internal_secret
     command: sh -c 'pnpm --filter aiworkin-enterprise-api prisma:migrate:deploy && pnpm --filter aiworkin-enterprise-api start'
     ports:
       - "1690:1690"
@@ -71,7 +87,7 @@ services:
     environment:
       DSH_SERVER_PUBLIC_URL: ${SITE_URL:-}
       AIPDD_PLATFORM_URL: http://api:1690
-      AWBOT_REMOTE_INTERNAL_SECRET: ${AWBOT_REMOTE_INTERNAL_SECRET:-}
+      AWBOT_REMOTE_INTERNAL_SECRET_FILE: /run/secrets/awbot_remote_internal_secret
       DSH_SERVER_HOST: 0.0.0.0
       DSH_SERVER_PORT: 8081
       DSH_SERVER_DATA_FILE: /data/state.json
@@ -80,6 +96,8 @@ services:
       DSH_SERVER_TURN_URLS: ${AWBOT_TURN_URLS:-}
       DSH_SERVER_TURN_SECRET: ${AWBOT_TURN_SECRET:-}
       DSH_SERVER_TURN_TTL_SECONDS: ${AWBOT_TURN_TTL_SECONDS:-300}
+    secrets:
+      - awbot_remote_internal_secret
     volumes:
       - awbot-remote-data:/data
     ports:
@@ -132,7 +150,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:-mysql://${MYSQL_USER:-enterprise}:${MYSQL_PASSWORD:-enterprise}@mysql:3306/${MYSQL_DATABASE:-enterprise}}
+      DATABASE_URL_FILE: /run/secrets/database_url
       UPGRADE_AGENT_UPDATE_DIR: /app/update
       UPGRADE_AGENT_HOST_DIR: /host-app
       UPGRADE_AGENT_COMPOSE_FILES: ${UPGRADE_AGENT_COMPOSE_FILES:-/host-app/docker-compose.yml}
@@ -141,10 +159,28 @@ services:
       UPGRADE_AGENT_STRATEGY: ${UPGRADE_AGENT_STRATEGY:-build}
       UPGRADE_AGENT_HEALTH_URL: ${UPGRADE_AGENT_HEALTH_URL:-http://api:1690/health/ready}
       UPGRADE_AGENT_RUNNER: ${UPGRADE_AGENT_RUNNER:-/host-app/scripts/upgrade-runner.mjs}
+    secrets:
+      - database_url
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - .:/host-app
       - upgrade-data:/app/update
+
+secrets:
+  mysql_root_password:
+    file: ./secrets/mysql_root_password
+  mysql_password:
+    file: ./secrets/mysql_password
+  database_url:
+    file: ./secrets/database_url
+  jwt_secret:
+    file: ./secrets/jwt_secret
+  external_cred_key:
+    file: ./secrets/external_cred_key
+  admin_password:
+    file: ./secrets/admin_password
+  awbot_remote_internal_secret:
+    file: ./secrets/awbot_remote_internal_secret
 
 volumes:
   mysql-data:

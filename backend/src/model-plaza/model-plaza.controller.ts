@@ -12,6 +12,9 @@ import { ModelUsageService } from './usage.service';
 import { ModelRelayService, upstreamErrorMessage } from './relay.service';
 import type { ContentChannelPolicyService } from '../content/channel-policy.service';
 import { PlatformDefaultsService } from './platform-defaults.service';
+import type { MediaTaskService } from './media.service';
+import type { MediaBillingService } from './media.reconcile.service';
+import type { MediaProvider } from './media.types';
 import {
   computePlazaCost,
   estimateMessagesTokens,
@@ -50,6 +53,8 @@ export class ModelPlazaController {
     private readonly settings: PointsSettingsService,
     private readonly contentPolicy: ContentChannelPolicyService,
     private readonly platform: PlatformDefaultsService,
+    private readonly media: MediaTaskService,
+    private readonly billingSvc: MediaBillingService,
     private readonly requireAdmin: (user: CurrentUser) => void,
   ) {}
 
@@ -279,6 +284,51 @@ export class ModelPlazaController {
     return this.platform.userStatus(user.userId);
   }
 
+  /** 媒体任务：预估 / 提交 / 查询 / 列表，以及多单位用量明细。 */
+  mediaEstimate(
+    user: CurrentUser,
+    body: { modelId: number; input: Record<string, unknown> },
+  ) {
+    return this.media.estimate(user, body);
+  }
+
+  mediaSubmit(
+    user: CurrentUser,
+    body: {
+      modelId: number;
+      input: Record<string, unknown>;
+      callbackUrl: string;
+    },
+  ) {
+    return this.media.submit(user, body, { source: 'IN_APP' });
+  }
+
+  mediaTasks(
+    user: CurrentUser,
+    query: { page: number; pageSize: number; provider: string; status: string },
+  ) {
+    return this.media.listTasks(user, query);
+  }
+
+  mediaTask(user: CurrentUser, id: string) {
+    return this.media.query(user, Number(id));
+  }
+
+  usageLines(
+    user: CurrentUser,
+    query: {
+      page: number;
+      pageSize: number;
+      provider: string;
+      unit: string;
+      modelKey: string;
+      from: string;
+      to: string;
+    },
+  ) {
+    return this.media.usageLines(user, query);
+  }
+
   // ---------- 管理端 ----------
 
   overview(user: CurrentUser) {
@@ -301,15 +351,16 @@ export class ModelPlazaController {
     return this.platform.save(user.userId, body);
   }
 
-  saveUpstream(
+  async saveUpstream(
     user: CurrentUser,
     body: {
       id: number;
       name: string;
       provider: string;
       baseUrl: string;
-      protocol: 'openai' | 'anthropic';
+      protocol: 'openai' | 'anthropic' | 'mediakit' | 'ark' | 'doubao-speech';
       apiKey: string;
+      config: Record<string, unknown>;
       enabled: boolean;
       remark: string;
     },
@@ -321,7 +372,15 @@ export class ModelPlazaController {
         '模型广场目前只支持 OpenAI 兼容渠道（/chat/completions 协议）',
       );
     }
-    return this.upstreamSvc.save(user.userId, body);
+    const saved = await this.upstreamSvc.save(user.userId, body);
+    if (
+      body.protocol === 'mediakit' ||
+      body.protocol === 'ark' ||
+      body.protocol === 'doubao-speech'
+    ) {
+      await this.media.importTools(user.userId, saved.id);
+    }
+    return saved;
   }
 
   removeUpstream(user: CurrentUser, id: string) {
@@ -369,7 +428,7 @@ export class ModelPlazaController {
       upstreamId: number;
       baseUrl: string;
       apiKey: string;
-      protocol: 'openai' | 'anthropic';
+      protocol: 'openai' | 'anthropic' | 'mediakit' | 'ark' | 'doubao-speech';
     },
   ) {
     this.requireAdmin(user);
@@ -379,7 +438,17 @@ export class ModelPlazaController {
         '模型广场目前只支持 OpenAI 兼容渠道',
       );
     }
-    return this.catalogSvc.pull(body);
+    if (
+      body.protocol === 'mediakit' ||
+      body.protocol === 'ark' ||
+      body.protocol === 'doubao-speech'
+    ) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '媒体上游请到「媒体工具」页导入内置工具清单',
+      );
+    }
+    return this.catalogSvc.pull({ ...body, protocol: 'openai' });
   }
 
   importModels(user: CurrentUser, body: Record<string, unknown>) {
@@ -416,5 +485,90 @@ export class ModelPlazaController {
   ) {
     this.requireAdmin(user);
     return this.usageSvc.adminList(query);
+  }
+
+  mediaTools(user: CurrentUser) {
+    this.requireAdmin(user);
+    return this.media.listTools();
+  }
+
+  importMediaTools(user: CurrentUser, body: { upstreamId: number }) {
+    this.requireAdmin(user);
+    return this.media.importTools(user.userId, Number(body.upstreamId));
+  }
+
+  saveMediaTool(
+    user: CurrentUser,
+    id: string,
+    body: {
+      enabled: boolean;
+      billingUnit:
+        | 'token'
+        | 'image'
+        | 'second'
+        | 'minute'
+        | 'call'
+        | 'thousand'
+        | 'gib'
+        | 'character';
+      metering: Record<string, unknown>;
+    },
+  ) {
+    this.requireAdmin(user);
+    return this.media.saveTool(user.userId, Number(id), body);
+  }
+
+  billing(user: CurrentUser) {
+    this.requireAdmin(user);
+    return this.billingSvc.view();
+  }
+
+  saveBillingCredentials(
+    user: CurrentUser,
+    body: {
+      accessKey: string;
+      secretKey: string;
+      region: string;
+      action: string;
+      version: string;
+      enabled: boolean;
+    },
+  ) {
+    this.requireAdmin(user);
+    return this.billingSvc.saveCredentials(user.userId, body);
+  }
+
+  reconcileBilling(
+    user: CurrentUser,
+    body: { period: string; provider: 'ALL' | MediaProvider },
+  ) {
+    this.requireAdmin(user);
+    return this.billingSvc.reconcile(user.userId, body);
+  }
+
+  importBilling(
+    user: CurrentUser,
+    body: {
+      period: string;
+      provider: MediaProvider;
+      rows: {
+        product: string;
+        tool: string;
+        unit: string;
+        quantity: number;
+        amountRmb: number;
+      }[];
+    },
+  ) {
+    this.requireAdmin(user);
+    return this.billingSvc.importRows(user.userId, body);
+  }
+
+  billingSnapshots(
+    user: CurrentUser,
+    query: { page: number; pageSize: number; period: string; provider: string },
+  ) {
+    this.requireAdmin(user);
+    return this.billingSvc.snapshots(query);
   }
 }
