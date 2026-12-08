@@ -1,9 +1,14 @@
 # 分布式 P2P 数据网络 —— AWBotDSH 智慧分析插件实施方案
 
-> 状态：交接文档，待另派 agent 实施 | 2026-12-03
+> 状态：已实施（去中心化改版）| 2026-12-08
 > 实施位置：`E:\wwwroot\oem-enterprise\awbotdsh-client\packages\client\awbotdsh-insight`
-> 网络服务端（bigdata Origin）由另一侧同步实施，协议权威定义见：
-> `E:\wwwroot\bigdata\需求\分布式P2P数据网络-Origin实施计划.md` 第 2 章。本文已内置客户端所需的完整契约子集，两文冲突时以 Origin 侧第 2 章为准并回改本文。
+> 网络形态已由中心化 Origin 改为 **Kademlia DHT + 自签身份 + 签名清单**：
+> - 节点身份自签 Ed25519（`peer_id = sha256(公钥) 前 20 字节`），不再由平台签发账号或令牌；
+> - 发现走 DHT（任意已知节点可作 Bootstrap），Origin 只是一个普通种子；
+> - 数据分两类节点：**全量数据节点（数据母机，如 `E:\wwwroot\bigdata`）** 发布签名目录/清单并应答权威查询，
+>   **部分数据节点（如本插件）** 只做分片存储、做种与互查；
+> - 原「OEM 后端配对密钥 / owner API」方案已废弃：OEM 后端不参与 P2P。
+> 本文档以下章节保留旧 Origin 协议细节作历史参考，与上段冲突时以上段为准。
 
 ## 0. 交接须知（开工前必读）
 

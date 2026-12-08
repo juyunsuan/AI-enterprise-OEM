@@ -4,9 +4,7 @@ import {
   AimOutlined,
   ArrowLeftOutlined,
   BarChartOutlined,
-  BankOutlined,
   CompassOutlined,
-  EnvironmentOutlined,
   FormOutlined,
   GiftOutlined,
   GlobalOutlined,
@@ -17,9 +15,6 @@ import {
   RiseOutlined,
   RobotOutlined,
   SendOutlined,
-  ShoppingOutlined,
-  SolutionOutlined,
-  StarOutlined,
   TeamOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
@@ -27,11 +22,6 @@ import { Button, Tag } from "antd";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
-import {
-  BIGDATA_DATASETS,
-  BIGDATA_DATASET_KEYS,
-  type BigdataDatasetKey,
-} from "@enterprise/contracts";
 import { PageHero, Panel } from "@/components/ui/panel";
 import { ToolCard, ToolCardGrid } from "@/components/ui/tool-card";
 import { useToolVisibility } from "@/lib/feature-visibility";
@@ -39,7 +29,6 @@ import { AcquisitionTab } from "./_components/acquisition-tab";
 import { ScrmTab } from "./_components/scrm-tab";
 import { AliyunCallTab } from "./_components/aliyun-call-tab";
 import { AliyunMailTab } from "./_components/aliyun-mail-tab";
-import { BigdataQueryTab } from "./_components/bigdata-query-tab";
 import { ConnectionsTab } from "./_components/connections-tab";
 import { DistributionTab } from "./_components/distribution-tab";
 import { SurveyTab } from "./_components/survey-tab";
@@ -74,7 +63,6 @@ type ToolKey =
   | "survey"
   | "mkt-skills"
   | "salesbuddy"
-  | BigdataDatasetKey;
 
 type ToolCard = {
   key: ToolKey;
@@ -106,30 +94,6 @@ const TOOL_GROUPS: { key: ToolGroupKey; label: string; desc: string }[] = [
 
 /** AI 销售管理（SalesBuddy）：外部站点，点卡片直接跳转。 */
 const SALESBUDDY_URL = "https://www.salesbuddy.top/";
-
-/** 五个大数据集卡的图标（数据集本身的名字、列模板、示例都在契约注册表里）。 */
-const BIGDATA_ICONS: Record<BigdataDatasetKey, ReactNode> = {
-  enterprise: <BankOutlined aria-hidden />,
-  buyer: <ShoppingOutlined aria-hidden />,
-  person: <SolutionOutlined aria-hidden />,
-  kol: <StarOutlined aria-hidden />,
-  poi: <EnvironmentOutlined aria-hidden />,
-};
-
-/**
- * 五个独立的大数据营销工具：注册表顺序即卡片顺序，
- * 每个数据集有自己的设置、对话、任务列表与结果多维表格。
- */
-const BIGDATA_TOOLS: ToolCard[] = BIGDATA_DATASET_KEYS.map((dataset) => {
-  const definition = BIGDATA_DATASETS[dataset];
-  return {
-    key: dataset,
-    name: definition.label,
-    icon: BIGDATA_ICONS[dataset],
-    group: "data",
-    desc: `自然语言提数据需求，AI 解析成 ${definition.filters.length} 项筛选条件查询${definition.label}，结果按源数据ID 去重逐批写入「${definition.tableName}」多维表格。`,
-  };
-});
 
 /** 自建工具卡片的展示顺序。 */
 const TOOLS: ToolCard[] = [
@@ -255,7 +219,6 @@ const TOOLS: ToolCard[] = [
     group: "data",
     desc: "自带 Serper Key，与 AI 对话明确关键词 / 场景 / 国家 / 数量，后台搜索并提炼潜客线索，逐批写入多维表格。",
   },
-  ...BIGDATA_TOOLS,
   {
     key: "salesbuddy",
     name: "AI销售管理-SalesBuddy",
@@ -265,9 +228,6 @@ const TOOLS: ToolCard[] = [
     href: SALESBUDDY_URL,
   },
 ];
-
-const isBigdataTool = (key: ToolKey): key is BigdataDatasetKey =>
-  key in BIGDATA_DATASETS;
 
 /**
  * 营销工具（「工作台」栏目）：从「业务服务 → 营销服务」剥离出来的工具，
@@ -399,9 +359,6 @@ export default function MarketingToolsPage() {
             <SurveyTab />
           ) : tab === "international-site" ? (
             <GeoSiteView />
-          ) : isBigdataTool(tab) ? (
-            // key＝数据集：切换工具时整块重挂，设置 / 对话 / 任务状态不跨数据集残留
-            <BigdataQueryTab key={tab} dataset={tab} />
           ) : null}
         </>
       )}

@@ -10,7 +10,7 @@
 | `access` | access | 2 | `access.md` |
 | `accounting` | accounting | 53 | `accounting.md` |
 | `acquisition` | AI 获客 | 44 | `acquisition.md` |
-| `admin` | 平台管理后台 | 190 | `admin.md` |
+| `admin` | 平台管理后台 | 193 | `admin.md` |
 | `agent` | 智能体记忆 | 5 | `agent.md` |
 | `agent-dispatch` | agent-dispatch | 4 | `agent-dispatch.md` |
 | `ai` | AI 能力 | 26 | `ai.md` |
@@ -26,7 +26,6 @@
 | `asset` | 资产交易 | 11 | `asset.md` |
 | `assistant` | 页面副驾 | 4 | `assistant.md` |
 | `bi` | BI智能分析 | 58 | `bi.md` |
-| `bigdata` | 大数据查询 | 13 | `bigdata.md` |
 | `bot-hosts` | bot-hosts | 21 | `bot-hosts.md` |
 | `brand-mall` | brand-mall | 66 | `brand-mall.md` |
 | `capabilities` | 能力开通 | 4 | `capabilities.md` |
@@ -49,9 +48,10 @@
 | `export` | 出口退税 | 7 | `export.md` |
 | `extension` | extension | 2 | `extension.md` |
 | `external` | 外报通道 | 17 | `external.md` |
+| `feedback` | feedback | 1 | `feedback.md` |
 | `flex` | 灵活用工 | 39 | `flex.md` |
 | `generated-skills` | 平台技能包 | 1 | `generated-skills.md` |
-| `geo` | GEO-AI 引擎优化 | 77 | `geo.md` |
+| `geo` | GEO-AI 引擎优化 | 104 | `geo.md` |
 | `growth` | 增长驾驶舱 | 6 | `growth.md` |
 | `hardware` | 智能硬件 | 28 | `hardware.md` |
 | `health` | 服务健康检查 | 288 | `health.md` |
@@ -89,7 +89,7 @@
 | `okr` | OKR计划 | 52 | `okr.md` |
 | `onsite` | onsite | 144 | `onsite.md` |
 | `org` | 组织上下文 | 2 | `org.md` |
-| `org-staff` | 组织与职员 | 12 | `org-staff.md` |
+| `org-staff` | 组织与职员 | 13 | `org-staff.md` |
 | `overseas` | 跨境出海 | 8 | `overseas.md` |
 | `park` | park | 74 | `park.md` |
 | `parties` | 主体管理 | 3 | `parties.md` |

@@ -32,6 +32,10 @@ import { FlexService } from '../flex/flex.service';
 import { FlexController } from '../flex/flex.controller';
 import { GeoService } from '../geo/geo.service';
 import { GeoController } from '../geo/geo.controller';
+import { GeoKnowledgeService } from '../geo/geo-knowledge.service';
+import { GeoDeliveryService } from '../geo/geo-delivery.service';
+import { GeoInsightsService } from '../geo/geo-insights.service';
+import { GeoOpsController } from '../geo/geo-ops.controller';
 import { GeoSiteSettingsService } from '../geo-site/geo-site.settings.service';
 import { GeoSiteService } from '../geo-site/geo-site.service';
 import { GeoSiteDomainService } from '../geo-site/geo-site-domain.service';
@@ -152,8 +156,6 @@ import { AiCallController } from '../ai-call/ai-call.controller';
 import { AiCallOpenController } from '../ai-call/ai-call-open.controller';
 import { LeadProspectingService } from '../lead-prospecting/lead-prospecting.service';
 import { LeadProspectingController } from '../lead-prospecting/lead-prospecting.controller';
-import { BigdataQueryService } from '../bigdata/bigdata-query.service';
-import { BigdataQueryController } from '../bigdata/bigdata-query.controller';
 import { InsightService } from '../insight/insight.service';
 import { InsightController } from '../insight/insight.controller';
 import { InsightAssetService } from '../insight/asset.service';
@@ -425,10 +427,14 @@ import { OrgStaffService } from '../org-staff/org-staff.service';
 import { OrgStaffController } from '../org-staff/org-staff.controller';
 import { ServiceDeskService } from '../service-desk/service-desk.service';
 import { ServiceDeskController } from '../service-desk/service-desk.controller';
+import { FeedbackService } from '../feedback/feedback.service';
+import { FeedbackController } from '../feedback/feedback.controller';
 import { LivecodeService } from '../livecode/livecode.service';
 import { LivecodeController } from '../livecode/livecode.controller';
 import { OverseasNavController } from '../overseas-nav/overseas-nav.controller';
 import { OverseasNavService } from '../overseas-nav/overseas-nav.service';
+import { IndustryController } from '../industry/industry.controller';
+import { IndustryService } from '../industry/industry.service';
 import { CrmScopeService } from '../crm/crm.scope';
 import { CrmSettingsService } from '../crm/crm.settings.service';
 import { CrmLeadService } from '../crm/crm.lead.service';
@@ -703,7 +709,13 @@ export function createServices() {
   const ossSettingsService = new OssSettingsService(prismaService);
   const ossService = new OssService(ossSettingsService);
   const storageService = new StorageService(ossService);
-  const identityService = new IdentityService(prismaService, userLookupService);
+  // 组织归属服务先于身份服务构造：/me 要回企业成员的功能范围，中间件也要用它做模块守卫。
+  const tenantScopeService = new TenantScopeService(prismaService);
+  const identityService = new IdentityService(
+    prismaService,
+    userLookupService,
+    tenantScopeService,
+  );
   // HRM 组织口径（数据按 (orgType, orgUserId) 隔离）是多个基础服务的公共依赖，
   // 且「离职撤权」复核也复用这里，故尽早构造、全站共用同一实例。
   const hrmScopeService = new HrmScopeService(prismaService, identityService);
@@ -802,6 +814,27 @@ export function createServices() {
     geoSettingsService,
   );
   const geoController = new GeoController(geoService, geoSettingsService);
+  const geoKnowledgeService = new GeoKnowledgeService(
+    prismaService,
+    identityService,
+    geoSettingsService,
+  );
+  const geoDeliveryService = new GeoDeliveryService(
+    prismaService,
+    identityService,
+    geoSettingsService,
+  );
+  const geoInsightsService = new GeoInsightsService(
+    prismaService,
+    identityService,
+    geoSettingsService,
+    geoCollectionService,
+  );
+  const geoOpsController = new GeoOpsController(
+    geoKnowledgeService,
+    geoDeliveryService,
+    geoInsightsService,
+  );
   // GEO 独立站建站器：站点内容/发布 + 自定义域名校验 + 按月扣积分出账。
   // 出账与域名复检调度器由 main.ts 启停，公开投递通道由 app.ts 注册。
   const geoSiteSettingsService = new GeoSiteSettingsService(
@@ -1174,16 +1207,6 @@ export function createServices() {
   const leadProspectingController = new LeadProspectingController(
     leadProspectingService,
   );
-  const bigdataQueryService = new BigdataQueryService(
-    prismaService,
-    identityService,
-    modelKeyService,
-    dataTableService,
-    rpaLlmService,
-  );
-  const bigdataQueryController = new BigdataQueryController(
-    bigdataQueryService,
-  );
   // 智慧分析板块：订阅 / 预置表 / 热点聚合 / 趋势只读，scheduler 由 main.ts 启停。
   const insightService = new InsightService(
     prismaService,
@@ -1380,8 +1403,6 @@ export function createServices() {
     identityService,
   );
   // 营销工具产物登记通道（设计 §10）：任务成功的 CSV/报告经此存自有 OSS 并入数字资产台账。
-  bigdataQueryService.deliverableSink = (userId, input) =>
-    contentDigitalAssetService.registerDeliverable(userId, input);
   leadProspectingService.deliverableSink = (userId, input) =>
     contentDigitalAssetService.registerDeliverable(userId, input);
   // 智慧分析：快报产物入数字资产、采集派发复用浏览器代理计划任务、打标复用视觉理解。
@@ -2404,6 +2425,12 @@ export function createServices() {
     contentModelSettingService,
   );
   const serviceDeskController = new ServiceDeskController(serviceDeskService);
+  const feedbackService = new FeedbackService(
+    prismaService,
+    serviceDeskService,
+    notificationService,
+  );
+  const feedbackController = new FeedbackController(feedbackService);
   // 商城开店即自动开通专属客服站点：客服服务构建在商城之后，用钩子回填避免装配乱序
   takeoutShopService.deskSiteHook = {
     view: (ownerUserId, id) => serviceDeskService.siteRef(ownerUserId, id),
@@ -2425,6 +2452,8 @@ export function createServices() {
   const livecodeController = new LivecodeController(livecodeService);
   const overseasNavService = new OverseasNavService(prismaService);
   const overseasNavController = new OverseasNavController(overseasNavService);
+  const industryService = new IndustryService(prismaService);
+  const industryController = new IndustryController(industryService);
   const lowcodeAccessService = new LowCodeAccessService(
     prismaService,
     identityService,
@@ -2473,7 +2502,6 @@ export function createServices() {
     lowcodeAiService,
     lowcodeAssetsService,
   );
-  const tenantScopeService = new TenantScopeService(prismaService);
   const crmScopeService = new CrmScopeService(
     prismaService,
     userLookupService,
@@ -4099,6 +4127,7 @@ export function createServices() {
     demandService,
     users: userLookupService,
     identity: identityService,
+    tenantScope: tenantScopeService,
     external: externalService,
     collection: geoCollectionService,
     // GEO 独立站：公开投递通道取 domain 解析站点，scheduler 由 main.ts 启停。
@@ -4531,6 +4560,8 @@ export function createServices() {
     },
     // 通用终端 SCRM：onsite/card/kuaidi/errand/circle/dh/kp 的关键节点打标。
     terminalScrm: terminalScrmService,
+    // 行业配置：平台管理员维护注册可选行业，注册页与注册校验共用同一份数据。
+    industry: industryService,
     controllers: {
       healthController,
       adminController,
@@ -4542,6 +4573,7 @@ export function createServices() {
       externalController,
       flexController,
       geoController,
+      geoOpsController,
       geoSiteController,
       geoSitePageController,
       geoSiteMenuController,
@@ -4583,7 +4615,6 @@ export function createServices() {
       surveyController,
       quizController,
       helpController,
-      bigdataQueryController,
       insightController,
       insightAssetController,
       insightAnalysisController,
@@ -4628,8 +4659,10 @@ export function createServices() {
       snsController,
       orgStaffController,
       serviceDeskController,
+      feedbackController,
       livecodeController,
       overseasNavController,
+      industryController,
       crmController,
       biController,
       growthController,

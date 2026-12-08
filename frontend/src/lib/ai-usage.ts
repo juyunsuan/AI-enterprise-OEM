@@ -37,7 +37,6 @@ export const BILLING_SUBJECT_LABELS: Record<string, string> = {
 /** 用量事实的板块维度（UsageEvent.module，由调用方在网关入参里声明）。 */
 export const AI_MODULE_LABELS: Record<string, string> = {
   ai: "通用 AI",
-  bigdata: "多维表格问数",
   bi: "BI 报表",
   content: "内容创作",
   crm: "客户管理",

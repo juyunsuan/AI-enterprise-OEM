@@ -1033,22 +1033,22 @@ model TaxRecord {
 }
 
 model AccountSet {
-  id                   Int       @id @default(autoincrement())
-  name                 String    @db.VarChar(120)
-  enterpriseId         Int       @map("enterprise_id")
-  providerUserId       String    @map("provider_user_id") @db.VarChar(64)
-  staffUserId          String    @default("") @map("staff_user_id") @db.VarChar(64)
-  status               String    @default("ACTIVE") @db.VarChar(16)
+  id                 Int       @id @default(autoincrement())
+  name               String    @db.VarChar(120)
+  enterpriseId       Int       @map("enterprise_id")
+  providerUserId     String    @map("provider_user_id") @db.VarChar(64)
+  staffUserId        String    @default("") @map("staff_user_id") @db.VarChar(64)
+  status             String    @default("ACTIVE") @db.VarChar(16)
   /// 财务记账档案：会计准则 / 纳税人性质 / 本位币 / 启用期间 / 期间锁定
-  taxpayerType         String    @default("GENERAL") @map("taxpayer_type") @db.VarChar(16)
-  accountingStandard   String    @default("SMALL_ENTERPRISE") @map("accounting_standard") @db.VarChar(24)
-  currency             String    @default("CNY") @db.VarChar(8)
-  startPeriod          String    @default("") @map("start_period") @db.VarChar(16)
-  lockedPeriod         String    @default("") @map("locked_period") @db.VarChar(16)
-  remark               String    @default("") @db.VarChar(500)
-  initializedAt        DateTime? @map("initialized_at")
-  openingConfirmedAt   DateTime? @map("opening_confirmed_at")
-  createdAt            DateTime  @default(now()) @map("created_at")
+  taxpayerType       String    @default("GENERAL") @map("taxpayer_type") @db.VarChar(16)
+  accountingStandard String    @default("SMALL_ENTERPRISE") @map("accounting_standard") @db.VarChar(24)
+  currency           String    @default("CNY") @db.VarChar(8)
+  startPeriod        String    @default("") @map("start_period") @db.VarChar(16)
+  lockedPeriod       String    @default("") @map("locked_period") @db.VarChar(16)
+  remark             String    @default("") @db.VarChar(500)
+  initializedAt      DateTime? @map("initialized_at")
+  openingConfirmedAt DateTime? @map("opening_confirmed_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
 
   @@map("account_sets")
 }
@@ -1252,17 +1252,17 @@ model AccountingSalarySheet {
 }
 
 model AccountingSalaryItem {
-  id            Int                   @id @default(autoincrement())
-  sheetId       Int                   @map("sheet_id")
-  employeeName  String                @map("employee_name") @db.VarChar(80)
-  department    String                @default("") @db.VarChar(64)
-  gross         Decimal               @default(0) @db.Decimal(18, 2)
-  social        Decimal               @default(0) @db.Decimal(18, 2)
-  housingFund   Decimal               @default(0) @map("housing_fund") @db.Decimal(18, 2)
-  iit           Decimal               @default(0) @db.Decimal(18, 2)
-  net           Decimal               @default(0) @db.Decimal(18, 2)
-  note          String                @default("") @db.VarChar(200)
-  sheet         AccountingSalarySheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+  id           Int                   @id @default(autoincrement())
+  sheetId      Int                   @map("sheet_id")
+  employeeName String                @map("employee_name") @db.VarChar(80)
+  department   String                @default("") @db.VarChar(64)
+  gross        Decimal               @default(0) @db.Decimal(18, 2)
+  social       Decimal               @default(0) @db.Decimal(18, 2)
+  housingFund  Decimal               @default(0) @map("housing_fund") @db.Decimal(18, 2)
+  iit          Decimal               @default(0) @db.Decimal(18, 2)
+  net          Decimal               @default(0) @db.Decimal(18, 2)
+  note         String                @default("") @db.VarChar(200)
+  sheet        AccountingSalarySheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
 
   @@index([sheetId])
   @@map("accounting_salary_items")
@@ -1809,6 +1809,11 @@ model GeoProject {
   /// 开关操作人 / 时间
   autoCollectBy    String    @default("") @map("auto_collect_by") @db.VarChar(64)
   autoCollectAt    DateTime? @map("auto_collect_at")
+  /// 四平台主集合（JSON 数组）；历史项目的其它平台保留只读展示
+  primaryPlatforms Json      @default("[]") @map("primary_platforms")
+  /// 基线检测状态：'' 未检测 | RUNNING | DONE | FAILED
+  detectStatus     String    @default("") @map("detect_status") @db.VarChar(16)
+  lastDiagnosisAt  DateTime? @map("last_diagnosis_at")
   note             String    @db.Text
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
@@ -1833,6 +1838,12 @@ model GeoQuestion {
   expectedAnswerForm String   @default("") @map("expected_answer_form") @db.VarChar(200)
   priority           String   @default("P1") @db.VarChar(8)
   status             String   @default("ACTIVE") @db.VarChar(16)
+  /// 所属问题库（0 = 默认库）
+  libraryId          Int      @default(0) @map("library_id")
+  /// 意图阶段：认知 / 考虑 / 决策 / 品牌
+  intentStage        String   @default("") @map("intent_stage") @db.VarChar(32)
+  /// 来源：MANUAL 手工 | DISTILL AI 蒸馏 | IMPORT 批量导入
+  source             String   @default("MANUAL") @db.VarChar(16)
   createdAt          DateTime @default(now()) @map("created_at")
   updatedAt          DateTime @updatedAt @map("updated_at")
 
@@ -1999,6 +2010,271 @@ model GeoCollectItem {
   @@unique([runId, questionId, platform])
   @@index([runId, status])
   @@map("geo_collect_items")
+}
+
+/// GEO 运营 · 问题库（一个项目可建多个；0 号库承接历史问题）
+model GeoQuestionLibrary {
+  id          Int      @id @default(autoincrement())
+  projectId   Int      @map("project_id")
+  name        String   @db.VarChar(120)
+  description String   @default("") @db.VarChar(500)
+  /// MANUAL 手工 | DISTILL AI 蒸馏 | IMPORT 导入 | DEFAULT 历史默认
+  source      String   @default("MANUAL") @db.VarChar(16)
+  createdBy   String   @default("") @map("created_by") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([projectId])
+  @@map("geo_question_libraries")
+}
+
+/// GEO 运营 · 知识库（企业通用 / 产品 SKU）
+model GeoKnowledgeBase {
+  id          Int      @id @default(autoincrement())
+  projectId   Int      @map("project_id")
+  /// ENTERPRISE 企业 | PRODUCT 产品
+  kind        String   @db.VarChar(16)
+  name        String   @db.VarChar(120)
+  description String   @default("") @db.VarChar(500)
+  /// 直投正文；附件清单放 attachments
+  content     String   @db.LongText
+  /// [{ assetId, name, mime, url }]
+  attachments Json     @default("[]")
+  /// 对接 kb_spaces 的 id（0 = 未对接）
+  kbSpaceId   Int      @default(0) @map("kb_space_id")
+  status      String   @default("ACTIVE") @db.VarChar(16)
+  createdBy   String   @default("") @map("created_by") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([projectId, kind])
+  @@map("geo_knowledge_bases")
+}
+
+/// GEO 运营 · 产品 SKU 结构化资料（产品知识库的细化层）
+model GeoProductProfile {
+  id              Int      @id @default(autoincrement())
+  projectId       Int      @map("project_id")
+  knowledgeBaseId Int      @map("knowledge_base_id")
+  skuName         String   @map("sku_name") @db.VarChar(120)
+  category        String   @default("") @db.VarChar(120)
+  spec            String   @default("") @db.VarChar(300)
+  rawMaterial     String   @default("") @map("raw_material") @db.Text
+  process         String   @default("") @db.Text
+  flavor          String   @default("") @db.Text
+  brewing         String   @default("") @db.Text
+  storage         String   @default("") @db.Text
+  positioning     String   @default("") @db.VarChar(300)
+  sellingPoints   String   @default("") @map("selling_points") @db.Text
+  priceRange      String   @default("") @map("price_range") @db.VarChar(120)
+  service         String   @default("") @db.Text
+  /// [{ assetId, url, cover }]
+  images          Json     @default("[]")
+  extra           Json     @default("{}")
+  status          String   @default("ACTIVE") @db.VarChar(16)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([projectId])
+  @@index([knowledgeBaseId])
+  @@map("geo_product_profiles")
+}
+
+/// GEO 运营 · 投放渠道账户（只登记身份与绑定状态，不存密码）
+model GeoChannelAccount {
+  id               Int       @id @default(autoincrement())
+  ownerUserId      String    @map("owner_user_id") @db.VarChar(64)
+  enterpriseId     Int       @default(0) @map("enterprise_id")
+  enterpriseUserId String    @default("") @map("enterprise_user_id") @db.VarChar(64)
+  channelCode      String    @map("channel_code") @db.VarChar(32)
+  accountName      String    @map("account_name") @db.VarChar(120)
+  accountHandle    String    @default("") @map("account_handle") @db.VarChar(200)
+  /// BOUND 已绑定 | EXPIRED 需重新登录 | UNBOUND 已解绑
+  status           String    @default("BOUND") @db.VarChar(16)
+  boundAt          DateTime? @map("bound_at")
+  lastVerifiedAt   DateTime? @map("last_verified_at")
+  note             String    @default("") @db.VarChar(500)
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@index([ownerUserId, channelCode])
+  @@index([enterpriseId])
+  @@map("geo_channel_accounts")
+}
+
+/// GEO 运营 · 投放任务
+model GeoDeliveryTask {
+  id             Int       @id @default(autoincrement())
+  projectId      Int       @map("project_id")
+  questionId     Int       @default(0) @map("question_id")
+  libraryId      Int       @default(0) @map("library_id")
+  name           String    @db.VarChar(200)
+  /// 渠道编码数组
+  channelCodes   Json      @default("[]") @map("channel_codes")
+  enterpriseKbId Int       @default(0) @map("enterprise_kb_id")
+  productKbId    Int       @default(0) @map("product_kb_id")
+  contentId      Int       @default(0) @map("content_id")
+  /// ONCE 单次 | DAILY 每天 | WEEKLY 每周
+  scheduleType   String    @default("ONCE") @map("schedule_type") @db.VarChar(16)
+  /// { weekdays: number[], hour: number }
+  repeatRule     Json      @default("{}") @map("repeat_rule")
+  /// DRAFT | SCHEDULED | ACTIVE | PAUSED | DONE | FAILED
+  status         String    @default("DRAFT") @db.VarChar(16)
+  nextRunAt      DateTime? @map("next_run_at")
+  lastRunAt      DateTime? @map("last_run_at")
+  budgetLimit    Float     @default(0) @map("budget_limit")
+  budgetUsed     Float     @default(0) @map("budget_used")
+  autoApprove    Int       @default(0) @map("auto_approve")
+  note           String    @default("") @db.VarChar(500)
+  createdBy      String    @default("") @map("created_by") @db.VarChar(64)
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@index([projectId, status])
+  @@index([nextRunAt])
+  @@map("geo_delivery_tasks")
+}
+
+/// GEO 运营 · 投放执行
+model GeoDeliveryRun {
+  id            Int       @id @default(autoincrement())
+  taskId        Int       @map("task_id")
+  scheduledAt   DateTime  @map("scheduled_at")
+  /// PENDING | RUNNING | DONE | FAILED
+  status        String    @default("PENDING") @db.VarChar(16)
+  estimatedCost Float     @default(0) @map("estimated_cost")
+  actualCost    Float     @default(0) @map("actual_cost")
+  contentId     Int       @default(0) @map("content_id")
+  error         String    @default("") @db.VarChar(500)
+  startedAt     DateTime? @map("started_at")
+  finishedAt    DateTime? @map("finished_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([taskId, scheduledAt])
+  @@index([taskId, status])
+  @@map("geo_delivery_runs")
+}
+
+/// GEO 运营 · 投放结果（渠道级）
+model GeoDeliveryItem {
+  id          Int       @id @default(autoincrement())
+  runId       Int       @map("run_id")
+  taskId      Int       @map("task_id")
+  channelCode String    @map("channel_code") @db.VarChar(32)
+  accountId   Int       @default(0) @map("account_id")
+  /// PENDING | PUBLISHED | FAILED | MANUAL
+  status      String    @default("PENDING") @db.VarChar(16)
+  externalUrl String    @default("") @map("external_url") @db.VarChar(1000)
+  error       String    @default("") @db.VarChar(500)
+  publishedAt DateTime? @map("published_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([runId, status])
+  @@index([taskId, channelCode])
+  @@map("geo_delivery_items")
+}
+
+/// GEO 运营 · 内容版本
+model GeoContent {
+  id            Int      @id @default(autoincrement())
+  projectId     Int      @map("project_id")
+  taskId        Int      @default(0) @map("task_id")
+  questionId    Int      @default(0) @map("question_id")
+  title         String   @db.VarChar(200)
+  summary       String   @default("") @db.VarChar(500)
+  body          String   @db.LongText
+  html          String   @db.LongText
+  /// [{ title, url, quote }]
+  citations     Json     @default("[]")
+  model         String   @default("") @db.VarChar(120)
+  promptVersion String   @default("") @map("prompt_version") @db.VarChar(32)
+  /// DRAFT | REVIEW | APPROVED | PUBLISHED | ARCHIVED
+  status        String   @default("DRAFT") @db.VarChar(16)
+  createdBy     String   @default("") @map("created_by") @db.VarChar(64)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([projectId, taskId])
+  @@map("geo_contents")
+}
+
+/// GEO 运营 · 任务级 36 小时扫描
+model GeoTaskScan {
+  id            Int       @id @default(autoincrement())
+  taskId        Int       @map("task_id")
+  projectId     Int       @map("project_id")
+  scheduledAt   DateTime  @map("scheduled_at")
+  status        String    @default("DONE") @db.VarChar(16)
+  sampleCount   Int       @default(0) @map("sample_count")
+  includedCount Int       @default(0) @map("included_count")
+  mentionRate   Float     @default(0) @map("mention_rate")
+  cost          Float     @default(0)
+  error         String    @default("") @db.VarChar(500)
+  startedAt     DateTime? @map("started_at")
+  finishedAt    DateTime? @map("finished_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@unique([taskId, scheduledAt])
+  @@index([projectId, createdAt])
+  @@map("geo_task_scans")
+}
+
+/// GEO 运营 · 任务扫描样本
+model GeoTaskScanSample {
+  id              Int      @id @default(autoincrement())
+  scanId          Int      @map("scan_id")
+  platform        String   @db.VarChar(32)
+  questionId      Int      @default(0) @map("question_id")
+  included        Int      @default(0)
+  excerpt         String   @default("") @db.Text
+  citationGenre   String   @default("无") @map("citation_genre") @db.VarChar(16)
+  citationDomains String   @default("") @map("citation_domains") @db.VarChar(500)
+  modelVersion    String   @default("") @map("model_version") @db.VarChar(64)
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([scanId])
+  @@map("geo_task_scan_samples")
+}
+
+/// GEO 运营 · AI 诊断（项目周诊断 / 任务 36 小时诊断）
+model GeoDiagnosis {
+  id          Int      @id @default(autoincrement())
+  scope       String   @db.VarChar(24)
+  projectId   Int      @map("project_id")
+  taskId      Int      @default(0) @map("task_id")
+  periodKey   String   @map("period_key") @db.VarChar(64)
+  status      String   @default("DONE") @db.VarChar(16)
+  model       String   @default("") @db.VarChar(120)
+  summary     String   @default("") @db.Text
+  suggestions Json     @default("[]")
+  evidence    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@unique([scope, projectId, taskId, periodKey])
+  @@index([projectId, createdAt])
+  @@map("geo_diagnoses")
+}
+
+/// GEO 运营 · 月度指标快照（看板环比）
+model GeoMetricSnapshot {
+  id            Int      @id @default(autoincrement())
+  projectId     Int      @map("project_id")
+  month         String   @db.VarChar(7)
+  platform      String   @db.VarChar(32)
+  total         Int      @default(0)
+  mentioned     Int      @default(0)
+  mentionRate   Float    @default(0) @map("mention_rate")
+  deliveryCount Int      @default(0) @map("delivery_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@unique([projectId, month, platform])
+  @@index([projectId, month])
+  @@map("geo_metric_snapshots")
 }
 
 /// GEO 独立站（营销工具 · GEO · 建站）：拖拽元素树存 Json，发布即快照一份线上内容。
@@ -3431,64 +3707,6 @@ model LeadProspectingMessage {
   @@map("lead_prospecting_messages")
 }
 
-/// 大数据查询（营销工具）：每账号每数据集一份设置（结果表 + 默认模型）
-/// 五个数据集彼此独立：各自的对话、各自的任务列表、各自的多维表格结果表
-model BigdataQuerySetting {
-  id          Int      @id @default(autoincrement())
-  userId      String   @map("user_id") @db.VarChar(64)
-  /// 数据集键：enterprise | buyer | person | kol | poi（定义见 contracts 的 BIGDATA_DATASETS）
-  dataset     String   @db.VarChar(32)
-  /// 承载查询结果的多维表格 id（data_tables.id，0＝尚未生成）
-  dataTableId Int      @default(0) @map("data_table_id")
-  /// 默认 AIPDD 模型名（Key 走「API Key 管理」统一维护，这里只存 model）
-  model       String   @default("") @db.VarChar(128)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  @@unique([userId, dataset])
-  @@map("bigdata_query_settings")
-}
-
-/// 一次大数据查询任务（AI 把自然语言需求解析成上游查询参数后由用户提交）
-model BigdataQueryTask {
-  id           Int      @id @default(autoincrement())
-  userId       String   @map("user_id") @db.VarChar(64)
-  dataset      String   @db.VarChar(32)
-  /// 结构化后由用户提交的需求 JSON：{ filters, limit, scene }
-  spec         Json     @default("{}")
-  /// 原始自然语言需求（首次输入 + AI 澄清后的补充说明）
-  rawIntent    String   @default("") @map("raw_intent") @db.Text
-  /// pending | running | success | failed
-  status       String   @default("pending") @db.VarChar(16)
-  /// 执行结果统计：上游命中 / 写入结果表 / 因源数据ID已存在而跳过
-  totalFound   Int      @default(0) @map("total_found")
-  totalSaved   Int      @default(0) @map("total_saved")
-  totalSkipped Int      @default(0) @map("total_skipped")
-  /// 承载本次结果的多维表格快照 id（可能后续被用户改换）
-  dataTableId  Int      @default(0) @map("data_table_id")
-  error        String   @default("") @db.Text
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
-
-  @@index([userId, dataset, createdAt])
-  @@index([status])
-  @@map("bigdata_query_tasks")
-}
-
-/// 需求澄清对话的消息记录（按数据集分开留存；未成任务时 taskId=0 表示草稿会话）
-model BigdataQueryMessage {
-  id        Int      @id @default(autoincrement())
-  userId    String   @map("user_id") @db.VarChar(64)
-  dataset   String   @db.VarChar(32)
-  taskId    Int      @default(0) @map("task_id")
-  role      String   @db.VarChar(16)
-  content   String   @db.Text
-  createdAt DateTime @default(now()) @map("created_at")
-
-  @@index([userId, dataset, taskId, createdAt])
-  @@map("bigdata_query_messages")
-}
-
 /// 阿里云智能外呼：每账号一份 AK 设置（地域 + 默认实例）
 model AliyunCallSetting {
   id                    Int      @id @default(autoincrement())
@@ -4718,28 +4936,30 @@ model MailHandleLog {
 
 /// 统一组织成员：企业与服务商共用同一套关系（服务商旧表 provider_staff 在 dual 模式保持读写并镜像到本表）
 model OrgStaff {
-  id           Int       @id @default(autoincrement())
+  id               Int       @id @default(autoincrement())
   /// ENTERPRISE | PROVIDER
-  orgType      String    @map("org_type") @db.VarChar(16)
-  orgUserId    String    @map("org_user_id") @db.VarChar(64)
-  memberUserId String    @map("member_user_id") @db.VarChar(64)
+  orgType          String    @map("org_type") @db.VarChar(16)
+  orgUserId        String    @map("org_user_id") @db.VarChar(64)
+  memberUserId     String    @map("member_user_id") @db.VarChar(64)
   /// STAFF 职员 | AGENT 代理人
-  memberKind   String    @default("STAFF") @map("member_kind") @db.VarChar(16)
+  memberKind       String    @default("STAFF") @map("member_kind") @db.VarChar(16)
   /// 角色：服务商沿用服务类目；企业用业务板块/岗位编码
-  roles        Json      @default("[]")
-  department   String    @default("") @db.VarChar(64)
+  roles            Json      @default("[]")
+  department       String    @default("") @db.VarChar(64)
   /// 岗位列表：[{ name, description }]，一人多岗；由本组织赋予
-  positions    Json      @default("[]")
+  positions        Json      @default("[]")
   /// 能力说明（本组织内一份，由本组织赋予）
-  capabilities String    @default("") @db.Text
+  capabilities     String    @default("") @db.Text
   /// 代理人的指派范围（业务模块/类目）；职员为空＝全量
-  scope        Json      @default("[]")
+  scope            Json      @default("[]")
+  /// 企业管理员分配的功能模块（RBAC_MODULES.key）；NULL＝未限制（沿用全量），数组＝严格按清单
+  permissionScopes Json?     @map("permission_scopes")
   /// PENDING | ACTIVE | REMOVED
-  status       String    @default("ACTIVE") @db.VarChar(16)
-  invitedBy    String    @default("") @map("invited_by") @db.VarChar(64)
-  confirmedAt  DateTime? @map("confirmed_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  status           String    @default("ACTIVE") @db.VarChar(16)
+  invitedBy        String    @default("") @map("invited_by") @db.VarChar(64)
+  confirmedAt      DateTime? @map("confirmed_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
 
   @@unique([orgType, orgUserId, memberUserId])
   @@index([orgType, orgUserId, status])
@@ -7772,6 +7992,19 @@ model SnsNotification {
 // ---------- M2：本地账户体系（开源版独立用户库，脱离上游账号服务） ----------
 
 /// 本地用户账户：id 的字符串形式即全系统 userId（与各业务表 user_id VarChar(64) 兼容）
+/// 注册可选行业：平台管理员维护；注册页只展示启用项，用户选定后把名称快照写入 users.industry。
+model IndustryOption {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(64)
+  sortOrder Int      @default(0) @map("sort_order")
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([enabled, sortOrder])
+  @@map("industry_options")
+}
+
 model Account {
   id                 Int       @id @default(autoincrement())
   username           String    @unique @db.VarChar(64)
@@ -7794,6 +8027,8 @@ model Account {
   avatar             String?   @db.VarChar(512)
   intro              String?   @db.VarChar(500)
   lang               String    @default("zh") @db.VarChar(16)
+  /// 注册时选择的行业（industry_options.name 快照；空串＝未选择）
+  industry           String    @default("") @db.VarChar(64)
   /// USER | PLATFORM_ADMIN
   role               String    @default("USER") @db.VarChar(24)
   /// 自己的邀请码（大写字母数字）：注册时他人填写即可建立邀请关系；存量账户首次访问邀请页时懒生成。
@@ -13273,37 +13508,37 @@ model ModelUsageLog {
 
 /// 模型广场·异步媒体任务（MediaKit 工具 / 方舟视频生成 / 豆包语音识别）
 model ModelTask {
-  id               Int       @id @default(autoincrement())
-  userId           String    @map("user_id") @db.VarChar(64)
-  apiKeyId         Int?      @map("api_key_id")
-  catalogId        Int       @map("catalog_id")
-  upstreamId       Int       @map("upstream_id")
-  provider         String    @db.VarChar(24)
-  modelKey         String    @map("model_key") @db.VarChar(128)
+  id              Int       @id @default(autoincrement())
+  userId          String    @map("user_id") @db.VarChar(64)
+  apiKeyId        Int?      @map("api_key_id")
+  catalogId       Int       @map("catalog_id")
+  upstreamId      Int       @map("upstream_id")
+  provider        String    @db.VarChar(24)
+  modelKey        String    @map("model_key") @db.VarChar(128)
   /// IN_APP | API
-  source           String    @db.VarChar(16)
-  requestId        String    @unique @map("request_id") @db.VarChar(64)
-  upstreamTaskId   String    @default("") @map("upstream_task_id") @db.VarChar(128)
+  source          String    @db.VarChar(16)
+  requestId       String    @unique @map("request_id") @db.VarChar(64)
+  upstreamTaskId  String    @default("") @map("upstream_task_id") @db.VarChar(128)
   /// QUEUED | RUNNING | SUCCEEDED | FAILED | UNKNOWN
-  status           String    @default("QUEUED") @db.VarChar(16)
+  status          String    @default("QUEUED") @db.VarChar(16)
   /// RESERVED | SETTLED | REFUNDED | UNKNOWN | FREE
-  settleState      String    @default("RESERVED") @map("settle_state") @db.VarChar(16)
-  requestJson      Json?     @map("request_json")
-  resultJson       Json?     @map("result_json")
+  settleState     String    @default("RESERVED") @map("settle_state") @db.VarChar(16)
+  requestJson     Json?     @map("request_json")
+  resultJson      Json?     @map("result_json")
   /// 提交时固化的价格与系数，后续调价不影响历史账单
-  priceSnapshot    Json?     @map("price_snapshot")
-  estimatedPoints  Decimal   @default(0) @map("estimated_points") @db.Decimal(18, 4)
-  reservedPoints   Decimal   @default(0) @map("reserved_points") @db.Decimal(18, 4)
-  chargedPoints    Decimal   @default(0) @map("charged_points") @db.Decimal(18, 4)
-  rmbCost          Decimal   @default(0) @map("rmb_cost") @db.Decimal(18, 6)
-  upstreamCostRmb  Decimal   @default(0) @map("upstream_cost_rmb") @db.Decimal(18, 6)
-  errorCode        String    @default("") @map("error_code") @db.VarChar(64)
-  errorMessage     String    @default("") @map("error_message") @db.VarChar(500)
-  callbackToken    String    @default("") @map("callback_token") @db.VarChar(64)
-  expiresAt        DateTime? @map("expires_at")
-  finishedAt       DateTime? @map("finished_at")
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  priceSnapshot   Json?     @map("price_snapshot")
+  estimatedPoints Decimal   @default(0) @map("estimated_points") @db.Decimal(18, 4)
+  reservedPoints  Decimal   @default(0) @map("reserved_points") @db.Decimal(18, 4)
+  chargedPoints   Decimal   @default(0) @map("charged_points") @db.Decimal(18, 4)
+  rmbCost         Decimal   @default(0) @map("rmb_cost") @db.Decimal(18, 6)
+  upstreamCostRmb Decimal   @default(0) @map("upstream_cost_rmb") @db.Decimal(18, 6)
+  errorCode       String    @default("") @map("error_code") @db.VarChar(64)
+  errorMessage    String    @default("") @map("error_message") @db.VarChar(500)
+  callbackToken   String    @default("") @map("callback_token") @db.VarChar(64)
+  expiresAt       DateTime? @map("expires_at")
+  finishedAt      DateTime? @map("finished_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   @@index([userId, createdAt])
   @@index([settleState, updatedAt])
@@ -13423,12 +13658,12 @@ model BillingCredential {
 
 /// 火山账单产品名 → Provider/工具 的映射（管理员可维护）
 model BillingProductMap {
-  id      Int    @id @default(autoincrement())
-  product String @db.VarChar(128)
+  id       Int    @id @default(autoincrement())
+  product  String @db.VarChar(128)
   provider String @db.VarChar(24)
-  tool    String @default("") @db.VarChar(128)
-  unit    String @default("") @db.VarChar(16)
-  remark  String @default("") @db.VarChar(200)
+  tool     String @default("") @db.VarChar(128)
+  unit     String @default("") @db.VarChar(16)
+  remark   String @default("") @db.VarChar(200)
 
   @@unique([product])
   @@map("billing_product_map")
@@ -24263,4 +24498,24 @@ model RemoteBindCode {
 
   @@index([userId, createdAt])
   @@map("remote_bind_codes")
+}
+
+/// AWBotDSH 提建议：落库留档，并自动投递到平台管理员 AI 客服会话。
+/// 投递失败时保留 PENDING/FAILED 记录，同时给管理员补一条站内通知。
+model AppSuggestion {
+  id                 Int      @id @default(autoincrement())
+  userId             String   @map("user_id") @db.VarChar(64)
+  username           String   @default("") @db.VarChar(64)
+  module             String   @db.VarChar(80)
+  content            String   @db.Text
+  clientRequestId    String?  @map("client_request_id") @db.VarChar(64)
+  deskConversationId Int      @default(0) @map("desk_conversation_id")
+  /// SYNCED | PENDING | FAILED
+  syncStatus         String   @default("PENDING") @map("sync_status") @db.VarChar(16)
+  syncError          String   @default("") @map("sync_error") @db.VarChar(500)
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@unique([userId, clientRequestId])
+  @@index([syncStatus, createdAt])
+  @@map("app_suggestions")
 }

@@ -12,7 +12,7 @@ const idParam = z.object({ id: z.string() });
  * 设计口径见 `docs/智慧分析板块设计方案.md`：
  * - 采集不新建爬虫服务，行数据全程走既有 `DataTable_landRows`（预置多维表格「热点内容」）；
  * - 热点是聚合产物而非采集产物，可删可重算；
- * - 一切行/资产/订阅按账号（ownerUserId）归属，与 bigdata / bi / data-table 同口径。
+ * - 一切行/资产/订阅按账号（ownerUserId）归属，与 bi / data-table 同口径。
  */
 
 // ---------- 枚举 ----------
@@ -253,7 +253,7 @@ export const INSIGHT_RUN_STATUS_LABELS: Record<string, string> = {
   skipped: "跳过",
 };
 
-// ---------- 预置多维表格列模板（单一实现点，后端建表 / 前端渲染共用，仿 BIGDATA_DATASETS）----------
+// ---------- 预置多维表格列模板（单一实现点，后端建表 / 前端渲染共用）----------
 
 export type InsightColumn = {
   fieldKey: string;

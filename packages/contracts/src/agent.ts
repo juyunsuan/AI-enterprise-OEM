@@ -29,7 +29,6 @@ export const AGENT_DOMAIN_LABELS: Record<string, string> = {
   appointments: "预约与忙闲",
   asset: "资产交易",
   assistant: "页面副驾",
-  bigdata: "大数据查询",
   bi: "BI智能分析",
   capabilities: "能力开通",
   collab: "协作底座",
@@ -269,7 +268,6 @@ const AGENT_ACTION_NOUNS: Record<string, string> = {
   attachments: "附件",
   auto: "自动",
   batch: "批次",
-  bigdata: "大数据",
   booking: "预约单",
   candidates: "候选人",
   capability: "能力",
@@ -723,7 +721,6 @@ const AGENT_ACTION_PHRASES: Array<[string, string]> = [
 /** 复合词表覆盖不到、直译会别扭的少量动作，逐条给出人话。 */
 const AGENT_ACTION_TEXT: Record<string, string> = {
   Asset_postMessage: "发表留言",
-  Bigdata_chat: "AI 对话",
   Insight_generateReport: "生成热点/趋势快报",
   Insight_tagAssets: "批量视觉打标资产",
   Insight_syncLedger: "同步热点台账",

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '../../generated/prisma';
 import { CurrentUser } from '../auth/current-user';
+import type { TenantScopeService } from '../tenant/tenant-scope.service';
 import { BusinessException } from '../common/business.exception';
 import {
   BUSINESS_IDENTITIES,
@@ -322,7 +323,7 @@ export class IdentityService {
   /**
    * 系统资产层写入槽位（后置注入）：装配顺序上 DigitalAssetService 需要本服务，
    * 本服务又需要台账写入能力，构造函数里拿不到 SystemAssetService，
-   * 故沿用 `bigdataQueryService.deliverableSink` 的既有口径，由 http/services.ts 回填。
+   * 故沿用 `deliverableSink` 的既有口径，由 http/services.ts 回填。
    * 缺失时直接拒绝上传——宁可报错，也不写不落账的字节。
    */
   systemAsset?: SystemAssetService;
@@ -330,6 +331,8 @@ export class IdentityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly users: UserLookupService,
+    /** 企业成员的功能范围：/me 回给前端做菜单收窄（可选，测试可省略）。 */
+    private readonly tenants?: TenantScopeService,
   ) {}
 
   /** API Key 明文密文列（AES-256-GCM）的加解密：延后构造，避免未配 EXTERNAL_CRED_KEY 的单测在构造期抛错。 */
@@ -474,6 +477,7 @@ export class IdentityService {
     ]);
     const q = this.qualificationsFrom(snapshot);
     const roles = this.effectiveRoles(user, q.roles);
+    const member = this.tenants ? await this.tenants.memberScopes(user) : null;
     return {
       userId: user.userId,
       username: directory.username,
@@ -487,6 +491,8 @@ export class IdentityService {
       subAccountId: user.subAccountId ?? null,
       subAccountName: user.subAccountName || '',
       scopes: user.isSubAccount() ? (user.scopes ?? []) : null,
+      // 企业成员：企业管理员分配的功能范围（null＝未限制），前端据此收窄菜单。
+      memberScopes: member?.scopes ?? null,
       roles,
       // 管理员可切换全部业务身份；未选择时默认平台管理员。
       currentIdentity: this.resolveCurrentIdentity(user, q),

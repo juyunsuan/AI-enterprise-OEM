@@ -124,10 +124,6 @@ const UPSTREAM_TOKEN_OPERATIONS = new Set<string>([
   // 国内电商商品页优化：同样要经模型网关取用户绑定的上游凭证
   'DomesticPdp_plan',
   'DomesticPdp_generate',
-  'Bigdata_settings',
-  'Bigdata_saveSettings',
-  'Bigdata_models',
-  'Bigdata_chat',
   // 内容创作：模型设置、数字资产、任务与专家
   'Content_settings',
   'Content_saveSettings',
@@ -739,57 +735,6 @@ export function registerAutomationRoutes(
     Help_search: (i) =>
       Promise.resolve(c.helpController.search(i.user, i.query)),
 
-    // ---------- 大数据查询（营销工具：五个独立数据集） ----------
-    Bigdata_settings: async (i) =>
-      c.bigdataQueryController.settings(i.user, i.param['dataset'], i.token),
-    Bigdata_saveSettings: async (i) =>
-      c.bigdataQueryController.saveSettings(
-        i.user,
-        i.param['dataset'],
-        i.json,
-        i.token,
-      ),
-    Bigdata_createTable: async (i) =>
-      c.bigdataQueryController.createTable(i.user, i.param['dataset'], i.json),
-    Bigdata_tables: async (i) =>
-      c.bigdataQueryController.tables(i.user, i.param['dataset']),
-    Bigdata_models: async (i) =>
-      c.bigdataQueryController.models(i.user, i.token),
-    Bigdata_chat: async (i) =>
-      c.bigdataQueryController.chat(
-        i.user,
-        i.param['dataset'],
-        i.json,
-        i.token,
-      ),
-    Bigdata_messages: async (i) =>
-      c.bigdataQueryController.messages(i.user, i.param['dataset']),
-    Bigdata_tasks: async (i) =>
-      c.bigdataQueryController.listTasks(i.user, i.param['dataset'], i.query),
-    Bigdata_createTask: async (i) =>
-      c.bigdataQueryController.createTask(i.user, i.param['dataset'], i.json),
-    Bigdata_task: async (i) =>
-      c.bigdataQueryController.task(i.user, i.param['dataset'], i.param['id']),
-    Bigdata_startTask: async (i) =>
-      c.bigdataQueryController.startTask(
-        i.user,
-        i.param['dataset'],
-        i.param['id'],
-      ),
-    Bigdata_updateTaskTable: async (i) =>
-      c.bigdataQueryController.updateTaskTable(
-        i.user,
-        i.param['dataset'],
-        i.param['id'],
-        i.json,
-      ),
-    Bigdata_removeTask: async (i) =>
-      c.bigdataQueryController.removeTask(
-        i.user,
-        i.param['dataset'],
-        i.param['id'],
-      ),
-
     // ---------- 阿里云智能外呼（营销工具） ----------
     AliyunCall_settings: async (i) => c.aliyunCallController.settings(i.user),
     AliyunCall_saveSettings: async (i) =>
@@ -1182,6 +1127,8 @@ export function registerAutomationRoutes(
     OrgStaff_invite: async (i) => c.orgStaffController.invite(i.user, i.json),
     OrgStaff_update: async (i) =>
       c.orgStaffController.update(i.user, i.param['id'], i.json),
+    OrgStaff_savePermissions: async (i) =>
+      c.orgStaffController.savePermissions(i.user, i.param['id'], i.json),
     OrgStaff_remove: async (i) =>
       c.orgStaffController.remove(i.user, i.param['id']),
     OrgStaff_decide: async (i) =>
@@ -1465,6 +1412,10 @@ export function registerAutomationRoutes(
   };
   Object.assign(
     handlers,
+    // 行业配置：平台管理员维护注册可选行业（list / save / remove）。
+    moduleHandlers('AdminIndustry_', c.industryController),
+    // AWBotDSH 提建议：任意登录账号提交，自动投递到平台管理员 AI 客服。
+    moduleHandlers('Feedback_', c.feedbackController),
     moduleHandlers('Crm_', c.crmController),
     // Remote 设备绑定：发码 / 设备清单 / 解绑。
     moduleHandlers('RemoteBind_', c.remoteBindController),
@@ -1511,6 +1462,8 @@ export function registerAutomationRoutes(
     moduleHandlers('Mkt_', c.mktController),
     // SEO 工作台（营销工具）：契约 Seo_* 一一对应控制器方法
     moduleHandlers('Seo_', c.seoController),
+    // GEO 运营增强：知识库 / 问题库蒸馏 / 投放任务 / 看板诊断
+    moduleHandlers('GeoOps_', c.geoOpsController),
     // GEO 独立站建站器：企业侧 GeoSite_*（站点/内容/发布/域名/账单）与
     // 平台侧 GeoSiteAdmin_*（设置/台账/下线/统计）共用一个控制器。
     moduleHandlers('GeoSite_', c.geoSiteController),
