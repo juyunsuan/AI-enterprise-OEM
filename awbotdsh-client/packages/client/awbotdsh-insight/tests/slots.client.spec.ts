@@ -10,6 +10,7 @@ interface Registered {
 function fakeCtx (registrations: Registered[]): unknown {
   return {
     effect: (fn: () => unknown) => { fn() },
+    on: () => () => {},
     locale: {
       register: vi.fn(),
       bind: () => (key: string) => key,
@@ -33,8 +34,7 @@ describe('insight client entry', () => {
     const names = registrations.map(item => item.name)
     expect(names).toContain('main')
     expect(names).toContain('sidebar.panellist')
-    expect(names).toContain('settings.section')
-    expect(names).toContain('settings.section.icon')
+    expect(names).toContain('settings.app.application')
     expect(registrations.find(item => item.name === 'main')?.key).toBe('awbotdsh-insight')
   })
 })

@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-insight",
   "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、潜客数据挖掘、营销数据小工具",
-  "version": "0.2.0",
+  "version": "0.3.2",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-insight",
     "name": "智慧分析",
-    "version": "0.2.0",
+    "version": "0.3.2",
     "permissions": "在 $DSH_HOME/awbotdsh-insight 保存本地分析数据、报告与共享队列；通过宿主已配置的网页搜索/抓取与文本模型处理公开页面；可选经接口能力插件按次计费调用小红书/抖音/微信公众号媒体接口；加入共享大数据网络后从官方 Origin 与成员节点下载/做种分片（可退出）；需要新鲜度时经官方通道调用平台营销数据接口；电商情报只基于本机采集与共享层同步的数据，不访问第三方数据站；成员令牌、peer_key、配对密钥与 AIPDD API Key 只存宿主凭据服务，不保存任何密钥明文到状态库。",
     "client": {
       "inject": [
@@ -48,9 +48,11 @@
     }
   },
   "scripts": {
-    "bundle": "tsdown",
+    "bundle": "tsdown && node scripts/build-knowledge-panel.mjs",
     "check": "tsc -b tsconfig.json",
-    "test": "vitest run --root ../../.. packages/client/awbotdsh-insight/tests"
+    "test": "vitest run --root ../../.. packages/client/awbotdsh-insight/tests",
+    "knowledge:panel": "node scripts/build-knowledge-panel.mjs",
+    "test:knowledge": "node --import tsx/esm --test tests/knowledge/*.test.mjs"
   },
   "license": "MIT",
   "peerDependencies": {
@@ -69,10 +71,13 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
+    "@deepseek-ai/dsh-p2p-core": "workspace:*",
     "@deepseek-ai/dsh-skill": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/dsh-web": "workspace:*",
+    "@types/sql.js": "^1.4.9",
+    "esbuild": "^0.25.0",
     "react": "^18.2.0"
   },
   "files": [
@@ -83,12 +88,14 @@
     "lib/*.map",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
+    "lib/knowledge/**",
     "locale/*.json",
     "panel",
     "LICENSE",
     "README.md"
   ],
   "dependencies": {
-    "@deepseek-ai/dsh-credentials": "workspace:*"
+    "@deepseek-ai/dsh-credentials": "workspace:*",
+    "sql.js": "^1.14.1"
   }
 }

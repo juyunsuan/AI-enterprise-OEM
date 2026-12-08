@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { QueryEngine } from '../src/bigdata/engine.ts'
 import { IngestQueue } from '../src/bigdata/ingest.ts'
 import { P2PError } from '../src/bigdata/errors.ts'
-import { ProtocolClient } from '../src/bigdata/p2p/protocol-client.ts'
 import { RegistryCache } from '../src/bigdata/registry.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.ts'
 import { ShardStore } from '../src/bigdata/shard-store.ts'
 import { BigdataState } from '../src/bigdata/state-db.ts'
 import type { ManifestShard } from '../src/bigdata/types.ts'
@@ -76,17 +76,10 @@ function makeDeltaDatabase(path: string): void {
   db.close()
 }
 
-function makeClient(): ProtocolClient {
-  return new ProtocolClient({
-    baseUrl: () => 'http://origin.test',
-    token: () => '',
-    originPubkey: () => '',
-    fetchImpl: async () => new Response(JSON.stringify({ status: 'ok', data: registryPayload }), { status: 200, headers: { 'content-type': 'application/json' } }),
-  })
-}
-
 async function prepare(): Promise<{ engine: QueryEngine, registry: RegistryCache }> {
-  const registry = new RegistryCache(makeClient(), {
+  const dht = makeDht()
+  seedRecord(dht, 'registry', 'all', 3, registryPayload)
+  const registry = new RegistryCache(dht, () => dht.info().publicKey, {
     registry: join(root, 'bigdata', 'registry.json'),
     manifests: join(root, 'bigdata', 'manifest.json'),
   })

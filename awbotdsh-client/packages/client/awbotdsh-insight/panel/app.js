@@ -521,6 +521,7 @@
       { key: t('bigdata.holdings'), value: (contribution.shards_held || 0) + ' / ' + (contribution.shards_verified || 0) + ' · ' + bdFormatBytes(contribution.held_bytes || 0) },
       { key: t('bigdata.listen'), value: (data.listen && data.listen.ok ? '✓ ' : '✗ ') + ':' + ((data.listen && data.listen.port) || '') },
       { key: t('bigdata.registry'), value: String(data.registry_version || 0) },
+      { key: t('bigdata.identity'), value: ((data.node && data.node.peer_id) || '') + ' · ' + ((data.dht && data.dht.nodes) || 0) + ' ' + t('bigdata.nodes') },
       { key: t('bigdata.inbox'), value: (function () {
         var stats = data.ingestion || {}
         return (stats.queued || 0) + ' / ' + (stats.sent || 0) + ' / ' + (stats.failed || 0)
@@ -542,8 +543,8 @@
         h('h3', null, t('bigdata.facts')),
         table([{ title: t('bigdata.status'), key: 'key' }, { title: t('common.none'), key: 'value' }], rows, t('bigdata.none'))),
       h('div', { class: 'panel' },
-        h('h3', null, t('bigdata.pairing')),
-        h('p', { class: 'muted' }, data.pairing_key || t('bigdata.none')),
+        h('h3', null, t('bigdata.bootstrap')),
+        h('p', { class: 'muted' }, ((data.bootstrap || []).join(', ')) || t('bigdata.none')),
         contribute,
         h('div', { class: 'toolbar' }, h('button', { class: 'btn', disabled: S.busy, onclick: function () { bdAction('flush') } }, t('bigdata.flush'))))
     )
@@ -608,6 +609,7 @@
     var sync = data.last_sync || {}
     var rows = [
       { key: t('bigdata.registry'), value: String(data.registry_version || 0) },
+      { key: t('bigdata.identity'), value: ((data.node && data.node.peer_id) || '') + ' · ' + ((data.dht && data.dht.nodes) || 0) + ' ' + t('bigdata.nodes') },
       { key: t('bigdata.served'), value: String(stats.served_q || 0) },
       { key: t('bigdata.sent'), value: bdFormatBytes(stats.sent_bytes || 0) },
       { key: t('bigdata.received'), value: bdFormatBytes(stats.recv_bytes || 0) },
@@ -1966,7 +1968,7 @@
           h('select', { id: 'set-model' }, h('option', { value: '' }, t('common.none')), models.map(function (model) {
             return h('option', { value: model.id, selected: model.id === selection.model }, model.name)
           }))),
-        h('div', { class: 'field full' },
+        h('div', { class: 'form-actions' },
           h('button', { class: 'btn primary', onclick: saveSettings }, t('common.save')))))
     var collectionPanel = h('div', { class: 'panel' },
       h('h3', null, t('settings.collection')),
@@ -1980,7 +1982,7 @@
         h('div', { class: 'field full' }, h('label', null, t('settings.mediaApi')),
           h('div', { class: 'check' }, h('input', { id: 'set-media', type: 'checkbox', checked: settings.mediaApiEnabled === true }))),
         h('div', { class: 'notice full' }, t('settings.mediaApiHint')),
-        h('div', { class: 'field' }, h('button', { class: 'btn primary', onclick: saveSettings }, t('common.save')))))
+        h('div', { class: 'form-actions' }, h('button', { class: 'btn primary', onclick: saveSettings }, t('common.save')))))
     var dataPanel = h('div', { class: 'panel' },
       h('h3', null, t('settings.dataDir')),
       h('div', { class: 'kv' },
@@ -1994,9 +1996,7 @@
       h('div', { style: 'height:10px' }),
       h('div', null, badge('awbotdsh-insight', 'sky')))
     return h('div', { class: 'page' },
-      h('div', { class: 'settings-grid' }, appearancePanel, modelPanel),
-      h('div', { class: 'settings-grid' }, collectionPanel),
-      h('div', { class: 'settings-grid' }, dataPanel, agentPanel))
+      h('div', { class: 'settings-masonry' }, appearancePanel, modelPanel, collectionPanel, dataPanel, agentPanel))
   }
 
   function saveSettings () {

@@ -14,6 +14,7 @@ import { ShardStore } from '../src/bigdata/shard-store.ts'
 import { defaultBigdataSettings, type BigdataSettings } from '../src/bigdata/settings.ts'
 import { registerBigdataRoutes } from '../src/bigdata/routes.ts'
 import { LicenseGate } from '../src/bigdata/license.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.ts'
 
 let home = ''
 let state: BigdataState
@@ -85,19 +86,13 @@ describe('registry cache edges', () => {
   it('recovers from corrupt caches and merges incremental removals', async () => {
     await writeFile(join(home, 'r.json'), '{bad')
     await writeFile(join(home, 'm.json'), '{bad')
-    let registryCall = 0
     let now = Date.now()
-    const cache = new RegistryCache({
-      registry: async () => {
-        registryCall += 1
-        return registryCall === 1
-          ? { registry_version: 5, datasets: [{ dataset: 'a' }, { dataset: 'b' }], removed: [], unchanged: false, fetched_at: '' }
-          : { registry_version: 6, datasets: [{ dataset: 'c' }], removed: ['b'], unchanged: false, fetched_at: '' }
-      },
-      manifest: async () => { throw new Error('no') },
-    } as never, { registry: join(home, 'r.json'), manifests: join(home, 'm.json') }, () => now)
+    const dht = makeDht()
+    seedRecord(dht, 'registry', 'all', 5, { registry_version: 5, datasets: { a: { label: 'a' }, b: { label: 'b' } }, removed: [] })
+    const cache = new RegistryCache(dht, () => dht.info().publicKey, { registry: join(home, 'r.json'), manifests: join(home, 'm.json') }, () => now)
     await cache.load()
     await cache.refresh(true)
+    seedRecord(dht, 'registry', 'all', 6, { registry_version: 6, datasets: { c: { label: 'c' } }, removed: ['b'] })
     now += 31 * 60_000
     const merged = await cache.refresh()
     expect(merged.datasets.map(dataset => dataset.dataset).sort()).toEqual(['a', 'c'])
@@ -117,55 +112,50 @@ describe('sync loop edges', () => {
       state, store, license,
       registry: { refresh: async () => ({ registry_version: 1, datasets: [], removed: [], unchanged: false, fetched_at: '' }), snapshot: () => ({ datasets: [] }), manifest: async () => { throw new Error('no') }, manifestSnapshot: () => null } as never,
       downloader: { enqueue: () => true, runOnce: async () => ({ downloaded: [], failed: [], skipped: [] }), downloadDelta: async () => false } as never,
+      dht: { bootstrap: async () => 0, routing: { size: () => 0 }, store: async () => 0, selfId: 'a'.repeat(40), info: () => ({ peerId: 'a'.repeat(40), endpoint: '', publicKey: 'k' }) } as never,
       client: clients as never,
       settings: () => settings,
       readPeerKey: async () => '',
       writePeerKey: async () => undefined,
-      persistPubkey: async key => { settings.originPubkey = key },
+      publisherPubkey: () => settings.originPubkey,
       ...extra,
     })
   }
 
-  it('fails fast when Origin publishes no key, then skips when disabled', async () => {
-    settings.originPubkey = ''
-    const sync = makeSync({ pubkey: async () => '' })
+  it('self-registers with a signed identity and skips when disabled', async () => {
+    const sync = makeSync({
+      registerLocal: () => ({ peer_id: 'p', peer_key: 'k', token: 't', expires_at: '' }),
+      heartbeatLocal: () => ({ registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], token: '', expires_at: '', revoked: false, challenge: null, challenge_required: false }),
+    })
     const report = await sync.tick()
-    expect(report.error).toContain('公钥')
+    expect(report.error).toBe('')
+    expect(report.registered).toBe(true)
+    expect(state.licenseValue('peer_id')).toBe('p')
     settings.enabled = false
     expect((await sync.tick()).registered).toBe(false)
-  })
+  }, 20_000)
 
-  it('registers without advertise endpoint and throttles heartbeats', async () => {
-    settings.originPubkey = 'k'
+  it('throttles heartbeats by heartbeatMs', async () => {
     settings.heartbeatMs = 60_000
     let heartbeats = 0
+    state.setLicense('peer_id', 'p')
     const sync = makeSync({
-      register: async () => ({ peer_id: 'p', peer_key: 'k', token: 't', expires_at: 1 }),
-      heartbeat: async () => { heartbeats += 1; return { registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], token: '', expires_at: '', revoked: false, challenge: null, challenge_required: true } },
+      heartbeatLocal: () => { heartbeats += 1; return { registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], token: '', expires_at: '', revoked: false, challenge: null, challenge_required: false } },
     })
     await sync.tick()
     await sync.tick()
     expect(heartbeats).toBe(1)
   })
 
-  it('surfaces revoked peers, token refresh and challenge answers', async () => {
-    settings.originPubkey = 'k'
-    let challenged = 0
+  it('keeps the local identity when the heartbeat renews the token', async () => {
     state.setLicense('peer_id', 'p')
     state.setLicense('token', 't')
     const sync = makeSync({
-      heartbeat: async () => ({
-        registry_version: 1, watermarks: { d: { delta_seq: 1 } }, revocations: ['p'], revocation_seq: 2,
-        assign: [{ shard_id: 'd/city/aa/r1', revision: 1, action: 'seed' }], token: 'new', expires_at: '', revoked: true,
-        challenge: { shard_id: 'd/city/aa/r1', piece_index: 0, nonce: 'n' }, challenge_required: false,
-      }),
-      challengeAnswer: async () => { challenged += 1; return { ok: true } },
+      heartbeatLocal: () => ({ registry_version: 1, watermarks: { d: { delta_seq: 1 } }, revocations: [], revocation_seq: 0, assign: [], token: 'new', expires_at: '', revoked: false, challenge: null, challenge_required: false }),
     })
     const report = await sync.tick()
     expect(report.heartbeat).toBe(true)
-    expect(challenged).toBe(0)
-    expect(state.licenseValue('revoked')).toBe('1')
-    expect(state.get('SELECT peer_id FROM revocations WHERE peer_id = ?', 'p')).not.toBeNull()
+    expect(state.licenseValue('token')).toBe('new')
   })
 })
 
@@ -179,16 +169,10 @@ describe('routes edges', () => {
     return captured
   }
 
-  it('returns structured errors for malformed bodies and unavailable pairings', async () => {
+  it('returns structured errors for malformed bodies', async () => {
     const service = {
-      checkPairing: async (value: string) => value === 'p',
-      ownerStatus: () => ({}),
-      ownerQuery: async (_body: unknown, pairing: string) => {
-        if (pairing !== 'p') throw new P2PError('P2P_NO_LICENSE', 'no')
-        throw new P2PError('P2P_DECLARATION_MISSING', 'bad')
-      },
       status: () => ({}), datasets: () => ({}), shardStatus: () => ({}), networkStats: () => ({}),
-      inbox: () => ({ rows: [] }), settings: () => ({}), pairingKey: async () => 'p', traces: async () => [],
+      inbox: () => ({ rows: [] }), settings: () => ({}), traces: async () => [],
       updateSettings: async () => ({}), join: async () => ({}), leave: async () => ({}),
       query: async (body: { error?: boolean }) => {
         if (body?.error) throw new P2PError('P2P_DECLARATION_MISSING', 'bad')
@@ -198,32 +182,20 @@ describe('routes edges', () => {
     }
     const captured = routes(service)
     const api = captured.find(route => route.path === '/api/insight/bigdata')
-    const status = captured.find(route => route.path === '/bigdata/status')
-    const query = captured.find(route => route.path === '/bigdata/query')
-    if (!api || !status || !query) throw new Error('missing routes')
+    if (!api) throw new Error('missing routes')
     const owner = { principal: { kind: 'owner' } } as never
 
     let r = reply()
     await api.handler(request('POST', '/api/insight/bigdata/query', '{bad'), r.res, owner)
     expect(r.status()).toBe(500)
     expect(r.text()).toContain('BIGDATA_ERROR')
-
-    r = reply()
-    await status.handler(request('GET', '/bigdata/status', undefined, { 'x-pairing-key': 'bad' }), r.res, owner)
-    expect(r.status()).toBe(401)
-    r = reply()
-    await query.handler(request('POST', '/bigdata/query', '{}', { 'x-pairing-key': 'bad' }), r.res, owner)
-    expect(r.status()).toBe(401)
-    r = reply()
-    await query.handler(request('POST', '/bigdata/query', JSON.stringify({ error: true }), { 'x-pairing-key': 'p' }), r.res, owner)
-    expect(r.status()).toBe(400)
   })
 })
 
 describe('misc file coverage helpers', () => {
   it('reads existing registry cache files', async () => {
     await writeFile(join(home, 'r.json'), JSON.stringify({ registry_version: 2, datasets: [{ dataset: 'x' }], removed: [], unchanged: false, fetched_at: '' }))
-    const cache = new RegistryCache({ registry: async () => { throw new Error('no') }, manifest: async () => { throw new Error('no') } } as never, { registry: join(home, 'r.json'), manifests: join(home, 'm.json') })
+    const cache = new RegistryCache(makeDht(), () => '', { registry: join(home, 'r.json'), manifests: join(home, 'm.json') })
     expect((await cache.load()).datasets).toHaveLength(1)
     expect(await readFile(join(home, 'r.json'), 'utf8')).toContain('x')
   })

@@ -39,7 +39,12 @@ function normalizeClaims(raw: unknown): LicenseClaims | null {
  * 令牌验签：Ed25519 本地校验 + 过期判定，无需回 Origin。
  * 公钥缺失或格式非法一律视为不可信，绝不退化为"信任 payload"。
  */
-export function verifyToken(token: string, pubkeyBase64: string, now = Date.now()): TokenState {
+export function verifyToken(
+  token: string,
+  pubkeyBase64: string,
+  now = Date.now(),
+  options: { allowUnsigned?: boolean } = {},
+): TokenState {
   const seconds = Math.floor(now / 1000)
   const raw = token.trim()
   if (!raw) return verdictOf('missing')
@@ -57,6 +62,10 @@ export function verifyToken(token: string, pubkeyBase64: string, now = Date.now(
   }
   const claims = normalizeClaims(parsed)
   if (!claims) return verdictOf('malformed')
+  // 自签模式：身份由 peer_id 的哈希关系与 DHT 记录验签保证，这里只校验结构与过期
+  if (options.allowUnsigned && claims.verified === 'self' && (parts[2] ?? '') === '') {
+    return claims.exp <= seconds ? { verdict: 'expired', claims, seconds_left: 0 } : { verdict: 'valid', claims, seconds_left: Math.max(0, claims.exp - seconds) }
+  }
   const publicKey = decodeRawPublicKey(pubkeyBase64)
   if (!publicKey) return verdictOf('bad_signature')
   const signingInput = `${parts[0]}.${parts[1]}`

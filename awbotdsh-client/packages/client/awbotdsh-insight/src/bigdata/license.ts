@@ -35,10 +35,14 @@ export class LicenseGate {
     private readonly clock: () => number = Date.now,
   ) {}
 
+  /**
+   * 自签身份：令牌由本机节点私钥签署（无中心签发者），只做结构与过期校验；
+   * 准入的实际依据是本机可验证的存储/运营事实（evaluate 的 facts），不是令牌本身。
+   */
   tokenState(): TokenState {
     const token = this.state.licenseValue(LICENSE_KEYS.token)
     const peerId = this.peerId()
-    const verified = verifyToken(token, this.settings().originPubkey, this.clock())
+    const verified = verifyToken(token, '', this.clock(), { allowUnsigned: true })
     if (verified.verdict !== 'valid') return verified
     if (peerId && this.isRevoked(peerId)) return { verdict: 'revoked', claims: verified.claims, seconds_left: 0 }
     return verified

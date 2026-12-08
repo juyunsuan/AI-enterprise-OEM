@@ -6,14 +6,34 @@
     "tsBuildInfoFile": "node_modules/.tmp/tsconfig.client.tsbuildinfo",
     "types": []
   },
-  "include": ["src/client", "src/css-modules.d.ts"],
+  "include": [
+    "src/client",
+    "src/css-modules.d.ts"
+  ],
   "references": [
-    { "path": "../../../vendor/cordis" },
-    { "path": "../locale/tsconfig.client.json" },
-    { "path": "../ui-layout" },
-    { "path": "../ui-renderer" },
-    { "path": "../ui-settings/tsconfig.client.json" },
-    { "path": "../ui-sidebar" },
-    { "path": "../ui-slots" }
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../locale/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-layout"
+    },
+    {
+      "path": "../ui-renderer"
+    },
+    {
+      "path": "../ui-settings/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-sidebar"
+    },
+    {
+      "path": "../ui-slots"
+    },
+    {
+      "path": "../ui-primitives"
+    }
   ]
 }

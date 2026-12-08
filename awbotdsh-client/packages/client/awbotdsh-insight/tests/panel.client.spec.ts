@@ -9,7 +9,9 @@ const statePayload = {
   enabled: true,
   origin_base: 'http://origin.test',
   contribute_back: false,
-  pairing_key: 'pair-key',
+  bootstrap: ['http://seed.test'],
+  node: { peer_id: 'a'.repeat(40), public_key: 'k', role: 'partial' },
+  dht: { nodes: 3, records: 1 },
   contribution: {
     joined: true,
     token_verdict: 'valid',
@@ -25,7 +27,6 @@ const statePayload = {
   },
   disk: { used: 675840, limit: 2 * 1024 * 1024 * 1024 },
   listen: { ok: true, port: 47654 },
-  owner_api: { ok: true, port: 47653 },
   queue: [],
   holdings: [{ shard_id: 'demo/city/aaaa/r1', dataset: 'demo', revision: 1, bytes: 675840, status: 'active', declared: true }],
   datasets: [{ dataset: 'demo', label: '演示', shards: 1, bytes: 675840, delta_seq: 0 }],
@@ -91,7 +92,7 @@ describe('bigdata panel tab', () => {
       if (!document.body.textContent?.includes('义务履行情况')) throw new Error('overview not rendered yet')
     })
     expect(document.body.textContent).toContain('持有分片')
-    expect(document.body.textContent).toContain('pair-key')
+    expect(document.body.textContent).toContain('http://seed.test')
   })
 
   it('switches to datasets and shards tabs', async () => {

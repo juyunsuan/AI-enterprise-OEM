@@ -11,7 +11,8 @@ export type LocalShardStatus = 'holding' | 'active' | 'swapping' | 'deprecated'
 export type ProvenanceSourceType = 'self_operated' | 'public_web' | 'user_consented' | 'licensed_db' | 'own_business'
 export type IngestOp = 'insert' | 'upsert'
 export type TokenScope = 'query' | 'download' | 'ingest' | 'seed'
-export type ServedBy = 'local' | 'peer' | 'origin'
+/** origin 保留旧值；master 表示由全量数据节点（数据母机）应答。 */
+export type ServedBy = 'local' | 'peer' | 'origin' | 'master'
 export type DownloadState = 'queued' | 'running' | 'failed' | 'done'
 
 export interface Envelope<T> {
@@ -57,6 +58,9 @@ export interface RegistrySnapshot {
   /** Origin 增量接口在版本未变时回 unchanged，客户端应保留既有目录。 */
   unchanged: boolean
   fetched_at: string
+  /** 数据母机对目录正文的 Ed25519 签名（DHT 记录内的 payload 携带）。 */
+  signature?: string
+  key_id?: string
 }
 
 /* ---------------------------------------------------------------- Manifest */
@@ -121,7 +125,8 @@ export interface LicenseClaims {
   jti: string
 }
 
-export type TokenVerdict = 'valid' | 'missing' | 'malformed' | 'bad_signature' | 'expired' | 'revoked'
+/** 自签身份没有中心签发者：self_signed 表示本机 Ed25519 身份有效且未被本地吊销。 */
+export type TokenVerdict = 'valid' | 'missing' | 'malformed' | 'bad_signature' | 'expired' | 'revoked' | 'self_signed'
 
 export interface TokenState {
   verdict: TokenVerdict
@@ -275,6 +280,8 @@ export interface DownloadTask {
 export interface PeerRecord {
   peer_id: string
   endpoint: string
+  /** 节点类型：全量数据节点是数据母机，部分数据节点只持分片。 */
+  role?: 'master' | 'partial'
   health: number
   last_seen: string
   queryable: number

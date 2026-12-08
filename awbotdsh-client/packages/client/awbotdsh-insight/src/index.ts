@@ -15,6 +15,7 @@ import { createMarketingTools } from './marketing/tools.ts'
 import { ProspectService } from './prospect/service.ts'
 import { prospectTools } from './prospect/tools.ts'
 import { registerRoutes } from './routes.ts'
+import { apply as applyKnowledge } from './knowledge/index.ts'
 import { InsightService } from './service.ts'
 import { INSIGHT_SKILL_CONTENT, INSIGHT_SKILL_DESCRIPTION, INSIGHT_SKILL_NAME, INSIGHT_SKILL_WHEN_TO_USE } from './skill.ts'
 import { insightTools } from './tools.ts'
@@ -79,6 +80,9 @@ export async function apply(ctx: Context): Promise<void> {
   // bigdata 为 null 时共享层自动降级为“只有本机数据”，采集与分析不受影响
   const corpus = await CorpusService.create(service.storeHandle, bigdata)
   registerRoutes(ctx, service, intel, corpus, prospect)
+
+  // 知识库：原 awbotdsh-knowledge 已并入本插件；保留 awbotdshKnowledge 服务与 knowledge_* 工具契约。
+  await applyKnowledge(ctx)
 
   ctx.effect(() => ctx.skills.register({
     name: INSIGHT_SKILL_NAME,

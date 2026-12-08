@@ -12,16 +12,15 @@ import { BigdataState } from '../src/bigdata/state-db.ts'
 import { defaultBigdataSettings, type BigdataSettings } from '../src/bigdata/settings.ts'
 
 const keyPair = generateKeyPairSync('ed25519')
-const privatePem = keyPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
 const der = Buffer.from(keyPair.publicKey.export({ type: 'spki', format: 'pem' }).toString().replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')
 const PUBKEY = der.subarray(der.length - 32).toString('base64')
-const other = generateKeyPairSync('ed25519')
-const otherPem = other.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
+const PEER_ID = 'a'.repeat(40)
 
-function mint(claims: Record<string, unknown>, key = privatePem): string {
+/** 自签令牌：三段式、sub 为 40 位 peer_id；签名段留空（自签生态不做中心签发）。 */
+function mint(claims: Record<string, unknown>): string {
   const header = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url')
-  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url')
-  return `${header}.${payload}.${edSign(null, Buffer.from(`${header}.${payload}`), key).toString('base64url')}`
+  const payload = Buffer.from(JSON.stringify({ verified: 'self', ...claims })).toString('base64url')
+  return `${header}.${payload}.`
 }
 
 let home = ''
@@ -45,8 +44,8 @@ beforeEach(async () => {
      VALUES ('d/city/aa/r1', 'd', 'city', 'c', 'aa', 1, 1, 1, ?, '', '', 1, 0, 'active', 1, ?, '', ?)`,
     shardPath, now, now,
   )
-  state.setLicense('peer_id', 'p2p_self')
-  state.setLicense('token', mint({ sub: 'p2p_self', scope: ['query', 'download'], iat: 1, exp: 9_999_999_999, jti: 'j' }))
+  state.setLicense('peer_id', PEER_ID)
+  state.setLicense('token', mint({ sub: PEER_ID, scope: ['query', 'download'], iat: 1, exp: 9_999_999_999, jti: 'j' }))
   state.setMeta('listen_ok', '1')
   state.setLicense('last_heartbeat_at', new Date().toISOString())
   const license = new LicenseGate(state, store, () => settings)
@@ -80,9 +79,9 @@ describe('peer server edge responses', () => {
   it('maps malformed tokens, wrong scope and unsigned requests to 401', async () => {
     const noAuth = await fetch(`${base()}/p2p/query`, { method: 'POST', body: '{}' })
     expect(noAuth.status).toBe(401)
-    const foreign = mint({ sub: 'p2p_self', scope: ['query'], iat: 1, exp: 9_999_999_999, jti: 'j' }, otherPem)
+    const foreign = mint({ sub: 'not-a-peer-id', scope: ['query'], iat: 1, exp: 9_999_999_999, jti: 'j' })
     expect((await fetch(`${base()}/p2p/query`, { method: 'POST', headers: { authorization: `Bearer ${foreign}` }, body: '{}' })).status).toBe(401)
-    const noScope = mint({ sub: 'p2p_self', scope: ['download'], iat: 1, exp: 9_999_999_999, jti: 'j' })
+    const noScope = mint({ sub: PEER_ID, scope: ['download'], iat: 1, exp: 9_999_999_999, jti: 'j' })
     expect((await fetch(`${base()}/p2p/query`, { method: 'POST', headers: { authorization: `Bearer ${noScope}` }, body: '{}' })).status).toBe(401)
     const token = state.licenseValue('token')
     expect((await fetch(`${base()}/p2p/nope`)).status).toBe(401)

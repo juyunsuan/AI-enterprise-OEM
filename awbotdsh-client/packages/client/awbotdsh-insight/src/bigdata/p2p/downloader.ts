@@ -226,24 +226,10 @@ export class Downloader {
     for (const peer of peers) {
       sources.push({
         label: `peer:${peer.endpoint}`,
-        fetch: async index => {
-          const response = await fetch(`${peer.endpoint.replace(/\/+$/, '')}/p2p/piece/${encodeURIComponent(shard.dataset)}/${encodeURIComponent(shard.dim_key)}/${encodeURIComponent(shard.dim_hash)}/r${shard.revision}/${index}`, {
-            method: 'GET',
-            headers: { authorization: `Bearer ${this.deps.token()}` },
-            signal: AbortSignal.timeout(BIGDATA_DEFAULTS.peerQueryTimeoutMs),
-          })
-          if (!response.ok) throw new Error(`peer piece HTTP ${response.status}`)
-          return { body: Buffer.from(await response.arrayBuffer()), sha256: (response.headers.get('x-piece-sha256') ?? '').toLowerCase() }
-        },
+        fetch: index => this.deps.client.pieceFrom(peer.endpoint, shard, index),
       })
     }
-    sources.push({
-      label: 'origin',
-      fetch: index => this.deps.client.piece(shard.dataset, shard.dim_key, shard.dim_hash, shard.revision, index),
-    })
-    for (const peer of peers.slice(0, 1)) {
-      sources.push({ label: `relay:${peer.peer_id}`, fetch: index => this.deps.client.relay(peer.peer_id, shard.shard_id, index) })
-    }
+    // 没有中心分片源：对等节点都不可用时由调用方报告上游不可用，不伪造数据
     return sources
   }
 
@@ -271,7 +257,11 @@ export class Downloader {
   async downloadDelta(dataset: string, delta: ManifestDelta): Promise<boolean> {
     const path = join(deltasDir(), dataset, `d${delta.seq}.sqlite`)
     try {
-      const file = await this.deps.client.delta(dataset, delta.seq)
+      const source = this.deps.state.get<{ endpoint: string }>(
+        `SELECT c.endpoint FROM peers_cache c WHERE c.endpoint != '' AND c.queryable = 1 ORDER BY c.health DESC LIMIT 1`,
+      )
+      if (!source?.endpoint) throw new Error('暂无可用对等节点提供 delta')
+      const file = await this.deps.client.deltaFrom(source.endpoint, dataset, delta.seq)
       const actual = sha256Hex(file.body)
       if (delta.sha256 && actual !== delta.sha256) throw new Error(`delta sha256 不匹配：${deltaPath(dataset, delta.seq)}`)
       await mkdir(dirname(path), { recursive: true, mode: 0o700 })

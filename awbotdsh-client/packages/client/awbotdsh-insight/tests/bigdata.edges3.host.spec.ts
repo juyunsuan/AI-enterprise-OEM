@@ -12,6 +12,7 @@ import { SyncLoop } from '../src/bigdata/sync.ts'
 import { QueryEngine } from '../src/bigdata/engine.ts'
 import { RegistryCache } from '../src/bigdata/registry.ts'
 import type { ManifestShard } from '../src/bigdata/types.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.ts'
 
 let home = ''
 let state: BigdataState
@@ -71,7 +72,7 @@ describe('settings remaining branches', () => {
   it('clamps every numeric guard and rejects hostile values', () => {
     const normalized = normalizeBigdataSettings({
       diskBytes: -1, queryConcurrency: 99, queryQps: 0, uploadBytesPerSec: 1, heartbeatMs: 1,
-      initialShards: 0, queryLimit: 0, ownerPort: 'x', peerPort: 1023,
+      initialShards: 0, queryLimit: 0, bootstrap: ['ftp://bad', ''], peerPort: 1023,
     }, defaultBigdataSettings())
     expect(normalized.diskBytes).toBeGreaterThanOrEqual(128 * 1024 * 1024)
     expect(normalized.queryConcurrency).toBe(16)
@@ -80,7 +81,7 @@ describe('settings remaining branches', () => {
     expect(normalized.heartbeatMs).toBe(30_000)
     expect(normalized.initialShards).toBe(1)
     expect(normalized.queryLimit).toBe(1)
-    expect(normalized.ownerPort).toBe(47653)
+    expect(normalized.bootstrap).toEqual(['https://api.aiworkin.com'])
     expect(normalized.peerPort).toBe(1024)
     expect(normalizeBigdataSettings(null).enabled).toBe(false)
   })
@@ -97,7 +98,9 @@ describe('engine remaining branches', () => {
       }],
       removed: [], unchanged: false, fetched_at: '',
     }
-    const cache = new RegistryCache({ registry: async () => registry, manifest: async () => { throw new Error('x') } } as never, { registry: join(home, 'r.json'), manifests: join(home, 'm.json') })
+    const dht = makeDht()
+    seedRecord(dht, 'registry', 'all', 1, { ...registry, datasets: Object.fromEntries(registry.datasets.map(dataset => [dataset.dataset, dataset])) })
+    const cache = new RegistryCache(dht, () => dht.info().publicKey, { registry: join(home, 'r.json'), manifests: join(home, 'm.json') })
     await cache.refresh(true)
     const engine = new QueryEngine(state, store, cache)
     const def: ManifestShard = {
@@ -144,11 +147,12 @@ describe('sync remaining branches', () => {
         manifestSnapshot: () => null,
       } as never,
       downloader: { enqueue: () => true, runOnce: async () => ({ downloaded: [], failed: [], skipped: [] }), downloadDelta: async () => { deltas += 1; return false } } as never,
-      client: { heartbeat: async () => ({ registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], token: '', expires_at: '', revoked: false, challenge: null, challenge_required: false }) } as never,
+      dht: { bootstrap: async () => 0, routing: { size: () => 0 }, store: async () => 0 } as never,
+      client: { heartbeatLocal: () => ({ registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], token: '', expires_at: '', revoked: false, challenge: null, challenge_required: false }) } as never,
       settings: () => settings,
       readPeerKey: async () => 'k',
       writePeerKey: async () => undefined,
-      persistPubkey: async () => undefined,
+      publisherPubkey: () => '',
     })
     const report = await sync.tick()
     expect(report.manifests).toBe(1)

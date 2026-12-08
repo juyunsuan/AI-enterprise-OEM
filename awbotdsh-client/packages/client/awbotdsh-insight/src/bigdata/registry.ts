@@ -1,7 +1,9 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { BIGDATA_DEFAULTS } from './constants.ts'
-import type { ProtocolClient } from './p2p/protocol-client.ts'
+import { normalizeManifest, normalizeRegistry } from './p2p/protocol-client.ts'
+import { recordKeyOf } from './p2p/record-store.ts'
+import type { DhtNode } from './p2p/dht.ts'
 import type { ManifestSnapshot, RegistryDataset, RegistrySnapshot } from './types.ts'
 
 interface ManifestCache {
@@ -58,14 +60,15 @@ function ageOk(fetchedAt: string, ttlMs: number, now = Date.now()): boolean {
 
 /**
  * 数据集目录缓存：面板与工具按 Registry 动态渲染，不写死任何数据集名。
- * 清单缓存按数据集保存；未通过签名的清单一律不落盘、不参与路由。
+ * 目录与清单都从 DHT 取（发布者签名信封）；未通过验签的清单一律不落盘、不参与路由。
  */
 export class RegistryCache {
   private registry: RegistrySnapshot = EMPTY_REGISTRY
   private manifests = new Map<string, ManifestSnapshot>()
 
   constructor(
-    private readonly client: ProtocolClient,
+    private readonly dht: DhtNode,
+    private readonly pubkey: () => string,
     private readonly files: { registry: string, manifests: string },
     private readonly clock: () => number = Date.now,
   ) {}
@@ -90,16 +93,15 @@ export class RegistryCache {
 
   async refresh(force = false): Promise<RegistrySnapshot> {
     if (!force && ageOk(this.registry.fetched_at, BIGDATA_DEFAULTS.registryTtlMs, this.clock()) && this.registry.datasets.length) return this.registry
-    const since = force ? 0 : this.registry.registry_version
-    const next = await this.client.registry(since)
-    // Origin 版本未变时只回 {registry_version, unchanged}：保留既有目录，仅刷新时间戳
-    if (next.unchanged && this.registry.datasets.length) {
-      this.registry = { ...this.registry, registry_version: Math.max(this.registry.registry_version, next.registry_version), unchanged: true, fetched_at: new Date(this.clock()).toISOString() }
-      await writeJsonAtomic(this.files.registry, this.registry)
+    const record = await this.dht.fetch(recordKeyOf('registry', 'all'), this.pubkey())
+    if (!record) {
+      // DHT 暂无目录记录：保留既有缓存，仅刷新时间戳，等待下一次同步
+      this.registry = { ...this.registry, fetched_at: new Date(this.clock()).toISOString() }
       return this.registry
     }
+    const next = normalizeRegistry(record.payload, new Date(this.clock()).toISOString())
     const removed = new Set(next.removed)
-    const merged = since > 0 && this.registry.datasets.length
+    const merged: RegistrySnapshot = this.registry.datasets.length
       ? {
         registry_version: Math.max(this.registry.registry_version, next.registry_version),
         datasets: [...this.registry.datasets.filter(dataset => !removed.has(dataset.dataset) && !next.datasets.some(item => item.dataset === dataset.dataset)), ...next.datasets],
@@ -117,14 +119,19 @@ export class RegistryCache {
   async manifest(dataset: string, force = false): Promise<ManifestSnapshot> {
     const cached = this.manifests.get(dataset)
     if (!force && cached?.verified && ageOk(cached.fetched_at, BIGDATA_DEFAULTS.manifestTtlMs, this.clock())) return cached
-    const since = force || !cached ? 0 : cached.manifest_version
-    const next = await this.client.manifest(dataset, since)
-    // 增量清单只带变更分片；未通过签名时绝不并入缓存，避免污染路由
+    const record = await this.dht.fetch(recordKeyOf('manifest', dataset), this.pubkey())
+    if (!record) {
+      if (cached) return cached
+      // 无记录时返回未验签的占位清单：调用方据 verified=false 跳过，不伪造数据
+      return normalizeManifest({}, dataset, this.pubkey(), new Date(this.clock()).toISOString())
+    }
+    const next = normalizeManifest(record.payload, dataset, this.pubkey(), new Date(this.clock()).toISOString())
+    // 未通过签名时绝不并入缓存，避免污染路由
     if (!next.verified) {
       this.manifests.set(dataset, next)
       return next
     }
-    const merged = since > 0 && cached?.verified ? mergeManifest(cached, next) : next
+    const merged = cached?.verified && next.manifest_version >= cached.manifest_version ? mergeManifest(cached, next) : next
     this.manifests.set(dataset, merged)
     await this.persistManifests()
     return merged

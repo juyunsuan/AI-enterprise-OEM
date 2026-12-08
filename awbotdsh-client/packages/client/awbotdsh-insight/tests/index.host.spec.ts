@@ -46,7 +46,9 @@ describe('plugin entry', () => {
     await apply(ctx)
     expect(tools).toEqual(expect.arrayContaining(['insight_overview', 'bigdata_datasets', 'insight_bi_ask']))
     expect(skills).toContain('awbotdsh-insight')
-    expect(routes).toEqual(expect.arrayContaining(['/insight', '/api/insight', '/api/insight/bigdata', '/bigdata/status', '/bigdata/query', '/insight/mcp']))
+    expect(routes).toEqual(expect.arrayContaining(['/insight', '/api/insight', '/api/insight/bigdata', '/insight/mcp']))
+    expect(routes).not.toContain('/bigdata/status')
+    expect(routes).not.toContain('/bigdata/query')
     await ctx.fiber.dispose()
   })
 

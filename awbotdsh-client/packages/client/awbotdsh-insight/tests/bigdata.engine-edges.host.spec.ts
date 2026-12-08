@@ -8,6 +8,7 @@ import { RegistryCache } from '../src/bigdata/registry.ts'
 import { ShardStore } from '../src/bigdata/shard-store.ts'
 import { BigdataState } from '../src/bigdata/state-db.ts'
 import type { ManifestShard } from '../src/bigdata/types.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.ts'
 
 let home = ''
 let state: BigdataState
@@ -50,10 +51,9 @@ beforeEach(async () => {
   process.env.DSH_HOME = home
   state = await BigdataState.open(join(home, 'state.db'))
   store = await ShardStore.create(state, join(home, 'shards'), 8 * 1024 * 1024)
-  const cache = new RegistryCache({
-    registry: async () => registry,
-    manifest: async () => { throw new Error('unused') },
-  } as never, { registry: join(home, 'r.json'), manifests: join(home, 'm.json') })
+  const dht = makeDht()
+  seedRecord(dht, 'registry', 'all', 1, { ...registry, datasets: Object.fromEntries(registry.datasets.map(dataset => [dataset.dataset, dataset])) })
+  const cache = new RegistryCache(dht, () => dht.info().publicKey, { registry: join(home, 'r.json'), manifests: join(home, 'm.json') })
   await cache.refresh(true)
   engine = new QueryEngine(state, store, cache)
 })

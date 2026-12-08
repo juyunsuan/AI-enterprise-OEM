@@ -182,7 +182,7 @@ describe('bigdata settings', () => {
       enabled: true,
       originBase: 'https://api.example.com/',
       originPubkey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      ownerPort: 80,
+      bootstrap: 'http://seed1.example.com, http://seed2.example.com/',
       peerPort: '47660',
       peerBind: '1.2.3.4',
       advertiseEndpoint: 'https://peer.example.com/',
@@ -200,7 +200,7 @@ describe('bigdata settings', () => {
     expect(normalized.enabled).toBe(true)
     expect(normalized.originBase).toBe('https://api.example.com')
     expect(normalized.originPubkey).toHaveLength(44)
-    expect(normalized.ownerPort).toBe(1024)
+    expect(normalized.bootstrap).toEqual(['http://seed1.example.com', 'http://seed2.example.com'])
     expect(normalized.peerPort).toBe(47660)
     expect(normalized.peerBind).toBe('0.0.0.0')
     expect(normalized.advertiseEndpoint).toBe('https://peer.example.com')

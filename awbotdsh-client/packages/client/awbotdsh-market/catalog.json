@@ -61,8 +61,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-insight",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.1/aipdd-dsh-awbotdsh-insight-0.2.0.tgz",
-      "version": "0.2.0",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/v1.8.2/aipdd-dsh-awbotdsh-insight-0.3.2.tgz",
+      "version": "0.3.2",
       "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、潜客数据挖掘、营销数据小工具",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [

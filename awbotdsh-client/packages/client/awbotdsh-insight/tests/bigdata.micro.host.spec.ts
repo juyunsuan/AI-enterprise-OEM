@@ -12,7 +12,6 @@ import { bytesOf, canonicalJson, decodeSignature, verifyEd25519 } from '../src/b
 import { LicenseGate } from '../src/bigdata/license.ts'
 import { P2PError, failureMessage, toP2PError } from '../src/bigdata/errors.ts'
 import { registerBigdataMcp } from '../src/bigdata/mcp.ts'
-import { OwnerServer } from '../src/bigdata/owner-server.ts'
 import { Watermarker } from '../src/bigdata/p2p/watermark.ts'
 import { hasScope, needsRenewal, claimsOf, verifyToken } from '../src/bigdata/p2p/token.ts'
 import { defaultBigdataSettings, normalizeBigdataSettings, overlayFile, saveBigdataSettings, bigdataSettingsFile } from '../src/bigdata/settings.ts'
@@ -125,7 +124,14 @@ describe('micro edge coverage', () => {
       gate.setListening(true)
       gate.markHeartbeat()
       const seconds = Math.floor(Date.now() / 1000)
-      gate.setToken(token({ sub: 'p2p_x', scope: ['query'], iat: seconds - 200, exp: seconds - 100, jti: 'j' }), '0', ['query'])
+      // 自签令牌：无中心签发者，签名段为空、verified=self；结构与 sub 合法、未过期即有效
+      const selfToken = (exp: number): string => token({ sub: 'p2p_x', scope: ['query'], verified: 'self', iat: seconds - 10, exp, jti: 'j' }).replace(/\.[^.]+$/, '.')
+      gate.setToken(selfToken(seconds + 300), '0', ['query'])
+      const live = gate.evaluate()
+      expect(live.allowed).toBe(true)
+      expect(live.token_verdict).toBe('valid')
+      // 过期后联机被拒，但本机已持有的数据仍可查
+      gate.setToken(selfToken(seconds - 100), '0', ['query'])
       const expired = gate.evaluate()
       expect(expired.allowed).toBe(true)
       expect(expired.network_error_code).toBe('P2P_TOKEN_EXPIRED')
@@ -137,8 +143,8 @@ describe('micro edge coverage', () => {
 
   it('settings: fallbacks for empty ids and string numbers', async () => {
     expect(overlayFile('///')).toBe(join(home, 'awbotdsh-insight', 'bigdata', 'wm_self.sqlite'))
-    const normalized = normalizeBigdataSettings({ ownerPort: '48k', peerPort: '47999', originBase: 42 }, defaultBigdataSettings())
-    expect(normalized.ownerPort).toBe(47653)
+    const normalized = normalizeBigdataSettings({ bootstrap: 'ftp://x, http://seed.example.com/', peerPort: '47999', originBase: 42 }, defaultBigdataSettings())
+    expect(normalized.bootstrap).toEqual(['http://seed.example.com'])
     expect(normalized.peerPort).toBe(47999)
     expect(normalized.originBase).toBe('https://api.aiworkin.com')
     const saved = await saveBigdataSettings({ originPubkey: RAW.toString('base64url') })
@@ -189,32 +195,9 @@ describe('micro edge coverage', () => {
     expect(report.error_code).toBe('BIGDATA_ERROR')
   })
 
-  it('owner server: rejects oversize and non-object bodies, stops safely', async () => {
-    const surface = {
-      checkPairing: async (value: string) => value === 'k',
-      ownerQuery: async (body: unknown) => ({ status: 'ok', data: [], total: 0, total_capped: false, served_by: 'local', data_version: { delta_seq: 0 }, dataset: typeof body === 'object' ? 'd' : 'x' }),
-      ownerStatus: () => ({ joined: false }),
-    }
-    const server = new OwnerServer(surface as never)
-    expect(server.listening).toBe(false)
-    expect(server.listeningPort).toBe(0)
-    await server.stop()
-    const ok = await server.start(0, '')
-    expect(ok).toBe(true)
-    const port = server.listeningPort
-    const huge = await fetch(`http://127.0.0.1:${port}/bigdata/query`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-pairing-key': '' },
-      body: 'x'.repeat(300 * 1024),
-    })
-    expect(huge.status).toBe(401)
-    await server.stop()
-    await server.stop()
-  })
-
   it('mcp: rejects oversize bodies and tolerates non-string methods', async () => {
     const service = {
-      checkPairing: async () => true,
+      acceptsToken: () => true,
       datasets: () => ({}),
       query: async () => ({}),
       shardStatus: () => ({}),
@@ -237,7 +220,7 @@ describe('micro edge coverage', () => {
         text: () => body,
       }
     }
-    const request = (method: string, body: string): never => Object.assign(Readable.from([body]), { method, url: '/insight/mcp', headers: { 'x-pairing-key': 'k' } }) as never
+    const request = (method: string, body: string): never => Object.assign(Readable.from([body]), { method, url: '/insight/mcp', headers: { authorization: 'Bearer k' } }) as never
     const big = reply()
     await route.handler(request('POST', 'x'.repeat(300 * 1024)), big.res as never)
     expect(big.status()).toBe(400)

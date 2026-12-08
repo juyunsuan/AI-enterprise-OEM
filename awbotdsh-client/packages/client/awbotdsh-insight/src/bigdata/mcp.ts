@@ -75,7 +75,7 @@ function recordOf(value: unknown): Record<string, unknown> {
 
 /**
  * MCP 服务面（Streamable HTTP，仅 loopback 的宿主路由）：薄封装 service，不实现第二套权限。
- * 调用方必须带 OEM 配对密钥；闸门拒绝以 tool error 形式返回，附可行动指引。
+ * 调用方带本机节点的自签令牌（Bearer）；闸门拒绝以 tool error 形式返回，附可行动指引。
  */
 export function registerBigdataMcp(ctx: Context, service: BigDataService): void {
   const route: WebRoute = {
@@ -87,9 +87,9 @@ export function registerBigdataMcp(ctx: Context, service: BigDataService): void 
         send(res, 405, { error: '仅支持 POST' })
         return
       }
-      const pairing = String(req.headers['x-pairing-key'] ?? '')
-      if (!(await service.checkPairing(pairing))) {
-        send(res, 401, { status: 'error', error_code: 'P2P_NO_LICENSE', error_message: '配对密钥无效' })
+      const bearer = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]?.trim() ?? ''
+      if (!service.acceptsToken(bearer)) {
+        send(res, 401, { status: 'error', error_code: 'P2P_NO_LICENSE', error_message: '缺少或无效的节点令牌' })
         return
       }
       let message: Record<string, unknown>

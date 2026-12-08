@@ -7,6 +7,8 @@ import type {
   ManifestShard,
   ManifestSnapshot,
   ManifestWatermark,
+  PeerAssignment,
+  PeerChallenge,
   PeerHeartbeatRequest,
   PeerHeartbeatResponse,
   PeerRegisterResponse,
@@ -24,9 +26,13 @@ export interface ProtocolOptions {
   /** 平台 Key（官方业务 API 用）；与供需插件共用一个凭据名。 */
   platformKey?: () => string
   originPubkey: () => string
+  /** 用本机节点私钥签署自签令牌的签名函数；缺省时令牌无签名（仅本机判权使用）。 */
+  sign?: (message: string) => string
   timeoutMs?: number
   fetchImpl?: typeof fetch
 }
+
+const SELF_TOKEN_SECONDS = 24 * 3600
 
 function num(value: unknown, fallback = 0): number {
   const parsed = Number(value)
@@ -93,13 +99,22 @@ function normalizeDataset(key: string, value: unknown): RegistryDataset {
 
 export function normalizeRegistry(raw: unknown, fetchedAt = new Date().toISOString()): RegistrySnapshot {
   const root = recordOf(raw)
-  const datasets = recordOf(root.datasets)
+  // 兼容两种形态：{datasets: {key: row}}（网络）与 [{dataset, ...}]（本地快照回放）
+  const datasets = Array.isArray(root.datasets) ? root.datasets : recordOf(root.datasets)
+  const entries = Array.isArray(datasets)
+    ? datasets.map(item => {
+      const row = recordOf(item)
+      return [str(row.dataset), row] as const
+    }).filter(([key]) => !!key)
+    : Object.keys(datasets).map(key => [key, datasets[key]] as const)
   return {
     registry_version: num(root.registry_version),
-    datasets: Object.keys(datasets).map(key => normalizeDataset(key, datasets[key])),
+    datasets: entries.map(([key, value]) => normalizeDataset(key, value)),
     removed: stringArray(root.removed),
     unchanged: root.unchanged === true,
     fetched_at: fetchedAt,
+    ...(typeof root.publisher_signature === 'string' && root.publisher_signature ? { signature: root.publisher_signature } : {}),
+    ...(typeof root.publisher_key_id === 'string' && root.publisher_key_id ? { key_id: root.publisher_key_id } : {}),
   }
 }
 
@@ -213,11 +228,13 @@ async function errorFromResponse(response: Response, fallback: string): Promise<
 }
 
 /**
- * Origin 官方通道客户端：注册、心跳、清单、分片与上报都走这里。
- * 统一信封解析 + 错误码映射；网络失败按可重试的上游不可用处理。
+ * 网络通道客户端：清单/分片/上报/官方查询按 Origin HTTP 契约访问；
+ * 注册与心跳不再向 Origin 请求，而是本地自签（registerLocal / heartbeatLocal），
+ * 因为节点身份由 Ed25519 自签、发现由 DHT 完成。统一信封解析 + 错误码映射。
  */
 export class ProtocolClient {
   private readonly fetchImpl: typeof fetch
+  private watermarks: () => Record<string, { delta_seq: number }> = () => ({})
 
   constructor(private readonly options: ProtocolOptions) {
     this.fetchImpl = options.fetchImpl ?? fetch
@@ -285,71 +302,75 @@ export class ProtocolClient {
     return normalizeManifest(data, dataset, this.options.originPubkey())
   }
 
-  async register(body: Record<string, unknown>): Promise<PeerRegisterResponse> {
-    const data = await this.json<Record<string, unknown>>('POST', ORIGIN_PATHS.register, { body })
-    const peerId = str(data.peer_id)
-    const token = str(data.token)
-    if (!peerId || !token) throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', '注册响应缺少 peer_id/token')
-    return { peer_id: peerId, peer_key: str(data.peer_key), token, expires_at: str(data.expires_at) }
-  }
-
-  async heartbeat(body: PeerHeartbeatRequest): Promise<PeerHeartbeatResponse> {
-    const data = await this.json<Record<string, unknown>>('POST', ORIGIN_PATHS.heartbeat, { body, withAuth: true })
-    const challenge = recordOf(data.challenge)
+  /**
+   * 本地注册：身份来自自签 Ed25519（peer_id = sha256(公钥) 前 20 字节），
+   * 不向任何服务器申请账号，也不需要中心签发令牌。
+   */
+  registerLocal(input: { peerId: string, publicKey: string }): PeerRegisterResponse {
+    const now = Math.floor(Date.now() / 1000)
     return {
-      registry_version: num(data.registry_version),
-      watermarks: watermarksOf(data.watermarks),
-      revocations: stringArray(data.revocations),
-      revocation_seq: num(data.revocation_seq),
-      assign: Array.isArray(data.assign)
-        ? data.assign.map(item => {
-          const row = recordOf(item)
-          return { shard_id: str(row.shard_id), revision: num(row.revision), action: 'seed' as const }
-        }).filter(item => !!item.shard_id)
-        : [],
-      token: str(data.token),
-      expires_at: String(data.expires_at ?? ''),
-      revoked: data.revoked === true,
-      challenge: data.challenge && typeof data.challenge === 'object'
-        ? { shard_id: str(challenge.shard_id), piece_index: num(challenge.piece_index), nonce: str(challenge.nonce) }
-        : null,
-      challenge_required: data.challenge_required === true,
+      peer_id: input.peerId,
+      peer_key: input.publicKey,
+      token: this.selfToken(input.peerId, now, now + SELF_TOKEN_SECONDS),
+      expires_at: new Date((now + SELF_TOKEN_SECONDS) * 1000).toISOString(),
     }
   }
 
-  /** 拉取本成员的哨兵 overlay（wm_{peer}.sqlite）；只接受 SQLite 文件头。 */
-  async overlay(): Promise<Buffer> {
+  /**
+   * 本地心跳：用自己保存的配置与库存生成心跳应答（无中心指派）。
+   * assign 为空：补种由 DHT 覆盖度计算决定，而不是中心分配。
+   */
+  heartbeatLocal(input: {
+    body: PeerHeartbeatRequest
+    registryVersion: number
+    assignments?: PeerAssignment[]
+    challenge?: PeerChallenge | null
+  }): PeerHeartbeatResponse {
+    const now = Math.floor(Date.now() / 1000)
+    return {
+      registry_version: input.registryVersion,
+      watermarks: watermarksOf(this.watermarks()),
+      revocations: [],
+      revocation_seq: input.body.revocation_seq,
+      assign: input.assignments ?? [],
+      token: this.selfToken(input.body.peer_id, now, now + SELF_TOKEN_SECONDS),
+      expires_at: new Date((now + SELF_TOKEN_SECONDS) * 1000).toISOString(),
+      revoked: false,
+      challenge: input.challenge ?? null,
+      challenge_required: !!input.challenge,
+    }
+  }
+
+  /** 由同步循环注入水位读取（数据集 → delta_seq）。 */
+  setWatermarks(reader: () => Record<string, { delta_seq: number }>): void {
+    this.watermarks = reader
+  }
+
+  /** 自签令牌：与中心令牌同样的三段式结构，sub = 本机 peer_id，供 peer 面本地验签。 */
+  private selfToken(peerId: string, iat: number, exp: number): string {
+    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url')
+    const payload = Buffer.from(JSON.stringify({
+      sub: peerId,
+      scope: ['query', 'download', 'ingest', 'seed'],
+      verified: 'self',
+      iat,
+      exp,
+      jti: `${peerId}:${iat}`,
+    })).toString('base64url')
+    const signature = this.options.sign ? this.options.sign(`${header}.${payload}`) : ''
+    return `${header}.${payload}.${signature}`
+  }
+
+  /**
+   * 从某个对等节点（含数据母机）取分片 piece；服务端声明不参与校验，
+   * 调用方仍以清单哈希为准。
+   */
+  async pieceFrom(endpoint: string, shard: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number): Promise<{ body: Buffer, sha256: string }> {
+    const base = endpoint.replace(/\/+$/, '')
     const timeout = this.options.timeoutMs ?? BIGDATA_DEFAULTS.originTimeoutMs
     let response: Response
     try {
-      response = await this.fetchImpl(this.url(ORIGIN_PATHS.overlay), {
-        method: 'GET',
-        headers: this.headers(true),
-        signal: AbortSignal.timeout(timeout),
-      })
-    } catch (error) {
-      throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', error instanceof Error ? error.message : String(error), { retryable: true })
-    }
-    if (!response.ok) throw await errorFromResponse(response, `overlay HTTP ${response.status}`)
-    const body = Buffer.from(await response.arrayBuffer())
-    if (body.subarray(0, 16).toString('latin1') !== 'SQLite format 3\u0000') {
-      throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', 'overlay 不是 SQLite 文件')
-    }
-    return body
-  }
-
-  /** 应答 Origin 存储挑战；用本机该片的 sha256 证明仍在真实持有。 */
-  async challengeAnswer(body: { peer_id: string, shard_id: string, piece_index: number, nonce: string, piece_sha256: string }): Promise<{ ok: boolean }> {
-    const data = await this.json<Record<string, unknown>>('POST', ORIGIN_PATHS.challenge, { body, withAuth: true })
-    return { ok: data.ok === true }
-  }
-
-  /** 分片 piece：只认 X-Piece-Sha256 与清单哈希，服务端声明不参与校验。 */
-  async piece(dataset: string, dimKey: string, dimHash: string, revision: number, index: number): Promise<{ body: Buffer, sha256: string }> {
-    const timeout = this.options.timeoutMs ?? BIGDATA_DEFAULTS.originTimeoutMs
-    let response: Response
-    try {
-      response = await this.fetchImpl(this.url(piecePath(dataset, dimKey, dimHash, revision, index)), {
+      response = await this.fetchImpl(`${base}${piecePath(shard.dataset, shard.dim_key, shard.dim_hash, shard.revision, index)}`, {
         method: 'GET',
         headers: this.headers(true),
         signal: AbortSignal.timeout(timeout),
@@ -359,28 +380,16 @@ export class ProtocolClient {
     }
     if (!response.ok) throw await errorFromResponse(response, `piece ${index} HTTP ${response.status}`)
     const body = Buffer.from(await response.arrayBuffer())
-    const sha256 = (response.headers.get('x-piece-sha256') ?? '').toLowerCase()
-    return { body, sha256 }
+    return { body, sha256: (response.headers.get('x-piece-sha256') ?? '').toLowerCase() }
   }
 
-  async relay(peerId: string, shardId: string, piece: number): Promise<{ body: Buffer, sha256: string }> {
-    const path = `${ORIGIN_PATHS.relay}?peer=${encodeURIComponent(peerId)}&shard=${encodeURIComponent(shardId)}&piece=${piece}`
-    const timeout = this.options.timeoutMs ?? BIGDATA_DEFAULTS.originTimeoutMs
-    const response = await this.fetchImpl(this.url(path), { method: 'GET', headers: this.headers(true), signal: AbortSignal.timeout(timeout) })
-    if (!response.ok) throw await errorFromResponse(response, `relay HTTP ${response.status}`)
-    return { body: Buffer.from(await response.arrayBuffer()), sha256: (response.headers.get('x-piece-sha256') ?? '').toLowerCase() }
-  }
-
-  async ingest(events: IngestEvent[]): Promise<void> {
-    await this.json('POST', ORIGIN_PATHS.ingest, { body: { events }, withAuth: true })
-  }
-
-  /** Delta 二进制：以 sha256 头或清单摘要核对，二者都缺即拒收。 */
-  async delta(dataset: string, seq: number): Promise<{ body: Buffer, sha256: string }> {
+  /** Delta 二进制：从指定节点按数据集+序号取，摘要由清单核对（调用方负责）。 */
+  async deltaFrom(endpoint: string, dataset: string, seq: number): Promise<{ body: Buffer, sha256: string }> {
+    const base = endpoint.replace(/\/+$/, '')
     const timeout = this.options.timeoutMs ?? BIGDATA_DEFAULTS.originTimeoutMs
     let response: Response
     try {
-      response = await this.fetchImpl(this.url(deltaPath(dataset, seq)), {
+      response = await this.fetchImpl(`${base}${deltaPath(dataset, seq)}`, {
         method: 'GET',
         headers: this.headers(true),
         signal: AbortSignal.timeout(timeout),
@@ -390,6 +399,10 @@ export class ProtocolClient {
     }
     if (!response.ok) throw await errorFromResponse(response, `delta ${seq} HTTP ${response.status}`)
     return { body: Buffer.from(await response.arrayBuffer()), sha256: (response.headers.get('x-delta-sha256') ?? '').toLowerCase() }
+  }
+
+  async ingest(events: IngestEvent[]): Promise<void> {
+    await this.json('POST', ORIGIN_PATHS.ingest, { body: { events }, withAuth: true })
   }
 
   /**

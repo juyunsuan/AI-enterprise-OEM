@@ -3,8 +3,13 @@ import type { ProvenanceSourceType, TokenScope } from './types.ts'
 /** 协议版本；与 Origin 侧 p2p 契约一同演进。 */
 export const PROTOCOL_VERSION = 'v1'
 
-/** 官方通道（Origin）默认地址，可被设置覆盖；与供需插件同一平台口径。 */
+/**
+ * 默认 Bootstrap 种子：Origin 已降级为普通 DHT 种子，不再承担注册/签名/分配。
+ * 用户可换成任意已知节点地址（逗号分隔），旧 originBase 设置同样并入种子列表。
+ */
 export const DEFAULT_ORIGIN_BASE = 'https://api.aiworkin.com'
+
+export const DEFAULT_BOOTSTRAP = [DEFAULT_ORIGIN_BASE] as const
 
 export const ORIGIN_PATHS = {
   pubkey: '/p2p/pubkey',
@@ -32,11 +37,10 @@ export function deltaPath(dataset: string, seq: number): string {
 /** 凭据名：与供需插件复用同一 AIPDD Key，用户只需配置一次。 */
 export const ORIGIN_KEY_REF = 'AIPDD_API_KEY'
 export const PEER_KEY_REF = 'AWBOTDSH_INSIGHT_P2P_PEER_KEY'
-export const PAIRING_SECRET_REF = 'AWBOTDSH_INSIGHT_P2P_PAIRING'
+export const NODE_KEY_REF = 'AWBOTDSH_INSIGHT_DHT_NODE_KEY'
 
 /** 待决参数（方案 §10）：全部取默认并留配置位。 */
 export const BIGDATA_DEFAULTS = {
-  ownerPort: 47653,
   peerPort: 47654,
   diskBytes: 2 * 1024 * 1024 * 1024,
   pieceConcurrency: 4,

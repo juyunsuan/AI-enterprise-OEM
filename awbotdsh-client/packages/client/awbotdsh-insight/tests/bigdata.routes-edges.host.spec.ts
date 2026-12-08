@@ -27,19 +27,12 @@ function capture(service: unknown): WebRoute[] {
 
 function stub(): Record<string, unknown> {
   return {
-    checkPairing: async (value: string) => value === 'p',
-    ownerStatus: () => ({ ok: 1 }),
-    ownerQuery: async (_body: unknown, pairing: string) => {
-      if (pairing !== 'p') throw new P2PError('P2P_NO_LICENSE', 'no')
-      throw new Error('boom')
-    },
     status: () => ({ ok: 1 }),
     datasets: () => ({ ok: 1 }),
     shardStatus: () => ({ ok: 1 }),
     networkStats: () => ({ ok: 1 }),
     inbox: () => ({ rows: [] }),
     settings: () => ({ ok: 1 }),
-    pairingKey: async () => 'p',
     traces: async () => [],
     updateSettings: async () => ({ ok: 1 }),
     join: async () => ({ ok: 1 }),
@@ -62,7 +55,7 @@ describe('routes action coverage', () => {
       await api.handler(request(method, `/api/insight/bigdata${url}`, body), r.res, owner)
       return r
     }
-    for (const action of ['', '/state', '/datasets', '/shards', '/network', '/inbox?limit=5', '/settings', '/sync/last', '/traces?code=x&limit=2', '/pairing']) {
+    for (const action of ['', '/state', '/datasets', '/shards', '/network', '/inbox?limit=5', '/settings', '/sync/last', '/traces?code=x&limit=2']) {
       expect((await call('GET', action)).status()).toBe(200)
     }
     for (const [action, body] of [
@@ -79,24 +72,9 @@ describe('routes action coverage', () => {
     expect((await call('POST', '/query', '[]')).status()).toBe(200)
   })
 
-  it('covers backend route method and error paths', async () => {
+  it('no longer exposes the pairing-key backend routes', async () => {
     const routes = capture(stub())
-    const status = routes.find(route => route.path === '/bigdata/status')
-    const query = routes.find(route => route.path === '/bigdata/query')
-    if (!status || !query) throw new Error('missing backend routes')
-    const owner = { principal: { kind: 'owner' } } as never
-    let r = reply()
-    await status.handler(request('POST', '/bigdata/status'), r.res, owner)
-    expect(r.status()).toBe(405)
-    r = reply()
-    await query.handler(request('GET', '/bigdata/query'), r.res, owner)
-    expect(r.status()).toBe(405)
-    r = reply()
-    await query.handler(request('POST', '/bigdata/query', '{}', { 'x-pairing-key': 'p' }), r.res, owner)
-    expect(r.status()).toBe(400)
-    expect(r.text()).toContain('BIGDATA_ERROR')
-    r = reply()
-    await status.handler(request('GET', '/bigdata/status', undefined, { 'x-pairing-key': 'p' }), r.res, owner)
-    expect(r.status()).toBe(200)
+    expect(routes.find(route => route.path === '/bigdata/status')).toBeUndefined()
+    expect(routes.find(route => route.path === '/bigdata/query')).toBeUndefined()
   })
 })

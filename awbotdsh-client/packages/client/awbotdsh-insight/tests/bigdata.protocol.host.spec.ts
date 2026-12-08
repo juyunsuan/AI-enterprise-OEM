@@ -122,14 +122,15 @@ describe('protocol client error and success paths', () => {
     const withHeader = client((async () => new Response(JSON.stringify({ detail: { error_message: 'm' } }), {
       status: 404, headers: { 'x-p2p-error': 'P2P_NO_LICENSE' },
     })) as typeof fetch)
-    await expect(withHeader.piece('d', 'c', 'h', 1, 0)).rejects.toMatchObject({ code: 'P2P_NO_LICENSE' })
+    await expect(withHeader.pieceFrom('http://peer.test', { dataset: 'd', dim_key: 'c', dim_hash: 'h', revision: 1 }, 0)).rejects.toMatchObject({ code: 'P2P_NO_LICENSE' })
 
     const stringDetail = client((async () => new Response(JSON.stringify({ detail: 'plain' }), { status: 400 })) as typeof fetch)
-    await expect(stringDetail.delta('d', 1)).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
+    await expect(stringDetail.deltaFrom('http://peer.test', 'd', 1)).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
 
     const notJson = client((async () => new Response('bad', { status: 500 })) as typeof fetch)
-    await expect(notJson.relay('p', 's', 1)).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE', retryable: true })
+    await expect(notJson.ingest([])).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE', retryable: true })
   })
+
 
   it('maps envelope errors and empty data', async () => {
     const envelopeError = client((async () => jsonResponse({ status: 'error', error_code: 'P2P_TOKEN_EXPIRED', error_message: 'e' })) as typeof fetch)
@@ -140,34 +141,32 @@ describe('protocol client error and success paths', () => {
     expect(await empty.pubkey()).toBe('')
   })
 
-  it('rejects incomplete registrations and tolerates sparse heartbeat payloads', async () => {
-    const badRegister = client((async () => jsonResponse({ status: 'ok', data: {} })) as typeof fetch)
-    await expect(badRegister.register({})).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
-
-    const sparse = client((async () => jsonResponse({ status: 'ok', data: { assign: 'bad', challenge: 'bad', revoked: true } })) as typeof fetch)
-    const heartbeat = await sparse.heartbeat({
-      peer_id: 'p', token: 'T', endpoint: '', holds: [], watermark: {},
-      stats: { uptime_s: 0, served_q: 0, sent_bytes: 0, avg_latency_ms: 0 }, revocation_seq: 0,
+  it('keeps local heartbeat payloads structurally complete', () => {
+    const c = client((async () => jsonResponse({})) as typeof fetch)
+    c.setWatermarks(() => ({ d: { delta_seq: 2 } }))
+    const heartbeat = c.heartbeatLocal({
+      body: {
+        peer_id: 'p', token: 'T', endpoint: '', holds: [], watermark: {},
+        stats: { uptime_s: 0, served_q: 0, sent_bytes: 0, avg_latency_ms: 0 }, revocation_seq: 0,
+      },
+      registryVersion: 1,
     })
     expect(heartbeat.assign).toEqual([])
     expect(heartbeat.challenge).toBeNull()
-    expect(heartbeat.revoked).toBe(true)
-    expect(heartbeat.watermarks).toEqual({})
+    expect(heartbeat.revoked).toBe(false)
+    expect(heartbeat.watermarks).toEqual({ d: { delta_seq: 2 } })
   })
 
-  it('covers piece, relay, ingest, delta and challenge success shapes', async () => {
+  it('covers piece, ingest and delta success shapes', async () => {
     const fetchImpl = (async (url: URL | string) => {
       const target = String(url)
-      if (target.includes('/p2p/relay')) return new Response('relay', { headers: { 'x-piece-sha256': 'ABC' } })
       if (target.includes('/p2p/delta')) return new Response('delta', { headers: { 'x-delta-sha256': 'DEF' } })
       if (target.includes('/p2p/piece')) return new Response('piece', { headers: { 'x-piece-sha256': 'ABC' } })
       return jsonResponse({ status: 'ok', data: { ok: true } })
     }) as typeof fetch
     const c = client(fetchImpl)
-    expect((await c.piece('d', 'c', 'h', 1, 2)).sha256).toBe('abc')
-    expect((await c.relay('p', 's', 1)).body.toString()).toBe('relay')
-    expect((await c.delta('d', 1)).sha256).toBe('def')
-    expect((await c.challengeAnswer({ peer_id: 'p', shard_id: 's', piece_index: 0, nonce: 'n', piece_sha256: 'x' })).ok).toBe(true)
+    expect((await c.pieceFrom('http://peer.test', { dataset: 'd', dim_key: 'c', dim_hash: 'h', revision: 1 }, 2)).sha256).toBe('abc')
+    expect((await c.deltaFrom('http://peer.test', 'd', 1)).sha256).toBe('def')
     await expect(c.ingest([])).resolves.toBeUndefined()
   })
 

@@ -104,7 +104,7 @@ async function harness(): Promise<Harness> {
   await writeFile(join(base, 'registry.json'), JSON.stringify(registry))
   await writeFile(join(base, 'manifest.json'), JSON.stringify({ version: 1, datasets: { demo: manifest } }))
   await writeFile(join(base, 'settings.json'), JSON.stringify({
-    enabled: true, originBase, originPubkey: PUBKEY, ownerPort: 47999, peerPort: 47998, peerBind: '127.0.0.1',
+    enabled: true, originBase, originPubkey: PUBKEY, bootstrap: [originBase], peerPort: 47998, peerBind: '127.0.0.1',
     diskBytes: 8 * 1024 * 1024, queryQps: 5, queryConcurrency: 2, initialShards: 1, contributeBack: true,
   }))
 
@@ -117,7 +117,7 @@ async function harness(): Promise<Harness> {
   )
   state.setLicense('peer_id', 'p2p_self')
   state.setLicense('joined_at', new Date().toISOString())
-  state.setLicense('token', mintToken({ sub: 'p2p_self', scope: ['query', 'download', 'ingest', 'seed'], iat: 1, exp: 9_999_999_999, jti: 'j' }))
+  state.setLicense('token', mintToken({ sub: 'p2p_self', scope: ['query', 'download', 'ingest', 'seed'], verified: 'self', iat: 1, exp: 9_999_999_999, jti: 'j' }).replace(/\.[^.]+$/, '.'))
   state.setMeta('listen_ok', '1')
   state.setLicense('last_heartbeat_at', new Date().toISOString())
   state.close()
@@ -173,8 +173,9 @@ describe('bigdata service surface', () => {
     try {
       const status = h.service.status()
       expect(status.enabled).toBe(true)
-      expect(status.owner_api).toBeDefined()
-      expect(status.holding ?? status.holdings).toBeDefined()
+      expect(status.node).toMatchObject({ role: 'partial' })
+      expect(status.dht).toBeDefined()
+      expect(status.holdings).toBeDefined()
       expect(h.service.datasets().datasets).toHaveLength(2)
       const shards = h.service.shardStatus()
       expect(shards.holdings).toHaveLength(1)
@@ -211,19 +212,14 @@ describe('bigdata service surface', () => {
     }
   })
 
-  it('validates queries, manages settings, pairing and owner calls', async () => {
+  it('validates queries, manages settings and exposes the self-signed identity', async () => {
     const h = await harness()
     try {
       await expect(h.service.query({ filters: {} })).rejects.toMatchObject({ code: 'P2P_DECLARATION_MISSING' })
       const settings = await h.service.updateSettings({ contributeBack: false, diskBytes: 4 * 1024 * 1024 })
       expect((settings as { contributeBack?: boolean }).contributeBack).toBe(false)
-      const pairing = await h.service.pairingKey()
-      expect(await h.service.checkPairing(pairing)).toBe(true)
-      expect(await h.service.checkPairing('wrong')).toBe(false)
-      const owner = await h.service.ownerQuery({ dataset: 'demo', filters: { city: '广州' }, limit: 1 }, pairing)
-      expect(owner.data).toHaveLength(1)
-      await expect(h.service.ownerQuery({ dataset: 'demo', filters: {} }, 'wrong')).rejects.toMatchObject({ code: 'P2P_NO_LICENSE' })
-      expect(h.service.ownerStatus()).toMatchObject({ joined: true, token_valid: true })
+      expect(h.service.identity.peerId).toMatch(/^[0-9a-f]{40}$/)
+      expect(h.service.acceptsToken('bad')).toBe(false)
 
       const report = await h.service.report({
         dataset: 'demo', payload: { name: 'x' },
@@ -270,7 +266,7 @@ describe('bigdata routes and mcp', () => {
       expect((await call('GET', '/settings')).status()).toBe(200)
       expect((await call('GET', '/sync/last')).status()).toBe(200)
       expect((await call('GET', '/traces?requester=x')).status()).toBe(200)
-      expect((await call('GET', '/pairing')).status()).toBe(200)
+      expect((await call('GET', '/pairing')).status()).toBe(404)
       expect((await call('POST', '/settings', { contributeBack: false })).status()).toBe(200)
       expect((await call('POST', '/query', { dataset: 'demo', filters: { city: '广州' }, limit: 1 })).status()).toBe(200)
       expect((await call('POST', '/report', { dataset: 'demo', payload: { a: 1 }, provenance: { source_type: 'public_web', collection_method: 't', legal_confirm: true } })).status()).toBe(200)
@@ -283,28 +279,9 @@ describe('bigdata routes and mcp', () => {
       expect(bad.status()).toBe(400)
       expect(bad.text()).toContain('error_code')
 
-      const statusRoute = routes.find(route => route.path === '/bigdata/status')
-      const queryRoute = routes.find(route => route.path === '/bigdata/query')
-      if (!statusRoute || !queryRoute) throw new Error('missing OEM routes')
-      const pairing = await h.service.pairingKey()
-      let r = reply()
-      await statusRoute.handler(request('GET', '/bigdata/status', undefined, { 'x-pairing-key': pairing }), r.res, ownerPeer)
-      expect(r.status()).toBe(200)
-      r = reply()
-      await statusRoute.handler(request('GET', '/bigdata/status'), r.res, ownerPeer)
-      expect(r.status()).toBe(401)
-      r = reply()
-      await statusRoute.handler(request('POST', '/bigdata/status'), r.res, ownerPeer)
-      expect(r.status()).toBe(405)
-      r = reply()
-      await queryRoute.handler(request('POST', '/bigdata/query', { dataset: 'demo', filters: { city: '广州' }, limit: 1 }, { 'x-pairing-key': pairing }), r.res, ownerPeer)
-      expect(r.status()).toBe(200)
-      r = reply()
-      await queryRoute.handler(request('POST', '/bigdata/query', {}, { 'x-pairing-key': 'bad' }), r.res, ownerPeer)
-      expect(r.status()).toBe(401)
-      r = reply()
-      await queryRoute.handler(request('POST', '/bigdata/query', { dataset: 'demo', filters: { nope: 1 } }, { 'x-pairing-key': pairing }), r.res, ownerPeer)
-      expect(r.status()).toBe(400)
+      // 配对密钥面已移除：OEM 后端改走 DHT/自签身份
+      expect(routes.find(route => route.path === '/bigdata/status')).toBeUndefined()
+      expect(routes.find(route => route.path === '/bigdata/query')).toBeUndefined()
     } finally {
       await dispose(h)
     }
@@ -316,8 +293,8 @@ describe('bigdata routes and mcp', () => {
       const routes = captureRoutes(h.service)
       const mcp = routes.find(route => route.path === '/insight/mcp')
       if (!mcp) throw new Error('missing mcp route')
-      const pairing = await h.service.pairingKey()
-      const call = async (method: string, body: unknown, headers: Record<string, string> = { 'x-pairing-key': pairing }) => {
+      const token = h.service.selfToken()
+      const call = async (method: string, body: unknown, headers: Record<string, string> = { authorization: `Bearer ${token}` }) => {
         const r = reply()
         await mcp.handler(request(method, '/insight/mcp', body, headers), r.res, ownerPeer)
         return r

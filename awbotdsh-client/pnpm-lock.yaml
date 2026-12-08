@@ -3884,6 +3884,9 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
+      sql.js:
+        specifier: ^1.14.1
+        version: 1.16.0
     devDependencies:
       '@aipdd/dsh-awbotdsh-host-kit':
         specifier: workspace:*
@@ -3918,6 +3921,9 @@ importers:
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
+      '@deepseek-ai/dsh-p2p-core':
+        specifier: workspace:*
+        version: link:../../util/p2p-core
       '@deepseek-ai/dsh-skill':
         specifier: workspace:*
         version: link:../../skill/skill

@@ -161,10 +161,10 @@ describe('bigdata service edges', () => {
 
   it('updates settings, restarts listeners and joins, syncs and leaves', async () => {
     service = await BigDataService.create(ctxWith())
-    await service.updateSettings({ peerPort: 47992, ownerPort: 47993, queryLimit: 50 })
+    await service.updateSettings({ peerPort: 47992, queryLimit: 50 })
     await service.updateSettings({ enabled: false })
     const joined = await service.join()
-    expect((joined.settings as { ownerPort: number, enabled: boolean }).ownerPort).toBe(47993)
+    expect((joined.settings as { peerPort: number, enabled: boolean }).peerPort).toBe(47992)
     expect((joined.settings as { enabled: boolean }).enabled).toBe(true)
     const report = await service.syncNow()
     expect(report.at).toMatch(/T/)
@@ -173,12 +173,10 @@ describe('bigdata service edges', () => {
     await service.leave('delete')
   })
 
-  it('handles pairing, owner status and peer-style query validation', async () => {
+  it('exposes a self-signed identity and validates peer-style queries', async () => {
     service = await BigDataService.create(ctxWith({ key: 'sk-key' }))
-    const pairing = await service.pairingKey()
-    expect(await service.pairingKey()).toBe(pairing)
-    expect(await service.checkPairing(pairing)).toBe(true)
-    expect(service.ownerStatus()).toMatchObject({ joined: false, token_valid: false })
+    expect(service.identity.peerId).toMatch(/^[0-9a-f]{40}$/)
+    expect(service.acceptsToken('bad')).toBe(false)
     await expect(service.query({ dataset: 'demo', filters: {}, scene: 'x' }, 'peer')).rejects.toMatchObject({ code: 'P2P_NO_LICENSE' })
     await expect(service.query({ dataset: 'demo', filters: {} }, 'peer')).rejects.toMatchObject({ code: 'P2P_DECLARATION_MISSING' })
   })

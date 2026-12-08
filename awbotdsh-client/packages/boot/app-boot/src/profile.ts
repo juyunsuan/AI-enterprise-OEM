@@ -200,7 +200,7 @@ autoInstallPeers: false
  */
 export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
   '@aipdd/dsh-awbotdsh-drama': '0.4.2',
-  '@aipdd/dsh-awbotdsh-insight': '0.2.0',
+  '@aipdd/dsh-awbotdsh-insight': '0.3.2',
   '@aipdd/dsh-awbotdsh-knowledge': '0.5.0',
   '@aipdd/dsh-awbotdsh-market': '0.2.3',
   '@aipdd/dsh-awbotdsh-marketing': '0.2.0',

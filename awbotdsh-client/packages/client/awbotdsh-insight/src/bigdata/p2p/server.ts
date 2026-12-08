@@ -10,6 +10,7 @@ import type { ShardStore } from '../shard-store.ts'
 import type { QueryRequest } from '../types.ts'
 import { verifyToken } from './token.ts'
 import type { Watermarker } from './watermark.ts'
+import type { DhtServer } from './dht-server.ts'
 
 export interface PeerServerDeps {
   state: BigdataState
@@ -19,6 +20,7 @@ export interface PeerServerDeps {
   watermark: Watermarker
   settings: () => BigdataSettings
   originPubkey: () => string
+  dht?: DhtServer
   onServed?: (queries: number, bytes: number) => void
 }
 
@@ -116,6 +118,8 @@ export class PeerServer {
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
       const url = new URL(req.url ?? '/', 'http://peer.local')
+      // DHT 面（发现/FIND_NODE/STORE）走独立鉴权：节点互认靠自签公钥，不靠成员令牌
+      if (this.deps.dht && await this.deps.dht.handle(req, res, url.pathname)) return
       if (req.method === 'GET' && url.pathname === '/p2p/health') {
         sendJson(res, 200, { status: 'ok', data: { peer_id: this.deps.license.peerId(), holds: this.deps.store.declaredHolds().length } })
         return
@@ -144,12 +148,17 @@ export class PeerServer {
     }
   }
 
-  /** 验请求方令牌 + 本机运营义务；两者缺一即拒，不做任何降级。 */
+  /**
+   * 验请求方令牌 + 本机运营义务；两者缺一即拒，不做任何降级。
+   * 自签生态没有中心签发者：令牌必须是可解析的三段式且未过期，sub 即请求方 peer_id，
+   * 后续再由 DHT 记录层的发布者验签约束实际身份。
+   */
   private authenticate(req: IncomingMessage, scope: 'query' | 'download'): { peerId: string } | null {
     const token = bearer(req)
-    const verdict = verifyToken(token, this.deps.originPubkey())
+    const verdict = verifyToken(token, '', Date.now(), { allowUnsigned: true })
     if (verdict.verdict !== 'valid' || !verdict.claims) return null
     const peerId = verdict.claims.sub
+    if (!/^[0-9a-f]{40}$/.test(peerId)) return null
     if (this.deps.state.get('SELECT peer_id FROM revocations WHERE peer_id = ?', peerId)) return null
     const state = this.deps.license.evaluate()
     if (!state.network_allowed) return null

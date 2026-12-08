@@ -67,13 +67,13 @@ describe('bigdata settings persistence', () => {
 
   it('rejects hostile ports, binds and endpoints through normalization', async () => {
     const saved = await saveBigdataSettings({
-      ownerPort: 1,
+      bootstrap: ['https://seed.example.com/', 'not a url', 'https://seed.example.com'],
       peerPort: 70000,
       peerBind: '10.0.0.1',
       advertiseEndpoint: 'javascript:alert(1)',
       originPubkey: 'not-base64',
     })
-    expect(saved.ownerPort).toBe(1024)
+    expect(saved.bootstrap).toEqual(['https://seed.example.com'])
     expect(saved.peerPort).toBe(65535)
     expect(saved.peerBind).toBe('0.0.0.0')
     expect(saved.advertiseEndpoint).toBe('')

@@ -49,9 +49,8 @@ function errorBody(error: unknown): { status: 'error', error_code: string, error
 }
 
 /**
- * owner 面路由：
- * - `/api/insight/bigdata/*`：面板与宿主会话（宿主所有者），沿用既有 insight 鉴权。
- * - `/bigdata/status`、`/bigdata/query`：OEM 后端对接口，要求配对密钥；宿主 webServer 本身只绑 loopback。
+ * 面板路由：`/api/insight/bigdata/*`（宿主会话，宿主所有者）。
+ * 原先给 OEM 后端用的配对密钥面已移除：节点身份自签、发现走 DHT，不再需要本机配对凭据。
  */
 export function registerBigdataRoutes(ctx: Context, service: BigDataService): void {
   const api: WebRoute = {
@@ -84,7 +83,6 @@ export function registerBigdataRoutes(ctx: Context, service: BigDataService): vo
               }),
             })
           }
-          if (action === 'pairing') return send(res, 200, { pairing_key: await service.pairingKey() })
           send(res, 404, { error: '接口不存在' })
           return
         }
@@ -107,42 +105,5 @@ export function registerBigdataRoutes(ctx: Context, service: BigDataService): vo
     },
   }
 
-  const backend: WebRoute[] = [
-    {
-      kind: 'exact',
-      path: '/bigdata/status',
-      auth: 'required',
-      handler: async (req, res) => {
-        if (req.method !== 'GET') {
-          send(res, 405, { error: '不支持的方法' })
-          return
-        }
-        if (!(await service.checkPairing(String(req.headers['x-pairing-key'] ?? '')))) {
-          send(res, 401, { status: 'error', error_code: 'P2P_NO_LICENSE', error_message: '配对密钥无效' })
-          return
-        }
-        send(res, 200, service.ownerStatus())
-      },
-    },
-    {
-      kind: 'exact',
-      path: '/bigdata/query',
-      auth: 'required',
-      handler: async (req, res) => {
-        if (req.method !== 'POST') {
-          send(res, 405, { error: '不支持的方法' })
-          return
-        }
-        try {
-          const body = await readBody(req)
-          const result = await service.ownerQuery(body, String(req.headers['x-pairing-key'] ?? ''))
-          send(res, 200, result)
-        } catch (error) {
-          send(res, isP2PError(error) && error.code === 'P2P_NO_LICENSE' ? 401 : 400, errorBody(error))
-        }
-      },
-    },
-  ]
-
-  for (const route of [api, ...backend]) ctx.effect(() => ctx.webServer.register(route))
+  ctx.effect(() => ctx.webServer.register(api))
 }

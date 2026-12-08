@@ -1,7 +1,13 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { BIGDATA_DEFAULTS, DEFAULT_ORIGIN_BASE, QUERY_LIMITS } from './constants.ts'
+import { BIGDATA_DEFAULTS, DEFAULT_BOOTSTRAP, DEFAULT_ORIGIN_BASE, QUERY_LIMITS } from './constants.ts'
 import { pluginRoot } from '../settings.ts'
+export { p2pEnvRoot, p2pEnvSettingsFile } from '@deepseek-ai/dsh-p2p-core'
+import {
+  loadP2PEnvSettings,
+  saveP2PEnvSettings,
+  type P2PEnvSettings,
+} from '@deepseek-ai/dsh-p2p-core'
 
 /** 大数据域自成一套配置与目录，避免与热点/趋势既有链路互相影响。 */
 export function bigdataRoot(): string {
@@ -53,12 +59,14 @@ export function watermarkLedgerFile(): string {
 export interface BigdataSettings {
   /** 入网开关：开启即承诺存储与运营义务；不提供"暂停做种"这类减责开关。 */
   enabled: boolean
+  /** 旧字段：Origin 地址；它现在只是 Bootstrap 种子之一，保留以兼容已有配置。 */
   originBase: string
-  /** Origin Ed25519 公钥（base64 raw 32B）；缺省即拒绝采信任何清单与分片。 */
+  /** 数据集发布者 Ed25519 公钥（base64 raw 32B）；缺省即拒绝采信任何清单与分片。 */
   originPubkey: string
-  ownerPort: number
+  /** DHT Bootstrap 种子地址列表（任意已知节点即可）。 */
+  bootstrap: string[]
   peerPort: number
-  peerBind: string
+  peerBind: '0.0.0.0' | '127.0.0.1'
   advertiseEndpoint: string
   diskBytes: number
   pieceConcurrency: number
@@ -77,7 +85,7 @@ export function defaultBigdataSettings(): BigdataSettings {
     enabled: false,
     originBase: DEFAULT_ORIGIN_BASE,
     originPubkey: '',
-    ownerPort: BIGDATA_DEFAULTS.ownerPort,
+    bootstrap: [...DEFAULT_BOOTSTRAP],
     peerPort: BIGDATA_DEFAULTS.peerPort,
     peerBind: '0.0.0.0',
     advertiseEndpoint: '',
@@ -106,6 +114,23 @@ function urlOf(value: unknown, fallback: string): string {
   return raw.replace(/\/+$/, '')
 }
 
+/** Bootstrap 种子：接受逗号/空白分隔的 http(s) 地址，去重限长；空或全非法时回落默认。 */
+function bootstrapOf(value: unknown, fallback: string[]): string[] {
+  const items = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(/[\s,]+/)
+      : fallback
+  const seen = new Set<string>()
+  for (const item of items) {
+    const raw = typeof item === 'string' ? item.trim().replace(/\/+$/, '') : ''
+    if (!raw || !/^https?:\/\//i.test(raw) || raw.includes('..')) continue
+    seen.add(raw)
+    if (seen.size >= 8) break
+  }
+  return seen.size ? [...seen] : [...fallback]
+}
+
 /** Origin 公钥只接受 base64（标准或 base64url），长度必须落在 Ed25519 raw key。 */
 function pubkeyOf(value: unknown): string {
   const raw = typeof value === 'string' ? value.trim().replace(/-/g, '+').replace(/_/g, '/') : ''
@@ -127,7 +152,7 @@ export function normalizeBigdataSettings(
     enabled: pick('enabled', value => value === true),
     originBase: pick('originBase', value => urlOf(value, DEFAULT_ORIGIN_BASE)),
     originPubkey: pick('originPubkey', value => pubkeyOf(value)),
-    ownerPort: pick('ownerPort', value => intWithin(value, BIGDATA_DEFAULTS.ownerPort, 1024, 65535)),
+    bootstrap: pick('bootstrap', (value, fallback) => bootstrapOf(value, fallback)),
     peerPort: pick('peerPort', value => intWithin(value, BIGDATA_DEFAULTS.peerPort, 1024, 65535)),
     peerBind: pick('peerBind', value => {
       const candidate = typeof value === 'string' ? value.trim() : ''
@@ -150,21 +175,44 @@ export function normalizeBigdataSettings(
 }
 
 export async function loadBigdataSettings(): Promise<BigdataSettings> {
+  const env = await loadP2PEnvSettings()
   try {
-    return normalizeBigdataSettings(JSON.parse(await readFile(bigdataSettingsFile(), 'utf8')))
-  } catch (error) {
-    // 首次运行或文件损坏：回落默认配置，不阻断插件启动
-    void error
-    return defaultBigdataSettings()
+    const raw = JSON.parse(await readFile(bigdataSettingsFile(), 'utf8'))
+    return overlayEnv(normalizeBigdataSettings(raw), env)
+  } catch {
+    // 首次运行或文件损坏：以环境级共享配置为默认，不阻断插件启动
+    return overlayEnv(defaultBigdataSettings(), env)
   }
 }
 
-/** 原子写入，权限仅当前用户可读；配置里不会出现任何密钥。 */
+/** 环境级 P2P 配置是这些能力项的唯一真源；本插件旧字段只作迁移来源。 */
+function overlayEnv(settings: BigdataSettings, env: P2PEnvSettings): BigdataSettings {
+  return {
+    ...settings,
+    bootstrap: [...env.bootstrap],
+    peerPort: env.peerPort,
+    peerBind: env.peerBind,
+    advertiseEndpoint: env.advertiseEndpoint,
+    diskBytes: env.diskBytes,
+    contributeBack: env.contributeBack,
+  }
+}
+
+/** 原子写入，权限仅当前用户可读；配置里不会出现任何密钥。能力项写入环境级共享配置。 */
 export async function saveBigdataSettings(next: Partial<BigdataSettings>): Promise<BigdataSettings> {
-  const clean = normalizeBigdataSettings({ ...defaultBigdataSettings(), ...await loadBigdataSettings(), ...next })
+  const envPatch: Partial<P2PEnvSettings> = {}
+  if (next.bootstrap !== undefined) envPatch.bootstrap = next.bootstrap
+  if (next.bootstrap !== undefined) envPatch.bootstrap = next.bootstrap
+  if (next.peerPort !== undefined) envPatch.peerPort = next.peerPort
+  if (next.peerBind !== undefined) envPatch.peerBind = next.peerBind
+  if (next.advertiseEndpoint !== undefined) envPatch.advertiseEndpoint = next.advertiseEndpoint
+  if (next.diskBytes !== undefined) envPatch.diskBytes = next.diskBytes
+  if (next.contributeBack !== undefined) envPatch.contributeBack = next.contributeBack
+  if (Object.keys(envPatch).length) await saveP2PEnvSettings(envPatch)
+  const local = normalizeBigdataSettings({ ...await loadLocalBigdataSettings(), ...next })
   await mkdir(dirname(bigdataSettingsFile()), { recursive: true })
   const temp = `${bigdataSettingsFile()}.tmp-${process.pid}-${Date.now()}`
-  await writeFile(temp, JSON.stringify(clean, null, 2) + '\n', { mode: 0o600 })
+  await writeFile(temp, JSON.stringify(local, null, 2) + '\n', { mode: 0o600 })
   try {
     await rename(temp, bigdataSettingsFile())
   } catch (error) {
@@ -173,5 +221,14 @@ export async function saveBigdataSettings(next: Partial<BigdataSettings>): Promi
     await rm(bigdataSettingsFile(), { force: true })
     await rename(temp, bigdataSettingsFile())
   }
-  return clean
+  return overlayEnv(local, await loadP2PEnvSettings())
+}
+
+/** 仅读本插件自己的文件（不含环境覆盖），供合并写入时使用。 */
+async function loadLocalBigdataSettings(): Promise<BigdataSettings> {
+  try {
+    return normalizeBigdataSettings(JSON.parse(await readFile(bigdataSettingsFile(), 'utf8')))
+  } catch {
+    return defaultBigdataSettings()
+  }
 }

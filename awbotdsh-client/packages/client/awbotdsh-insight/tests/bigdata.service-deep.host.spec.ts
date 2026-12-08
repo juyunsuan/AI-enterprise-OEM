@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BigDataService } from '../src/bigdata/service.ts'
-import { P2PError } from '../src/bigdata/errors.ts'
 
 let home = ''
 let service: BigDataService | null = null
@@ -51,7 +50,7 @@ beforeEach(async () => {
   }))
   await writeFile(join(base, 'manifest.json'), JSON.stringify({ version: 1, datasets: {} }))
   await writeFile(join(base, 'settings.json'), JSON.stringify({
-    enabled: true, originBase, originPubkey: 'k', ownerPort: 47970, peerPort: 47971, peerBind: '127.0.0.1', diskBytes: 1024,
+    enabled: true, originBase, originPubkey: 'k', bootstrap: [originBase], peerPort: 47971, peerBind: '127.0.0.1', diskBytes: 1024,
   }))
 })
 afterEach(async () => {
@@ -77,15 +76,9 @@ function ctx(credentials: { key?: string, throws?: boolean, env?: unknown } = {}
 }
 
 describe('service deep edges', () => {
-  it('survives a credential store outage and a busy owner port', async () => {
-    const blocker = createServer()
-    await new Promise<void>(resolve => blocker.listen(47970, '127.0.0.1', resolve))
-    try {
-      service = await BigDataService.create(ctx({ throws: true }))
-      expect(service.status().platform_key_configured).toBe(false)
-    } finally {
-      await new Promise<void>(resolve => { blocker.close(() => resolve()) })
-    }
+  it('survives a credential store outage', async () => {
+    service = await BigDataService.create(ctx({ throws: true }))
+    expect(service.status().platform_key_configured).toBe(false)
   })
 
   it('falls back to the official channel only with a key, and surfaces upstream failures', async () => {
@@ -108,9 +101,10 @@ describe('service deep edges', () => {
     service.datasets()
     service.shardStatus()
     service.networkStats()
-    expect(service.settings()).toMatchObject({ ownerPort: 47970 })
+    expect(service.settings()).toMatchObject({ peerPort: 47654 })
+    expect(service.status().bootstrap).toContain(originBase)
     expect(service.inbox(1).rows).toEqual([])
-    await expect(service.ownerQuery({ dataset: 'demo', filters: {} }, 'bad')).rejects.toBeInstanceOf(P2PError)
+    expect(service.acceptsToken('bad')).toBe(false)
   })
 
   it('clamps query limits and rejects malformed provenance shapes', async () => {

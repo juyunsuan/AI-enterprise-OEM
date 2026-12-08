@@ -52,11 +52,13 @@ afterEach(async () => {
 })
 
 describe('downloader branches', () => {
-  it('downloads multi-piece shards from origin, resumes and records bytes', async () => {
+  it('downloads multi-piece shards from a peer, resumes and records bytes', async () => {
     const { shard, bytes } = shardOf('d/city/aa/r1', 'abcdefgh')
+    state.run("INSERT INTO peers_cache (peer_id, endpoint, health, last_seen, queryable, relay_only) VALUES ('p1', 'http://127.0.0.1:1', 10, '', 1, 0)")
+    state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", shard.shard_id)
     const received: number[] = []
     const client = {
-      piece: async (_d: string, _k: string, _h: string, _r: number, index: number) => ({ body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
+      pieceFrom: async (_e: string, _s: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number) => ({ body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
     }
     const dl = downloader(client, () => shard, received)
     expect(dl.enqueue(shard, 1)).toBe(true)
@@ -70,7 +72,7 @@ describe('downloader branches', () => {
   it('skips manifest-missing shards and fails empty piece lists', async () => {
     const { shard } = shardOf('d/city/bb/r1', 'abcd')
     const empty = { ...shard, shard_id: 'd/city/cc/r1', pieces: [] }
-    const dl = downloader({ piece: async () => ({ body: Buffer.from('x'), sha256: '' }) }, id => (id === empty.shard_id ? empty : null))
+    const dl = downloader({ pieceFrom: async () => ({ body: Buffer.from('x'), sha256: '' }) }, id => (id === empty.shard_id ? empty : null))
     dl.enqueue(empty)
     expect((await dl.runOnce(5)).failed).toContain(empty.shard_id)
 
@@ -82,13 +84,14 @@ describe('downloader branches', () => {
 
   it('retries other sources after hash mismatches and blacklists the bad source', async () => {
     const { shard, bytes } = shardOf('d/city/dd/r1', 'abcdefgh')
+    state.run("INSERT INTO peers_cache (peer_id, endpoint, health, last_seen, queryable, relay_only) VALUES ('p1', 'http://127.0.0.1:1', 10, '', 1, 0)")
+    state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", shard.shard_id)
     let calls = 0
     const client = {
-      piece: async () => {
+      pieceFrom: async (_e: string, _s: unknown, index: number) => {
         calls += 1
-        return { body: Buffer.from('zzzz'), sha256: '' }
+        return index === 1 ? { body: bytes.subarray(4, 8), sha256: '' } : { body: Buffer.from('zzzz'), sha256: '' }
       },
-      relay: async () => ({ body: bytes.subarray(0, 4), sha256: '' }),
     }
     const dl = downloader(client, () => shard)
     dl.enqueue(shard)
@@ -99,18 +102,17 @@ describe('downloader branches', () => {
     expect(Number(bad?.fails ?? 0)).toBeGreaterThan(0)
   })
 
-  it('uses relay when origin fails and peers are unreachable', async () => {
-    const { shard, bytes } = shardOf('d/city/ee/r1', 'abcdefgh')
+  it('fails the shard when every peer source errors', async () => {
+    const { shard } = shardOf('d/city/ee/r1', 'abcdefgh')
     state.run("INSERT INTO peers_cache (peer_id, endpoint, health, last_seen, queryable, relay_only) VALUES ('p1', 'http://127.0.0.1:1', 10, '', 1, 0)")
     state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", shard.shard_id)
     const client = {
-      piece: async () => { throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', 'down') },
-      relay: async (_p: string, _s: string, index: number) => ({ body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
+      pieceFrom: async () => { throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', 'down') },
     }
     const dl = downloader(client, () => shard)
     dl.enqueue(shard)
     const summary = await dl.runOnce()
-    expect(summary.downloaded).toEqual([shard.shard_id])
+    expect(summary.failed).toEqual([shard.shard_id])
   })
 
   it('resumes from an existing temp file with a verified bitmap', async () => {
@@ -124,8 +126,10 @@ describe('downloader branches', () => {
       "INSERT INTO download_queue (shard_id, dataset, revision, bytes, piece_bitmap, piece_count, sources, priority, state, attempts, last_error, updated_at) VALUES (?, 'd', 1, ?, ?, 2, '[]', 1, 'queued', 0, '', '')",
       shard.shard_id, bytes.length, bitmap,
     )
+    state.run("INSERT INTO peers_cache (peer_id, endpoint, health, last_seen, queryable, relay_only) VALUES ('p1', 'http://127.0.0.1:1', 10, '', 1, 0)")
+    state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", shard.shard_id)
     let calls = 0
-    const client = { piece: async (_d: string, _k: string, _h: string, _r: number, index: number) => { calls += 1; return { body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' } } }
+    const client = { pieceFrom: async (_e: string, _s: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number) => { calls += 1; return { body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' } } }
     const dl = downloader(client, () => shard)
     const summary = await dl.runOnce()
     expect(summary.downloaded).toEqual([shard.shard_id])
@@ -137,8 +141,11 @@ describe('downloader branches', () => {
     const next = shardOf('d/city/gg/r2', 'newnewne', 2)
     store.upsert({ shard: old.shard, path: store.pathOf(old.shard), status: 'active' })
     const broken = { ...next.shard, shard_id: 'd/city/gg/r3', sqlite_sha256: 'ff'.repeat(32) }
+    state.run("INSERT INTO peers_cache (peer_id, endpoint, health, last_seen, queryable, relay_only) VALUES ('p1', 'http://127.0.0.1:1', 10, '', 1, 0)")
+    state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", broken.shard_id)
+    state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", next.shard.shard_id)
     const dl = downloader({
-      piece: async (_d: string, _k: string, _h: string, _r: number, index: number) => ({ body: next.bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
+      pieceFrom: async (_e: string, _s: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number) => ({ body: next.bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
     }, id => (id === broken.shard_id ? broken : next.shard))
     dl.enqueue(broken)
     expect((await dl.runOnce()).failed).toContain(broken.shard_id)
@@ -148,14 +155,15 @@ describe('downloader branches', () => {
   })
 
   it('handles delta success, hash drift and transport failures', async () => {
+    state.run("INSERT INTO peers_cache (peer_id, endpoint, health, last_seen, queryable, relay_only) VALUES ('p1', 'http://127.0.0.1:1', 10, '', 1, 0)")
     const delta: ManifestDelta = { delta_id: 'd/1', dataset: 'd', seq: 1, rows: 1, bytes: 1, sha256: sha256Hex('x'), created_at: '' }
-    const ok = downloader({ delta: async () => ({ body: Buffer.from('x'), sha256: '' }) }, () => null)
+    const ok = downloader({ deltaFrom: async () => ({ body: Buffer.from('x'), sha256: '' }) }, () => null)
     expect(await ok.downloadDelta('d', delta)).toBe(true)
     expect(state.get('SELECT seq FROM deltas_seen WHERE dataset = ?', 'd')).not.toBeNull()
 
-    const drift = downloader({ delta: async () => ({ body: Buffer.from('y'), sha256: '' }) }, () => null)
+    const drift = downloader({ deltaFrom: async () => ({ body: Buffer.from('y'), sha256: '' }) }, () => null)
     expect(await drift.downloadDelta('d2', { ...delta, seq: 2 })).toBe(false)
-    const down = downloader({ delta: async () => { throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', 'x') } }, () => null)
+    const down = downloader({ deltaFrom: async () => { throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', 'x') } }, () => null)
     expect(await down.downloadDelta('d3', { ...delta, seq: 3 })).toBe(false)
     expect(state.get<{ error: string }>('SELECT error FROM delta_failures WHERE dataset = ?', 'd3')?.error).toContain('UPSTREAM')
   })

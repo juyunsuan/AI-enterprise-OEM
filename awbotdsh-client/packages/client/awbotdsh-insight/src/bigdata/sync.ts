@@ -7,7 +7,9 @@ import type { BigdataState } from './state-db.ts'
 import type { ShardStore } from './shard-store.ts'
 import type { Downloader } from './p2p/downloader.ts'
 import type { ProtocolClient } from './p2p/protocol-client.ts'
-import type { ManifestSnapshot, ManifestShard, PeerAssignment, PeerChallenge, PeerHeartbeatRequest } from './types.ts'
+import type { DhtNode } from './p2p/dht.ts'
+import { manifestRecord, registryRecord } from './dht-publish.ts'
+import type { ManifestSnapshot, ManifestShard, PeerHeartbeatRequest } from './types.ts'
 
 /** 注册上报的客户端标识；版本跟随插件 dsh 清单，升级时同步修改。 */
 export const APP_PLATFORM = 'awbotdsh-insight'
@@ -20,12 +22,13 @@ export interface SyncDeps {
   registry: RegistryCache
   downloader: Downloader
   client: ProtocolClient
+  dht: DhtNode
   settings: () => BigdataSettings
   /** peer_key 只放宿主凭据服务；读写都经回调，绝不落 state.db。 */
   readPeerKey: () => Promise<string>
   writePeerKey: (key: string) => Promise<void>
-  /** 首次联调自动从 /p2p/pubkey 取回 Origin 公钥并持久化。 */
-  persistPubkey: (key: string) => Promise<void>
+  /** 数据集目录的发布者公钥：用于验签 DHT 取回的清单/目录记录。 */
+  publisherPubkey: () => string
   clock?: () => number
 }
 
@@ -40,17 +43,19 @@ export interface SyncReport {
   failed: number
   declared: number
   verified: number
+  dht_nodes: number
+  dht_published: number
   error: string
 }
 
 /**
  * 同步循环：挂在 insight 既有每分钟 tick 上。
- * 只推进事实：注册/心跳/水位/清单/下载/声明/复核/GC；任务失败不抛给宿主，留在报告里。
+ * 身份与心跳本地自签，发现走 DHT；Origin 只作为 Bootstrap 种子与官方查询通道。
+ * 只推进事实：引导/发布/心跳/清单/下载/声明/复核/GC；任务失败不抛给宿主，留在报告里。
  */
 export class SyncLoop {
   private running = false
   private lastReport: SyncReport | null = null
-  private assignments: PeerAssignment[] = []
   private readonly clock: () => number
 
   constructor(private readonly deps: SyncDeps) {
@@ -64,20 +69,23 @@ export class SyncLoop {
   async tick(): Promise<SyncReport> {
     const report: SyncReport = {
       at: new Date(this.clock()).toISOString(),
-      registered: false, heartbeat: false, registry_version: 0, manifests: 0, queued: 0, downloaded: 0, failed: 0, declared: 0, verified: 0, error: '',
+      registered: false, heartbeat: false, registry_version: 0, manifests: 0, queued: 0, downloaded: 0, failed: 0, declared: 0, verified: 0,
+      dht_nodes: 0, dht_published: 0, error: '',
     }
     if (this.running) return report
     this.running = true
     try {
       const settings = this.deps.settings()
       if (!settings.enabled) return report
-      await this.ensurePubkey()
-      await this.refreshRegistry(report)
       await this.ensureRegistered(report, settings)
+      if (!report.registered) return report
+      await this.dhtBootstrap(report)
+      // 先取目录/清单：它们是 DHT 记录，取回后才知道有哪些数据集与分片
+      await this.deps.registry.refresh()
+      report.registry_version = this.deps.registry.snapshot().registry_version
       await this.sendHeartbeat(report, settings)
-      if (!this.deps.license.joined()) return report
+      report.dht_published = await this.publishToDht()
       await this.pullManifests(report)
-      await this.applyAssignments(report)
       const summary = await this.deps.downloader.runOnce()
       report.downloaded = summary.downloaded.length
       report.failed = summary.failed.length
@@ -94,29 +102,23 @@ export class SyncLoop {
     return report
   }
 
-  private async ensurePubkey(): Promise<void> {
-    if (this.deps.settings().originPubkey) return
-    const key = await this.deps.client.pubkey()
-    if (!key) throw new Error('Origin 未公布签名公钥（p2p_signing_key_path 未配置）')
-    await this.deps.persistPubkey(key)
-  }
-
-  private async refreshRegistry(report: SyncReport): Promise<void> {
-    const registry = await this.deps.registry.refresh()
-    report.registry_version = registry.registry_version
-  }
-
-  private async ensureRegistered(report: SyncReport, settings: BigdataSettings): Promise<void> {
+  /** 首次入网：写入自签身份（peer_id + 公钥）与自签令牌，不访问任何服务器。 */
+  private async ensureRegistered(report: SyncReport, _settings: BigdataSettings): Promise<void> {
     if (this.deps.license.joined()) {
       report.registered = true
       return
     }
-    const registered = await this.deps.client.register({
-      platform: APP_PLATFORM,
-      app_version: APP_VERSION,
-      nat_type: 'unknown',
-      ...(settings.advertiseEndpoint ? { endpoint: settings.advertiseEndpoint } : {}),
-    })
+    try {
+      const registered = this.deps.client.registerLocal({ peerId: this.deps.dht.selfId, publicKey: this.deps.dht.info().publicKey })
+      await this.commitRegistration(registered)
+      report.registered = true
+    } catch (error) {
+      // 自签身份写盘失败（凭据服务不可用等）：留在报告里，下一轮重试，不阻断同步的其它步骤
+      report.error = failureMessage(error)
+    }
+  }
+
+  private async commitRegistration(registered: { peer_key: string, peer_id: string, token: string, expires_at: string }): Promise<void> {
     await this.deps.writePeerKey(registered.peer_key)
     this.deps.state.tx(() => {
       this.deps.state.setLicense('peer_id', registered.peer_id)
@@ -124,12 +126,36 @@ export class SyncLoop {
       this.deps.state.setLicense('revoked', '0')
     })
     this.deps.license.setToken(registered.token, registered.expires_at, ['query', 'download', 'ingest', 'seed'])
-    report.registered = true
+  }
+
+  private async dhtBootstrap(report: SyncReport): Promise<void> {
+    await this.deps.dht.bootstrap()
+    report.dht_nodes = this.deps.dht.routing.size()
+  }
+
+  /** 把本机目录/清单签名后存进 DHT，供其它节点按 recordKey 发现。 */
+  private async publishToDht(): Promise<number> {
+    const pubkey = this.deps.publisherPubkey()
+    if (!pubkey) return 0
+    let published = 0
+    const registry = this.deps.registry.snapshot()
+    if (registry.datasets.length) {
+      const record = registryRecord(this.deps.dht, registry)
+      if (record) published += await this.deps.dht.store(record)
+    }
+    for (const dataset of registry.datasets) {
+      const manifest = this.deps.registry.manifestSnapshot(dataset.dataset)
+      if (!manifest?.verified) continue
+      const record = manifestRecord(this.deps.dht, manifest)
+      if (record) published += await this.deps.dht.store(record)
+    }
+    return published
   }
 
   private async sendHeartbeat(report: SyncReport, settings: BigdataSettings): Promise<void> {
     const age = this.deps.license.heartbeatAgeSeconds()
-    if (age * 1000 < settings.heartbeatMs) return
+    // 从未心跳过（age 为 Infinity）也必须发一次，否则 join 后永远不算在线
+    if (Number.isFinite(age) && age * 1000 < settings.heartbeatMs) return
     const stats = this.deps.state.todayStats()
     const request: PeerHeartbeatRequest = {
       peer_id: this.deps.license.peerId(),
@@ -140,35 +166,11 @@ export class SyncLoop {
       stats: { uptime_s: stats.online_s, served_q: stats.served_q, sent_bytes: stats.sent_bytes, avg_latency_ms: 0 },
       revocation_seq: this.deps.license.revocationSeq(),
     }
-    const response = await this.deps.client.heartbeat(request)
-    this.assignments = response.assign
-    this.deps.license.applyRevocations(response.revocations, response.revocation_seq)
-    if (response.revoked) this.deps.state.setLicense('revoked', '1')
+    const response = this.deps.client.heartbeatLocal({ body: request, registryVersion: report.registry_version })
     if (response.token) this.deps.license.setToken(response.token, response.expires_at, ['query', 'download', 'ingest', 'seed'])
-    else this.deps.license.markHeartbeat()
-    if (response.challenge) await this.answerChallenge(response.challenge)
+    // 心跳成功本身必须刷新时间戳：换发令牌不等于“心跳过”
+    this.deps.license.markHeartbeat()
     report.heartbeat = true
-    report.registry_version = Math.max(report.registry_version, response.registry_version)
-  }
-
-  /** 存储挑战应答：只回答本机确实持有的片；失败由 Origin 侧累计并可能吊销。 */
-  private async answerChallenge(challenge: PeerChallenge): Promise<void> {
-    const shard = this.deps.store.get(challenge.shard_id)
-    if (!shard || shard.status !== 'active') return
-    const piece = await this.deps.store.readPiece(shard, challenge.piece_index)
-    if (!piece) return
-    try {
-      await this.deps.client.challengeAnswer({
-        peer_id: this.deps.license.peerId(),
-        shard_id: challenge.shard_id,
-        piece_index: challenge.piece_index,
-        nonce: challenge.nonce,
-        piece_sha256: piece.sha256,
-      })
-    } catch (error) {
-      // 挑战应答失败不阻断同步；下一次心跳会重新下发挑战
-      void error
-    }
   }
 
   private watermarks(): Record<string, number> {
@@ -180,7 +182,7 @@ export class SyncLoop {
 
   /**
    * 清单与水位：每个数据集只补足「首片」目标（默认 1~3 片，取体积最小的活性分片），
-   * 其余靠 Origin 的 assign 指派，避免一入网就把整库往本机拉。
+   * 覆盖度不足由本机按 DHT 清单自行决定，不再依赖中心指派，避免一入网就把整库往本机拉。
    */
   private async pullManifests(report: SyncReport): Promise<void> {
     const settings = this.deps.settings()
@@ -211,18 +213,6 @@ export class SyncLoop {
         if (!seen) await this.deps.downloader.downloadDelta(dataset.dataset, delta)
       }
     }
-  }
-
-  /** assign 是 Origin 的补种建议：拒做不罚，能取到就入队并优先处理。 */
-  private async applyAssignments(report: SyncReport): Promise<void> {
-    for (const assignment of this.assignments) {
-      const shard = this.resolveShard(assignment.shard_id)
-      if (!shard) continue
-      const local = this.deps.store.get(shard.shard_id)
-      if (local && local.status === 'active' && local.revision >= shard.revision) continue
-      if (this.deps.downloader.enqueue(shard, 200)) report.queued += 1
-    }
-    this.assignments = []
   }
 
   /**

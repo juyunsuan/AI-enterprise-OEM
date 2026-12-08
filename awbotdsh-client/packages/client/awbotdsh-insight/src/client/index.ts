@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { createElement, useEffect, useRef } from 'react'
 import { en, NS, zh } from './locales.ts'
+import { apply as applyKnowledgeClient } from './knowledge/client.tsx'
 import styles from './index.module.css'
 
 export const inject = ['slots', 'locale']
@@ -127,16 +128,13 @@ export function apply(ctx: Context): void {
     label: () => t('title'),
     locale: NS,
   }, Icon))
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
+  ctx.slots.inject('settings.app.application', () => ctx.slots.register({
+    name: 'settings.app.application',
     id: SLOT_ID,
-    order: 36,
+    order: 3,
     label: () => t('title'),
     locale: NS,
     inject: panelInject,
   }, Settings))
-  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
-    name: 'settings.section.icon',
-    id: SLOT_ID,
-  }, Icon))
+  applyKnowledgeClient(ctx)
 }
