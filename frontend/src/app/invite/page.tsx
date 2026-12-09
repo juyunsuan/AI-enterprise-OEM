@@ -18,6 +18,7 @@ import { useSiteBase } from "@/lib/site-brand";
 /** 公开配置里的邀请奖励字段（0 = 后台未开启该项）。 */
 type InviteReward = {
   signupBonus: number;
+  inviteeRewardSignup: number;
   inviteRewardSignup: number;
   inviteRechargePercent: number;
   inviteRechargeCap: number;
@@ -138,25 +139,29 @@ export default function InvitePage() {
                   ) : null}
                   {reward.inviteRechargePercent > 0 ? (
                     <StatCard
-                      label="好友首充返奖"
+                      label="好友充值返奖"
                       value={`${reward.inviteRechargePercent}%`}
                       hint={
                         reward.inviteRechargeCap > 0
-                          ? `按好友首充到账积分计算，单人最高 ${reward.inviteRechargeCap} 积分`
-                          : "按好友首充到账积分计算"
+                          ? `按好友每笔充值到账积分计算，每位好友累计最高 ${reward.inviteRechargeCap} 积分`
+                          : "按好友每笔充值到账积分计算"
                       }
                     />
                   ) : null}
-                  {reward.signupBonus > 0 ? (
+                  {reward.signupBonus > 0 || reward.inviteeRewardSignup > 0 ? (
                     <StatCard
                       label="好友注册礼"
-                      value={`${reward.signupBonus} 积分`}
-                      hint="好友注册即得，可直接用于站内消费"
+                      value={`${reward.signupBonus + reward.inviteeRewardSignup} 积分`}
+                      hint={
+                        reward.inviteeRewardSignup > 0
+                          ? "好友注册即得，使用你的邀请码再额外加赠"
+                          : "好友注册即得，可直接用于站内消费"
+                      }
                     />
                   ) : null}
                 </StatGrid>
                 <div className="muted text-12" style={{ marginTop: 10 }}>
-                  奖励自动发放到你的积分账户（首充返奖在好友完成首充后才到账），可在「积分中心 → 流水」查看。
+                  奖励自动发放到你的积分账户（充值返奖在好友每笔充值到账后发放），可在「积分中心 → 流水」查看。
                 </div>
               </div>
             ) : null}

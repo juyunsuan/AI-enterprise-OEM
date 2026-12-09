@@ -24,12 +24,22 @@ import {
   GeoReportView,
   GeoTopicView,
 } from "./geo-views";
+import {
+  GeoDashboardView,
+  GeoDeliveryView,
+  GeoKnowledgeView,
+  GeoQuestionPoolView,
+} from "./geo-ops-views";
 
 const VIEWS = [
+  { value: "dashboard", label: <><BarChartOutlined aria-hidden /> 看板</> },
+  { value: "knowledge", label: <><BulbOutlined aria-hidden /> 知识库</> },
+  { value: "pool", label: <><QuestionCircleOutlined aria-hidden /> 问题库/选题</> },
+  { value: "delivery", label: <><SendOutlined aria-hidden /> 投放任务</> },
   { value: "report", label: <><BarChartOutlined aria-hidden /> 可见度报告</> },
   { value: "questions", label: <><QuestionCircleOutlined aria-hidden /> 监控问题库</> },
   { value: "batches", label: <><DownloadOutlined aria-hidden /> 采集批次</> },
-  { value: "topics", label: <><BulbOutlined aria-hidden /> 选题池</> },
+  { value: "topics", label: <><BulbOutlined aria-hidden /> 缺口选题</> },
   { value: "press", label: <><SendOutlined aria-hidden /> 发稿平台推荐</> },
 ];
 
@@ -53,7 +63,7 @@ export function GeoTab() {
   const { message } = App.useApp();
   const { request, modal } = usePasswordConfirm();
   const [projectId, setProjectId] = useState<number | null>(null);
-  const [view, setView] = useState("report");
+  const [view, setView] = useState("dashboard");
   const [topicDraft, setTopicDraft] = useState<GeoTopicDraft | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
@@ -220,6 +230,10 @@ export function GeoTab() {
               {` · 监控平台：${current.platforms.join(" / ") || "未配置"}`}
             </Notice>
           ) : null}
+          {view === "dashboard" ? <GeoDashboardView projectId={projectId} /> : null}
+          {view === "knowledge" ? <GeoKnowledgeView projectId={projectId} /> : null}
+          {view === "pool" ? <GeoQuestionPoolView projectId={projectId} /> : null}
+          {view === "delivery" ? <GeoDeliveryView projectId={projectId} /> : null}
           {view === "report" ? (
             <GeoReportView
               projectId={projectId}

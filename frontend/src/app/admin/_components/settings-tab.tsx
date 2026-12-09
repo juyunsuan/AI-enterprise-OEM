@@ -9,6 +9,7 @@ import { StorageLedgerPanel } from "./storage-ledger-panel";
 import { AipddPlatformKeyPanel } from "./aipdd-platform-key-panel";
 import { SiteSettingsTab } from "./site-settings-tab";
 import { HomepageSettingsTab } from "./homepage-settings-tab";
+import { ContactPageTab } from "./contact-page-tab";
 import { AccountLoginPanel } from "./account-login-panel";
 import { ExtensionCapabilityPanel } from "./extension-capability-panel";
 
@@ -78,6 +79,7 @@ export function SettingsTab() {
           { key: "params", label: "平台级参数", children: <PlatformParamsPanel /> },
           { key: "site", label: "站点设置", children: <SiteSettingsTab /> },
           { key: "homepage", label: "首页设置", children: <HomepageSettingsTab /> },
+          { key: "contact", label: "联系我们", children: <ContactPageTab /> },
         ]}
       />
     </>

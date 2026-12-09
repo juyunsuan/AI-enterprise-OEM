@@ -83,6 +83,57 @@ export const RBAC_MODULES: RbacModule[] = [
 
 export const RBAC_SCOPE_KEYS: string[] = RBAC_MODULES.map((m) => m.key);
 
+/**
+ * 企业成员可分配的业务板块（业务服务 / 签约 / 智能硬件等）。
+ * 只并入企业成员的权限选项与守卫，不改变子账号既有授权口径（历史子账号不会因新增 key 被锁）。
+ */
+export const MEMBER_EXTRA_MODULES: RbacModule[] = [
+  { key: "tax", name: "财税服务", prefixes: ["/enterprise/tax/"] },
+  {
+    key: "marketing-service",
+    name: "营销服务",
+    prefixes: ["/enterprise/marketing/"],
+  },
+  { key: "supply", name: "供销网络", prefixes: ["/enterprise/supply/"] },
+  { key: "overseas", name: "跨境出海", prefixes: ["/enterprise/overseas/"] },
+  { key: "flex", name: "灵活用工", prefixes: ["/enterprise/flex/"] },
+  { key: "logistics", name: "物流服务", prefixes: ["/enterprise/logistics/"] },
+  { key: "smart", name: "IT服务", prefixes: ["/enterprise/smart/"] },
+  { key: "ip", name: "知识产权", prefixes: ["/enterprise/ip/"] },
+  { key: "legal", name: "法律服务", prefixes: ["/enterprise/legal/"] },
+  {
+    key: "think-tank",
+    name: "智库服务",
+    prefixes: ["/enterprise/think-tank/"],
+  },
+  { key: "asset-trade", name: "资产交易", prefixes: ["/enterprise/asset/"] },
+  { key: "market", name: "供需市场", prefixes: ["/enterprise/market/"] },
+  {
+    key: "service-market",
+    name: "服务商城",
+    prefixes: ["/enterprise/service-market/"],
+  },
+  { key: "contracts", name: "签约管理", prefixes: ["/enterprise/contracts/"] },
+  { key: "hardware", name: "智能硬件", prefixes: ["/enterprise/hardware/"] },
+  {
+    key: "ai-social",
+    name: "商业社交",
+    prefixes: ["/enterprise/ai-social/", "/enterprise/sns/"],
+  },
+  {
+    key: "kb-service",
+    name: "知识库服务",
+    prefixes: ["/enterprise/kb-service/"],
+  },
+];
+
+/** 企业成员权限清单＝日常执行模块 + 业务板块；菜单过滤与后端守卫共用这一份。 */
+export const MEMBER_MODULES: RbacModule[] = [
+  ...RBAC_MODULES,
+  ...MEMBER_EXTRA_MODULES,
+];
+export const MEMBER_SCOPE_KEYS: string[] = MEMBER_MODULES.map((m) => m.key);
+
 export const RBAC_ROLES = [
   {
     code: "ADMIN",

@@ -182,7 +182,7 @@ export class ApiPlazaController {
         createdAt: key.createdAt.toISOString(),
       })),
       awcoinNote:
-        '不想消耗平台积分时，可在客户端把默认通道改成「AWcoin 直连」：用你自己的 AIPDD Key 直接调上游，费用由上游按 AWcoin 结算，平台不经手、不抽成。',
+        '不想消耗平台积分时，可在客户端把默认通道改成「AIPDD 直连」：用你自己的 AIPDD Key 直接调上游，费用由上游按 AWcoin 结算，平台不经手、不抽成。',
     };
   }
 

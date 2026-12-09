@@ -49,6 +49,7 @@ const FALLBACK_CONFIG: AccountConfig = {
   },
   wechat: { enabled: false },
   captchaRequired: false,
+  industries: [],
 };
 
 export default function ResetPasswordPage() {

@@ -77,6 +77,11 @@ export function UsersTab() {
                 render: (_, row) => row.email || "—",
               },
               {
+                title: "行业",
+                width: 140,
+                render: (_, row) => row.industry || "—",
+              },
+              {
                 title: "邀请码",
                 width: 110,
                 render: (_, row) => (

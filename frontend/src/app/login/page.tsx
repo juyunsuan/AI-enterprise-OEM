@@ -10,7 +10,11 @@ import {
   SafetyCertificateOutlined,
   UserOutlined,
 } from "@ant-design/icons";
-import { LoginForm, ProFormText } from "@ant-design/pro-components";
+import {
+  LoginForm,
+  ProFormSelect,
+  ProFormText,
+} from "@ant-design/pro-components";
 import {
   Alert,
   App,
@@ -70,6 +74,8 @@ type AuthValues = {
   rPassword?: string;
   /** 邀请码（选填）：填写后记录被谁邀请注册；可从 /login?invite=CODE 链接预填。 */
   inviteCode?: string;
+  /** 行业（选填）：选项由平台管理员在「行业配置」维护。 */
+  rIndustry?: string;
   /** 微信未绑定时的身份核验：账号密码或验证码两种方式。 */
   bindAccount?: string;
   bindPassword?: string;
@@ -100,6 +106,7 @@ const FALLBACK_CONFIG: AccountConfig = {
   },
   wechat: { enabled: false },
   captchaRequired: false,
+  industries: [],
 };
 
 const LOGIN_METHOD_LABEL: Record<LoginMethod, string> = {
@@ -126,6 +133,7 @@ const FIELD_NAMES: (keyof AuthValues)[] = [
   "rCode",
   "rPassword",
   "inviteCode",
+  "rIndustry",
   "bindAccount",
   "bindPassword",
   "bindTarget",
@@ -578,6 +586,7 @@ export default function LoginPage() {
           ...(values.inviteCode
             ? { inviteCode: values.inviteCode.trim().toUpperCase() }
             : {}),
+          ...(values.rIndustry ? { industry: values.rIndustry } : {}),
           ...(consentPayload.length ? { terms: consentPayload } : {}),
         });
         if (!(await autoLogin(identifier, password))) return false;
@@ -1279,6 +1288,23 @@ export default function LoginPage() {
                       }}
                       placeholder={t("邀请码（选填）")}
                     />
+                    {config?.industries.length ? (
+                      <ProFormSelect
+                        name="rIndustry"
+                        fieldProps={{
+                          size: "large",
+                          allowClear: true,
+                          showSearch: true,
+                          optionFilterProp: "label",
+                          "aria-label": t("行业（选填）"),
+                        }}
+                        options={config.industries.map((item) => ({
+                          value: item.name,
+                          label: item.name,
+                        }))}
+                        placeholder={t("行业（选填）")}
+                      />
+                    ) : null}
                     <Form.Item
                       name="agreement"
                       valuePropName="checked"
@@ -1324,26 +1350,28 @@ export default function LoginPage() {
       </main>
       <footer className={styles.footer}>
         {brand.siteName ? <span>{brand.siteName} · </span> : null}
-        {brand.footerLinks?.length ? (
-          <span>
-            {brand.footerLinks.map((link, index) => (
-              <span key={link.url}>
-                {index > 0 ? " · " : null}
-                <a
-                  href={link.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={styles.icpLink}
-                >
-                  {link.label}
-                </a>
-              </span>
-            ))}
-          </span>
-        ) : null}
+        <span>
+          {brand.footerLinks.map((link, index) => (
+            <span key={link.url}>
+              {index > 0 ? " · " : null}
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noreferrer"
+                className={styles.icpLink}
+              >
+                {link.label}
+              </a>
+            </span>
+          ))}
+          {brand.footerLinks?.length ? " · " : null}
+          <a href="/contact" className={styles.icpLink}>
+            {t("联系我们")}
+          </a>
+        </span>
         {brand.icpRecord ? (
           <>
-            {brand.footerLinks?.length ? <span> · </span> : null}
+            <span> · </span>
             <a
               href="https://beian.miit.gov.cn/#/Integrated/index"
               target="_blank"

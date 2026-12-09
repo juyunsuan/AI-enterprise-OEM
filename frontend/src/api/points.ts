@@ -259,6 +259,7 @@ const settingsSchema = apiEnvelope(
     rechargeTiersUsd: z.array(tierSchema),
     rechargePendingLimit: z.number(),
     signupBonus: z.number(),
+    inviteeRewardSignup: z.number(),
     inviteRewardSignup: z.number(),
     inviteRechargePercent: z.number(),
     inviteRechargeCap: z.number(),
@@ -905,6 +906,7 @@ export const pointsPublicApi = {
           refund: refundPolicySchema.optional(),
           // 邀请奖励（0 = 未开启）：/invite 页展示「邀请可得多少积分」
           signupBonus: z.number().default(0),
+          inviteeRewardSignup: z.number().default(0),
           inviteRewardSignup: z.number().default(0),
           inviteRechargePercent: z.number().default(0),
           inviteRechargeCap: z.number().default(0),

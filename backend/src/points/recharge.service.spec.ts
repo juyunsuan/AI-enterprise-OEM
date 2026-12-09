@@ -90,8 +90,11 @@ function build(
         Object.assign(order, data);
         return Promise.resolve({ ...order });
       }),
-      // 首充返奖的「此前已有 PAID 单」判定：返回 >0 直接跳过。
       count: jest.fn(() => Promise.resolve(1)),
+    },
+    // 充值返佣读取邀请人：默认无邀请人，跳过返奖。
+    account: {
+      findUnique: jest.fn(() => Promise.resolve({ invitedBy: null })),
     },
   };
   const events = {
@@ -109,7 +112,7 @@ function build(
     }),
     stub<PointsService>({
       credit,
-      grantOnFirstRecharge: jest.fn(() => Promise.resolve()),
+      grantOnRecharge: jest.fn(() => Promise.resolve()),
     }),
     stub<WechatPayClient>({
       parseNotify: jest.fn(),

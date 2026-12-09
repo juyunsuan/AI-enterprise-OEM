@@ -31,6 +31,14 @@ export class OrgStaffController {
     return ok(await this.service.update(user, Number(id), body));
   }
 
+  async savePermissions(
+    user: CurrentUser,
+    id: string,
+    body: Record<string, unknown>,
+  ) {
+    return ok(await this.service.savePermissions(user, Number(id), body));
+  }
+
   async remove(user: CurrentUser, id: string) {
     return ok(await this.service.remove(user, Number(id)));
   }

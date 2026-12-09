@@ -142,7 +142,7 @@ export function ConnectTab({
           （Key 上单独设置的限额优先，0 表示不限）。
         </Notice>
         {connection.awcoinNote ? (
-          <Notice variant="warn">AWcoin 直连说明：{connection.awcoinNote}</Notice>
+          <Notice variant="warn">AIPDD 直连说明：{connection.awcoinNote}</Notice>
         ) : null}
 
         <div>

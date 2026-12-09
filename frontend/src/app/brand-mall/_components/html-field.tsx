@@ -6,10 +6,12 @@ import {
   ItalicOutlined,
   LinkOutlined,
   OrderedListOutlined,
+  PaperClipOutlined,
   PictureOutlined,
   UnderlineOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
-import { Button, Input, Popover, Space } from "antd";
+import { App, Button, Input, Popover, Space, Upload } from "antd";
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -22,17 +24,26 @@ export function HtmlField({
   value = "",
   onChange,
   minHeight = 220,
+  onUploadImage,
+  onUploadFile,
 }: {
   value?: string;
   onChange?: (html: string) => void;
   minHeight?: number;
+  /** 提供后图片弹层出现「上传图片」：返回可公开访问的图片地址。 */
+  onUploadImage?: (file: File) => Promise<string>;
+  /** 提供后工具栏出现「附件」：返回附件地址与展示名。 */
+  onUploadFile?: (file: File) => Promise<{ url: string; name?: string }>;
 }) {
+  const { message } = App.useApp();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [source, setSource] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
   const [linkText, setLinkText] = useState("");
   const [imageText, setImageText] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   // 外部值与 DOM 内容不一致时才回填，否则每敲一个字都会被重置光标。
   useEffect(() => {
@@ -47,6 +58,48 @@ export function HtmlField({
     hostRef.current?.focus();
     document.execCommand(command, false, arg);
     emit();
+  };
+
+  const escapeText = (value: string) =>
+    value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const uploadAttachment = async (file: File) => {
+    if (!onUploadFile) return;
+    setUploadingFile(true);
+    try {
+      const result = await onUploadFile(file);
+      if (result.url) {
+        const label = escapeText(result.name || file.name || "附件");
+        exec(
+          "insertHTML",
+          `<p><a href="${result.url}">${label}</a></p>`,
+        );
+      }
+    } catch (error) {
+      message.error((error as Error).message || "附件上传失败");
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const uploadImage = async (file: File) => {
+    if (!onUploadImage) return;
+    setUploading(true);
+    try {
+      const url = await onUploadImage(file);
+      if (url) {
+        exec("insertHTML", `<p><img src="${url}" alt="" style="max-width:100%"></p>`);
+      }
+      setImageOpen(false);
+    } catch (error) {
+      message.error((error as Error).message || "图片上传失败");
+    } finally {
+      setUploading(false);
+    }
   };
 
   const tool = (
@@ -141,6 +194,25 @@ export function HtmlField({
           trigger="click"
           content={
             <Space orientation="vertical" size={6} style={{ display: "flex" }}>
+              {onUploadImage ? (
+                <Upload
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  showUploadList={false}
+                  beforeUpload={(file) => {
+                    void uploadImage(file as File);
+                    return false;
+                  }}
+                >
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={uploading}
+                    icon={<UploadOutlined aria-hidden />}
+                  >
+                    上传图片
+                  </Button>
+                </Upload>
+              ) : null}
               <Input
                 autoFocus
                 style={{ width: 280 }}
@@ -180,6 +252,25 @@ export function HtmlField({
             icon={<PictureOutlined aria-hidden />}
           />
         </Popover>
+        {onUploadFile ? (
+          <Upload
+            accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
+            showUploadList={false}
+            beforeUpload={(file) => {
+              void uploadAttachment(file as File);
+              return false;
+            }}
+          >
+            <Button
+              size="small"
+              type="text"
+              title="附件"
+              aria-label="插入附件"
+              loading={uploadingFile}
+              icon={<PaperClipOutlined aria-hidden />}
+            />
+          </Upload>
+        ) : null}
         <Button
           size="small"
           type={source ? "primary" : "text"}
@@ -217,7 +308,7 @@ export function HtmlField({
         />
       )}
       <div className="muted text-12" style={{ padding: "4px 10px", borderTop: "1px dashed var(--border, #f0f0f0)" }}>
-        当前 {value.length} 字符（上限 200000）；图片请填地址，内联 base64 会把详情撑爆
+        当前 {value.length} 字符（上限 200000）；图片{onUploadImage ? "可上传或填地址" : "请填地址"}{onUploadFile ? "；附件可上传后插入链接" : ""}，不要粘贴 base64
       </div>
     </div>
   );

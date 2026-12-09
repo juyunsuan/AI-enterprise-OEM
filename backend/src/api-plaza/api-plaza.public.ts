@@ -13,7 +13,7 @@ import { isLocalApiKey, parseLocalApiKey } from '../model-plaza/localapi';
  *
  * 之所以照抄上游而不另设计一套信封：
  * 1. 用户从上游迁到本站只改 base URL 与 Key，代码零改动（转售的本意）；
- * 2. AWBotDSH 的「平台积分」与「AWcoin 直连」两条通道因此共用一份客户端逻辑；
+ * 2. AWBotDSH 的「平台积分」与「AIPDD 直连」两条通道因此共用一份客户端逻辑；
  * 3. 空结果计费、游标续页、`accounting: pending` 这些容易被"善意误读"的语义原样传递。
  *
  * 鉴权接受 `ek_`（平台签发 Key，受日限额与积分额度约束）与 `lk_`（站内派生令牌）。

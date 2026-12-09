@@ -85,6 +85,8 @@ export const orgStaffSchema = z.object({
   roleLabels: z.array(z.string()),
   scope: z.array(z.string()),
   scopeLabels: z.array(z.string()),
+  /** 企业管理员分配的功能模块（RBAC_MODULES.key）；null＝未限制（沿用全量）。 */
+  permissionScopes: z.array(z.string()).nullable(),
   department: z.string(),
   positions: z.array(orgStaffPositionSchema),
   capabilities: z.string(),
@@ -224,6 +226,18 @@ export const orgStaffEndpoints = {
       positions: z.array(orgStaffPositionSchema).max(5).optional(),
       capabilities: z.string().max(1000).optional(),
       status: z.enum(["ACTIVE", "REMOVED"]).optional(),
+    }),
+    response: envelope(orgStaffSchema),
+  },
+  OrgStaff_savePermissions: {
+    method: "put" as const,
+    path: "/enterprise/org-staff/:id/permissions",
+    params: z.object({ id: z.string() }),
+    query: emptyQuery,
+    body: z.object({
+      orgType: z.enum(ORG_TYPES).optional(),
+      /** null＝不限制（全量）；数组＝只允许这些模块（空数组＝全部关闭）。 */
+      scopes: z.array(z.string()).max(64).nullable(),
     }),
     response: envelope(orgStaffSchema),
   },

@@ -178,6 +178,43 @@ export class TenantScopeService {
     };
   }
 
+  /**
+   * 企业管理员为该成员分配的功能模块；未启用限制返回 null。
+   * 只在「当前组织是企业且成员不是企业主/ADMIN」时生效——个人域或服务商域不受影响。
+   */
+  async memberScopes(
+    user: CurrentUser,
+  ): Promise<{ orgUserId: string; scopes: string[] } | null> {
+    // 先按成员维度查一次（绝大多数账号没有企业成员关系，直接结束）；
+    // 只有确实配了限制时才解析当前组织，避免所有请求都跑一轮组织归属判定。
+    const rows = await this.prisma.orgStaff.findMany({
+      where: {
+        memberUserId: user.userId,
+        orgType: 'ENTERPRISE',
+        status: 'ACTIVE',
+      },
+      select: { orgUserId: true, permissionScopes: true },
+      take: 10,
+    });
+    if (!rows.some((row) => Array.isArray(row.permissionScopes))) return null;
+    const tenant = await this.resolve(user);
+    if (
+      tenant.orgType !== 'ENTERPRISE' ||
+      tenant.isOwner ||
+      tenant.roles.includes('ADMIN')
+    ) {
+      return null;
+    }
+    const row = rows.find((item) => item.orgUserId === tenant.orgUserId);
+    if (!row || !Array.isArray(row.permissionScopes)) return null;
+    return {
+      orgUserId: row.orgUserId,
+      scopes: row.permissionScopes.filter(
+        (item): item is string => typeof item === 'string',
+      ),
+    };
+  }
+
   /** 查询条件：组织键统一从这里取，避免手写时漏掉一侧。 */
   where(tenant: Tenant) {
     return { orgType: tenant.orgType, orgUserId: tenant.orgUserId };

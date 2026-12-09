@@ -1872,12 +1872,34 @@ export class BotHostService {
         }
       }),
     );
+    const defaultCapabilities = [
+      'text',
+      'vision',
+      'image',
+      'video',
+      'asr',
+      'audio',
+    ] as const;
+    const defaultHits = await Promise.all(
+      defaultCapabilities.map(async (capability) => ({
+        capability,
+        hit: await platformModelFor(this.prisma, host.userId, capability).catch(
+          () => null,
+        ),
+      })),
+    );
+    const defaults: Record<string, string> = {};
+    for (const { capability, hit } of defaultHits) {
+      if (hit?.modelKey) defaults[capability] = hit.modelKey;
+    }
     return {
       channels: channels.filter(
         (row): row is NonNullable<typeof row> => row !== null,
       ),
+      // 平台「模型设置」按能力配置的默认模型：客户端打开工具时用它预选下拉。
+      defaults,
       // 客户端按这一段决定「API 广场积分通道」是否可用；不可用时带原因，
-      // 客户端必须如实提示，不得静默改用 AWcoin 直连。
+      // 客户端必须如实提示，不得静默改用 AIPDD 直连。
       apiPlaza: await this.apiPlazaAccess(host),
     };
   }

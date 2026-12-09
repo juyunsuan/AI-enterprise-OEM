@@ -63,6 +63,10 @@ export default function HomePage() {
   const activeScene = scenes[activeIndex];
   const { sections } = config;
   const footerLinks = brand.footerLinks.filter((link) => link.label && link.url);
+  // 公开「联系我们」页固定出现在页脚（后台已加 /contact 时不重复）。
+  if (!footerLinks.some((link) => link.url === "/contact")) {
+    footerLinks.push({ label: "联系我们", url: "/contact" });
+  }
   const copyright = config.footer.copyright.replaceAll("{year}", String(CURRENT_YEAR));
 
   useEffect(() => {

@@ -7,12 +7,14 @@ import {
 } from "@ant-design/icons";
 import { App, Button, Empty, Space, Table, Tag } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KbSvcCatalog, KbSvcItem } from "@enterprise/contracts";
 import {
   downloadKbServiceItem,
   kbServiceApi,
 } from "@/api/knowledge-service";
+import { kbApi, type KbSpace } from "@/api/kb";
 import { EmptyState, Notice, PageHero, Panel } from "@/components/ui/panel";
 import { formatBytes } from "@/lib/format";
 
@@ -32,6 +34,7 @@ export default function KnowledgeServicePage() {
   const [itemsLoading, setItemsLoading] = useState(false);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(0);
+  const [internalSpaces, setInternalSpaces] = useState<KbSpace[]>([]);
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
@@ -55,6 +58,17 @@ export default function KnowledgeServicePage() {
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  useEffect(() => {
+    kbApi
+      .listSpaces()
+      .then((rows) =>
+        setInternalSpaces(
+          (rows || []).filter((row) => row.visibility === "ORG"),
+        ),
+      )
+      .catch(() => setInternalSpaces([]));
+  }, []);
 
   const topic = useMemo(
     () => topics.find((row) => row.id === topicId) ?? null,
@@ -310,6 +324,44 @@ export default function KnowledgeServicePage() {
           </Panel>
         </div>
       </div>
+
+      <Panel
+        title="内部共享知识库"
+        titleExtra={
+          <Link href="/kb">
+            <Button size="small">前往知识库管理</Button>
+          </Link>
+        }
+      >
+        {internalSpaces.length ? (
+          <Space orientation="vertical" size={8} style={{ width: "100%" }}>
+            {internalSpaces.map((space) => (
+              <div
+                key={space.id}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "8px 10px",
+                  border: "1px solid var(--line, #e5e7eb)",
+                  borderRadius: 8,
+                }}
+              >
+                <div>
+                  <strong>{space.name}</strong>
+                  <div style={{ fontSize: 12, color: "var(--muted, #6b7280)" }}>
+                    {space.description || "企业 / 服务商内部共享"} ·{" "}
+                    {space.pageCount} 页
+                  </div>
+                </div>
+                <Tag color="blue">{space.orgType || "组织"}</Tag>
+              </div>
+            ))}
+          </Space>
+        ) : (
+          <EmptyState text="当前账号还没有可见的内部共享知识库（企业 / 服务商组织空间）" />
+        )}
+      </Panel>
     </>
   );
 }

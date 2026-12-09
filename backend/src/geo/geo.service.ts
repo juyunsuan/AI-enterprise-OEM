@@ -230,6 +230,18 @@ export class GeoService {
         body.status === undefined
           ? exist?.status || 'ACTIVE'
           : text(body.status),
+      libraryId:
+        body.library_id === undefined
+          ? exist?.libraryId || 0
+          : Math.max(0, Number(body.library_id) || 0),
+      intentStage:
+        body.intent_stage === undefined
+          ? exist?.intentStage || ''
+          : text(body.intent_stage).slice(0, 32),
+      source:
+        body.source === undefined
+          ? exist?.source || 'MANUAL'
+          : text(body.source).slice(0, 16),
     };
     const question = merged.text.trim();
     if (!question) {
@@ -249,6 +261,11 @@ export class GeoService {
       status: ['ACTIVE', 'RETIRED'].includes(merged.status)
         ? merged.status
         : 'ACTIVE',
+      libraryId: merged.libraryId,
+      intentStage: merged.intentStage,
+      source: ['MANUAL', 'DISTILL', 'IMPORT'].includes(merged.source)
+        ? merged.source
+        : 'MANUAL',
     };
     if (id) {
       return this.prisma.geoQuestion.update({ where: { id }, data: payload });

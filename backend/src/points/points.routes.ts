@@ -530,6 +530,7 @@ export function registerPointsPublicRoutes(
         refund: refundPolicy(cfg),
         // 邀请奖励规则（公开、可对外宣传）：/invite 页据此告诉用户邀请可得多少积分
         signupBonus: cfg.signupBonus,
+        inviteeRewardSignup: cfg.inviteeRewardSignup,
         inviteRewardSignup: cfg.inviteRewardSignup,
         inviteRechargePercent: cfg.inviteRechargePercent,
         inviteRechargeCap: cfg.inviteRechargeCap,

@@ -8,6 +8,7 @@
 |---|---|---|---|---|---|---|---|---|---|
 | `OrgStaff_remove` | DELETE | `/enterprise/org-staff/:id` | 移除组织成员 | 写 | session(会话) | id |  |  | data |
 | `OrgStaff_update` | PATCH | `/enterprise/org-staff/:id` | 修改成员资料 | 写 | session(会话) | id |  | memberKind, roles, scope, department, positions, capabilities, status | data |
+| `OrgStaff_savePermissions` | PUT | `/enterprise/org-staff/:id/permissions` | 保存权限 | 写 | session(会话) | id |  | orgType, scopes | data |
 | `OrgStaff_decide` | POST | `/enterprise/org-staff/applications/:id/decide` | 确认或拒绝加入申请 | 写 | session(会话) | id |  | action | data |
 | `OrgStaff_search` | GET | `/enterprise/org-staff/candidates` | 搜索可添加成员 | 读 | session(会话) |  | q |  | data |
 | `OrgStaff_functions` | GET | `/enterprise/org-staff/functions` | 查看部门与岗位 | 读 | session(会话) |  | orgType |  | data |

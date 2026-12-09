@@ -21,10 +21,12 @@ import { agentEndpoints } from "./agent";
 import { ContentEndpoints as contentEndpoints } from "./content";
 import { mailEndpoints } from "./mail";
 import { notificationsEndpoints } from "./notifications";
+import { feedbackEndpoints } from "./feedback";
 import { orgStaffEndpoints } from "./org-staff";
 import { serviceDeskEndpoints } from "./service-desk";
 import { livecodeEndpoints } from "./livecode";
 import { overseasNavEndpoints } from "./overseas-nav";
+import { industryEndpoints } from "./industry";
 import { crmEndpoints } from "./crm";
 import { biEndpoints } from "./bi";
 import { lowcodeEndpoints } from "./lowcode";
@@ -57,6 +59,7 @@ import { mktEndpoints } from "./mkt";
 import { aiSocialEndpoints } from "./ai-social";
 import { seoEndpoints } from "./seo";
 import { geoSiteEndpoints } from "./geo-site";
+import { geoEndpoints } from "./geo";
 import { acquisitionEndpoints } from "./acquisition";
 import { collabEndpoints } from "./collab";
 import { scrmEndpoints } from "./wecom-scrm";
@@ -7013,6 +7016,8 @@ const localEndpoints = {
               subAccountId: z.number().nullable().optional(),
               subAccountName: z.string().optional(),
               scopes: z.array(z.string()).nullable().optional(),
+              /** 企业成员（非管理员）被分配的功能模块；null/缺省＝未限制。 */
+              memberScopes: z.array(z.string()).nullable().optional(),
               roles: z.array(z.string()),
               currentIdentity: z.string(),
               identities: z.array(z.string()),
@@ -10936,6 +10941,8 @@ const localEndpoints = {
               subAccountId: z.number().nullable().optional(),
               subAccountName: z.string().optional(),
               scopes: z.array(z.string()).nullable().optional(),
+              /** 企业成员（非管理员）被分配的功能模块；null/缺省＝未限制。 */
+              memberScopes: z.array(z.string()).nullable().optional(),
               roles: z.array(z.string()),
               currentIdentity: z.string(),
               identities: z.array(z.string()),
@@ -15657,10 +15664,12 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof contentEndpoints &
   typeof mailEndpoints &
   typeof notificationsEndpoints &
+  typeof feedbackEndpoints &
   typeof orgStaffEndpoints &
   typeof serviceDeskEndpoints &
   typeof livecodeEndpoints &
   typeof overseasNavEndpoints &
+  typeof industryEndpoints &
   typeof crmEndpoints &
   typeof biEndpoints &
   typeof lowcodeEndpoints &
@@ -15677,6 +15686,7 @@ type ModuleEndpoints = typeof adminPageEndpoints &
   typeof communityAdminEndpoints &
   typeof videoTemplateEndpoints &
   typeof governanceEndpoints &
+  typeof geoEndpoints &
   typeof kbEndpoints &
   typeof kbSvcEndpoints &
   typeof hrmEndpoints &
@@ -15749,10 +15759,12 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...contentEndpoints,
   ...mailEndpoints,
   ...notificationsEndpoints,
+  ...feedbackEndpoints,
   ...orgStaffEndpoints,
   ...serviceDeskEndpoints,
   ...livecodeEndpoints,
   ...overseasNavEndpoints,
+  ...industryEndpoints,
   ...crmEndpoints,
   ...biEndpoints,
   ...lowcodeEndpoints,
@@ -15770,6 +15782,7 @@ export const endpoints: ModuleEndpoints & typeof localEndpoints = {
   ...communityAdminEndpoints,
   ...videoTemplateEndpoints,
   ...governanceEndpoints,
+  ...geoEndpoints,
   ...kbEndpoints,
   ...kbSvcEndpoints,
   ...hrmEndpoints,

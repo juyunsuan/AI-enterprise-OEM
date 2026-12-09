@@ -3,9 +3,15 @@ import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
 import { validateConfig } from '../config';
 import { PrismaService } from '../prisma/prisma.service';
+import { IdentityService } from '../identity/identity.service';
+import { UserLookupService } from '../directory/user-lookup.service';
 import { GeoSettingsService } from './geo-settings.service';
 import { GeoCollectionService } from './geo-collection.service';
 import { GeoCollectionScheduler } from './geo-collection.scheduler';
+import { GeoScanService } from './geo-scan.service';
+import { GeoOpsScheduler } from './geo-ops.scheduler';
+import { GeoDeliveryService } from './geo-delivery.service';
+import { GeoSnapshotService } from './geo-snapshot.service';
 import { createSeoScheduler } from '../seo/seo-worker';
 import { modelMetrics } from './metrics';
 
@@ -20,6 +26,15 @@ async function start() {
   );
   const scheduler = new GeoCollectionScheduler(collection);
   scheduler.onModuleInit();
+  const identity = new IdentityService(prisma, new UserLookupService(prisma));
+  const geoWorkerSettings = new GeoSettingsService(prisma);
+  const opsScheduler = new GeoOpsScheduler(
+    prisma,
+    new GeoScanService(prisma, geoWorkerSettings),
+    new GeoDeliveryService(prisma, identity, geoWorkerSettings),
+    new GeoSnapshotService(prisma),
+  );
+  opsScheduler.onModuleInit();
   const seoScheduler = createSeoScheduler(prisma);
   seoScheduler.onModuleInit();
   const app = new Hono();
@@ -70,6 +85,7 @@ async function start() {
     const forced = setTimeout(() => process.exit(1), 65000);
     forced.unref();
     scheduler.onModuleDestroy();
+    opsScheduler.onModuleDestroy();
     seoScheduler.onModuleDestroy();
     try {
       await collection.stop(60000);

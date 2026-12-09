@@ -48,11 +48,13 @@ export interface PointsSettings {
   rechargePendingLimit: number;
   /** 新用户注册赠分（0 = 关闭）。 */
   signupBonus: number;
+  /** 邀请奖励：使用邀请码注册的被邀人所得（0 = 关闭，与注册赠分叠加）。 */
+  inviteeRewardSignup: number;
   /** 邀请奖励：被邀人注册成功，邀请人所得（0 = 关闭）。 */
   inviteRewardSignup: number;
-  /** 邀请奖励：被邀人首充金额百分比，给邀请人（0 = 关闭）。 */
+  /** 邀请奖励：被邀人每笔充值实付积分的百分比，给邀请人（0 = 关闭）。 */
   inviteRechargePercent: number;
-  /** 被邀首充奖励的单人上限。 */
+  /** 每个被邀请人累计可得的充值返奖上限。 */
   inviteRechargeCap: number;
   /** 每个邀请人每日可得邀请奖励的人头上限（防刷）。 */
   inviteDailyCount: number;
@@ -253,6 +255,7 @@ export class PointsSettingsService {
       rechargeTiersUsd: this.parseTiers(text('recharge_tiers_usd')),
       rechargePendingLimit: this.num(cache, 'recharge_pending_limit', 5),
       signupBonus: this.num(cache, 'signup_bonus', 50),
+      inviteeRewardSignup: this.num(cache, 'invitee_reward_signup', 0),
       inviteRewardSignup: this.num(cache, 'invite_reward_signup', 100),
       inviteRechargePercent: this.num(cache, 'invite_recharge_percent', 5),
       inviteRechargeCap: this.num(cache, 'invite_recharge_cap', 500),
@@ -298,6 +301,7 @@ export class PointsSettingsService {
       'recharge_tiers_usd',
       'recharge_pending_limit',
       'signup_bonus',
+      'invitee_reward_signup',
       'invite_reward_signup',
       'invite_recharge_percent',
       'invite_recharge_cap',
@@ -347,9 +351,10 @@ export class PointsSettingsService {
         integer: true,
       },
       signup_bonus: { label: '注册赠分', min: 0 },
+      invitee_reward_signup: { label: '被邀请人注册奖励', min: 0 },
       invite_reward_signup: { label: '邀请注册奖励', min: 0 },
-      invite_recharge_percent: { label: '邀请首充奖励比例', min: 0, max: 100 },
-      invite_recharge_cap: { label: '邀请首充奖励上限', min: 0 },
+      invite_recharge_percent: { label: '邀请充值奖励比例', min: 0, max: 100 },
+      invite_recharge_cap: { label: '邀请充值奖励每人累计上限', min: 0 },
       invite_daily_count: {
         label: '邀请奖励每日人数上限',
         min: 0,

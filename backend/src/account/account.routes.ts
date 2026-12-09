@@ -19,6 +19,7 @@ import { AccountService, type LoginContext } from './account.service';
 import { AccountSettingsService } from './account-settings.service';
 import { NotifyChannelService } from './notify-channel.service';
 import { AipddKeyService } from './aipdd-key.service';
+import type { IndustryService } from '../industry/industry.service';
 import { exchangeWechatCode, fetchWechatProfile } from './wechat-oauth';
 
 /**
@@ -31,6 +32,8 @@ export class AccountModule {
   readonly channels: NotifyChannelService;
   readonly account: AccountService;
   readonly aipdd: AipddKeyService;
+  /** 注册页可选行业（平台管理员在「行业配置」维护）。 */
+  readonly industry: IndustryService;
   /** 微信回调地址要按站点域名拼，路由层借它读后台站点设置。 */
   readonly prisma: Services['prisma'];
   readonly services: Services;
@@ -38,6 +41,7 @@ export class AccountModule {
   constructor(services: Services) {
     this.services = services;
     this.prisma = services.prisma;
+    this.industry = services.industry;
     this.settings = new AccountSettingsService(services.prisma);
     this.channels = new NotifyChannelService(services.prisma, this.settings);
     this.account = new AccountService(
@@ -204,10 +208,11 @@ export function registerAccountRoutes(
 ) {
   // 登录/注册页配置：开放的注册通道、登录方式与各渠道可用性（微信只回「开没开」）
   app.get('/api/auth/account-config', async (c) => {
-    const [modes, availability, login] = await Promise.all([
+    const [modes, availability, login, industries] = await Promise.all([
       module.settings.registerModes(),
       module.settings.channelAvailability(),
       module.settings.publicLoginView(),
+      module.industry.publicOptions(),
     ]);
     return c.json(
       ok({
@@ -218,6 +223,7 @@ export function registerAccountRoutes(
         passwordRecovery: login.passwordRecovery,
         wechat: login.wechat,
         captchaRequired: false,
+        industries,
       }),
     );
   });
@@ -246,6 +252,8 @@ export function registerAccountRoutes(
         code: z.string().max(64).optional(),
         /** 选填：他人的 6 位邀请码（大小写不敏感），填错直接报错。 */
         inviteCode: z.string().max(32).optional(),
+        /** 选填：行业名称，必须命中管理员配置的启用项。 */
+        industry: z.string().max(64).optional(),
         /** 勾选认可的协议：后端按当前生效版本强校验，缺项/过期一律拒绝注册。 */
         terms: z
           .array(

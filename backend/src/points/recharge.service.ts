@@ -575,7 +575,7 @@ export class RechargeService {
             idempotencyKey: `recharge:${order.id}:bonus`,
           })
         : { applied: false };
-    await this.grantInviterFirstRecharge(order);
+    await this.grantInviterRecharge(order);
     const duplicated =
       !confirmed && !principal.applied && !bonusCredited.applied;
     if (payment.eventId) {
@@ -603,23 +603,19 @@ export class RechargeService {
     };
   }
 
-  /** 首充判定：该用户此前无 PAID 单，则给其邀请人返奖。 */
-  private async grantInviterFirstRecharge(order: {
+  /** 每笔已付充值都给邀请人按比例返奖（幂等键按订单号，重复回调不重复发放）。 */
+  private async grantInviterRecharge(order: {
     id: number;
     userId: string;
     pointsAmount: Prisma.Decimal;
   }) {
-    const prior = await this.prisma.rechargeOrder.count({
-      where: { userId: order.userId, status: 'PAID', id: { not: order.id } },
-    });
-    if (prior > 0) return;
     const account = await this.prisma.account.findUnique({
       where: { id: Number(order.userId) },
       select: { invitedBy: true },
     });
     if (!account?.invitedBy) return;
     await this.points
-      .grantOnFirstRecharge(
+      .grantOnRecharge(
         account.invitedBy,
         order.userId,
         toNum(order.pointsAmount),

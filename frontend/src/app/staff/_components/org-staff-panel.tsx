@@ -3,10 +3,12 @@
 import {
   App,
   Button,
+  Checkbox,
   Input,
   Modal,
   Select,
   Space,
+  Switch,
   Table,
   Tag,
   Tooltip,
@@ -17,6 +19,7 @@ import {
   MEMBER_KIND_LABELS,
   ORG_BUSINESS_SCOPES,
   ORG_BUSINESS_SCOPE_LABELS,
+  MEMBER_MODULES,
   type OrgApplicationRow,
   type OrgStaffPosition,
   type OrgStaffRow,
@@ -118,6 +121,11 @@ export function OrgStaffPanel() {
   const [editPositions, setEditPositions] = useState<OrgStaffPosition[]>([]);
   const [editCapabilities, setEditCapabilities] = useState("");
   const [detail, setDetail] = useState<OrgStaffRow | null>(null);
+  /** 企业成员功能权限：null 表示未限制（全量）。 */
+  const [permissionRow, setPermissionRow] = useState<OrgStaffRow | null>(null);
+  const [permissionRestricted, setPermissionRestricted] = useState(false);
+  const [permissionScopes, setPermissionScopes] = useState<string[]>([]);
+  const [permissionSaving, setPermissionSaving] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -225,6 +233,33 @@ export function OrgStaffPanel() {
     }
   };
 
+  const openPermissions = (row: OrgStaffRow) => {
+    const restricted = row.permissionScopes !== null;
+    setPermissionRow(row);
+    setPermissionRestricted(restricted);
+    setPermissionScopes(
+      row.permissionScopes ?? MEMBER_MODULES.map((item) => item.key),
+    );
+  };
+
+  const savePermissions = async () => {
+    if (!permissionRow) return;
+    setPermissionSaving(true);
+    try {
+      await orgStaffApi.savePermissions({
+        params: { id: String(permissionRow.id) },
+        body: { scopes: permissionRestricted ? permissionScopes : null },
+      });
+      message.success(permissionRestricted ? "功能权限已保存" : "已取消功能限制");
+      setPermissionRow(null);
+      void load();
+    } catch (error) {
+      message.error((error as Error).message || "保存失败");
+    } finally {
+      setPermissionSaving(false);
+    }
+  };
+
   const remove = async (row: OrgStaffRow) => {
     try {
       await orgStaffApi.remove({ params: { id: String(row.id) } });
@@ -300,6 +335,16 @@ export function OrgStaffPanel() {
                 : "全部业务",
           },
           {
+            title: "功能权限",
+            width: 110,
+            render: (_: unknown, row: OrgStaffRow) =>
+              row.permissionScopes === null ? (
+                <Tag color="blue">不限</Tag>
+              ) : (
+                <Tag color="orange">{row.permissionScopes.length} 项</Tag>
+              ),
+          },
+          {
             title: "部门",
             width: 120,
             render: (_: unknown, row: OrgStaffRow) => row.department || "—",
@@ -337,12 +382,19 @@ export function OrgStaffPanel() {
           },
           {
             title: "操作",
-            width: 220,
+            width: 320,
             render: (_: unknown, row: OrgStaffRow) => (
               <Space size={4} wrap>
                 <SendMessageButton userId={row.memberUserId} name={row.realName} />
                 {data.manageable ? (
                   <>
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => openPermissions(row)}
+                    >
+                      功能权限
+                    </Button>
                     <Button type="link" size="small" onClick={() => openEdit(row)}>
                       编辑
                     </Button>
@@ -558,6 +610,49 @@ export function OrgStaffPanel() {
             <div>状态：{detail.statusLabel}</div>
           </Space>
         ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(permissionRow)}
+        title={`${permissionRow?.realName || ""} · 功能权限`}
+        onCancel={() => setPermissionRow(null)}
+        onOk={() => void savePermissions()}
+        confirmLoading={permissionSaving}
+        okText="保存"
+        width={720}
+      >
+        <Space orientation="vertical" style={{ width: "100%" }} size={12}>
+          <Space>
+            <Switch
+              checked={permissionRestricted}
+              onChange={(checked) => {
+                setPermissionRestricted(checked);
+                if (checked && !permissionScopes.length) {
+                  setPermissionScopes(MEMBER_MODULES.map((item) => item.key));
+                }
+              }}
+            />
+            <span>限制该成员可访问的功能</span>
+          </Space>
+          <div className="muted text-12">
+            关闭＝不限制（沿用全量）；开启后只允许勾选的模块，未勾选模块的接口会返回 403。
+          </div>
+          {permissionRestricted ? (
+            <Checkbox.Group
+              value={permissionScopes}
+              onChange={(value) => setPermissionScopes(value as string[])}
+              options={MEMBER_MODULES.map((item) => ({
+                label: item.name,
+                value: item.key,
+              }))}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+                gap: 8,
+              }}
+            />
+          ) : null}
+        </Space>
       </Modal>
     </>
   );

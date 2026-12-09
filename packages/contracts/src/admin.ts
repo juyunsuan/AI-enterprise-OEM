@@ -73,6 +73,8 @@ export const adminUserSchema = z.object({
   inviteCode: z.string().optional(),
   /** 邀请人用户名（非邀请注册为空串）。 */
   invitedByUsername: z.string().optional(),
+  /** 注册时选择的行业（未选择为空串）。 */
+  industry: z.string().optional(),
 });
 export const adminPageEndpoints = {
   Admin_providerStats: {

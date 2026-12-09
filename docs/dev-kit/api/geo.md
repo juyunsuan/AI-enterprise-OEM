@@ -10,9 +10,25 @@
 | `Geo_updateBatch` | PATCH | `/enterprise/geo/batches/:id` | 修改批次 | 写 | session(会话) | id |  |  | data |
 | `Geo_observations` | GET | `/enterprise/geo/batches/:id/observations` | 观测 | 读 | session(会话) | id |  |  | data |
 | `Geo_createObservation` | POST | `/enterprise/geo/batches/:id/observations` | 新建观测 | 写 | session(会话) | id |  |  | data |
+| `GeoOps_channelAccounts` | GET | `/enterprise/geo/channel-accounts` | 凭据渠道 | 读 | session(会话) |  |  |  | data |
+| `GeoOps_bindChannelAccount` | POST | `/enterprise/geo/channel-accounts` | 绑定渠道账号 | 写 | session(会话) |  |  | id, channelCode, accountName, accountHandle, note | data |
+| `GeoOps_unbindChannelAccount` | DELETE | `/enterprise/geo/channel-accounts/:id` | 解绑渠道账号 | 写 | session(会话) | id |  |  | data |
+| `GeoOps_updateDeliveryItem` | POST | `/enterprise/geo/delivery-items/:id` | 修改DELIVERY明细 | 写 | session(会话) | id |  | status, externalUrl, error | data |
+| `GeoOps_saveDeliveryTask` | POST | `/enterprise/geo/delivery-tasks` | 保存DELIVERY任务 | 写 | session(会话) |  |  | id, projectId, questionId, libraryId, name, channelCodes, enterpriseKbId, productKbId, scheduleType, repeatRule, budgetLimit, autoApprove, note | data |
+| `GeoOps_removeDeliveryTask` | DELETE | `/enterprise/geo/delivery-tasks/:id` | 删除DELIVERY任务 | 写 | session(会话) | id |  |  | data |
+| `GeoOps_taskDetail` | GET | `/enterprise/geo/delivery-tasks/:id` | 任务详情 | 读 | session(会话) | id |  |  | data |
+| `GeoOps_runTask` | POST | `/enterprise/geo/delivery-tasks/:id/run` | 运行任务 | 写 | session(会话) | id |  | force | data |
+| `GeoOps_setTaskStatus` | POST | `/enterprise/geo/delivery-tasks/:id/status` | 设置任务状态 | 写 | session(会话) | id |  | status | data |
+| `GeoOps_detectPreview` | POST | `/enterprise/geo/detect-preview` | 预览DETECT | 写 | session(会话) |  |  | projectId, keyword, company, count, platforms | data |
+| `GeoOps_detectStatus` | GET | `/enterprise/geo/detect-runs/:runId` | DETECT状态 | 读 | session(会话) | runId |  |  | data |
+| `GeoOps_uploadKnowledgeAsset` | POST | `/enterprise/geo/knowledge-assets` | 上传KNOWLEDGE资产 | 写 | session(会话) |  |  | knowledgeBaseId, assetId, name, mime, url | data |
+| `GeoOps_saveKnowledgeBase` | POST | `/enterprise/geo/knowledge-bases` | 保存KNOWLEDGEBASE | 写 | session(会话) |  |  | id, projectId, kind, name, description, content, attachments | data |
+| `GeoOps_removeKnowledgeBase` | DELETE | `/enterprise/geo/knowledge-bases/:id` | 删除KNOWLEDGEBASE | 写 | session(会话) | id |  |  | data |
 | `Geo_meta` | GET | `/enterprise/geo/meta` | GEO 元数据 | 读 | session(会话) |  |  |  | data |
 | `Geo_removeObservation` | DELETE | `/enterprise/geo/observations/:id` | 删除观测 | 写 | session(会话) | id |  |  | data |
 | `Geo_updateObservation` | PATCH | `/enterprise/geo/observations/:id` | 修改观测 | 写 | session(会话) | id |  |  | data |
+| `GeoOps_saveProduct` | POST | `/enterprise/geo/products` | 保存商品 | 写 | session(会话) |  |  | id, projectId, knowledgeBaseId, skuName, category, spec, rawMaterial, process, flavor, brewing, storage, positioning, sellingPoints, priceRange, service, images, extra | data |
+| `GeoOps_removeProduct` | DELETE | `/enterprise/geo/products/:id` | 删除商品 | 写 | session(会话) | id |  |  | data |
 | `Geo_projects` | GET | `/enterprise/geo/projects` | 项目 | 读 | session(会话) |  |  |  | data |
 | `Geo_createProject` | POST | `/enterprise/geo/projects` | 新建项目 | 写 | session(会话) |  |  |  | data |
 | `Geo_removeProject` | DELETE | `/enterprise/geo/projects/:id` | 删除项目 | 写 | session(会话) | id |  |  | data |
@@ -21,13 +37,24 @@
 | `Geo_setAutoCollect` | PUT | `/enterprise/geo/projects/:id/auto-collect` | 设置自动采集 | 写 | session(会话) | id |  |  | data |
 | `Geo_batches` | GET | `/enterprise/geo/projects/:id/batches` | 批次 | 读 | session(会话) | id |  |  | data |
 | `Geo_createBatch` | POST | `/enterprise/geo/projects/:id/batches` | 新建批次 | 写 | session(会话) | id |  |  | data |
+| `GeoOps_dashboard` | GET | `/enterprise/geo/projects/:id/dashboard` | 看板 | 读 | session(会话) | id | month |  | data |
+| `GeoOps_deliveryTasks` | GET | `/enterprise/geo/projects/:id/delivery-tasks` | 任务DELIVERY | 读 | session(会话) | id |  |  | data |
+| `GeoOps_detectRun` | POST | `/enterprise/geo/projects/:id/detect` | 运行DETECT | 写 | session(会话) | id |  | questions, platforms, libraryId | data |
+| `GeoOps_projectDiagnosis` | GET | `/enterprise/geo/projects/:id/diagnosis` | 项目DIAGNOSIS | 读 | session(会话) | id |  |  | data |
+| `GeoOps_triggerDiagnosis` | POST | `/enterprise/geo/projects/:id/diagnosis` | TRIGGERDIAGNOSIS | 写 | session(会话) | id |  | force | data |
+| `GeoOps_knowledgeBases` | GET | `/enterprise/geo/projects/:id/knowledge-bases` | KNOWLEDGEBASES | 读 | session(会话) | id |  |  | data |
+| `GeoOps_products` | GET | `/enterprise/geo/projects/:id/products` | 商品 | 读 | session(会话) | id | knowledgeBaseId |  | data |
+| `GeoOps_questionLibraries` | GET | `/enterprise/geo/projects/:id/question-libraries` | 问题资料库 | 读 | session(会话) | id |  |  | data |
 | `Geo_questions` | GET | `/enterprise/geo/projects/:id/questions` | 问题 | 读 | session(会话) | id |  |  | data |
 | `Geo_createQuestion` | POST | `/enterprise/geo/projects/:id/questions` | 新建问题 | 写 | session(会话) | id |  |  | data |
 | `Geo_report` | GET | `/enterprise/geo/projects/:id/report` | 报告 | 读 | session(会话) | id | batchId |  | data |
 | `Geo_topics` | GET | `/enterprise/geo/projects/:id/topics` | 主题 | 读 | session(会话) | id |  |  | data |
 | `Geo_createTopic` | POST | `/enterprise/geo/projects/:id/topics` | 新建主题 | 写 | session(会话) | id |  |  | data |
+| `GeoOps_saveQuestionLibrary` | POST | `/enterprise/geo/question-libraries` | 保存问题资料库 | 写 | session(会话) |  |  | id, projectId, name, description | data |
+| `GeoOps_removeQuestionLibrary` | DELETE | `/enterprise/geo/question-libraries/:id` | 删除问题资料库 | 写 | session(会话) | id |  |  | data |
 | `Geo_removeQuestion` | DELETE | `/enterprise/geo/questions/:id` | 删除问题 | 写 | session(会话) | id |  |  | data |
 | `Geo_updateQuestion` | PATCH | `/enterprise/geo/questions/:id` | 修改问题 | 写 | session(会话) | id |  |  | data |
+| `GeoOps_distillQuestions` | POST | `/enterprise/geo/questions/distill` | DISTILL问题 | 写 | session(会话) |  |  | projectId, keyword, company, count, libraryId, save | data |
 | `Geo_settings` | GET | `/enterprise/geo/settings` | 设置 | 读 | session(会话) |  |  |  | data |
 | `Geo_clearSettings` | DELETE | `/enterprise/geo/settings/:code` | 清空设置 | 写 | session(会话) | code |  |  | data |
 | `Geo_saveSettings` | PUT | `/enterprise/geo/settings/:code` | 保存设置 | 写 | session(会话) | code |  | apiKey, model, baseUrl | data |

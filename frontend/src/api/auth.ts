@@ -26,6 +26,11 @@ export interface PasswordRecovery {
   SMS: boolean;
 }
 
+export interface IndustryOption {
+  id: number;
+  name: string;
+}
+
 export interface AccountConfig {
   registerModes: RegisterMode[];
   availability: Record<RegisterMode, boolean>;
@@ -34,6 +39,8 @@ export interface AccountConfig {
   passwordRecovery: PasswordRecovery;
   wechat: { enabled: boolean };
   captchaRequired: boolean;
+  /** 注册可选行业（平台管理员在「行业配置」维护，只返回启用项）。 */
+  industries: IndustryOption[];
 }
 
 export interface LoginInput {
@@ -50,6 +57,8 @@ export interface RegisterInput {
   phone?: string;
   code?: string;
   inviteCode?: string;
+  /** 选填行业：必须是管理员配置的启用项。 */
+  industry?: string;
   /** 勾选认可的协议编码与版本（后端按当前生效版本强校验并写入接受留痕）。 */
   terms?: { code: string; version: string }[];
 }
@@ -99,6 +108,7 @@ const accountConfig = apiEnvelope(
     }),
     wechat: z.object({ enabled: z.boolean() }),
     captchaRequired: z.boolean(),
+    industries: z.array(z.object({ id: z.number(), name: z.string() })),
   }),
 );
 const wechatAuthorize = apiEnvelope(

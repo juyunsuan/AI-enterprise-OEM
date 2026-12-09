@@ -3,8 +3,10 @@ import {
   ORG_APPLICATION_STATUS_LABELS,
   ORG_BUSINESS_SCOPE_LABELS,
   ORG_MEMBER_STATUS_LABELS,
+  MEMBER_SCOPE_KEYS,
   type OrgType,
 } from '@enterprise/contracts';
+import { Prisma } from '../../generated/prisma';
 import { text } from '../common/api';
 import { BusinessException } from '../common/business.exception';
 import { ErrorCode } from '../common/error-code';
@@ -136,6 +138,7 @@ export class OrgStaffService {
       memberKind: string;
       roles: unknown;
       scope: unknown;
+      permissionScopes?: unknown;
       department: string;
       positions: unknown;
       capabilities: string;
@@ -179,6 +182,11 @@ export class OrgStaffService {
       roleLabels: roles.map(roleLabel),
       scope,
       scopeLabels: scope.map(roleLabel),
+      permissionScopes: Array.isArray(row.permissionScopes)
+        ? row.permissionScopes.filter(
+            (item): item is string => typeof item === 'string',
+          )
+        : null,
       department: row.department,
       positions: asPositions(row.positions),
       capabilities: text(row.capabilities),
@@ -274,6 +282,7 @@ export class OrgStaffService {
           memberKind: 'STAFF',
           roles: row.roles,
           scope: [],
+          permissionScopes: null,
           department: row.department,
           positions: row.positions,
           capabilities: '',
@@ -920,6 +929,58 @@ export class OrgStaffService {
           ? { status: body.status }
           : {}),
       },
+    });
+    const { dir, prof } = await this.names([updated.memberUserId]);
+    return this.staffView(updated, { dir, prof });
+  }
+
+  /** 企业管理员给本企业成员分配功能模块；null＝不限制（全量）。 */
+  async savePermissions(
+    user: CurrentUser,
+    id: number,
+    body: Record<string, unknown>,
+  ) {
+    const org = await this.orgOf(user, text(body.orgType) || undefined);
+    if (org.type !== 'ENTERPRISE') {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '功能权限分配仅适用于企业成员',
+      );
+    }
+    const row = await this.prisma.orgStaff.findFirst({
+      where: { id, orgType: 'ENTERPRISE', orgUserId: org.orgUserId },
+    });
+    if (!row) throw new BusinessException(ErrorCode.NOT_FOUND, '成员不存在');
+    if (row.memberUserId === org.orgUserId) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '企业管理员本人不受功能权限限制',
+      );
+    }
+
+    let permissionScopes: Prisma.InputJsonValue | typeof Prisma.DbNull;
+    if (body.scopes === null) {
+      permissionScopes = Prisma.DbNull;
+    } else if (Array.isArray(body.scopes)) {
+      const allowed = new Set(MEMBER_SCOPE_KEYS);
+      permissionScopes = [
+        ...new Set(
+          body.scopes.filter(
+            (item): item is string =>
+              typeof item === 'string' && allowed.has(item),
+          ),
+        ),
+      ];
+    } else {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '功能权限格式不正确（null 或模块 key 数组）',
+      );
+    }
+
+    const updated = await this.prisma.orgStaff.update({
+      where: { id: row.id },
+      data: { permissionScopes },
     });
     const { dir, prof } = await this.names([updated.memberUserId]);
     return this.staffView(updated, { dir, prof });

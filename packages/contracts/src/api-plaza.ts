@@ -288,7 +288,7 @@ export const apConnectionSchema = z.object({
   rate: z.number(),
   dailyLimit: z.number().int().nonnegative(),
   keys: z.array(apApiKeySchema),
-  /** AWcoin 直连通道说明（客户端可改用用户自己的 sk- Key 直连上游） */
+  /** AIPDD 直连通道说明（客户端可改用用户自己的 sk- Key 直连上游） */
   awcoinNote: z.string(),
 });
 export type ApConnection = z.infer<typeof apConnectionSchema>;

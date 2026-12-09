@@ -30,6 +30,65 @@ export const useGeoObservations = (batchId: number) =>
   useBusinessQuery("geo", "observations", { batchId }, (signal) =>
     geoApi.observations({ params: { id: String(batchId) } }, { signal }),
   );
+export const useGeoDashboard = (projectId: number, month = "") =>
+  useBusinessQuery("geo", "dashboard", { projectId, month }, (signal) =>
+    geoApi.dashboard(
+      { params: { id: String(projectId) }, query: month ? { month } : {} },
+      { signal },
+    ),
+    "all",
+    projectId > 0,
+  );
+export const useGeoDetectStatus = (runId: number) =>
+  useBusinessQuery("geo", "detect-status", { runId }, (signal) =>
+    geoApi.detectStatus({ params: { runId: String(runId) } }, { signal }),
+    "all",
+    runId > 0,
+    { refetchInterval: runId > 0 ? 5000 : false },
+  );
+export const useGeoKnowledgeBases = (projectId: number) =>
+  useBusinessQuery("geo", "knowledge-bases", { projectId }, (signal) =>
+    geoApi.knowledgeBases({ params: { id: String(projectId) } }, { signal }),
+    "all",
+    projectId > 0,
+  );
+export const useGeoProducts = (projectId: number, knowledgeBaseId = 0) =>
+  useBusinessQuery("geo", "products", { projectId, knowledgeBaseId }, (signal) =>
+    geoApi.products(
+      { params: { id: String(projectId) }, query: knowledgeBaseId ? { knowledgeBaseId: String(knowledgeBaseId) } : {} },
+      { signal },
+    ),
+    "all",
+    projectId > 0,
+  );
+export const useGeoQuestionLibraries = (projectId: number) =>
+  useBusinessQuery("geo", "question-libraries", { projectId }, (signal) =>
+    geoApi.questionLibraries({ params: { id: String(projectId) } }, { signal }),
+    "all",
+    projectId > 0,
+  );
+export const useGeoChannelAccounts = () =>
+  useBusinessQuery("geo", "channel-accounts", {}, (signal) =>
+    geoApi.channelAccounts({}, { signal }),
+  );
+export const useGeoDeliveryTasks = (projectId: number) =>
+  useBusinessQuery("geo", "delivery-tasks", { projectId }, (signal) =>
+    geoApi.deliveryTasks({ params: { id: String(projectId) } }, { signal }),
+    "all",
+    projectId > 0,
+  );
+export const useGeoTaskDetail = (taskId: number) =>
+  useBusinessQuery("geo", "task-detail", { taskId }, (signal) =>
+    geoApi.taskDetail({ params: { id: String(taskId) } }, { signal }),
+    "all",
+    taskId > 0,
+  );
+export const useGeoProjectDiagnosis = (projectId: number) =>
+  useBusinessQuery("geo", "project-diagnosis", { projectId }, (signal) =>
+    geoApi.projectDiagnosis({ params: { id: String(projectId) } }, { signal }),
+    "all",
+    projectId > 0,
+  );
 export const useGeoTopics = (projectId: number) =>
   useBusinessQuery("geo", "topics", { projectId }, (signal) =>
     geoApi.topics({ params: { id: String(projectId) } }, { signal }),

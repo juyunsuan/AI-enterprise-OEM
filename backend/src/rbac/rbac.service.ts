@@ -301,7 +301,7 @@ export class RbacService {
     };
   }
 
-  /** 写操作留痕（守卫内调用；失败不影响业务）。 */
+  /** 写操作留痕（守卫内调用；失败不影响业务）。企业成员的操作归到所属企业主名下。 */
   async record(
     user: CurrentUser,
     method: string,
@@ -309,10 +309,11 @@ export class RbacService {
     module: string,
     status: 'OK' | 'DENIED',
     ip: string,
+    ownerUserId?: string,
   ) {
     await this.prisma.tenantOperationLog.create({
       data: {
-        ownerUserId: user.userId,
+        ownerUserId: ownerUserId || user.userId,
         actorUserId: user.actorUserId,
         actorName: user.subAccountName || user.username,
         subAccountId: user.subAccountId ?? null,

@@ -21,6 +21,7 @@ export const orgStaffApi = {
   search: endpoint(endpoints.OrgStaff_search),
   invite: endpoint(endpoints.OrgStaff_invite),
   update: endpoint(endpoints.OrgStaff_update),
+  savePermissions: endpoint(endpoints.OrgStaff_savePermissions),
   remove: endpoint(endpoints.OrgStaff_remove),
   decide: endpoint(endpoints.OrgStaff_decide),
   functions: endpoint(endpoints.OrgStaff_functions),

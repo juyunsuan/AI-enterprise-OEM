@@ -242,6 +242,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "system",
   },
   {
+    key: "industries",
+    name: "行业配置",
+    icon: "apps",
+    desc: "注册时可选行业维护：新增、改名、排序与启停；用户注册时选择后写入其账号的行业属性（非必填）。",
+    group: "system",
+  },
+  {
     key: "terms",
     name: "条款版本",
     icon: "file-done",
@@ -521,22 +528,61 @@ const SUB_ACCOUNT_MODULE_PATHS: Record<string, string[]> = {
   marketplace: ["/marketplace"],
 };
 
+/** 企业成员额外可分配的业务板块（与后端 MEMBER_EXTRA_MODULES 同口径）。 */
+const MEMBER_EXTRA_MODULE_PATHS: Record<string, string[]> = {
+  tax: ["/tax"],
+  "marketing-service": ["/marketing"],
+  supply: ["/supply"],
+  overseas: ["/overseas"],
+  flex: ["/flex"],
+  logistics: ["/logistics"],
+  smart: ["/smart"],
+  ip: ["/ip"],
+  legal: ["/legal"],
+  "think-tank": ["/think-tank"],
+  "asset-trade": ["/asset"],
+  market: ["/market"],
+  "service-market": ["/service-market"],
+  contracts: ["/contracts"],
+  hardware: ["/hardware"],
+  "ai-social": ["/ai-social"],
+  "kb-service": ["/knowledge-service"],
+};
+
+const MEMBER_MODULE_PATHS: Record<string, string[]> = {
+  ...SUB_ACCOUNT_MODULE_PATHS,
+  ...MEMBER_EXTRA_MODULE_PATHS,
+};
+
 /** 子账号不展示主账号专属入口（人员、签约、计费与资质管理）。 */
 const SUB_ACCOUNT_HIDDEN_GROUPS = new Set(["管理设置"]);
 
 function filterRoutesForScopes(
   routes: EnterpriseRoute[],
   scopes: string[],
+  hideOwnerOnly = true,
+  modulePaths: Record<string, string[]> = SUB_ACCOUNT_MODULE_PATHS,
 ): EnterpriseRoute[] {
   const allowed = new Set(scopes);
   return routes
-    .filter((route) => !(route.name && SUB_ACCOUNT_HIDDEN_GROUPS.has(route.name)))
+    .filter(
+      (route) =>
+        !(hideOwnerOnly && route.name && SUB_ACCOUNT_HIDDEN_GROUPS.has(route.name)),
+    )
     .map((route) => {
       if (route.routes) {
-        return { ...route, routes: filterRoutesForScopes(route.routes, scopes) };
+        return {
+          ...route,
+          routes: filterRoutesForScopes(
+            route.routes,
+            scopes,
+            hideOwnerOnly,
+            modulePaths,
+          ),
+        };
       }
       if (!route.path) return route;
-      const matched = Object.entries(SUB_ACCOUNT_MODULE_PATHS).find(([, paths]) =>
+      const matched = Object.entries(modulePaths).find(([, paths]) =>
         paths.some(
           (prefix) =>
             route.path === prefix || route.path!.startsWith(`${prefix}/`),
@@ -554,10 +600,14 @@ function filterRoutesForScopes(
  * 卡片页/页签页用它在渲染入口前先收窄，与侧栏 `filterRoutesForScopes` 同一份数据源。
  */
 export function deniedModuleKeysFor(me: EnterpriseMe | null): Set<string> {
-  if (!me?.isSubAccount) return new Set();
-  const allowed = new Set(me.scopes ?? []);
+  const scopes = me?.isSubAccount ? me.scopes : me?.memberScopes;
+  if (scopes == null) return new Set();
+  const allowed = new Set(scopes);
+  const modulePaths = me?.isSubAccount
+    ? SUB_ACCOUNT_MODULE_PATHS
+    : MEMBER_MODULE_PATHS;
   return new Set(
-    Object.keys(SUB_ACCOUNT_MODULE_PATHS).filter((key) => !allowed.has(key)),
+    Object.keys(modulePaths).filter((key) => !allowed.has(key)),
   );
 }
 
@@ -584,6 +634,19 @@ export function navigationFor(
     return {
       ...enterpriseRoute,
       routes: filterRoutesForScopes(routes, me.scopes ?? []),
+    };
+  }
+  // 企业成员：企业管理员分配了功能范围时，菜单与服务端模块守卫同口径收窄；
+  // 保留「管理设置」里的个人中心入口（积分/邀请等），只限制业务模块。
+  if (Array.isArray(me.memberScopes)) {
+    return {
+      ...enterpriseRoute,
+      routes: filterRoutesForScopes(
+        routes,
+        me.memberScopes,
+        false,
+        MEMBER_MODULE_PATHS,
+      ),
     };
   }
   const management = routes.find((route) => route.name === "管理设置")!;
@@ -651,6 +714,10 @@ export const PAGE_META: Record<
   { title: string; description: string }
 > = {
   "/": { title: "官网首页", description: "企业服务操作系统：一个账号连接企业全生命周期。" },
+  "/contact": {
+    title: "联系我们",
+    description: "平台联系方式与合作渠道，内容由平台管理员在后台维护。",
+  },
   "/dashboard": { title: "驾驶舱", description: "身份与资质、我的待办与业务台账。" },
   "/dashboard/bigscreen": {
     title: "经营看板设置",

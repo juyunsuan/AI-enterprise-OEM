@@ -271,6 +271,7 @@ function SettingsPane() {
       rechargeMinUsd: data.rechargeMinCentsUsd / 100,
       rechargePendingLimit: data.rechargePendingLimit,
       signupBonus: data.signupBonus,
+      inviteeRewardSignup: data.inviteeRewardSignup,
       inviteRewardSignup: data.inviteRewardSignup,
       inviteRechargePercent: data.inviteRechargePercent,
       inviteRechargeCap: data.inviteRechargeCap,
@@ -329,6 +330,7 @@ function SettingsPane() {
         recharge_tiers_usd: usdTiers,
         recharge_pending_limit: Number(values.rechargePendingLimit),
         signup_bonus: Number(values.signupBonus),
+        invitee_reward_signup: Number(values.inviteeRewardSignup),
         invite_reward_signup: Number(values.inviteRewardSignup),
         invite_recharge_percent: Number(values.inviteRechargePercent),
         invite_recharge_cap: Number(values.inviteRechargeCap),
@@ -431,13 +433,16 @@ function SettingsPane() {
             <Form.Item name="signupBonus" label="新用户注册赠分" extra="0 = 关闭注册赠分">
               <InputNumber min={0} step={10} style={{ width: "100%" }} />
             </Form.Item>
+            <Form.Item name="inviteeRewardSignup" label="被邀请人注册奖励" extra="仅使用邀请码注册时发放；0 = 关闭">
+              <InputNumber min={0} step={10} style={{ width: "100%" }} />
+            </Form.Item>
             <Form.Item name="inviteRewardSignup" label="邀请好友注册奖励" extra="给邀请人；0 = 关闭">
               <InputNumber min={0} step={10} style={{ width: "100%" }} />
             </Form.Item>
-            <Form.Item name="inviteRechargePercent" label="被邀人首充返佣（%）" extra="按首充实付积分百分比给邀请人">
+            <Form.Item name="inviteRechargePercent" label="被邀人充值返佣（%）" extra="按每笔充值实付积分百分比给邀请人">
               <InputNumber min={0} max={100} step={0.5} style={{ width: "100%" }} />
             </Form.Item>
-            <Form.Item name="inviteRechargeCap" label="首充返佣单人上限（积分）">
+            <Form.Item name="inviteRechargeCap" label="充值返佣每人累计上限（积分）" extra="按每个好友累计已返金额封顶">
               <InputNumber min={0} step={50} style={{ width: "100%" }} />
             </Form.Item>
             <Form.Item name="inviteDailyCount" label="每人每日可获邀请奖励人数" extra="0 = 不限">

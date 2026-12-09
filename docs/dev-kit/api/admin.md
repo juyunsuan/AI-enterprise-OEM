@@ -84,6 +84,9 @@
 | `HealthAdmin_orders` | GET | `/enterprise/admin/health/orders` | 订单 | 读 | admin(平台管理员) |  | page, pageSize, shopId, bizType, orderStatus, from, to |  | data |
 | `HealthAdmin_settings` | GET | `/enterprise/admin/health/settings` | 设置 | 读 | admin(平台管理员) |  |  |  | data |
 | `HealthAdmin_saveSettings` | POST | `/enterprise/admin/health/settings/save` | 保存设置 | 写 | admin(平台管理员) |  |  | enabled, allowOnlinePay, defaultTrade | data |
+| `AdminIndustry_list` | GET | `/enterprise/admin/industries` | 列表 | 读 | admin(平台管理员) |  |  |  | data |
+| `AdminIndustry_save` | POST | `/enterprise/admin/industries` | 保存 | 写 | admin(平台管理员) |  |  | id, name, sortOrder, enabled | data |
+| `AdminIndustry_remove` | DELETE | `/enterprise/admin/industries/:id` | 删除 | 写 | admin(平台管理员) | id |  |  | data |
 | `KuaidiAdmin_settings` | GET | `/enterprise/admin/kuaidi/settings` | 设置 | 读 | admin(平台管理员) |  |  |  | data |
 | `KuaidiAdmin_saveSettings` | POST | `/enterprise/admin/kuaidi/settings/save` | 保存设置 | 写 | admin(平台管理员) |  |  | enabled, payAllowed | data |
 | `AdminMarketingQr_list` | GET | `/enterprise/admin/marketing-livecode` | 平台查看活码清单 | 读 | admin(平台管理员) |  | page, pageSize, keyword |  | data |

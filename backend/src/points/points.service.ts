@@ -380,6 +380,75 @@ export class PointsService {
   }
 
   /**
+   * 退还「邀请返佣」：充值退款时把当初发放给邀请人的 EARN 按比例收回。
+   * 与充值本金冲回不同，不动 `totalRechargeAmount`，只冲余额与累计赚取；
+   * `allowNegative=false` 时最多扣到余额为 0（不把无辜的后续充值扣成负数）。
+   */
+  async clawbackInviteReward(
+    userId: string,
+    input: {
+      amount: number;
+      allowNegative: boolean;
+      refType: string;
+      refId: string;
+      remark: string;
+      idempotencyKey: string;
+    },
+  ) {
+    const requested = Number(input.amount.toFixed(4));
+    if (!(requested > 0)) return { applied: 0 };
+    await this.ensureAccount(userId);
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.pointTransaction.findFirst({
+          where: { idempotencyKey: input.idempotencyKey },
+          select: { id: true },
+        });
+        if (existing) return { applied: 0 };
+        const account = await tx.pointAccount.findUnique({ where: { userId } });
+        if (!account) return { applied: 0 };
+        const balance = toNum(account.balanceAmount);
+        const value = input.allowNegative
+          ? requested
+          : Math.min(requested, Math.max(balance, 0));
+        if (value <= 0) return { applied: 0 };
+        const earnCut = Math.min(
+          value,
+          Math.max(toNum(account.totalEarnAmount), 0),
+        );
+        const updated = await tx.pointAccount.update({
+          where: { userId },
+          data: {
+            balanceAmount: { decrement: value },
+            totalEarnAmount: { decrement: earnCut },
+            ...(balance - value < 0
+              ? { status: 'ARREARS', arrearsSince: new Date() }
+              : {}),
+          },
+        });
+        await tx.pointTransaction.create({
+          data: {
+            userId,
+            type: 'REFUND',
+            scene: 'invite',
+            amount: -value,
+            balanceAmount: updated.balanceAmount,
+            refType: input.refType,
+            refId: input.refId,
+            operator: 'system',
+            remark: input.remark.slice(0, 500),
+            idempotencyKey: input.idempotencyKey,
+          },
+        });
+        return { applied: value };
+      });
+    } catch (error) {
+      if (!isUniqueViolation(error)) throw error;
+      return { applied: 0 };
+    }
+  }
+
+  /**
    * 扣减（余额减少）：原子比较-扣减，余额不足抛 POINTS_INSUFFICIENT。
    */
   async debit(
@@ -992,13 +1061,38 @@ export class PointsService {
   /** 注册赠分 + 邀请奖励：邀请人当日预算帽内发放，被邀请人拿 signupBonus。best-effort，调用方 try/catch。 */
   async grantOnRegister(newUserId: string, inviterId: number | null) {
     const cfg = await this.settings.view();
-    const result: { signup: number; invite: number } = { signup: 0, invite: 0 };
+    const result: { signup: number; invitee: number; invite: number } = {
+      signup: 0,
+      invitee: 0,
+      invite: 0,
+    };
     if (cfg.signupBonus > 0) {
       await this.credit(newUserId, 'EARN', cfg.signupBonus, {
         scene: 'register',
         remark: '新用户注册奖励',
       });
       result.signup = cfg.signupBonus;
+    }
+    // 使用邀请码注册的被邀人额外奖励（与注册赠分叠加，管理员可单独设为 0 关闭）
+    if (
+      inviterId &&
+      cfg.inviteeRewardSignup > 0 &&
+      (await this.withinRewardBudget(cfg.inviteeRewardSignup))
+    ) {
+      const applied = await this.credit(
+        newUserId,
+        'EARN',
+        cfg.inviteeRewardSignup,
+        {
+          scene: 'invite',
+          counterparty: String(inviterId),
+          refType: 'invite_signup',
+          refId: newUserId,
+          remark: '受邀注册奖励',
+          idempotencyKey: `invitee:register:${newUserId}`,
+        },
+      );
+      if (applied.applied) result.invitee = cfg.inviteeRewardSignup;
     }
     if (inviterId && cfg.inviteRewardSignup > 0) {
       const grantedToday = await this.prisma.pointTransaction.count({
@@ -1028,8 +1122,8 @@ export class PointsService {
     return result;
   }
 
-  /** 被邀请人首充返奖：按充值实付金额的百分比给邀请人（单人上限 + 全站日预算帽）。 */
-  async grantOnFirstRecharge(
+  /** 被邀请人充值返奖：每笔已付充值都按实付积分百分比给邀请人（每人累计上限 + 全站日预算帽）。 */
+  async grantOnRecharge(
     inviterId: number,
     inviteeUserId: string,
     paidAmountPoints: number,
@@ -1037,32 +1131,36 @@ export class PointsService {
   ) {
     const cfg = await this.settings.view();
     if (cfg.inviteRechargePercent <= 0) return 0;
-    // 该被邀请人是否已因首充给过邀请人奖励（防重复）
-    const already = await this.prisma.pointTransaction.findFirst({
-      where: {
-        userId: String(inviterId),
-        type: 'EARN',
-        scene: 'invite',
-        refType: 'first_recharge',
-        refId: inviteeUserId,
-      },
-    });
-    if (already) return 0;
     let reward = Number(
       ((paidAmountPoints * cfg.inviteRechargePercent) / 100).toFixed(4),
     );
-    if (cfg.inviteRechargeCap > 0)
-      reward = Math.min(reward, cfg.inviteRechargeCap);
+    if (cfg.inviteRechargeCap > 0) {
+      // 上限按「每个被邀请人累计已返」计算，兼容改造前仅首充的流水。
+      const granted = await this.prisma.pointTransaction.aggregate({
+        where: {
+          userId: String(inviterId),
+          type: 'EARN',
+          scene: 'invite',
+          refType: { in: ['recharge', 'first_recharge'] },
+          counterparty: inviteeUserId,
+        },
+        _sum: { amount: true },
+      });
+      const remaining = cfg.inviteRechargeCap - toNum(granted._sum.amount);
+      reward = Math.min(reward, Math.max(remaining, 0));
+    }
     if (reward <= 0) return 0;
     if (!(await this.withinRewardBudget(reward))) return 0;
-    await this.credit(String(inviterId), 'EARN', reward, {
+    const applied = await this.credit(String(inviterId), 'EARN', reward, {
       scene: 'invite',
       counterparty: inviteeUserId,
-      refType: 'first_recharge',
-      refId: inviteeUserId,
-      remark: `好友首充奖励（订单 ${orderId}）`,
+      refType: 'recharge',
+      refId: orderId,
+      remark: `好友充值奖励（订单 ${orderId}）`,
+      // 同一笔订单并发/重复回调只发一次
+      idempotencyKey: `invite:recharge:${orderId}`,
     });
-    return reward;
+    return applied.applied ? reward : 0;
   }
 
   /** 全站奖励日预算帽：当日 EARN 总额 + 本次 ≤ cap（cap=0 不限）。 */

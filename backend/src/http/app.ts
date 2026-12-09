@@ -367,7 +367,10 @@ export function createApp(services: Services) {
   // 意图中间件在鉴权之后、业务路由之前：全站写请求只在这一处进记忆，业务服务不各自埋点。
   business.use('*', agentIntentMiddleware(services.agentMemory));
   // 租户 RBAC：子账号按模块授权拦截，主/子账号写操作统一留痕。
-  business.use('*', rbacMiddleware(services.controllers.rbacService));
+  business.use(
+    '*',
+    rbacMiddleware(services.controllers.rbacService, services.tenantScope),
+  );
   // 平台升级维护闸：升级/还原期间只放行读请求与升级后台自身，其余写请求 503。
   // 放在意图采集之后，维护期被拒的写请求不进入记忆。
   business.use('*', maintenanceMiddleware(services.upgrade.jobs));

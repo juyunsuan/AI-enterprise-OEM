@@ -210,6 +210,8 @@ export class AccountService {
       code?: string;
       /** 可选邀请码：填写则必须存在，建立邀请关系；未填/不存在时报错不静默忽略。 */
       inviteCode?: string;
+      /** 选填行业：必须是管理员配置且启用的行业，未填则不记录。 */
+      industry?: string;
       /** 前端勾选认可的协议（编码 + 版本），版本过期或缺失一律拒绝注册。 */
       terms?: { code: string; version: string }[];
     },
@@ -284,6 +286,20 @@ export class AccountService {
       if (!username) username = `u_${phone.slice(-8)}`;
     }
     await this.assertUnique({ username, email, phone });
+    // 行业（非必填）：只接受管理员配置且启用的行业，避免写入任意文本
+    const industry = (input.industry || '').trim();
+    if (industry) {
+      const option = await this.prisma.industryOption.findFirst({
+        where: { name: industry, enabled: true },
+        select: { id: true },
+      });
+      if (!option) {
+        throw new BusinessException(
+          ErrorCode.BAD_REQUEST,
+          '所选行业不存在或已停用，请重新选择',
+        );
+      }
+    }
     // 邀请码（非必填）：填了就要能对上邀请人，否则明确报错
     const inviteCodeInput = (input.inviteCode || '').trim().toUpperCase();
     let inviterId: number | null = null;
@@ -311,6 +327,7 @@ export class AccountService {
         passwordHash: await bcrypt.hash(input.password || '', 10),
         emailVerified: email ? 1 : 0,
         phoneVerified: phone ? 1 : 0,
+        industry,
         inviteCode: await this.reserveInviteCode(),
         invitedBy: inviterId,
       },

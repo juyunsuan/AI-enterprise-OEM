@@ -518,7 +518,13 @@ export class AdminService {
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.account.findMany({
-        select: { id: true, username: true, inviteCode: true, invitedBy: true },
+        select: {
+          id: true,
+          username: true,
+          inviteCode: true,
+          invitedBy: true,
+          industry: true,
+        },
       }),
     ]);
     const byId = new Map(accounts.map((account) => [account.id, account]));
@@ -527,6 +533,7 @@ export class AdminService {
       return {
         ...row,
         inviteCode: account?.inviteCode || '',
+        industry: account?.industry || '',
         invitedByUsername: account?.invitedBy
           ? byId.get(account.invitedBy)?.username || ''
           : '',

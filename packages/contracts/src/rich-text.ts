@@ -86,6 +86,8 @@ const ALLOWED_TAGS: Record<string, readonly string[]> = {
   code: [],
   pre: [],
   font: ["color"],
+  // 普通站点内容（联系我们等）需要插图：src 仍走安全协议白名单，禁止 data:/javascript:
+  img: ["src", "alt", "width", "height", "style"],
 };
 
 /** 行内样式只放行这几项：挡掉 position/expression/background url 等可被滥用的声明。 */
@@ -96,6 +98,7 @@ const ALLOWED_STYLE_PROPERTIES = [
   "font-style",
   "text-decoration",
   "text-align",
+  "max-width",
 ];
 
 const SAFE_URL_PROTOCOLS = ["http:", "https:", "mailto:"];
@@ -169,6 +172,14 @@ function rewritePass(html: string): string {
         if (attr === "href") {
           if (!isSafeUrl(value)) continue;
           kept.push(`href="${escapeAttrValue(value.trim())}"`);
+        } else if (attr === "src") {
+          if (!isSafeUrl(value)) continue;
+          kept.push(`src="${escapeAttrValue(value.trim())}"`);
+        } else if (attr === "alt") {
+          kept.push(`alt="${escapeAttrValue(value.slice(0, 200))}"`);
+        } else if (attr === "width" || attr === "height") {
+          if (!/^\d{1,5}$/.test(value.trim())) continue;
+          kept.push(`${attr}="${value.trim()}"`);
         } else if (attr === "style") {
           const style = sanitizeStyle(value);
           if (style) kept.push(`style="${escapeAttrValue(style)}"`);
@@ -178,7 +189,7 @@ function rewritePass(html: string): string {
           kept.push(`color="${escapeAttrValue(value.trim())}"`);
         }
       }
-      if (name === "br") selfClosing = true;
+      if (name === "br" || name === "img") selfClosing = true;
       return `<${name}${kept.length ? " " + kept.join(" ") : ""}${selfClosing ? "/" : ""}>`;
     },
   );
@@ -228,7 +239,7 @@ export function sanitizeRichTextHtml(input: string): string {
 /** 判定正文是否已是富文本：老台账是纯文本，走纯文本通道不受影响。 */
 export function looksLikeRichHtml(text: string): boolean {
   if (!text) return false;
-  return /<\/?(p|br|div|span|b|strong|i|em|u|s|strike|del|sub|sup|mark|h[1-6]|ul|ol|li|blockquote|a|code|pre|font)\b[^>]*>/i.test(
+  return /<\/?(p|br|div|span|b|strong|i|em|u|s|strike|del|sub|sup|mark|h[1-6]|ul|ol|li|blockquote|a|code|pre|font|img)\b[^>]*>/i.test(
     text,
   );
 }

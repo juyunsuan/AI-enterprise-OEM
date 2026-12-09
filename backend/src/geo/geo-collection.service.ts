@@ -239,6 +239,96 @@ export class GeoCollectionService {
     return task;
   }
 
+  /**
+   * 立即检测（检测向导/手动触发）：按给定问题 × 平台建一次性 run，
+   * 不受周日窗口限制，连续执行到明细全部有终态；与周采集共用同一套抢占/心跳/落观测。
+   * 返回 run 行；调用方轮询 GeoCollectRun 即可。
+   */
+  async collectNow(
+    projectId: number,
+    questionIds: number[],
+    platforms: string[],
+    label = '手动检测',
+  ) {
+    const project = await this.prisma.geoProject.findUnique({
+      where: { id: projectId },
+    });
+    if (!project) {
+      throw new BusinessException(ErrorCode.NOT_FOUND, 'GEO 项目不存在');
+    }
+    const questions = await this.prisma.geoQuestion.findMany({
+      where: { id: { in: questionIds }, projectId },
+      orderBy: [{ priority: 'asc' }, { id: 'asc' }],
+    });
+    if (!questions.length) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, '没有可检测的问题');
+    }
+    const configured = platforms.filter((item) =>
+      (GEO_PLATFORMS as readonly string[]).includes(item),
+    );
+    const { usable, skipped } = await this.usablePlatforms(
+      configured,
+      project.ownerUserId,
+    );
+    if (!usable.length) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `没有可用的检测平台（${skipped.join('、') || '未选择平台'}）：请先在「采集平台 Key」配置`,
+      );
+    }
+    // 一次性 run：weekStart 取当前时刻并逐毫秒退避，避开 (projectId, weekStart) 唯一键。
+    let weekStart = new Date();
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const exists = await this.prisma.geoCollectRun.findUnique({
+        where: { projectId_weekStart: { projectId, weekStart } },
+        select: { id: true },
+      });
+      if (!exists) break;
+      weekStart = new Date(weekStart.getTime() + 1);
+    }
+    const periodLabel = `${label}-${new Date().toISOString().slice(0, 19)}`;
+    const run = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.geoCollectRun.create({
+        data: {
+          projectId,
+          weekStart,
+          periodLabel,
+          planned: questions.length * usable.length,
+          lastError: skipped.length
+            ? `未纳入本次（${skipped.join('、')}）`
+            : '',
+        },
+      });
+      await tx.geoCollectItem.createMany({
+        data: questions.flatMap((question) =>
+          usable.map((platform) => ({
+            runId: created.id,
+            projectId,
+            questionId: question.id,
+            platform,
+          })),
+        ),
+      });
+      return created;
+    });
+    const window = {
+      start: new Date(),
+      end: new Date(Date.now() + 2 * 3600000),
+    };
+    for (let round = 0; round < 200; round++) {
+      await this.executeRun(run.id, window);
+      const current = await this.prisma.geoCollectRun.findUnique({
+        where: { id: run.id },
+        select: { status: true, done: true, failed: true },
+      });
+      if (!current || current.status !== 'PENDING') break;
+      if (Date.now() >= window.end.getTime()) break;
+    }
+    return this.prisma.geoCollectRun.findUniqueOrThrow({
+      where: { id: run.id },
+    });
+  }
+
   private readonly logger = new Logger(GeoCollectionService.name);
   constructor(
     private readonly prisma: PrismaService,

@@ -522,6 +522,17 @@ export class RechargeRefundService {
       return false;
     }
     await this.syncOrderRefundTotals(order.id);
+    // 邀请返佣按本轮退款本金比例冲回；失败只告警，不阻断退款主流程。
+    try {
+      await this.clawbackInviterReward(refund, order, cfg.refundAllowNegative);
+    } catch (error) {
+      this.logger.error({
+        action: 'refund_invite_reward_failed',
+        refundNo: refund.refundNo,
+        orderNo: refund.orderNo,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
     await this.prisma.rechargeRefund.update({
       where: { id: refund.id },
       data: { pointsSettledAt: new Date(), failReason: '' },
@@ -537,6 +548,57 @@ export class RechargeRefundService {
       message: `冲回 ${toNum(refund.pointsAmount) + toNum(refund.bonusPointsAmount)} 积分`,
     });
     return true;
+  }
+
+  /**
+   * 邀请充值返佣冲回：按本轮退款本金占订单本金的比例，从邀请人账户收回当年发放的返佣。
+   * 幂等键按退款单号，部分退款多次累计不超过当初发放额。
+   */
+  private async clawbackInviterReward(
+    refund: RechargeRefund,
+    order: RechargeOrder,
+    allowNegative: boolean,
+  ) {
+    const principal = toNum(order.pointsAmount);
+    if (principal <= 0) return;
+    const reward = await this.prisma.pointTransaction.findFirst({
+      where: {
+        type: 'EARN',
+        scene: 'invite',
+        refType: 'recharge',
+        refId: String(order.id),
+      },
+      orderBy: { id: 'asc' },
+    });
+    if (!reward) return;
+    const awarded = toNum(reward.amount);
+    if (awarded <= 0) return;
+    const ratio = Math.min(
+      1,
+      Math.max(0, toNum(refund.pointsAmount) / principal),
+    );
+    if (ratio <= 0) return;
+    const reclaimed = await this.prisma.pointTransaction.aggregate({
+      where: {
+        userId: reward.userId,
+        type: 'REFUND',
+        scene: 'invite',
+        refType: 'invite_recharge_refund',
+        refId: String(order.id),
+      },
+      _sum: { amount: true },
+    });
+    const already = Math.abs(toNum(reclaimed._sum.amount));
+    const target = Math.min(awarded * ratio, awarded - already);
+    if (target <= 0.0001) return;
+    await this.points.clawbackInviteReward(reward.userId, {
+      amount: Number(target.toFixed(4)),
+      allowNegative,
+      refType: 'invite_recharge_refund',
+      refId: String(order.id),
+      remark: `好友充值退款，冲回邀请返佣（订单 ${order.orderNo}）`,
+      idempotencyKey: `invite-refund:${refund.refundNo}`,
+    });
   }
 
   /** 按累计退款金额计算本轮应冲回本金 / 赠送；退到全单时做尾差校正。 */
