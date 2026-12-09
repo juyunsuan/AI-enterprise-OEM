@@ -30,6 +30,9 @@ export interface SmallWorldRuntime {
   startLive(options?: Record<string, unknown>): Promise<unknown>
   stopLive(sessionId?: string): Promise<unknown>
   liveAccess(): Promise<{ token: string; port: number }>
+  obsSetup(input?: { host?: string }): unknown
+  whipState(): unknown
+  whipStop(): unknown
   exportSource(destination: string): Promise<unknown>
   shutdown(): Promise<void>
 }
@@ -127,7 +130,7 @@ async function readHome(runtime: SmallWorldRuntime): Promise<SmallWorldHome> {
   let driveTotal = 0
   try {
     const row = target.store.db.prepare('SELECT COUNT(*) AS count FROM drive_items WHERE trashed_at IS NULL').get() as { count?: number } | undefined
-    driveTotal = Number(row?.count ?? 0)
+    driveTotal = row?.count ?? 0
   } catch {
     driveTotal = 0
   }
@@ -163,7 +166,7 @@ export class SmallWorldSession {
       sky: {
         baseUrl: process.env.AIWORKIN_BASE_URL?.trim() || 'https://api.aiworkin.com',
         token: () => vault.get('aiworkin-owner-token'),
-        mcpKey: async () => process.env.AIWORKIN_MCP_KEY?.trim() || null,
+        mcpKey: () => Promise.resolve(process.env.AIWORKIN_MCP_KEY?.trim() || null),
       },
     })
     this.runtime = loaded.then(({ Runtime }) => new Runtime({
@@ -183,11 +186,11 @@ export class SmallWorldSession {
             const unified = await resolveCredentialRef(ctx, credentialRef('AIPDD_API_KEY')).catch(() => undefined)
             return (unified || '').trim() || null
           }
-          return vault.get(name as 'small-world-device-token' | 'small-world-social-identity')
+          return vault.get(name)
         },
         setCredential: async (name: string, value: string) => {
           if (name === 'small-world-aiworkin-token') return
-          await vault.set(value, name as 'small-world-device-token' | 'small-world-social-identity')
+          await vault.set(value, name)
         },
         pet,
       },
@@ -235,7 +238,7 @@ export class SmallWorldSession {
   }
 
   private async ipv6Gate(): Promise<SmallWorldIpv6Gate | null> {
-    const env = this.context.get?.('awbotdshEnv') as { ipv6Gate?: (fresh?: boolean) => Promise<SmallWorldIpv6Gate> } | undefined
+    const env = this.context.get('awbotdshEnv') as { ipv6Gate?: (fresh?: boolean) => Promise<SmallWorldIpv6Gate> } | undefined
     if (!env || typeof env.ipv6Gate !== 'function') return null
     try {
       return await env.ipv6Gate(true)
@@ -282,6 +285,9 @@ export class SmallWorldSession {
       }
       case 'small-world:live-stop': return runtime.stopLive(text(input.sessionId) || undefined)
       case 'small-world:live-access': return runtime.liveAccess()
+      case 'small-world:live-obs': return runtime.obsSetup(typeof input.host === 'string' ? { host: input.host } : {})
+      case 'small-world:whip-state': return runtime.whipState()
+      case 'small-world:whip-stop': return runtime.whipStop()
       case 'small-world:source-state': {
         const { sourceState } = await import(new URL('lib/source.js', RUNTIME_ROOT).href) as { sourceState: (directory: string) => Promise<unknown> }
         return sourceState(fileURLToPath(RUNTIME_ROOT))

@@ -2,6 +2,7 @@
   'use strict'
 
   var LOCALES = window.MarketingLocales || { zh: {}, en: {} }
+  var IS_SETTINGS = window.location.pathname === '/marketing/settings'
   var S = {
     locale: 'zh',
     hostTheme: 'dark',
@@ -61,6 +62,7 @@
       },
       detail: null
     },
+    aiModel: '',
     state: null,
     projectId: null,
     projectData: null,
@@ -301,16 +303,22 @@
 
   function header () {
     var feature = currentFeature()
+    var inSettings = S.view === 'feature' && S.geoView === 'settings'
     return h('header', { class: 'topbar' },
       h('div', { class: 'brand' },
         h('div', { class: 'logo' }, 'M'),
-        h('div', null, h('h1', { text: t('title') }), h('p', { text: t('subtitle') }))
+        h('div', null, h('h1', { text: t('title') }), h('p', { text: inSettings ? t('settings.title') : t('subtitle') }))
       ),
       h('div', { class: 'topnav' },
-        S.view === 'feature' && feature ? h('span', { class: 'muted' }, feature.name) : null,
-        S.view === 'feature'
+        S.view === 'feature' && feature && !inSettings ? h('span', { class: 'muted' }, feature.name) : null,
+        S.view === 'feature' && !IS_SETTINGS
           ? h('button', { class: 'btn small', onclick: backToOverview }, '← ' + t('common.back'))
-          : null
+          : null,
+        h('button', {
+          class: 'btn small' + (inSettings ? ' primary' : ''),
+          'aria-current': inSettings ? 'page' : undefined,
+          onclick: openSettingsView
+        }, t('nav.settings'))
       )
     )
   }
@@ -1577,9 +1585,12 @@
       title: skill.name,
       submitText: t('skills.run'),
       notice: t('skills.runningHint'),
-      fields: fields,
+      fields: fields.concat([modelField()]),
       onSubmit: async function (values) {
-        var result = await api('skill/run', { skillKey: skill.skillKey, inputs: values })
+        var model = pickedModel(values)
+        var inputs = Object.assign({}, values)
+        delete inputs.model
+        var result = await api('skill/run', { skillKey: skill.skillKey, inputs: inputs, model: model })
         await loadSkills()
         S.skillsView = 'artifacts'
         toast(t('common.saved'), 'ok')
@@ -2121,6 +2132,7 @@
     var root = document.getElementById('modal-root')
     clear(root)
     var close = function () { clear(root) }
+    var regenModel = singleSelect(aiModelOptions(), S.aiModel, function (value) { S.aiModel = value })
     var generate = h('button', {
       class: 'btn',
       onclick: async function () {
@@ -2129,7 +2141,7 @@
         var old = generate.textContent
         generate.textContent = t('dist.regenerating')
         try {
-          await api('distribution/variants', { id: content.id, platformCodes: content.platformCodes })
+          await api('distribution/variants', { id: content.id, platformCodes: content.platformCodes, model: regenModel.value })
           toast(t('dist.generated'), 'ok')
           await loadDistribution()
           await openDistributionDetail(content.id)
@@ -2207,6 +2219,7 @@
           h('h3', { style: 'margin:0' }, content.title),
           distributionStatus(content),
           h('div', { class: 'spacer' }),
+          regenModel,
           generate,
           mark,
           h('button', { class: 'btn', onclick: close }, t('common.close'))
@@ -2349,11 +2362,12 @@
       h('h3', null, t('wechat.create')),
       h('p', { class: 'muted' }, t('wechat.createHint')),
       h('div', { class: 'form-grid' },
+        h('div', { class: 'field full' }, h('label', null, t('ai.model')), inlineModelSelect()),
         h('div', { class: 'field full' }, h('label', null, t('wechat.topic')), h('input', { id: 'wx-topic', type: 'text', placeholder: t('wechat.topicPlaceholder') })),
         h('div', { class: 'field' }, h('label', null, t('wechat.audience')), h('input', { id: 'wx-audience', type: 'text', placeholder: t('wechat.audiencePlaceholder') })),
         h('div', { class: 'field' }, h('label', null, t('wechat.tone')), h('input', { id: 'wx-tone', type: 'text', placeholder: t('wechat.tonePlaceholder') })),
         h('div', { class: 'field' }, h('label', null, t('wechat.words')), h('input', { id: 'wx-words', type: 'number', min: 300, max: 4000, value: '800' })),
-        h('div', { class: 'field' }, h('button', { class: 'btn primary', disabled: S.wechat.busy, onclick: function () { void runWechatCreate() } }, S.wechat.busy ? t('wechat.generating') : t('wechat.generate'))))
+        h('div', { class: 'form-actions' }, h('button', { class: 'btn primary', disabled: S.wechat.busy, onclick: function () { void runWechatCreate() } }, S.wechat.busy ? t('wechat.generating') : t('wechat.generate'))))
     )
   }
 
@@ -2441,10 +2455,12 @@
     }
     var topic = value('wx-topic').trim()
     if (!topic) { toast(t('modal.required'), 'error'); return }
+    if (!S.aiModel) { toast(t('ai.modelMissing'), 'error'); return }
     S.wechat.busy = true
     render()
     try {
       var article = await api('wechat/create', {
+        model: S.aiModel,
         topic: topic,
         audience: value('wx-audience'),
         tone: value('wx-tone'),
@@ -2732,6 +2748,7 @@
     var root = document.getElementById('modal-root')
     clear(root)
     var close = function () { clear(root) }
+    var scoreModel = singleSelect(aiModelOptions(), S.aiModel, function (value) { S.aiModel = value })
     var scoreButton = h('button', {
       class: 'btn',
       onclick: async function () {
@@ -2739,7 +2756,7 @@
         scoreButton.disabled = true
         scoreButton.textContent = t('growth.scoring')
         try {
-          await api('lead/score', { id: lead.id })
+          await api('lead/score', { id: lead.id, model: scoreModel.value })
           await loadGrowth(type)
           toast(t('common.saved'), 'ok')
           openLeadDetail(id, type)
@@ -2816,6 +2833,7 @@
           growthLevelBadge(lead.level),
           growthStatusBadge(data, lead.status),
           h('div', { class: 'spacer' }),
+          scoreModel,
           scoreButton,
           h('button', { class: 'btn', onclick: close }, t('common.close'))
         ),
@@ -2851,10 +2869,11 @@
       submitText: t('growth.generate'),
       fields: [
         { name: 'channel', label: t('growth.channel'), type: 'select', value: 'WECHAT', options: (data.meta.channels || []).map(function (item) { return { value: item.value, label: item.label } }) },
-        { name: 'goal', label: t('growth.goal'), value: '', full: true }
+        { name: 'goal', label: t('growth.goal'), value: '', full: true },
+        modelField()
       ],
       onSubmit: async function (values) {
-        await api('outreach/generate', { leadId: lead.id, channel: values.channel, goal: values.goal })
+        await api('outreach/generate', { leadId: lead.id, channel: values.channel, goal: values.goal, model: pickedModel(values) })
         await loadGrowth(type)
         toast(t('common.saved'), 'ok')
         openLeadDetail(lead.id, type)
@@ -2957,6 +2976,7 @@
           style: 'width:84px',
           onchange: function (event) { S.googleMax = Math.max(1, Math.min(20, Number(event.target.value) || 10)) }
         }),
+        inlineModelSelect(),
         h('button', {
           class: 'btn primary',
           disabled: S.googleLoading,
@@ -2977,10 +2997,11 @@
 
   async function runGoogleProspect () {
     if (!S.googleQuery.trim()) { toast(t('modal.required'), 'error'); return }
+    if (!S.aiModel) { toast(t('ai.modelMissing'), 'error'); return }
     S.googleLoading = true
     render()
     try {
-      S.googleResults = await api('google/prospect', { query: S.googleQuery, maxResults: S.googleMax })
+      S.googleResults = await api('google/prospect', { query: S.googleQuery, maxResults: S.googleMax, model: S.aiModel })
     } catch (error) {
       reportError(t('common.error'), error)
       S.googleResults = null
@@ -3385,10 +3406,70 @@
     document.documentElement.dataset.theme = effective
   }
 
+  function aiModelOptions () {
+    var catalog = (S.state && S.state.modelCatalog) || { providers: [] }
+    var options = []
+    ;(catalog.providers || []).forEach(function (provider) {
+      ;(provider.models || []).forEach(function (model) {
+        options.push({ value: provider.id + '::' + model.id, label: (provider.name || provider.id) + ' / ' + (model.name || model.id) })
+      })
+    })
+    return options
+  }
+
+  /** 表单内模型选择字段：每个用到 AI 的工具在自己的提交表单里选模型。 */
+  function modelField () {
+    var options = aiModelOptions()
+    return {
+      name: 'model',
+      label: t('ai.model'),
+      type: 'select',
+      value: S.aiModel,
+      options: options.length ? options : [{ value: '', label: t('ai.modelMissing') }],
+      hint: options.length ? t('ai.modelHint') : t('ai.modelMissing'),
+      required: options.length > 0,
+      full: true
+    }
+  }
+
+  /** 记住本次选择的模型，作为下一个表单的默认值。 */
+  function pickedModel (values) {
+    if (values && values.model) S.aiModel = values.model
+    return S.aiModel
+  }
+
+  /** 非表单面板（列表页、详情弹层）里的内联模型选择器。 */
+  function inlineModelSelect () {
+    var options = aiModelOptions()
+    if (!options.length) return h('span', { class: 'muted' }, t('ai.modelMissing'))
+    return h('select', {
+      onchange: function (event) { S.aiModel = event.target.value }
+    }, options.map(function (option) {
+      return h('option', { value: option.value, selected: option.value === S.aiModel }, option.label)
+    }))
+  }
+
+  function ensureAiModel () {
+    if (S.aiModel) return
+    var settings = (S.state && S.state.settings) || {}
+    var catalog = (S.state && S.state.modelCatalog) || {}
+    var pick = settings.parserSelection || catalog.defaultSelection || null
+    var options = aiModelOptions()
+    if (pick && pick.provider && pick.model) {
+      var value = pick.provider + '::' + pick.model
+      if (options.some(function (option) { return option.value === value })) {
+        S.aiModel = value
+        return
+      }
+    }
+    if (options[0]) S.aiModel = options[0].value
+  }
+
   function setState (next) {
     S.state = next
     var settings = (next && next.settings) || {}
     S.appearance = settings.appearance === 'light' || settings.appearance === 'dark' ? settings.appearance : 'follow'
+    ensureAiModel()
     applyTheme()
   }
 
@@ -3413,7 +3494,7 @@
     // 独立打开面板时没有父窗口
   }
 
-  if (window.location.pathname === '/marketing/settings') {
+  if (IS_SETTINGS) {
     S.view = 'feature'
     S.feature = 'geo'
     S.geoView = 'settings'

@@ -1,11 +1,15 @@
 import { VOLC_ENDPOINTS, mediaUrlOfVolc, pollVolcTask, statusOfVolc, textOfVolc, uploadVolcMedia, volcJson } from './volcengine.js'
 import { json, object, output, tool, waitOf } from './tool-kit.js'
+import { strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+
 
 const AUDIO_MODEL = 'seed-audio-1.0'
 const ASR_MODEL = 'bigmodel'
 
 async function submitMaas(
-  ctx: any,
+  ctx: Context,
   api: 'doubao.audio_generation' | 'doubao.asr',
   maasParams: Record<string, unknown>,
   waitMs: number,
@@ -16,10 +20,10 @@ async function submitMaas(
     signal,
     timeoutMs: 180_000,
   })
-  const taskId = String(result.task_id || '').trim()
+  const taskId = strOf(result.task_id).trim()
   const response: Record<string, unknown> = {
     api,
-    requestId: String(result.request_id || ''),
+    requestId: strOf(result.request_id),
     ...(taskId ? { taskId, status: statusOfVolc(result) || 'submitted' } : { response: result }),
   }
   const direct = mediaUrlOfVolc(result)
@@ -37,7 +41,7 @@ async function submitMaas(
   }
 }
 
-export function maasTools(ctx: any): any[] {
+export function maasTools(ctx: Context): ToolDefinition[] {
   return [
     tool({
       name: 'volc_maas_proxy',
@@ -49,7 +53,7 @@ export function maasTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const api = String(args.api || '')
+        const api = strOf(args.api)
         if (api !== 'doubao.audio_generation' && api !== 'doubao.asr') {
           throw new Error('api 必须是 doubao.audio_generation 或 doubao.asr；Seedance/Seedream 请使用 volc_seedance_generate / volc_seedream_generate')
         }
@@ -67,9 +71,9 @@ export function maasTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const text = String(args.text || '').trim()
+        const text = strOf(args.text).trim()
         if (!text) throw new Error('请提供 text')
-        const maas = { ...object(args.options), model: String(args.model || AUDIO_MODEL), text_prompt: text }
+        const maas = { ...object(args.options), model: strOf(args.model) || AUDIO_MODEL, text_prompt: text }
         return json(await submitMaas(ctx, 'doubao.audio_generation', maas, waitOf(args.waitMs, 0), exec.signal))
       },
     }),
@@ -84,11 +88,11 @@ export function maasTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const raw = String(args.audio || '').trim()
+        const raw = strOf(args.audio).trim()
         if (!raw) throw new Error('请提供 audio')
         const audio = (await uploadVolcMedia(ctx, raw, exec.signal)).mediaUrl
         const options = object(args.options)
-        const request = { model_name: String(args.modelName || ASR_MODEL), ...object(options.request) }
+        const request = { model_name: strOf(args.modelName) || ASR_MODEL, ...object(options.request) }
         const maas = { ...options, audio: { ...object(options.audio), url: audio }, request }
         return json(await submitMaas(ctx, 'doubao.asr', maas, waitOf(args.waitMs, 0), exec.signal))
       },

@@ -5,45 +5,12 @@
   gap: 8px;
 }
 
-.dialog {
-  width: min(960px, calc(100vw - 48px));
-  max-height: 100%;
-}
-
-.content {
-  flex: 1;
-  min-height: 0;
+.error {
+  max-width: 180px;
   overflow: hidden;
-}
-
-.content > :last-child {
-  flex: 1;
-  min-height: 0;
-}
-
-.viewer {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  max-height: min(64vh, 720px);
-  overflow: hidden;
-}
-
-.viewer > [data-code-block-content] {
-  display: block;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-}
-
-.viewerMessage,
-.viewerError {
-  padding: 24px 16px;
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.viewerError {
   color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -56,16 +56,16 @@ async function compose(): Promise<Context> {
   return ctx
 }
 
-it('把默认付费通道改成 AWcoin 能真正落盘并读回', async () => {
+it('把默认付费通道改成 AIPDD 直连能真正落盘并读回', async () => {
   const ctx = await compose()
   const before = ctx.settings?.describe().find(row => row.ns === ENTRY)
   expect(before, `配置入口 ${ENTRY} 未出现`).toBeDefined()
-  await ctx.settings!.mutate(ENTRY, [{ op: 'set', path: ['billing'], value: 'awcoin' }])
-  const after = ctx.settings!.describe().find(row => row.ns === ENTRY)
+  await ctx.settings.mutate(ENTRY, [{ op: 'set', path: ['billing'], value: 'awcoin' }])
+  const after = ctx.settings.describe().find(row => row.ns === ENTRY)
   expect(JSON.stringify(after?.value ?? after)).toContain('awcoin')
 }, 120_000)
 
 it('非法通道值在写入前就被挡住，不会静默存下坏值', async () => {
   const ctx = await compose()
-  await expect(ctx.settings!.mutate(ENTRY, [{ op: 'set', path: ['billing'], value: 'free' }])).rejects.toThrow()
+  await expect(ctx.settings.mutate(ENTRY, [{ op: 'set', path: ['billing'], value: 'free' }])).rejects.toThrow()
 }, 120_000)

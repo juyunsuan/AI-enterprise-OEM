@@ -326,7 +326,7 @@ export const BROWSER_ERROR_KEYS: Readonly<Record<string, BrowserKey>> = {
   ABORTED: 'error.cancelled',
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'awbotdsh-browser': BrowserKey
   }

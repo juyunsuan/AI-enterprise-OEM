@@ -52,6 +52,13 @@ import type {
   InsightSubscription,
   TextSelection,
 } from './types.ts'
+import { strOf } from './knowledge/narrow.ts'
+
+/** media_comments 应答里本方法读取的字段：宿主回传无类型 JSON，按读取面声明。 */
+interface CommentsReply {
+  dialect?: { notices?: unknown }
+  cost_note?: unknown
+}
 
 const MAX_TEXT = 4000
 
@@ -224,16 +231,17 @@ export class InsightService {
       throw new Error('媒体接口不可用：请安装并启用「接口能力」插件（awbotdsh-api-link），'
         + '并在「设置 → 接口能力」确认平台已配对、开关已打开')
     }
-    const code = mediaPlatformOf(String(input.platform ?? ''))
+    const code = mediaPlatformOf(strOf(input.platform))
     if (!code) throw new Error('platform 只接受 xhs / dy / wx')
-    const id = String(input.id ?? '').trim()
-    const url = String(input.url ?? '').trim()
-    const cursor = String(input.cursor ?? '').trim()
+    const id = strOf(input.id).trim()
+    const url = strOf(input.url).trim()
+    const cursor = strOf(input.cursor).trim()
     if (!id && !url) throw new Error('需要 id 或 url 才能读取评论')
     const args: Record<string, unknown> = {}
     if (id) args.id = id
     if (url) args.url = url
     if (cursor) args.cursor = cursor
+    // 宿主插件回传的是无类型 JSON，这里按本方法实际读取的字段收敛一次。
     const reply = await bridge.call(
       'media_comments',
       code,
@@ -241,9 +249,10 @@ export class InsightService {
       args,
       undefined,
       input.signal ?? AbortSignal.timeout(90_000),
-    ) as any
+    ) as CommentsReply | null | undefined
     const signal = analyzeComments(reply)
-    const dialect = Array.isArray(reply?.dialect?.notices) ? reply.dialect.notices as string[] : []
+    const dialectNotices = reply?.dialect?.notices
+    const dialect = Array.isArray(dialectNotices) ? dialectNotices as string[] : []
     return {
       platform: code,
       ...signal,

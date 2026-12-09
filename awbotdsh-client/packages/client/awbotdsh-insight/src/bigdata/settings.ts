@@ -1,17 +1,50 @@
+import { isIP } from 'node:net'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { BIGDATA_DEFAULTS, DEFAULT_BOOTSTRAP, DEFAULT_ORIGIN_BASE, QUERY_LIMITS } from './constants.ts'
 import { pluginRoot } from '../settings.ts'
-export { p2pEnvRoot, p2pEnvSettingsFile } from '@deepseek-ai/dsh-p2p-core'
-import {
-  loadP2PEnvSettings,
-  saveP2PEnvSettings,
-  type P2PEnvSettings,
-} from '@deepseek-ai/dsh-p2p-core'
+
+/** 环境级 P2P 配置（由底层插件 awbotdsh-api-link 的 ctx.p2pEnv 服务持有）。 */
+export interface P2PEnvSettings {
+  bootstrap: string[]
+  peerPort: number
+  peerBind: string
+  advertiseEndpoint: string
+  diskBytes: number
+  contributeBack: boolean
+}
+
+type EnvCtx = { get?: (name: string) => unknown }
+
+/**
+ * 读取环境级配置：服务已挂载时以它为准（能力项的唯一真源）；
+ * 未挂载时返回 null，调用方保留本插件文件里的值，不拿默认值覆盖。
+ */
+function readP2pEnv(ctx?: EnvCtx): P2PEnvSettings | null {
+  const service = ctx?.get?.('p2pEnv') as { get?: () => P2PEnvSettings } | undefined
+  try {
+    const value = service?.get?.()
+    if (value && Array.isArray(value.bootstrap)) return value
+  } catch (error) {
+    // 服务暂不可用：按未挂载处理
+    void error
+  }
+  return null
+}
+
+/** 本地设置与（可能不存在的）环境级配置合成最终配置。 */
+function withEnv(settings: BigdataSettings, env: P2PEnvSettings | null): BigdataSettings {
+  return env ? overlayEnv(settings, env) : settings
+}
 
 /** 大数据域自成一套配置与目录，避免与热点/趋势既有链路互相影响。 */
 export function bigdataRoot(): string {
   return join(pluginRoot(), 'bigdata')
+}
+
+/** 信任的母机发布者公钥列表（去重）：originPubkeys 加上兼容字段 originPubkey。 */
+export function trustedPublishers(settings: { originPubkey: string; originPubkeys?: string[] }): string[] {
+  return [...new Set([...(settings.originPubkeys ?? []), settings.originPubkey].filter(Boolean))]
 }
 
 export function bigdataSettingsFile(): string {
@@ -61,12 +94,21 @@ export interface BigdataSettings {
   enabled: boolean
   /** 旧字段：Origin 地址；它现在只是 Bootstrap 种子之一，保留以兼容已有配置。 */
   originBase: string
-  /** 数据集发布者 Ed25519 公钥（base64 raw 32B）；缺省即拒绝采信任何清单与分片。 */
+  /**
+   * 第一个数据母机（发布者）的 Ed25519 公钥（base64 raw 32B），兼容旧配置。
+   * 实际信任列表是 originPubkeys ∪ {originPubkey}；缺省即拒绝采信任何清单与分片。
+   */
   originPubkey: string
-  /** DHT Bootstrap 种子地址列表（任意已知节点即可）。 */
+  /** 多个数据母机的发布者公钥列表；每台母机的记录各自验签、各自保存。 */
+  originPubkeys: string[]
+  /** DHT Bootstrap 种子地址列表（任意已知节点即可；可为空）。 */
   bootstrap: string[]
+  /** 局域网自动发现（UDP 广播自签宣告）；无种子时这是唯一的自动入网方式。 */
+  lanDiscovery: boolean
+  /** 局域网发现广播端口，0 表示默认 47660。 */
+  lanDiscoveryPort: number
   peerPort: number
-  peerBind: '0.0.0.0' | '127.0.0.1'
+  peerBind: string
   advertiseEndpoint: string
   diskBytes: number
   pieceConcurrency: number
@@ -85,7 +127,10 @@ export function defaultBigdataSettings(): BigdataSettings {
     enabled: false,
     originBase: DEFAULT_ORIGIN_BASE,
     originPubkey: '',
+    originPubkeys: [],
     bootstrap: [...DEFAULT_BOOTSTRAP],
+    lanDiscovery: true,
+    lanDiscoveryPort: 0,
     peerPort: BIGDATA_DEFAULTS.peerPort,
     peerBind: '0.0.0.0',
     advertiseEndpoint: '',
@@ -146,19 +191,33 @@ export function normalizeBigdataSettings(
 ): BigdataSettings {
   const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
   /** 未提供的键沿用当前值；提供但非法的值由 cast 自行回落到该键的旧值。 */
-  const pick = <K extends keyof BigdataSettings>(key: K, cast: (value: unknown, fallback: BigdataSettings[K]) => BigdataSettings[K]): BigdataSettings[K] =>
+  const pick = <K extends keyof BigdataSettings>(
+    key: K,
+    cast: (value: unknown, fallback: BigdataSettings[K]) => BigdataSettings[K],
+  ): BigdataSettings[K] =>
     input[key] === undefined ? cast(base[key], base[key]) : cast(input[key], base[key])
   return {
     enabled: pick('enabled', value => value === true),
     originBase: pick('originBase', value => urlOf(value, DEFAULT_ORIGIN_BASE)),
     originPubkey: pick('originPubkey', value => pubkeyOf(value)),
+    originPubkeys: pick('originPubkeys', (value) => {
+      const items = Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[\s,]+/) : []
+      return [...new Set(items.map(item => pubkeyOf(item)).filter(Boolean))].slice(0, 16)
+    }),
+    lanDiscovery: pick('lanDiscovery', value => value === true),
+    lanDiscoveryPort: pick('lanDiscoveryPort', (value) => {
+      const parsed = Math.floor(Number(value))
+      return Number.isFinite(parsed) && parsed > 0 ? Math.min(65535, Math.max(1024, parsed)) : 0
+    }),
     bootstrap: pick('bootstrap', (value, fallback) => bootstrapOf(value, fallback)),
     peerPort: pick('peerPort', value => intWithin(value, BIGDATA_DEFAULTS.peerPort, 1024, 65535)),
-    peerBind: pick('peerBind', value => {
-      const candidate = typeof value === 'string' ? value.trim() : ''
-      return candidate === '127.0.0.1' || candidate === '0.0.0.0' ? candidate : '0.0.0.0'
+    peerBind: pick('peerBind', (value) => {
+      // 双栈：任意合法 IPv4/IPv6 字面量（0.0.0.0、::、127.0.0.1、::1 或本机具体地址）都可绑定
+      const candidate = typeof value === 'string' ? value.trim().replace(/^\[|\]$/g, '') : ''
+      const family = isIP(candidate)
+      return family === 4 || family === 6 ? candidate : '0.0.0.0'
     }),
-    advertiseEndpoint: pick('advertiseEndpoint', value => {
+    advertiseEndpoint: pick('advertiseEndpoint', (value) => {
       const candidate = typeof value === 'string' ? value.trim() : ''
       return /^https?:\/\//i.test(candidate) && !candidate.includes('..') ? candidate.replace(/\/+$/, '') : ''
     }),
@@ -174,14 +233,14 @@ export function normalizeBigdataSettings(
   }
 }
 
-export async function loadBigdataSettings(): Promise<BigdataSettings> {
-  const env = await loadP2PEnvSettings()
+export async function loadBigdataSettings(ctx?: EnvCtx): Promise<BigdataSettings> {
+  const env = readP2pEnv(ctx)
   try {
-    const raw = JSON.parse(await readFile(bigdataSettingsFile(), 'utf8'))
-    return overlayEnv(normalizeBigdataSettings(raw), env)
+    const raw: unknown = JSON.parse(await readFile(bigdataSettingsFile(), 'utf8'))
+    return withEnv(normalizeBigdataSettings(raw), env)
   } catch {
     // 首次运行或文件损坏：以环境级共享配置为默认，不阻断插件启动
-    return overlayEnv(defaultBigdataSettings(), env)
+    return withEnv(defaultBigdataSettings(), env)
   }
 }
 
@@ -198,17 +257,29 @@ function overlayEnv(settings: BigdataSettings, env: P2PEnvSettings): BigdataSett
   }
 }
 
-/** 原子写入，权限仅当前用户可读；配置里不会出现任何密钥。能力项写入环境级共享配置。 */
-export async function saveBigdataSettings(next: Partial<BigdataSettings>): Promise<BigdataSettings> {
+/**
+ * 原子写入，权限仅当前用户可读；配置里不会出现任何密钥。
+ * 能力项（端口、绑定、种子等）交给 ctx.p2pEnv 统一保存；未挂载服务时只写本插件文件。
+ */
+export async function saveBigdataSettings(next: Partial<BigdataSettings>, ctx?: EnvCtx): Promise<BigdataSettings> {
+  const service = ctx?.get?.('p2pEnv') as { update?: (patch: Partial<P2PEnvSettings>) => Promise<unknown> } | undefined
   const envPatch: Partial<P2PEnvSettings> = {}
-  if (next.bootstrap !== undefined) envPatch.bootstrap = next.bootstrap
   if (next.bootstrap !== undefined) envPatch.bootstrap = next.bootstrap
   if (next.peerPort !== undefined) envPatch.peerPort = next.peerPort
   if (next.peerBind !== undefined) envPatch.peerBind = next.peerBind
   if (next.advertiseEndpoint !== undefined) envPatch.advertiseEndpoint = next.advertiseEndpoint
   if (next.diskBytes !== undefined) envPatch.diskBytes = next.diskBytes
   if (next.contributeBack !== undefined) envPatch.contributeBack = next.contributeBack
-  if (Object.keys(envPatch).length) await saveP2PEnvSettings(envPatch)
+  if (Object.keys(envPatch).length && service?.update) {
+    await service.update(envPatch)
+    // 能力项（端口、绑定、种子等）交给服务持有：本地文件不再重复保存，读回时由 overlayEnv 覆盖
+    if (envPatch.bootstrap !== undefined) delete next.bootstrap
+    if (envPatch.peerPort !== undefined) delete next.peerPort
+    if (envPatch.peerBind !== undefined) delete next.peerBind
+    if (envPatch.advertiseEndpoint !== undefined) delete next.advertiseEndpoint
+    if (envPatch.diskBytes !== undefined) delete next.diskBytes
+    if (envPatch.contributeBack !== undefined) delete next.contributeBack
+  }
   const local = normalizeBigdataSettings({ ...await loadLocalBigdataSettings(), ...next })
   await mkdir(dirname(bigdataSettingsFile()), { recursive: true })
   const temp = `${bigdataSettingsFile()}.tmp-${process.pid}-${Date.now()}`
@@ -221,7 +292,7 @@ export async function saveBigdataSettings(next: Partial<BigdataSettings>): Promi
     await rm(bigdataSettingsFile(), { force: true })
     await rename(temp, bigdataSettingsFile())
   }
-  return overlayEnv(local, await loadP2PEnvSettings())
+  return withEnv(local, readP2pEnv(ctx))
 }
 
 /** 仅读本插件自己的文件（不含环境覆盖），供合并写入时使用。 */

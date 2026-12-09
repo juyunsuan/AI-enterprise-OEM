@@ -39,7 +39,7 @@ export class FilePieceSink implements PieceSink {
     }
   }
 
-  async commit(): Promise<{ path: string, sha256: string }> {
+  async commit(): Promise<{ path: string; sha256: string }> {
     const actual = await sha256File(this.tempPath)
     if (this.expectedSha256 && actual !== this.expectedSha256.toLowerCase()) {
       throw new Error(`final sha256 mismatch: ${actual.slice(0, 12)}...`)
@@ -60,6 +60,7 @@ export class MemoryPieceSink implements PieceSink {
 
   constructor(private readonly initial?: Uint8Array) {}
 
+  // oxlint-disable-next-line typescript/require-await -- PieceSink 是 Promise 接口，async 保证分配越界等同步异常仍以 rejection 传播
   async prepare(manifest: PieceManifest): Promise<void> {
     this.pieceSize = manifest.pieceSize
     const next = new Uint8Array(manifest.size)
@@ -67,14 +68,17 @@ export class MemoryPieceSink implements PieceSink {
     this.bytes = next
   }
 
+  // oxlint-disable-next-line typescript/require-await -- PieceSink 是 Promise 接口，async 保证 offset 越界的同步异常仍以 rejection 传播
   async write(index: number, body: Uint8Array): Promise<void> {
     this.bytes.set(body, index * this.pieceSize)
   }
 
-  async commit(): Promise<{ path: string, sha256: string }> {
+  // oxlint-disable-next-line typescript/require-await -- 与 FilePieceSink 共用同一异步接口，统一以 Promise 结算
+  async commit(): Promise<{ path: string; sha256: string }> {
     return { path: '', sha256: sha256Hex(this.bytes) }
   }
 
+  // oxlint-disable-next-line typescript/require-await -- 与 FilePieceSink 共用同一异步接口，调用方一律 await 后 .catch
   async abort(): Promise<void> {
     this.bytes = new Uint8Array(0)
   }

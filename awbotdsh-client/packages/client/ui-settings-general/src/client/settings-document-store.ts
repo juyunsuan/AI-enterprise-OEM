@@ -10,29 +10,24 @@ import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/c
 export interface SettingsDocumentState {
   /** Metadata-loading phase; unavailable means the provider has no local document or the read failed. */
   status: 'idle' | 'loading' | 'ready' | 'unavailable'
-  /** Whether one redacted-document request is in flight. */
+  /** Whether one native-open request is in flight. */
   opening: boolean
-  /** Whether the read-only viewer is visible. */
-  visible: boolean
-  /** Last successfully read redacted YAML. */
-  content: string | null
-  /** Last metadata/document-read diagnostic; UI exposes only localized copy. */
+  /** Last metadata/native-open diagnostic; UI exposes only localized copy. */
   error: string | null
 }
 
-/** Derives local-document availability from the shared mirror and reads the pathless Host-owned preview. */
+/** Derives local-document availability from the shared mirror and invokes the pathless Host-owned open operation. */
 export class SettingsDocumentStore {
   /** uSES-safe state source shared by the registered header action. */
   readonly store: SnapshotStore<SettingsDocumentState> = createSnapshotStore({
-    status: 'idle', opening: false, visible: false, content: null, error: null,
+    status: 'idle', opening: false, error: null,
   })
 
   private following: (() => void) | undefined
-  private request = 0
 
   /**
    * @param ctx - the plugin's context, whose loopback `remote.settings`
-   * namespace reads the provider document.
+   * namespace opens the provider document.
    * @param describeFace - the shared mirror's describe face (`hasDocument` source).
    */
   constructor(
@@ -56,52 +51,29 @@ export class SettingsDocumentStore {
   }
 
   /**
-   * Open the read-only viewer and read a redacted document once; concurrent
-   * gestures collapse behind the in-flight action.
-   * @returns after the preview request settles, or immediately when unavailable/already opening.
+   * Open the loaded document once; concurrent gestures collapse behind the in-flight action.
+   * @returns after the native-open request settles, or immediately when unavailable/already opening.
    */
   async open(): Promise<void> {
     const current = this.store.getSnapshot()
     if (current.status !== 'ready' || current.opening) return
-    const request = ++this.request
     this.store.update((state) => {
       state.opening = true
-      state.visible = true
-      state.content = null
       state.error = null
     })
     try {
-      const result = await this.ctx.remote.settings.readSettingsDocument()
-      if (request !== this.request) return
+      const result = await this.ctx.remote.settings.openSettingsDocument()
       if (!result.ok) {
         const { message } = result.error
         this.store.update((state) => { state.error = message })
-      } else {
-        this.store.update((state) => { state.content = result.value.content })
-      }
-    } catch (error: unknown) {
-      if (request === this.request) {
-        this.store.update((state) => { state.error = error instanceof Error ? error.message : String(error) })
       }
     } finally {
-      if (request === this.request) this.store.update((state) => { state.opening = false })
+      this.store.update((state) => { state.opening = false })
     }
   }
 
-  /** Close the viewer and ignore any in-flight read when it settles. */
-  close(): void {
-    this.request++
-    this.store.update((state) => {
-      state.opening = false
-      state.visible = false
-      state.content = null
-      state.error = null
-    })
-  }
-
-  /** Stop following the mirror and ignore in-flight reads. */
+  /** Stop following the mirror. */
   dispose(): void {
-    this.request++
     this.following?.()
     this.following = undefined
   }
@@ -123,12 +95,6 @@ export class SettingsDocumentStore {
     this.store.update((state) => {
       state.status = hasDocument ? 'ready' : 'unavailable'
       state.error = null
-      if (!hasDocument) {
-        state.opening = false
-        state.visible = false
-        state.content = null
-      }
     })
-    if (!hasDocument) this.request++
   }
 }

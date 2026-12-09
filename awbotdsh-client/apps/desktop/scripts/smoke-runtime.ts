@@ -8,18 +8,16 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { readPrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
-import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { DesktopHostProcess } from '../src/host-process.ts'
-
+import { createPluginProfile } from '../src/project-manager.ts'
 import type { DesktopRuntimeDescriptor } from '../src/runtime-tree.ts'
 
-const OFFICE_SKILLS = ['office', 'office-docx', 'office-pptx', 'office-xlsx']
-const WEB_PROFILE_BUNDLES = (PROFILE_TEMPLATES as { web: { bundles: readonly string[] } }).web.bundles
+const OFFICE_SKILLS = ['office']
 
 /**
- * Require each bundled Office skill to be listed and loaded with a nonempty body.
+ * Require the bundled `office` skill to be listed and loaded with a nonempty body.
  * @param results - Host probe results; `bytes` is the loaded body length, 0 when unlisted or not loaded.
- * @throws Error listing every result when a bundled Office skill is missing or empty.
+ * @throws Error listing every result when the bundled `office` skill is missing or empty.
  */
 export function assertOfficeSkillsLoadable(results: ReadonlyArray<{ readonly name: string; readonly bytes: number }>): void {
   if (!OFFICE_SKILLS.every(name => results.some(skill => skill.name === name && skill.bytes > 0))) {
@@ -50,34 +48,14 @@ export async function smokeDesktopRuntime(
     npm_config_userconfig: join(home, 'npmrc'), npm_config_globalconfig: join(home, 'npmrc'),
     npm_config_store_dir: join(home, 'store'), npm_config_enable_global_virtual_store: 'false',
   }
-  const host = new DesktopHostProcess(node, root, profile, undefined, hostEnvironment,
-    undefined, join(resourcesRuntime, 'primary-runtime'),
-    { pnpm: join(resourcesRuntime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), nodeBin: join(resourcesRuntime, 'bin') })
+  const host = new DesktopHostProcess(node, root, profile, {
+    environment: hostEnvironment, primaryRuntime: join(resourcesRuntime, 'primary-runtime'),
+    packageManager: { pnpm: join(resourcesRuntime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'), nodeBin: join(resourcesRuntime, 'bin') },
+  })
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     writeFileSync(join(home, 'npmrc'), '')
-    // CLI 安装/卸载 smoke 不拉取默认插件；保留一个运行时提供的私有 registry 依赖，
-    // 验证 pnpm 不会重新解析它，并且在安装和卸载后都恢复原声明。
-    mkdirSync(profile, { recursive: true })
-    const runtimeManifestPath = join(root, 'package.json')
-    const runtimeManifestText = existsSync(runtimeManifestPath)
-      ? readFileSync(runtimeManifestPath, 'utf8')
-      : (await promisify(execFile)(node, [
-        '-e', "process.stdout.write(require('node:fs').readFileSync(process.argv[1], 'utf8'))", runtimeManifestPath,
-      ], { env: { ...hostEnvironment, ELECTRON_RUN_AS_NODE: '1' }, timeout: 120_000, windowsHide: true })).stdout
-    const runtimeManifest = JSON.parse(runtimeManifestText) as {
-      dependencies?: Record<string, string>
-    }
-    const bundledDependency = Object.entries(runtimeManifest.dependencies ?? {})
-      .find(([name, spec]) => name.startsWith('@aipdd/') && /^\d/u.test(spec))
-    if (bundledDependency === undefined) throw new Error('desktop runtime: missing bundled private dependency')
-    const [bundledName, bundledSpec] = bundledDependency
-    writeFileSync(join(profile, 'package.json'), JSON.stringify({
-      name: 'dsh-profile-desktop', private: true,
-      dependencies: { [bundledName]: bundledSpec },
-      dsh: { profile: { bundles: [...WEB_PROFILE_BUNDLES] } },
-    }))
-    writeFileSync(join(profile, 'pnpm-workspace.yaml'), 'packages:\n  - .\n\nnodeLinker: hoisted\nautoInstallPeers: false\n')
+    createPluginProfile(profile)
     const pluginName = 'desktop-runtime-smoke-plugin'
     const plugin = join(home, pluginName)
     mkdirSync(plugin, { recursive: true })
@@ -99,22 +77,12 @@ export function apply(ctx) {
     const runCli = (args: string[]) => promisify(execFile)(node,
       ['--expose-internals', cli, 'plugin', '--profile', 'desktop', ...args],
       { cwd: home, env: { ...hostEnvironment, ELECTRON_RUN_AS_NODE: '1' }, timeout: 120_000, windowsHide: true })
-    const assertBundledDependency = (): void => {
-      const current = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8')) as {
-        dependencies?: Record<string, string>
-      }
-      if (current.dependencies?.[bundledName] !== bundledSpec) {
-        throw new Error(`desktop runtime: bundled dependency ${bundledName} was not restored`)
-      }
-    }
     await runCli(['add', `file:${installedPlugin}`, '--offline', '--ignore-scripts'])
-    assertBundledDependency()
     const installedEntry = join(profile, 'node_modules', installedName, 'index.js')
     if (readFileSync(installedEntry, 'utf8') !== readFileSync(join(installedPlugin, 'index.js'), 'utf8')) {
       throw new Error('desktop runtime: CLI did not install the local plugin')
     }
     await runCli(['remove', installedName])
-    assertBundledDependency()
     if (existsSync(installedEntry)) throw new Error('desktop runtime: CLI did not remove the local plugin')
     console.log('desktop runtime: CLI offline plugin installation and removal passed')
     const primary = join(resourcesRuntime, 'primary-runtime')

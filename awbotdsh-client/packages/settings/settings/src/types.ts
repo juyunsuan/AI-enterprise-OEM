@@ -53,14 +53,6 @@ export type SettingsPathOpView =
   | { op: 'set'; path: string[]; value: JsonValue }
   | { op: 'unset'; path: string[] }
 
-/** Read-only profile document projection safe for transport to the Client. */
-export interface SettingsDocumentReadValue {
-  /** Bounded YAML with schema-declared secrets and unknown config blocks removed. */
-  content: string
-  /** Confirms that the content passed through the Host redactor. */
-  redacted: true
-}
-
 /** Every profile plugin entry with the deployment facts a configuration page renders around them. */
 export interface SettingsDescribeValue {
   /** Whether the profile accepts writes; `false` disables every write control. */

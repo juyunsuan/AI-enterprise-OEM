@@ -4,6 +4,9 @@ import { homedir } from 'node:os'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { fetchWithSelfHeal, retryNote, responseAttempts, SelfHealError } from './self-heal.js'
+import { abortReason, strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+
 
 export const AIPDD_DEFAULT_BASE_URL = 'https://app.aipdd.work/v1'
 export const AIPDD_KEY_REF = 'AIPDD_API_KEY'
@@ -46,19 +49,19 @@ function array(value: unknown): unknown[] {
 }
 
 export function aipddBaseUrl(): string {
-  return String(process.env.AIPDD_BASE_URL || AIPDD_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
+  return (process.env.AIPDD_BASE_URL || AIPDD_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
 }
 
-export async function resolveAipddKey(ctx: any): Promise<string> {
+export async function resolveAipddKey(ctx: Context): Promise<string> {
   const resolved = await ctx.credentials.resolve(credentialRef(AIPDD_KEY_REF)).catch(() => undefined)
-  const key = String(resolved?.value || '').trim()
+  const key = strOf(resolved?.value).trim()
   if (!key) {
     throw new Error('尚未配置 AIPDD API Key：请先在「通用设置 → API 聚合设置」（或 设置 → 模型 → AIPDD）填写并验证后重试')
   }
   return key
 }
 
-export async function hasAipddKey(ctx: any): Promise<boolean> {
+export async function hasAipddKey(ctx: Context): Promise<boolean> {
   try {
     await resolveAipddKey(ctx)
     return true
@@ -76,7 +79,7 @@ export interface ApiRequest {
 }
 
 /** Perform one AIPDD HTTP request with the configured API key and no credential leakage. */
-export async function apiResponse(ctx: any, path: string, request: ApiRequest): Promise<Response> {
+export async function apiResponse(ctx: Context, path: string, request: ApiRequest): Promise<Response> {
   const key = await resolveAipddKey(ctx)
   const timeoutMs = request.timeoutMs ?? 120_000
   const init: RequestInit = {
@@ -109,7 +112,7 @@ export function unwrapEnvelope(value: unknown): unknown {
   if (Object.hasOwn(body, 'code') && Object.hasOwn(body, 'data')) {
     const code = Number(body.code)
     if (code !== 0 && code !== 200) {
-      const message = String(object(body).message || body.msg || '').slice(0, 400)
+      const message = strOf(object(body).message || body.msg).slice(0, 400)
       throw new Error(`AIPDD 返回失败（code=${String(body.code)}）${message ? `：${message}` : ''}`)
     }
     return body.data
@@ -121,15 +124,18 @@ function errorDetail(text: string): string {
   try {
     const parsed = object(JSON.parse(text))
     const error = object(parsed.error)
-    return String(error.message || parsed.message || parsed.error || '').slice(0, 400)
+    return strOf(error.message || parsed.message || parsed.error).slice(0, 400)
   } catch {
     return text.trim().slice(0, 400)
   }
 }
 
-export async function apiJson(ctx: any, path: string, request: ApiRequest): Promise<unknown> {
+export async function apiJson(ctx: Context, path: string, request: ApiRequest): Promise<unknown> {
   const response = await apiResponse(ctx, path, request)
   const text = await response.text()
+  if (response.status === 402) {
+    throw new Error(`AIPDD ${path} 余额不足（HTTP 402）：${errorDetail(text) || 'Insufficient wallet quota'}。请先到平台充值，或在「应用设置 → API 与平台连接」切换计费/模型后重试`)
+  }
   if (!response.ok) throw new Error(`AIPDD ${path} 失败（HTTP ${response.status}）${retryNote(responseAttempts(response))}${errorDetail(text) ? `：${errorDetail(text)}` : ''}`)
   if (!text.trim()) return undefined
   let parsed: unknown
@@ -166,20 +172,20 @@ function inferKind(id: string, endpoints: readonly string[]): AipddModelKind | u
   return undefined
 }
 
-export async function listModels(ctx: any, signal: AbortSignal): Promise<AipddModel[]> {
+export async function listModels(ctx: Context, signal: AbortSignal): Promise<AipddModel[]> {
   const body = object(await apiJson(ctx, AIPDD_ENDPOINTS.models, { method: 'GET', signal, timeoutMs: 30_000 }))
   const entries = array(body.data).length ? array(body.data) : array(body.models)
-  return entries.flatMap(entry => {
+  return entries.flatMap((entry) => {
     if (typeof entry === 'string') {
       const kind = inferKind(entry, [])
       return kind === undefined ? [] : [{ id: entry, kind, endpoints: [] }]
     }
     const item = object(entry)
-    const id = String(item.id || item.name || '').trim()
+    const id = strOf(item.id || item.name).trim()
     if (!id) return []
     const meta = object(item.aipdd)
-    const endpoints = array(meta.endpoint).map(value => String(value || '')).filter(Boolean)
-    const declared = String(meta.kind || '').trim().toLowerCase()
+    const endpoints = array(meta.endpoint).map(value => strOf(value)).filter(Boolean)
+    const declared = strOf(meta.kind).trim().toLowerCase()
     const kind: AipddModelKind | 'other' = declared === 'llm' ? 'text'
       : declared === 'decision' ? 'decision'
         : declared === 'text' || declared === 'image' || declared === 'video' || declared === 'audio'
@@ -200,8 +206,8 @@ const KIND_ALIASES: Readonly<Record<AipddModelKind, readonly string[]>> = {
 }
 
 /** Pick an explicit model or the first advertised model matching one capability. */
-export async function chooseModel(ctx: any, kind: AipddModelKind, explicit: unknown, signal: AbortSignal): Promise<string> {
-  const requested = String(explicit ?? '').trim()
+export async function chooseModel(ctx: Context, kind: AipddModelKind, explicit: unknown, signal: AbortSignal): Promise<string> {
+  const requested = strOf(explicit).trim()
   if (requested) return requested
   let models: AipddModel[]
   try {
@@ -251,8 +257,8 @@ export function imageResults(value: unknown): ImageResult[] {
       continue
     }
     const item = object(entry)
-    const url = String(item.url || item.image_url || '').trim()
-    const b64 = String(item.b64_json || item.b64 || item.base64 || '').trim()
+    const url = strOf(item.url || item.image_url).trim()
+    const b64 = strOf(item.b64_json || item.b64 || item.base64).trim()
     if (/^https?:\/\//i.test(url)) results.push({ url })
     else if (b64) results.push({ b64 })
   }
@@ -261,24 +267,24 @@ export function imageResults(value: unknown): ImageResult[] {
 
 export function taskIdOf(value: unknown): string | undefined {
   const body = object(value)
-  const id = String(body.task_id || body.taskId || body.id || '').trim()
+  const id = strOf(body.task_id || body.taskId || body.id).trim()
   return id || undefined
 }
 
 export function taskStatusOf(value: unknown): string {
   const body = object(value)
-  return String(body.status || body.state || body.phase || '').trim().toLowerCase()
+  return strOf(body.status || body.state || body.phase).trim().toLowerCase()
 }
 
 export function errorOfTask(value: unknown): string {
   const body = object(value)
-  return String(body.error || body.message || body.reason || '').trim().slice(0, 400)
+  return strOf(body.error || body.message || body.reason).trim().slice(0, 400)
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolveSleep, rejectSleep) => {
     if (signal.aborted) {
-      rejectSleep(signal.reason)
+      rejectSleep(abortReason(signal))
       return
     }
     const timer = setTimeout(() => {
@@ -287,7 +293,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     }, ms)
     const abort = (): void => {
       clearTimeout(timer)
-      rejectSleep(signal.reason)
+      rejectSleep(abortReason(signal))
     }
     signal.addEventListener('abort', abort, { once: true })
   })
@@ -302,7 +308,7 @@ export interface PollResult {
 
 /** Poll an asynchronous image/video task without hiding a still-running handle. */
 export async function pollTask(
-  ctx: any,
+  ctx: Context,
   basePath: string,
   taskId: string,
   signal: AbortSignal,
@@ -364,7 +370,7 @@ export function mimeOf(path: string): string {
 }
 
 export async function readLocalFile(raw: unknown, maxBytes: number, label: string): Promise<LocalFile> {
-  const text = String(raw ?? '').trim()
+  const text = strOf(raw).trim()
   if (!text) throw new Error(`请提供${label}的本地路径`)
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) throw new Error(`${label}只接受本机文件路径，不接受网址`)
   if (!isAbsolute(text)) throw new Error(`${label}必须使用绝对路径`)

@@ -11,7 +11,7 @@ describe('web e2e: AWBotDSH api-link plugin', () => {
       profile: {
         packages: [
           { dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-api-link/', import.meta.url)), enabled: true },
-          { dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-drama/', import.meta.url)), enabled: true },
+          { dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-media/', import.meta.url)), enabled: true },
         ],
       },
     })

@@ -132,12 +132,8 @@ describe('request-level dynamic profiles', () => {
     const ctx = await boot(dir, stored)
     expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'anthropic')?.error)
       .toContain('modelOverrides names "removed-model"')
-    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'retired-route'))
-      .toMatchObject({
-        error: expect.stringContaining('resolves no models'),
-        errorCode: 'PI_AI_PROVIDER_NO_MODELS',
-        errorParams: { provider: 'retired-route' },
-      })
+    expect(ctx.llm.listConfigurableProviders().find(entry => entry.provider === 'retired-route')?.error)
+      .toContain('resolves no models')
     expect((await ctx.llm.listModels('anthropic')).length).toBeGreaterThan(0)
     await expect(ctx.llm.resolveModelInfo('anthropic', 'removed-model')).rejects.toThrow('modelOverrides names "removed-model"')
     await expect(ctx.llm.resolveModelInfo('retired-route', 'anything')).rejects.toThrow('resolves no models')

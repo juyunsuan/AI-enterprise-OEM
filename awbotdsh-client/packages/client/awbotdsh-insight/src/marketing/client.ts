@@ -2,6 +2,7 @@ import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credential
 import type { Context } from '@deepseek-ai/cordis'
 import { ORIGIN_KEY_REF } from '../bigdata/constants.ts'
 import { loadBigdataSettings } from '../bigdata/settings.ts'
+import { strOf } from '../knowledge/narrow.ts'
 
 /** 平台业务数据通道的错误：Key 缺失、租户权限或上游失败都要给出可行动指引。 */
 export class PlatformDataError extends Error {
@@ -48,13 +49,13 @@ export class PlatformDataClient {
     return ''
   }
 
-  private async send<T>(method: 'GET' | 'POST', path: string, options: { query?: Record<string, unknown>, body?: unknown } = {}): Promise<T> {
+  private async send<T>(method: 'GET' | 'POST', path: string, options: { query?: Record<string, unknown>; body?: unknown } = {}): Promise<T> {
     const key = (await this.key()).trim()
     if (!key) throw new PlatformDataError('AIPDD_KEY_REQUIRED', '未配置 AIPDD API Key', PLATFORM_KEY_GUIDANCE)
     const url = new URL(`${await this.baseUrl()}${path}`)
     for (const [name, value] of Object.entries(options.query ?? {})) {
       if (value === undefined || value === null || value === '') continue
-      url.searchParams.set(name, String(value))
+      url.searchParams.set(name, strOf(value))
     }
     const init: RequestInit = {
       method,
@@ -87,7 +88,7 @@ export class PlatformDataClient {
         : '平台业务接口返回错误：请检查参数与数据范围后重试。'
       throw new PlatformDataError(`PLATFORM_${payload.code ?? response.status}`, message, guidance)
     }
-    return (payload.data ?? ({} as T)) as T
+    return (payload.data ?? ({} as T))
   }
 
   async get<T>(path: string, query: Record<string, unknown> = {}): Promise<T> {
@@ -100,9 +101,9 @@ export class PlatformDataClient {
 }
 
 /** 用宿主凭据与大数据域同一平台地址构造客户端。 */
-export async function createPlatformClient(ctx: Context, options: PlatformDataClientOptions = {}): Promise<PlatformDataClient> {
-  return new PlatformDataClient({
+export function createPlatformClient(ctx: Context, options: PlatformDataClientOptions = {}): Promise<PlatformDataClient> {
+  return Promise.resolve(new PlatformDataClient({
     ...options,
     resolveKey: async () => ((await resolveCredentialRef(ctx, credentialRef(ORIGIN_KEY_REF)).catch(() => undefined)) ?? '').trim(),
-  })
+  }))
 }

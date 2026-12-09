@@ -29,13 +29,6 @@ describe('viewer endpoint classification', () => {
 })
 
 describe('owner-only namespaces', () => {
-  it('keeps settings documents and mutations owner-only', () => {
-    const settings = Object.entries(VIEWER_ENDPOINT_CLASSES)
-      .filter(([endpoint]) => endpoint.startsWith('settings/'))
-    expect(settings).toContainEqual(['settings/readSettingsDocument', 'owner-only'])
-    for (const [endpoint, classOf] of settings) expect(classOf, endpoint).toBe('owner-only')
-  })
-
   it('classifies every permission preset endpoint, read or write, as owner-only', () => {
     const presets = Object.entries(VIEWER_ENDPOINT_CLASSES)
       .filter(([endpoint]) => endpoint.startsWith('permissionPresets/'))

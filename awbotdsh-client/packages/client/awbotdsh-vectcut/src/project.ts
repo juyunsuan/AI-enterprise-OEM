@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { probeMedia, readSubtitleFile, type MediaProbeOverrides, type SubtitleCue } from './media.js'
+import { rootDir } from './paths.js'
 import { isClipItem, isTextItem, type ClipItem, type ClipKind, type Project, type ProjectItem, type TextItem, type VectCutProfile } from './types.js'
 
 const PROFILES = new Set<VectCutProfile>(['jianying_pro_10', 'jianying_legacy', 'capcut_legacy'])
@@ -79,12 +79,8 @@ export interface TextPatch {
   readonly scale?: number | undefined
 }
 
-function dshHome(): string {
-  return process.env.DSH_HOME || join(homedir(), '.dsh')
-}
-
 export function projectsRoot(): string {
-  return join(dshHome(), 'awbotdsh-vectcut', 'projects')
+  return join(rootDir(), 'projects')
 }
 
 function projectDir(id: string): string {
@@ -109,8 +105,13 @@ function numberOr(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
+/** Keep a `#RRGGBB` color or fall back; accepts undefined without asserting. */
+function hexOr(value: string | undefined, fallback: string): string {
+  return /^#[0-9A-Fa-f]{6}$/.test(value ?? '') ? value as string : fallback
+}
+
 function cleanName(value: string, fallback: string): string {
-  const text = String(value || '').trim().replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').replace(/\s+/g, ' ').slice(0, 80)
+  const text = (value || '').trim().replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').replace(/\s+/g, ' ').slice(0, 80)
   return text || fallback
 }
 
@@ -164,8 +165,8 @@ function overlaps(project: Project, track: string, startUs: number, durationUs: 
 }
 
 function selectTrack(project: Project, kind: ProjectItem['kind'], startUs: number, durationUs: number, requested?: string): string {
-  if (requested !== undefined && String(requested).trim() !== '') {
-    const track = String(requested).trim().slice(0, 60)
+  if (requested !== undefined && requested.trim() !== '') {
+    const track = requested.trim().slice(0, 60)
     const occupied = new Set(project.items.filter(item => item.track === track).map(item => family(item.kind)))
     if (occupied.size > 0 && !occupied.has(family(kind))) throw new Error(`轨道 ${track} 属于其他素材类型，不能混放`)
     if (overlaps(project, track, startUs, durationUs)) throw new Error(`轨道 ${track} 在目标时间段已有片段，请换一个开始时间或轨道`)
@@ -256,7 +257,9 @@ export async function createProject(input: CreateProjectInput = {}): Promise<Pro
 function appendStart(project: Project, kind: ProjectItem['kind'], requested?: number): { startUs: number; track: string } {
   if (requested !== undefined) return { startUs: micros(requested), track: '' }
   const existing = tracksFor(project, kind)
-  const startUs = project.items.filter(item => family(item.kind) === family(kind)).reduce((maximum, item) => Math.max(maximum, itemEnd(item)), 0)
+  const startUs = project.items
+    .filter(item => family(item.kind) === family(kind))
+    .reduce((maximum, item) => Math.max(maximum, itemEnd(item)), 0)
   return { startUs, track: existing[0] ?? defaultTrackName(kind) }
 }
 
@@ -305,13 +308,17 @@ export async function addClip(projectId: string, input: ClipInput, signal?: Abor
     transformY: clamp(numberOr(input.transformY, 0), -2, 2),
     rotation: clamp(numberOr(input.rotation, 0), -180, 180),
   }
-  const updated: Project = { ...project, updatedAt: nowIso(), items: [...project.items, item].sort((left, right) => left.startUs - right.startUs) }
+  const updated: Project = {
+    ...project,
+    updatedAt: nowIso(),
+    items: [...project.items, item].sort((left, right) => left.startUs - right.startUs),
+  }
   await writeProject(updated)
   return { project: updated, item }
 }
 
 function textItem(input: TextInput, startUs: number, track: string): TextItem {
-  const text = String(input.text ?? '').trim()
+  const text = input.text.trim()
   if (!text) throw new Error('文字内容不能为空')
   const durationUs = positiveMicros(input.durationMs, '文字时长')
   return {
@@ -322,9 +329,9 @@ function textItem(input: TextInput, startUs: number, track: string): TextItem {
     track,
     text: text.slice(0, 5000),
     fontSize: clamp(numberOr(input.fontSize, 8), 1, 100),
-    color: /^#[0-9A-Fa-f]{6}$/.test(String(input.color ?? '')) ? String(input.color) : '#FFFFFF',
+    color: hexOr(input.color, '#FFFFFF'),
     bold: input.bold === true,
-    backgroundColor: /^#[0-9A-Fa-f]{6}$/.test(String(input.backgroundColor ?? '')) ? String(input.backgroundColor) : '',
+    backgroundColor: hexOr(input.backgroundColor, ''),
     backgroundAlpha: clamp(numberOr(input.backgroundAlpha, 0.65), 0, 1),
     transformX: clamp(numberOr(input.transformX, 0), -2, 2),
     transformY: clamp(numberOr(input.transformY, 0), -2, 2),
@@ -338,7 +345,11 @@ export async function addText(projectId: string, input: TextInput): Promise<{ pr
   const placement = appendStart(project, 'text', input.startMs)
   const track = selectTrack(project, 'text', placement.startUs, durationUs, input.track ?? placement.track)
   const item = textItem(input, placement.startUs, track)
-  const updated: Project = { ...project, updatedAt: nowIso(), items: [...project.items, item].sort((left, right) => left.startUs - right.startUs) }
+  const updated: Project = {
+    ...project,
+    updatedAt: nowIso(),
+    items: [...project.items, item].sort((left, right) => left.startUs - right.startUs),
+  }
   await writeProject(updated)
   return { project: updated, item }
 }
@@ -428,11 +439,11 @@ export async function updateText(projectId: string, itemId: string, patch: TextP
     ...current,
     startUs,
     durationUs,
-    text: patch.text === undefined ? current.text : String(patch.text).trim().slice(0, 5000) || current.text,
+    text: patch.text === undefined ? current.text : (patch.text).trim().slice(0, 5000) || current.text,
     fontSize: clamp(numberOr(patch.fontSize, current.fontSize), 1, 100),
-    color: /^#[0-9A-Fa-f]{6}$/.test(String(patch.color ?? '')) ? String(patch.color) : current.color,
-    bold: patch.bold === undefined ? current.bold : patch.bold === true,
-    backgroundColor: /^#[0-9A-Fa-f]{6}$/.test(String(patch.backgroundColor ?? '')) ? String(patch.backgroundColor) : current.backgroundColor,
+    color: hexOr(patch.color, current.color),
+    bold: patch.bold === undefined ? current.bold : patch.bold,
+    backgroundColor: hexOr(patch.backgroundColor, current.backgroundColor),
     backgroundAlpha: clamp(numberOr(patch.backgroundAlpha, current.backgroundAlpha), 0, 1),
     transformX: clamp(numberOr(patch.transformX, current.transformX), -2, 2),
     transformY: clamp(numberOr(patch.transformY, current.transformY), -2, 2),

@@ -52,20 +52,20 @@ export class CreditLedger {
   }
 
   recordServed(peerId: string, bytes: number): CreditEntry {
-    return this.mutate(peerId, entry => {
+    return this.mutate(peerId, (entry) => {
       entry.servedBytes += Math.max(0, Math.floor(bytes))
       entry.lastSeedAt = this.clock()
     })
   }
 
   recordDownloaded(peerId: string, bytes: number): CreditEntry {
-    return this.mutate(peerId, entry => {
+    return this.mutate(peerId, (entry) => {
       entry.downloadedBytes += Math.max(0, Math.floor(bytes))
     })
   }
 
   markSeeded(peerId: string): CreditEntry {
-    return this.mutate(peerId, entry => {
+    return this.mutate(peerId, (entry) => {
       entry.lastSeedAt = this.clock()
     })
   }

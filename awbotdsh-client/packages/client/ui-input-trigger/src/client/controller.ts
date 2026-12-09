@@ -205,33 +205,6 @@ export class InputTriggerController {
   }
 
   /**
-   * Toggle a menu containing every source registered under one trigger. The
-   * composer's “+” affordance uses this so commands and skills opened by the
-   * same `/` trigger appear together.
-   * @param trigger - trigger character whose sources all open.
-   * @param hit - synthetic hit carrying position and pick-time draft CAS.
-   */
-  toggleAll(trigger: string, hit: TriggerHit): void {
-    if (this.disposed) return
-    if (this.menu.getSnapshot().open && this.launcher.getSnapshot() !== '') {
-      this.dismiss()
-      return
-    }
-    const roster = this.deps.roster.sources(trigger)
-    if (roster.length === 0) {
-      this.dismiss()
-      return
-    }
-    this.stopFetch()
-    this.hit = hit
-    this.launcher.set(roster.some(item => item.name === 'command') ? 'command' : (roster[0]?.name ?? ''))
-    this.menu.set(seedGroups(this.menu.getSnapshot(), roster))
-    this.reduce({ type: 'hit', hit })
-    this.refreshHeaders(hit, roster)
-    this.fetchCandidates(hit, roster)
-  }
-
-  /**
    * Pointer pick from MenuView: route the clicked candidate through onPick
    * and execute claim/insert outcomes via the scoped input events.
    * @param source - source (group) name.

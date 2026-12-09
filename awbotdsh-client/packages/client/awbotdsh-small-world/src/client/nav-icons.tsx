@@ -4,7 +4,7 @@ import {
   IconMailUnreadOutlineMedium,
   IconUserOutlineMedium,
   IconUsersOutlineMedium,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 type GlyphProps = { size?: number }
 

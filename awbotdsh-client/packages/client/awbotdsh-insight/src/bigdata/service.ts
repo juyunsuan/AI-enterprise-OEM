@@ -21,6 +21,8 @@ import { DhtNode } from './p2p/dht.ts'
 import { DhtServer } from './p2p/dht-server.ts'
 import { httpDhtRpc } from './p2p/dht-rpc.ts'
 import { NodeIdentity } from './p2p/identity.ts'
+import { LanDiscovery } from './p2p/lan-discovery.ts'
+import { LAN_ANNOUNCE_MS, LAN_ANNOUNCE_TTL_MS, LAN_DISCOVERY_PORT } from './constants.ts'
 import { verifyToken } from './p2p/token.ts'
 import { RegistryCache } from './registry.ts'
 import {
@@ -30,6 +32,7 @@ import {
   manifestCacheFile,
   registryCacheFile,
   saveBigdataSettings,
+  trustedPublishers,
   stateDbFile,
   watermarkLedgerFile,
   type BigdataSettings,
@@ -42,6 +45,13 @@ import type { QueryRequest, QueryResult } from './types.ts'
 export type QueryRequester = 'owner' | 'tool' | 'mcp' | 'peer'
 
 const IPV6_GATE_TTL_MS = 5 * 60_000
+
+/** 磁盘行与宿主回调入参是无类型边界：标量转文本，对象等无字符串语义的值按空串处理，避免 [object Object]。 */
+function strOf(value: unknown): string {
+  if (!value) return ''
+  if (typeof value === 'string') return value
+  return typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''
+}
 
 /**
  * 三面共用的服务核：闸门、配额、scene 校验、水印与归一化都在这一层，
@@ -60,6 +70,7 @@ export class BigDataService {
   private settingsRef!: { value: BigdataSettings }
   private keyHolder: { value: string } = { value: '' }
   private platformKeyValue = ''
+  private lan: LanDiscovery | null = null
 
   private constructor(
     private readonly ctx: Context,
@@ -86,7 +97,7 @@ export class BigDataService {
     const keyHolder = { value: '' }
     const identity = await NodeIdentity.loadOrCreate(join(bigdataRoot(), 'node-identity.pem'))
 
-    let selfEndpoint = ''
+    const selfEndpoint = ''
     const dht = new DhtNode({
       identity,
       endpoint: () => selfEndpoint,
@@ -100,11 +111,19 @@ export class BigDataService {
       token: () => state.licenseValue('token'),
       platformKey: () => keyHolder.value,
       originPubkey: () => settingsRef.value.originPubkey,
+      sign: message => identity.sign(message),
+      nodePublicKey: () => identity.publicKeyBase64,
     })
     const license = new LicenseGate(state, store, () => settingsRef.value)
-    const registry = new RegistryCache(dht, () => settingsRef.value.originPubkey, { registry: registryCacheFile(), manifests: manifestCacheFile() })
+    const registry = new RegistryCache(
+      dht, () => trustedPublishers(settingsRef.value),
+      { registry: registryCacheFile(), manifests: manifestCacheFile() },
+      Date.now,
+      () => settingsRef.value.originBase,
+    )
     await registry.load()
     const engine = new QueryEngine(state, store, registry)
+    let syncRef: SyncLoop | null = null
     const downloader = new Downloader({
       state,
       store,
@@ -112,7 +131,8 @@ export class BigDataService {
       settings: () => settingsRef.value,
       token: () => state.licenseValue('token'),
       resolveShard: shardId => resolveShard(registry, shardId),
-      onReceived: bytes => state.bumpStats({ recv_bytes: bytes }),
+      onReceived: (bytes) =>{  state.bumpStats({ recv_bytes: bytes }) },
+      deltaSources: () => syncRef?.deltaSources() ?? (settingsRef.value.originBase ? [settingsRef.value.originBase] : []),
     })
     const sync = new SyncLoop({
       state,
@@ -124,9 +144,10 @@ export class BigDataService {
       dht,
       settings: () => settingsRef.value,
       readPeerKey: async () => (await resolveCredentialRef(ctx, credentialRef(PEER_KEY_REF)).catch(() => undefined)) ?? '',
-      writePeerKey: async key => { await ctx.credentials.set(credentialRef(PEER_KEY_REF), key) },
-      publisherPubkey: () => settingsRef.value.originPubkey,
+      writePeerKey: async (key) => { await ctx.credentials.set(credentialRef(PEER_KEY_REF), key) },
+      publisherPubkey: () => trustedPublishers(settingsRef.value)[0] ?? '',
     })
+    syncRef = sync
     const ingest = new IngestQueue({ state, client, license, contributeBack: () => settingsRef.value.contributeBack })
     const watermark = new Watermarker(watermarkLedgerFile(), state.licenseValue('peer_id') || 'self')
     const server = new PeerServer({
@@ -138,9 +159,11 @@ export class BigDataService {
       settings: () => settingsRef.value,
       originPubkey: () => settingsRef.value.originPubkey,
       dht: dhtServer,
-      onServed: (queries, bytes) => state.bumpStats({ served_q: queries, sent_bytes: bytes }),
+      onServed: (queries, bytes) =>{  state.bumpStats({ served_q: queries, sent_bytes: bytes }) },
     })
-    const service = new BigDataService(ctx, settings, state, store, license, registry, client, engine, sync, ingest, watermark, server, dht, identity)
+    const service = new BigDataService(
+      ctx, settings, state, store, license, registry, client, engine, sync, ingest, watermark, server, dht, identity,
+    )
     service.keyHolder = keyHolder
     service.settingsRef = settingsRef
     await service.refreshPlatformKey()
@@ -172,7 +195,7 @@ export class BigDataService {
   }
 
   private async readIpv6Gate(force: boolean): Promise<Ipv6GateLike | null> {
-    const env = this.ctx.get?.('awbotdshEnv') as { ipv6Gate?: (fresh?: boolean) => Promise<Ipv6GateLike> } | undefined
+    const env = this.ctx.get('awbotdshEnv') as { ipv6Gate?: (fresh?: boolean) => Promise<Ipv6GateLike> } | undefined
     if (!env || typeof env.ipv6Gate !== 'function') return null
     try {
       return await env.ipv6Gate(force)
@@ -189,12 +212,34 @@ export class BigDataService {
     return this.ipv6Snapshot
   }
 
-  /** Network business requires a usable global IPv6 address; recheck only when about to block. */
+  /**
+   * 网络业务要求可用的网络地址（双栈）：IPv4 或 IPv6 任一可用即放行；
+   * 只有 IPv6 未就绪且本机也没有可用 IPv4 地址时才阻断，此时再强制复检一次 IPv6。
+   */
   private async requireIpv6(): Promise<void> {
     let gate = await this.refreshIpv6Gate(false)
     if (gate && !gate.ready) gate = await this.refreshIpv6Gate(true)
-    const error = ipv6GateError(gate)
+    const error = ipv6GateError(gate, await this.ipv4Available())
     if (error) throw error
+  }
+
+  /** 本机是否有可用的 IPv4 地址：用 UDP socket 向公网目的地址探路，不发任何包。 */
+  private async ipv4Available(): Promise<boolean> {
+    const { createSocket } = await import('node:dgram')
+    const probe = (family: 'udp4' | 'udp6', host: string): Promise<boolean> => new Promise((resolve) => {
+      const socket = createSocket(family)
+      const done = (ok: boolean): void => { try { socket.close() } catch { /* 已关闭 */ } resolve(ok) }
+      socket.once('error', () =>{  done(false) })
+      try {
+        socket.connect(53, host, () =>{  done(true) })
+      } catch {
+        done(false)
+      }
+    })
+    const v4 = await probe('udp4', '10.255.255.255')
+    if (v4) return true
+    // 纯 IPv6 网络没有 IPv4 默认路由：再由 IPv6 连通性决定
+    return probe('udp6', '2001:4860:4860::8888')
   }
 
   start(): void {
@@ -252,11 +297,13 @@ export class BigDataService {
   private async applyNetworkState(): Promise<void> {
     if (!this.settingsValue.enabled) {
       await this.server.stop()
+      this.stopLan()
       return
     }
     const gate = await this.refreshIpv6Gate(false)
     if (gate && !gate.ready) {
       if (this.server.listening) await this.server.stop()
+      this.stopLan()
       return
     }
     if (!this.server.listening) {
@@ -266,12 +313,37 @@ export class BigDataService {
         this.ctx.logger.warn(`做种端口 ${this.settingsValue.peerPort} 启动失败：${error instanceof Error ? error.message : String(error)}`)
       }
     }
+    await this.startLan()
+  }
+
+  /** 局域网发现：无需种子即可在家庭/办公网内发现母机与其它节点。 */
+  private async startLan(): Promise<void> {
+    if (this.lan?.active || !this.settingsValue.lanDiscovery) return
+    const bindHost = this.settingsValue.peerBind.includes(':') ? '[::1]' : '127.0.0.1'
+    const endpoint = this.settingsValue.advertiseEndpoint || `http://${bindHost}:${this.server.listeningPort}`
+    const lan = new LanDiscovery({
+      port: this.settingsValue.lanDiscoveryPort || LAN_DISCOVERY_PORT,
+      endpoint: () => endpoint,
+      identity: () => this.identity,
+      onPeer: (peer) => { this.dht.addDiscovered(peer) },
+      ttlMs: LAN_ANNOUNCE_TTL_MS,
+      announceMs: LAN_ANNOUNCE_MS,
+      logger: { info: (message) =>{  this.ctx.logger.info(message) } },
+    })
+    this.lan = lan
+    await lan.start()
+  }
+
+  private stopLan(): void {
+    this.lan?.stop()
+    this.lan = null
   }
 
   dispose(): void {
     this.disposed = true
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+    this.stopLan()
     void this.server.stop()
     this.watermark.close()
     this.store.close()
@@ -288,12 +360,14 @@ export class BigDataService {
     try {
       this.license.requireLocal('查询共享数据需要先完成分片存储义务')
       const dataset = this.registry.dataset(request.dataset)
-      if (dataset?.freshness_strict) return this.queryOfficial(request, requester)
+      // 没有中心 Origin 时不存在“官方通道”：只在部署方显式配置了地址才允许兜底
+      const official = !!this.settingsValue.originBase
+      if (dataset?.freshness_strict && official) return await this.queryOfficial(request, requester)
       try {
         const result = await this.engine.query(request, { maxScan: QUERY_LIMITS.maxScannedRows })
         return result
       } catch (error) {
-        if (isP2PError(error) && error.code === 'P2P_SHARD_NOT_HELD') return this.queryOfficial(request, requester)
+        if (official && isP2PError(error) && error.code === 'P2P_SHARD_NOT_HELD') return await this.queryOfficial(request, requester)
         throw error
       }
     } finally {
@@ -308,7 +382,13 @@ export class BigDataService {
     const dataset = this.registry.dataset(request.dataset)
     const result = await this.client.queryOfficial(request, dataset?.api_path ?? '')
     if (requester !== 'owner') {
-      const code = await this.watermark.record({ dataset: request.dataset, requester, scene: request.scene, filters: request.filters, rows: result.data })
+      const code = await this.watermark.record({
+        dataset: request.dataset,
+        requester,
+        scene: request.scene,
+        filters: request.filters,
+        rows: result.data,
+      })
       void code
     }
     return result
@@ -325,7 +405,8 @@ export class BigDataService {
     for (const [key, value] of Object.entries(rawFilters)) {
       if (typeof value === 'string' || typeof value === 'number') filters[key] = value
     }
-    const limit = Math.min(QUERY_LIMITS.max, Math.max(QUERY_LIMITS.min, Math.floor(Number(input.limit ?? this.settingsValue.queryLimit) || QUERY_LIMITS.default)))
+    const requested = Math.floor(Number(input.limit ?? this.settingsValue.queryLimit))
+    const limit = Math.min(QUERY_LIMITS.max, Math.max(QUERY_LIMITS.min, requested || QUERY_LIMITS.default))
     return { dataset, filters, limit, scene: scene || '智慧分析本机查询' }
   }
 
@@ -342,17 +423,17 @@ export class BigDataService {
   status(): Record<string, unknown> {
     const contribution = this.license.evaluate()
     const queue = this.state.all<Record<string, unknown>>('SELECT shard_id, dataset, revision, state, attempts, last_error FROM download_queue ORDER BY priority, updated_at LIMIT 50')
-    const datasets = this.registry.snapshot().datasets.map(dataset => {
+    const datasets = this.registry.snapshot().datasets.map((dataset) => {
       const shards = this.store.list(dataset.dataset, ['active', 'holding', 'swapping'])
-      const watermark = this.state.get<{ delta_seq: number, last_base_revision: number }>('SELECT delta_seq, last_base_revision FROM dataset_watermark WHERE dataset = ?', dataset.dataset)
+      const watermark = this.state.get<{ delta_seq: number; last_base_revision: number }>('SELECT delta_seq, last_base_revision FROM dataset_watermark WHERE dataset = ?', dataset.dataset)
       return {
         dataset: dataset.dataset,
         label: dataset.label,
         p2p_status: dataset.p2p_status,
         shards: shards.length,
         bytes: shards.reduce((sum, shard) => sum + shard.bytes, 0),
-        delta_seq: Number(watermark?.delta_seq ?? 0),
-        base_revision: Number(watermark?.last_base_revision ?? 0),
+        delta_seq: watermark?.delta_seq ?? 0,
+        base_revision: watermark?.last_base_revision ?? 0,
       }
     })
     return {
@@ -362,7 +443,8 @@ export class BigDataService {
       bootstrap: this.dhtBootstrap,
       dht: { nodes: this.dht.routing.size(), records: this.dht.records.list().length },
       origin_base: this.settingsValue.originBase,
-      origin_pubkey_configured: !!this.settingsValue.originPubkey,
+      origin_pubkey_configured: trustedPublishers(this.settingsValue).length > 0,
+      trusted_publishers: trustedPublishers(this.settingsValue).length,
       platform_key_configured: !!this.platformKeyValue,
       contribute_back: this.settingsValue.contributeBack,
       contribution,
@@ -390,7 +472,7 @@ export class BigDataService {
     const registry = this.registry.snapshot()
     return {
       registry_version: registry.registry_version,
-      datasets: registry.datasets.map(dataset => {
+      datasets: registry.datasets.map((dataset) => {
         const manifest = this.registry.manifestSnapshot(dataset.dataset)
         const shards = this.store.list(dataset.dataset, ['active', 'holding'])
         return {
@@ -426,20 +508,30 @@ export class BigDataService {
     }))
     const queue = this.state.all<Record<string, unknown>>('SELECT * FROM download_queue ORDER BY priority, updated_at LIMIT 50')
       .map(row => ({
-        shard_id: String(row.shard_id ?? ''),
-        dataset: String(row.dataset ?? ''),
+        shard_id: strOf(row.shard_id),
+        dataset: strOf(row.dataset),
         revision: Number(row.revision ?? 0),
         piece_count: Number(row.piece_count ?? 0),
-        state: String(row.state ?? ''),
+        state: strOf(row.state),
         attempts: Number(row.attempts ?? 0),
-        last_error: String(row.last_error ?? ''),
+        last_error: strOf(row.last_error),
       }))
-    const deltaFailures = this.state.all<Record<string, unknown>>('SELECT dataset, seq, error, updated_at FROM delta_failures ORDER BY updated_at DESC LIMIT 10')
-    return { contribution, holdings, queue, delta_failures: deltaFailures }
+    const deltaFailures = this.state.all<Record<string, unknown>>(
+      'SELECT dataset, seq, attempt, next_at, error, updated_at FROM delta_failures ORDER BY updated_at DESC LIMIT 10',
+    )
+    const watermark = this.state.all<Record<string, unknown>>(
+      'SELECT dataset, delta_seq, applied_seq FROM dataset_watermark ORDER BY dataset',
+    ).map(row => ({
+      dataset: strOf(row.dataset),
+      downloaded_seq: Number(row.delta_seq ?? 0),
+      applied_seq: Number(row.applied_seq ?? 0),
+      gap: Math.max(0, Number(row.delta_seq ?? 0) - Number(row.applied_seq ?? 0)),
+    }))
+    return { contribution, holdings, queue, delta_failures: deltaFailures, watermark, receipts: this.ingest.receipts(20) }
   }
 
   networkStats(): Record<string, unknown> {
-    const datasets = this.registry.snapshot().datasets.map(dataset => {
+    const datasets = this.registry.snapshot().datasets.map((dataset) => {
       const manifest = this.registry.manifestSnapshot(dataset.dataset)
       const active = manifest?.shards.filter(shard => shard.status === 'active') ?? []
       return {
@@ -456,8 +548,8 @@ export class BigDataService {
       datasets,
       dht_nodes: this.dht.routing.size(),
       dht_records: this.dht.records.list().length,
-      peers_cached: Number(peers?.n ?? 0),
-      revocations_seen: Number(revocations?.n ?? 0),
+      peers_cached: peers?.n ?? 0,
+      revocations_seen: revocations?.n ?? 0,
       today: this.state.todayStats(),
     }
   }
@@ -471,14 +563,46 @@ export class BigDataService {
       dataset: typeof input.dataset === 'string' ? input.dataset : '',
       op: input.op === 'insert' ? 'insert' : 'upsert',
       natural_key: typeof input.natural_key === 'string' ? input.natural_key : '',
-      payload: input.payload && typeof input.payload === 'object' && !Array.isArray(input.payload) ? input.payload as Record<string, unknown> : {},
+      payload: input.payload && typeof input.payload === 'object' && !Array.isArray(input.payload) ? input.payload : {},
       provenance,
     })
-    return { inbox: row, stats: this.ingest.stats(), contribute_back: this.settingsValue.contributeBack }
+    return Promise.resolve({ inbox: row, stats: this.ingest.stats(), contribute_back: this.settingsValue.contributeBack })
   }
 
   inbox(limit = 50): Record<string, unknown> {
-    return { rows: this.ingest.list('', limit), stats: this.ingest.stats() }
+    return { rows: this.ingest.list('', limit), receipts: this.ingest.receipts(limit), stats: this.ingest.stats() }
+  }
+
+  /**
+   * 记录一次知识包导入交付（由知识中心导入完成后回调）。
+   * 客户端只记录事实，不管理包的生命周期。
+   */
+  recordImport(input: {
+    pack_id: string
+    revision?: number
+    target_kb?: string
+    entries?: number
+    status?: string
+    error?: string
+  }): { id: number } {
+    const packId = strOf(input.pack_id).trim().slice(0, 200)
+    if (!packId) throw new P2PError('P2P_DECLARATION_MISSING', '缺少 pack_id')
+    this.state.run(
+      'INSERT INTO import_records (pack_id, revision, target_kb, entries, status, error, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      packId,
+      Math.max(1, Math.floor(Number(input.revision) || 1)),
+      strOf(input.target_kb).slice(0, 100),
+      Math.max(0, Math.floor(Number(input.entries) || 0)),
+      strOf(input.status ?? 'done').slice(0, 20),
+      strOf(input.error).slice(0, 300),
+      new Date().toISOString(),
+    )
+    const id = this.state.get<{ id: number }>('SELECT last_insert_rowid() AS id')?.id ?? 0
+    return { id }
+  }
+
+  imports(limit = 20): Array<Record<string, unknown>> {
+    return this.state.all<Record<string, unknown>>('SELECT * FROM import_records ORDER BY id DESC LIMIT ?', Math.min(100, Math.max(1, limit)))
   }
 
   async flushIngest(): Promise<Record<string, unknown>> {
@@ -487,7 +611,7 @@ export class BigDataService {
     return { ...result, stats: this.ingest.stats() }
   }
 
-  async traces(input: { code?: string, requester?: string, limit?: number }): Promise<Array<Record<string, unknown>>> {
+  async traces(input: { code?: string; requester?: string; limit?: number }): Promise<Array<Record<string, unknown>>> {
     return this.watermark.traces(input)
   }
 
@@ -507,9 +631,12 @@ export class BigDataService {
   async updateSettings(body: unknown): Promise<Record<string, unknown>> {
     const input = body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : {}
     const before = this.settingsValue
-    this.settingsValue = await saveBigdataSettings(input as Partial<BigdataSettings>)
+    this.settingsValue = await saveBigdataSettings(input)
     this.settingsRef.value = this.settingsValue
-    if (before.enabled !== this.settingsValue.enabled || before.peerPort !== this.settingsValue.peerPort || before.peerBind !== this.settingsValue.peerBind) {
+    const changed = before.enabled !== this.settingsValue.enabled
+      || before.peerPort !== this.settingsValue.peerPort
+      || before.peerBind !== this.settingsValue.peerBind
+    if (changed) {
       await this.server.stop()
       if (this.settingsValue.enabled) await this.applyNetworkState()
     }
@@ -549,10 +676,10 @@ export class BigDataService {
     return report
   }
 
-  /** 本机自签令牌：MCP 面调用方（本机集成）用它以 Bearer 形式鉴权。 */
+  /** 本机自签令牌：header 带本机公钥并用节点私钥签名，MCP 面调用方以 Bearer 形式使用。 */
   selfToken(): string {
     const now = Math.floor(Date.now() / 1000)
-    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url')
+    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', pk: this.identity.publicKeyBase64 })).toString('base64url')
     const payload = Buffer.from(JSON.stringify({
       sub: this.identity.peerId,
       scope: ['query', 'download', 'ingest', 'seed'],
@@ -561,7 +688,7 @@ export class BigDataService {
       exp: now + 24 * 3600,
       jti: `${this.identity.peerId}:${now}`,
     })).toString('base64url')
-    return `${header}.${payload}.`
+    return `${header}.${payload}.${this.identity.sign(`${header}.${payload}`)}`
   }
 
   /** MCP 面鉴权：令牌必须解析为有效三段式、未过期且 sub 等于本机 peer_id。 */

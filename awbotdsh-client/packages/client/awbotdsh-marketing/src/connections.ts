@@ -11,7 +11,7 @@ export type ConnectionSourceType = 'talent' | 'association' | 'profile'
 const CATEGORIES: readonly ConnectionCategory[] = ['marketing', 'community', 'individual', 'company']
 const SOURCE_TYPES: readonly ConnectionSourceType[] = ['talent', 'association', 'profile']
 
-export const CONNECTION_CATEGORIES: readonly { value: ConnectionCategory, label: string }[] = [
+export const CONNECTION_CATEGORIES: readonly { value: ConnectionCategory; label: string }[] = [
   { value: 'marketing', label: '营销达人' },
   { value: 'community', label: '社群' },
   { value: 'individual', label: '个人' },
@@ -84,13 +84,13 @@ export interface ConnectionDictionaryItem {
 
 export interface ConnectionDictionaryResult {
   options: Partial<Record<ConnectionDictionaryKey, ConnectionDictionaryItem[]>>
-  issues: Array<{ key: ConnectionDictionaryKey, message: string }>
+  issues: Array<{ key: ConnectionDictionaryKey; message: string }>
 }
 
 export interface ConnectionLocation {
   label: string
   value: string
-  children: Array<{ label: string, value: string }>
+  children: Array<{ label: string; value: string }>
 }
 
 export interface ConnectionsClientOptions {
@@ -189,7 +189,7 @@ function normalizePage (raw: unknown, page: number, pageSize: number): Connectio
   const input = raw as Record<string, unknown>
   if (!Array.isArray(input.list) || !Number.isFinite(Number(input.total))) throw invalidResponse()
   return {
-    list: input.list.flatMap(item => {
+    list: input.list.flatMap((item) => {
       const normalized = normalizeResource(item)
       return normalized ? [normalized] : []
     }),
@@ -217,7 +217,7 @@ export class ConnectionsClient {
     })
   }
 
-  private async baseUrl (): Promise<string> {
+  private baseUrl (): string {
     return (this.options.baseUrl?.() ?? platformBaseUrl()).replace(/\/+$/, '')
   }
 
@@ -233,7 +233,7 @@ export class ConnectionsClient {
     const key = await this.key()
     let response: Response
     try {
-      response = await this.fetchImpl(`${await this.baseUrl()}${path}`, {
+      response = await this.fetchImpl(`${this.baseUrl()}${path}`, {
         headers: { accept: 'application/json', authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(this.options.timeoutMs ?? 20_000),
       })
@@ -247,19 +247,19 @@ export class ConnectionsClient {
       // 网关错误页不是 JSON：按上游失败处理，不泄露正文
     }
     if (!response.ok) {
-      const message = typeof (payload as { message?: unknown })?.message === 'string'
-        ? String((payload as { message: string }).message)
+      const message = typeof (payload as { message?: unknown }).message === 'string'
+        ? (payload as { message: string }).message
         : `HTTP ${response.status}`
       const guidance = response.status === 401 || response.status === 403
         ? '平台身份无效或无权限：请检查 AIPDD API Key 与账号权限。'
         : 'AIworkin 平台返回错误：请稍后重试。'
       throw new ConnectionsError(`AIWORKIN_${response.status}`, message, guidance)
     }
-    const envelope = payload as { code?: unknown, message?: unknown, data?: unknown }
-    if (envelope && typeof envelope === 'object' && typeof envelope.code === 'number' && envelope.code !== 0) {
+    const envelope = payload as { code?: unknown; message?: unknown; data?: unknown }
+    if (typeof envelope.code === 'number' && envelope.code !== 0) {
       throw new ConnectionsError(`AIWORKIN_${envelope.code}`, typeof envelope.message === 'string' ? envelope.message : 'AIworkin 平台返回业务错误', '检查筛选条件与账号权限后重试。')
     }
-    return envelope && typeof envelope === 'object' && 'data' in envelope ? envelope.data : payload
+    return 'data' in envelope ? envelope.data : payload
   }
 
   async resources (query: Record<string, unknown>): Promise<ConnectionPage> {
@@ -295,11 +295,11 @@ export class ConnectionsClient {
   async dictionaries (): Promise<ConnectionDictionaryResult> {
     const entries = Object.entries(CONNECTION_DICTIONARY_CODES) as Array<[ConnectionDictionaryKey, string]>
     const options: Partial<Record<ConnectionDictionaryKey, ConnectionDictionaryItem[]>> = {}
-    const issues: Array<{ key: ConnectionDictionaryKey, message: string }> = []
+    const issues: Array<{ key: ConnectionDictionaryKey; message: string }> = []
     const results = await Promise.allSettled(entries.map(async ([key, code]) => {
       const raw = await this.request(`/dictionaries/${encodeURIComponent(code)}/items`)
       if (!Array.isArray(raw)) throw invalidResponse()
-      const items = raw.flatMap(item => {
+      const items = raw.flatMap((item) => {
         if (!item || typeof item !== 'object') return []
         const row = item as Record<string, unknown>
         const value = text(row.key) || text(row.value)
@@ -309,7 +309,9 @@ export class ConnectionsClient {
       return [key, items] as const
     }))
     results.forEach((result, index) => {
-      const key = entries[index]![0]
+      const entry = entries[index]
+      if (!entry) return
+      const key = entry[0]
       if (result.status === 'fulfilled') options[result.value[0]] = result.value[1]
       else issues.push({ key, message: `${DEFAULT_DICTIONARY_LABELS[key]}加载失败：${result.reason instanceof Error ? result.reason.message : String(result.reason)}` })
     })
@@ -319,13 +321,13 @@ export class ConnectionsClient {
   async locations (): Promise<ConnectionLocation[]> {
     const raw = await this.request('/connections/resources/locations')
     if (!Array.isArray(raw)) throw invalidResponse()
-    return raw.flatMap(item => {
+    return raw.flatMap((item) => {
       if (!item || typeof item !== 'object') return []
       const row = item as Record<string, unknown>
       const value = text(row.value) || text(row.label)
       if (!value) return []
       const children = Array.isArray(row.children)
-        ? row.children.flatMap(child => {
+        ? row.children.flatMap((child) => {
           if (!child || typeof child !== 'object') return []
           const entry = child as Record<string, unknown>
           const childValue = text(entry.value) || text(entry.label)

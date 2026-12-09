@@ -3,9 +3,8 @@ import { Context } from '@deepseek-ai/cordis'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import { describe, expect, it } from 'vitest'
 import { registerBigdataRoutes } from '../src/bigdata/routes.ts'
-import { P2PError } from '../src/bigdata/errors.ts'
 
-function reply(): { res: never, status: () => number, text: () => string } {
+function reply(): { res: never; status: () => number; text: () => string } {
   let status = 0
   let text = ''
   const res = { writeHead(code: number) { status = code; return this }, end(chunk?: string) { text += chunk ?? '' } }

@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-marketing",
   "description": "AWBotDSH 营销工具：独立运行的 GEO、营销技能库、出海导航、多平台内容分发、公众号内容创作与发送、达人建联（AIworkin）与 Google 潜客（SerpAPI）",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -20,7 +20,7 @@
   "dsh": {
     "id": "awbotdsh-marketing",
     "name": "营销工具",
-    "version": "0.2.0",
+    "version": "0.2.2",
     "permissions": "在 $DSH_HOME/awbotdsh-marketing 保存本地营销数据；调用宿主已配置的文本模型完成 GEO 采集、评分、内容与公众号文章生成；使用用户自己的 AIPDD API Key 调用 AIworkin 达人建联资源，使用 SerpAPI Key 调用 https://serpapi.com/ 检索 Google 公开网页；使用公众号 AppID/AppSecret 调用微信公众平台草稿与发布接口；Key 与 AppSecret 只存宿主凭据服务，不保存或回显明文。",
     "client": {
       "inject": [
@@ -39,10 +39,8 @@
     "update": {
       "sources": [
         {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-dsh-awbotdsh-marketing-*.tgz"
+          "kind": "index",
+          "url": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/plugins/plugins-index.json"
         }
       ]
     }
@@ -72,7 +70,7 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-skill": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   },
   "files": [
     "cordis.patch.yml",

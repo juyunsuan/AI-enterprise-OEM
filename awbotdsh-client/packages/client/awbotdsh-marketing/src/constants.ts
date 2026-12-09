@@ -82,8 +82,8 @@ export const MARKETING_FEATURES: readonly MarketingFeature[] = [
   },
   {
     id: 'wechat-mp',
-    name: '公众号内容',
-    description: 'AI 创作公众号文章（标题、摘要、HTML 正文），配置 AppID / AppSecret / 封面素材后发送到公众号草稿箱或提交发布。',
+    name: '公众号文章生成',
+    description: 'AI 生成公众号文章（标题、摘要、HTML 正文），确认后保存草稿并发送到公众号草稿箱或提交发布。',
     status: 'ready',
     tags: ['公众号', 'AI 创作', '草稿发送'],
   },

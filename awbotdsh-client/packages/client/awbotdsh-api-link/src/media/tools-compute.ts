@@ -20,6 +20,7 @@ import {
   resolveComputeSource,
 } from './compute-sources.js'
 import {
+
   array,
   arrayBufferOf,
   audioExtension,
@@ -32,24 +33,27 @@ import {
   tool,
   waitOf,
 } from './tool-kit.js'
+import { strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
-async function sourceOf(ctx: any, value: unknown): Promise<ComputeSourceConfig> {
+async function sourceOf(ctx: Context, value: unknown): Promise<ComputeSourceConfig> {
   return resolveComputeSource(ctx, value)
 }
 
 function textMessages(args: Record<string, unknown>): Array<{ role: string; content: string }> {
-  const messages = array(args.messages).flatMap(entry => {
+  const messages = array(args.messages).flatMap((entry) => {
     const item = object(entry)
-    const role = String(item.role || '').trim()
+    const role = strOf(item.role).trim()
     const content = typeof item.content === 'string' ? item.content : ''
     return ['system', 'user', 'assistant'].includes(role) && content ? [{ role, content }] : []
   })
   if (messages.length === 0) {
-    const prompt = String(args.prompt || '').trim()
+    const prompt = strOf(args.prompt).trim()
     if (!prompt) throw new Error('请提供 messages 或 prompt')
     messages.push({ role: 'user', content: prompt })
   }
-  const system = String(args.system || '').trim()
+  const system = strOf(args.system).trim()
   return system ? [{ role: 'system', content: system }, ...messages] : messages
 }
 
@@ -71,7 +75,7 @@ async function generatedImages(source: ComputeSourceConfig, model: string, resul
   }
 }
 
-export function computeTools(ctx: any): any[] {
+export function computeTools(ctx: Context): ToolDefinition[] {
   return [
     tool({
       name: 'compute_sources',
@@ -84,7 +88,7 @@ export function computeTools(ctx: any): any[] {
           try {
             const source = await sourceOf(ctx, id)
             const grant = source.id === 'plaza' ? await readPlatformGrant() : {}
-            const grantedModel = String(grant.model || '').trim()
+            const grantedModel = strOf(grant.model).trim()
             let modelCount: number | undefined
             let modelsError: string | undefined
             try {
@@ -130,8 +134,8 @@ export function computeTools(ctx: any): any[] {
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const source = await sourceOf(ctx, args.source)
-        const query = String(args.query || '').trim().toLowerCase()
-        const kind = String(args.kind || '').trim().toLowerCase()
+        const query = strOf(args.query).trim().toLowerCase()
+        const kind = strOf(args.kind).trim().toLowerCase()
         const limit = Math.max(1, Math.min(500, Math.round(numberOr(args.limit, 100))))
         const models = await listComputeModels(source, exec.signal)
         const matched = models
@@ -192,7 +196,7 @@ export function computeTools(ctx: any): any[] {
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const source = await sourceOf(ctx, args.source)
-        const prompt = String(args.prompt || '').trim()
+        const prompt = strOf(args.prompt).trim()
         if (!prompt) throw new Error('请提供 prompt')
         const model = await chooseComputeModel(source, 'image', args.model, exec.signal, '/images/generations')
         const result = await computeJson(source, '/images/generations', {
@@ -201,8 +205,8 @@ export function computeTools(ctx: any): any[] {
             model,
             prompt,
             n: Math.max(1, Math.min(4, Math.round(numberOr(args.count, 1)))),
-            ...(args.size ? { size: String(args.size) } : {}),
-            ...(args.responseFormat ? { response_format: String(args.responseFormat) } : {}),
+            ...(args.size ? { size: strOf(args.size) } : {}),
+            ...(args.responseFormat ? { response_format: strOf(args.responseFormat) } : {}),
           },
           signal: exec.signal,
           timeoutMs: 300_000,
@@ -227,9 +231,9 @@ export function computeTools(ctx: any): any[] {
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const source = await sourceOf(ctx, args.source)
-        const paths = array(args.images).map(value => String(value || '')).filter(Boolean).slice(0, 4)
+        const paths = array(args.images).map(value => strOf(value)).filter(Boolean).slice(0, 4)
         if (paths.length === 0) throw new Error('请提供至少一张本机图片')
-        const prompt = String(args.prompt || '').trim()
+        const prompt = strOf(args.prompt).trim()
         if (!prompt) throw new Error('请提供 prompt')
         const model = await chooseComputeModel(source, 'image', args.model, exec.signal, '/images/edits')
         const form = new FormData()
@@ -248,8 +252,8 @@ export function computeTools(ctx: any): any[] {
         form.append('model', model)
         form.append('prompt', prompt)
         form.append('n', String(Math.max(1, Math.min(4, Math.round(numberOr(args.count, 1))))))
-        if (args.size) form.append('size', String(args.size))
-        if (args.responseFormat) form.append('response_format', String(args.responseFormat))
+        if (args.size) form.append('size', strOf(args.size))
+        if (args.responseFormat) form.append('response_format', strOf(args.responseFormat))
         const result = await computeJson(source, '/images/edits', { form, signal: exec.signal, timeoutMs: 300_000 })
         return json(await generatedImages(source, model, result))
       },
@@ -269,34 +273,35 @@ export function computeTools(ctx: any): any[] {
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const source = await sourceOf(ctx, args.source)
-        const input = String(args.input || '').trim()
+        const input = strOf(args.input).trim()
         if (!input) throw new Error('请提供 input')
         const model = await chooseComputeModel(source, 'audio', args.model, exec.signal, '/audio/speech')
-        const format = audioExtension(String(args.format || 'mp3'))
+        const format = audioExtension(strOf(args.format) || 'mp3')
         const response = await requireResponse(source, '/audio/speech', await computeResponse(source, '/audio/speech', {
           json: {
             ...object(args.options),
             model,
             input,
             response_format: format,
-            ...(args.voice ? { voice: String(args.voice) } : {}),
+            ...(args.voice ? { voice: strOf(args.voice) } : {}),
             ...(args.speed === undefined ? {} : { speed: numberOr(args.speed, 1) }),
           },
           signal: exec.signal,
           timeoutMs: 180_000,
         }))
-        const contentType = String(response.headers.get('content-type') || '')
+        const contentType = strOf(response.headers.get('content-type'))
         if (contentType.includes('json')) {
           const body = JSON.parse(await response.text()) as unknown
           const url = urlOf(body)
           if (url !== undefined) return json({ source: source.id, model, url })
           const data = object(body)
-          const b64 = String(data.audio || data.b64_json || data.base64 || '')
+          const b64 = strOf(data.audio || data.b64_json || data.base64)
           if (b64) return json({ source: source.id, model, path: await saveGeneratedBase64(b64, format) })
           return json({ source: source.id, model, response: body })
         }
         const bytes = new Uint8Array(await response.arrayBuffer())
-        return json({ source: source.id, model, path: await saveGeneratedBytes(bytes, contentTypeExtension(contentType)), bytes: bytes.byteLength })
+        const path = await saveGeneratedBytes(bytes, contentTypeExtension(contentType))
+        return json({ source: source.id, model, path, bytes: bytes.byteLength })
       },
     }),
     tool({
@@ -319,9 +324,9 @@ export function computeTools(ctx: any): any[] {
         const form = new FormData()
         form.append('file', new Blob([arrayBufferOf(file.bytes)], { type: file.mime }), file.name)
         form.append('model', model)
-        if (args.language) form.append('language', String(args.language))
-        if (args.prompt) form.append('prompt', String(args.prompt))
-        form.append('response_format', String(args.responseFormat || 'json'))
+        if (args.language) form.append('language', strOf(args.language))
+        if (args.prompt) form.append('prompt', strOf(args.prompt))
+        form.append('response_format', strOf(args.responseFormat) || 'json')
         for (const [key, value] of Object.entries(object(args.options))) {
           if (['file', 'model', 'language', 'prompt', 'response_format'].includes(key)) continue
           if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') form.append(key, String(value))
@@ -331,7 +336,7 @@ export function computeTools(ctx: any): any[] {
           signal: exec.signal,
           timeoutMs: 300_000,
         }))
-        const contentType = String(response.headers.get('content-type') || '')
+        const contentType = strOf(response.headers.get('content-type'))
         const text = await response.text()
         if (!contentType.includes('json')) return json({ source: source.id, model, text: text.trim() })
         return json({ source: source.id, model, response: JSON.parse(text) as unknown })
@@ -349,7 +354,7 @@ export function computeTools(ctx: any): any[] {
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const source = await sourceOf(ctx, args.source)
-        const texts = array(args.texts).map(value => String(value || '')).filter(Boolean).slice(0, 64)
+        const texts = array(args.texts).map(value => strOf(value)).filter(Boolean).slice(0, 64)
         if (texts.length === 0 && typeof args.text === 'string' && args.text.trim()) texts.push(args.text.trim())
         if (texts.length === 0) throw new Error('请提供 text 或 texts')
         const model = await chooseComputeModel(source, 'embedding', args.model, exec.signal, '/embeddings')
@@ -379,7 +384,7 @@ export function computeTools(ctx: any): any[] {
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const source = await sourceOf(ctx, args.source)
-        const prompt = String(args.prompt || '').trim()
+        const prompt = strOf(args.prompt).trim()
         if (!prompt) throw new Error('请提供 prompt')
         const model = await chooseComputeModel(source, 'video', args.model, exec.signal, '/videos')
         const result = await computeJson(source, '/videos', {
@@ -388,9 +393,9 @@ export function computeTools(ctx: any): any[] {
             model,
             prompt,
             ...(args.duration === undefined ? {} : { duration: Math.max(1, Math.round(numberOr(args.duration, 5))) }),
-            ...(args.resolution ? { resolution: String(args.resolution) } : {}),
-            ...(args.ratio ? { ratio: String(args.ratio) } : {}),
-            ...(args.imageUrl ? { image_url: String(args.imageUrl) } : {}),
+            ...(args.resolution ? { resolution: strOf(args.resolution) } : {}),
+            ...(args.ratio ? { ratio: strOf(args.ratio) } : {}),
+            ...(args.imageUrl ? { image_url: strOf(args.imageUrl) } : {}),
           },
           signal: exec.signal,
           timeoutMs: 180_000,
@@ -423,8 +428,8 @@ export function computeTools(ctx: any): any[] {
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const source = await sourceOf(ctx, args.source)
-        const method = String(args.method || 'POST').toUpperCase() === 'GET' ? 'GET' : 'POST'
-        const path = String(args.path || '').trim()
+        const method = (strOf(args.method) || 'POST').toUpperCase() === 'GET' ? 'GET' : 'POST'
+        const path = strOf(args.path).trim()
         if (!path) throw new Error('请提供 path')
         const result = await computeJson(source, path, {
           method,

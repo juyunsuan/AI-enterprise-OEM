@@ -26,7 +26,7 @@ const output = {
 }
 
 const PLATFORM = { type: 'string' as const, required: true as const, enum: ['xhs', 'dy', 'wx'], description: '目标平台：xhs=小红书，dy=抖音，wx=微信公众号。' }
-const BILLING = { type: 'string' as const, enum: ['points', 'awcoin'], description: '付费通道覆盖：points=走本站 API 广场、扣平台积分；awcoin=用用户自己绑定的 sk- Key 直连上游、按次扣上游 AWcoin，平台不经手。省略时取用户在「设置 → 接口能力」里的默认通道。缺凭据的通道会直接报错并给出引导，绝不自动改用另一条通道扣钱。' }
+const BILLING = { type: 'string' as const, enum: ['points', 'awcoin'], description: '付费通道覆盖：points=平台积分，走本站 API 广场、扣平台积分；awcoin=AIPDD 直连，用用户自己绑定的 sk- Key 直连上游、按次扣上游 AWcoin，平台不经手。省略时取用户在「设置 → 接口能力」里的默认通道。缺凭据的通道会直接报错并给出引导，绝不自动改用另一条通道扣钱。' }
 const CURSOR = { type: 'string' as const, description: '把上一页返回的 next_cursor 原样传入取下一页。**续页每页单独计一次费**，只有用户明确要更多结果时才传。' }
 const ID_FIELD = { type: 'string' as const, description: '内容 ID：小红书 note_id、抖音 aweme_id。与 url 二选一。' }
 const URL_FIELD = { type: 'string' as const, description: '内容链接：小红书/抖音的笔记或作品链接；公众号只认 mp.weixin.qq.com 文章链接。与 id 二选一。' }
@@ -38,8 +38,10 @@ const PARENT_ID = { type: 'string' as const, description: '楼中楼：传一级
  * @returns 5 个工具：4 个查询 + 1 个只读状态。
  */
 export function mediaTools(service: MediaApiService): ToolDefinition[] {
-  const run = (tool: string, operation: MediaOperation) => async (args: Record<string, unknown>, exec: { signal: AbortSignal }): Promise<JsonValue> =>
-    jsonValue(await service.call(tool, args.platform, operation, args, args.billing, exec.signal))
+  const run = (tool: string, operation: MediaOperation) => async (
+    args: Record<string, unknown>,
+    exec: { signal: AbortSignal },
+  ): Promise<JsonValue> => jsonValue(await service.call(tool, args.platform, operation, args, args.billing, exec.signal))
   return [
     defineTool({
       name: 'media_search',
@@ -107,7 +109,7 @@ export function mediaTools(service: MediaApiService): ToolDefinition[] {
           ...status,
           // 明文 Key 永不出现在返回值里：面板与 Agent 都只拿掩码与凭据引用。
           notice: '两条通道互不兜底：积分通道不可用时报错并指路，不会改扣用户自己的上游钱包；'
-            + 'AWcoin 直连由上游按次扣费，平台不落账、不可对账。',
+            + 'AIPDD 直连由上游按次扣费，平台不落账、不可对账。',
           guidance: status.channels.filter(channel => !channel.available)
             .map(channel => `${channel.label}：${channel.reason || '不可用'}`),
         })

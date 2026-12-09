@@ -93,7 +93,7 @@ describe('supply agent tools', () => {
     expect(mocked(service, 'socialProfile')).toHaveBeenCalledWith({
       platform: 'xhs',
       accountId: 'u1',
-      signal: expect.any(AbortSignal),
+      signal: expect.any(AbortSignal) as AbortSignal,
     })
   })
 })

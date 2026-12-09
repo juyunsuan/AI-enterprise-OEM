@@ -37,7 +37,7 @@ function text (value: unknown): string | undefined {
 export function intelTools (intel: IntelService): ToolDefinition[] {
   const output = {
     schema: { type: 'json' as const },
-    render: (_args: unknown, value: unknown) => [{ type: 'text' as const, text: json(value) }]
+    render: (_args: unknown, value: unknown) => [{ type: 'text' as const, text: json(value) }],
   }
   return [
     defineTool({
@@ -50,10 +50,11 @@ export function intelTools (intel: IntelService): ToolDefinition[] {
         days: { type: 'number' as const, description: '发布时间窗口（天）。' },
         minLikes: { type: 'number' as const, description: '最低点赞。' },
         sort: { type: 'string' as const, description: 'smart、heat、published、recent。' },
-        limit: { type: 'number' as const, description: '条数 1~50。' }
+        limit: { type: 'number' as const, description: '条数 1~50。' },
       },
       output,
       deferLoading: true,
+      // oxlint-disable-next-line typescript/require-await -- execute 契约要求返回 Promise；保持 async 以便同步抛错转为拒绝，不改调用方可见时序
       execute: async (args: Record<string, unknown>) => {
         const result = intel.feed({
           q: text(args.q),
@@ -62,10 +63,10 @@ export function intelTools (intel: IntelService): ToolDefinition[] {
           days: text(args.days),
           minLikes: text(args.minLikes),
           sort: text(args.sort) ?? 'smart',
-          limit: String(Math.min(50, Math.max(1, Number(args.limit) || 20)))
+          limit: String(Math.min(50, Math.max(1, Number(args.limit) || 20))),
         })
         return jsonValue({ ok: true, ...shrink(result) as object })
-      }
+      },
     }),
     defineTool({
       name: 'insight_intel_digest',
@@ -73,7 +74,8 @@ export function intelTools (intel: IntelService): ToolDefinition[] {
       parameters: {},
       output,
       deferLoading: true,
-      execute: async () => jsonValue({ ok: true, ...shrink(intel.digest()) as object })
+      // oxlint-disable-next-line typescript/require-await -- execute 契约要求返回 Promise；保持 async 以便同步抛错转为拒绝
+      execute: async () => jsonValue({ ok: true, ...shrink(intel.digest()) as object }),
     }),
     defineTool({
       name: 'insight_intel_creators',
@@ -82,19 +84,20 @@ export function intelTools (intel: IntelService): ToolDefinition[] {
         q: { type: 'string' as const, description: '达人名称或关键词。' },
         platform: { type: 'string' as const, description: '平台。' },
         sort: { type: 'string' as const, description: 'quality、recent、interaction。' },
-        page: { type: 'number' as const, description: '页码。' }
+        page: { type: 'number' as const, description: '页码。' },
       },
       output,
       deferLoading: true,
+      // oxlint-disable-next-line typescript/require-await -- execute 契约要求返回 Promise；保持 async 以便同步抛错转为拒绝
       execute: async (args: Record<string, unknown>) => {
         const result = intel.creators({
           q: text(args.q),
           platform: text(args.platform),
           sort: text(args.sort) ?? 'quality',
-          page: String(Math.max(1, Number(args.page) || 1))
+          page: String(Math.max(1, Number(args.page) || 1)),
         })
         return jsonValue({ ok: true, ...shrink(result) as object })
-      }
-    })
+      },
+    }),
   ]
 }

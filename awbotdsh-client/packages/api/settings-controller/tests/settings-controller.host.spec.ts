@@ -2,6 +2,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { remoteErrorOf, remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
+import LlmRuntime from '@deepseek-ai/dsh-llm'
 import SettingsController from '../src/index.ts'
 import { configurationFixture } from '../../../settings/settings/tests/configuration-fixture.ts'
 
@@ -16,9 +17,21 @@ describe('settings Remote', () => {
     const { ctx, controller } = await boot()
     expect(controller.typertRemote.namespace).toBe('settings')
     expect(remoteMethods(controller).map(method => method.method)).toEqual([
-      'describe', 'update', 'replace', 'mutate', 'readSettingsDocument', 'openSettingsDocument',
+      'describe', 'update', 'replace', 'mutate', 'openSettingsDocument',
     ])
     expect(ctx.get('credentialsController')).toBeDefined()
+  })
+
+  it('publishes the model catalog and login default without a Session controller', async () => {
+    const { ctx } = await configurationFixture({ hmr: false })
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SettingsController)
+    const models = ctx.modelController
+    expect(models.typertRemote.namespace).toBe('models')
+    expect(remoteMethods(models).map(method => method.method).sort()).toEqual(['catalog', 'initializeDefaultModel'])
+    expect(await models.catalog()).toEqual({
+      default: ctx.agentDefaultModel.currentSelection(), groups: [], failures: [], routableProviders: [],
+    })
   })
 
   it('redacts every described layer and applies mutations through the consumer', async () => {
@@ -44,23 +57,6 @@ describe('settings Remote', () => {
     expect(() => controller.describe()).toThrow('settings service is absent')
     const failure = await controller.update('missing', {}, undefined).catch((error: unknown) => error)
     expect(remoteErrorOf(failure)?.code).toBe('gateway/internal')
-  })
-
-  it('reads a redacted document without invoking the native opener', async () => {
-    const { ctx } = await configurationFixture()
-    const openTextFile = vi.fn(async (_path: string, _signal: AbortSignal) => {})
-    const readDocument = vi.spyOn(ctx.settings, 'readDocument').mockResolvedValue({ content: '- id: first\n', redacted: true })
-    const controller = new SettingsController(ctx, { openTextFile })
-    const abort = new AbortController()
-    await expect(controller.readSettingsDocument(abort.signal)).resolves.toEqual({ content: '- id: first\n', redacted: true })
-    expect(readDocument).toHaveBeenCalledWith(abort.signal)
-    expect(openTextFile).not.toHaveBeenCalled()
-    readDocument.mockRejectedValueOnce(new Error('unreadable'))
-    await expect(controller.readSettingsDocument(abort.signal)).rejects.toMatchObject({
-      code: 'gateway/internal', message: 'settings document read failed',
-    })
-    abort.abort()
-    await expect(controller.readSettingsDocument(abort.signal)).rejects.toMatchObject({ code: 'gateway/cancelled' })
   })
 
   it('opens the profile patch and contains opener failure and cancellation', async () => {

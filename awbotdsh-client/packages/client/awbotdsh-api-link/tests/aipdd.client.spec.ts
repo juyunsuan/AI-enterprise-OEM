@@ -3,22 +3,51 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { apply } from '../src/media/index.js'
+import { strOf } from '../src/narrow.js'
+
+/** 工具回执里的 JSON 对象成员。 */
+interface JsonRecord { [key: string]: unknown }
+
+/** 本用例读取的 tool 定义成员：注册表按名字取回后直接 execute 一次调用。 */
+interface ToolDefinition {
+  name: string
+  description: string
+  execute: (args: Record<string, unknown>, options: { signal: AbortSignal }) => Promise<string>
+}
+
+/** 本用例读取的 skill 定义成员。 */
+interface SkillDefinition {
+  name: string
+  description: string
+  content: string
+}
+
+/** 把 unknown 收成 JSON 对象：非对象一律空对象。 */
+function obj(value: unknown): JsonRecord {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as JsonRecord : {}
+}
+
+/** 把 unknown 收成数组：非数组一律空数组。 */
+function arr(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : []
+}
 
 let server: ReturnType<typeof createServer>
 let baseUrl = ''
 let home = ''
-let definitions: any[] = []
-let skills: any[] = []
+let definitions: ToolDefinition[] = []
+const skills: SkillDefinition[] = []
 const requests: Array<{ method: string; path: string; authorization: string; body: string }> = []
 const failures = new Map<string, { status: number; remaining: number }>()
 
 function readBody(request: IncomingMessage): Promise<string> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     let text = ''
     request.setEncoding('utf8')
-    request.on('data', chunk => { text += chunk })
-    request.on('end', () => resolve(text))
+    request.on('data', (chunk: string) => { text += chunk })
+    request.on('end', () =>{  resolve(text) })
   })
 }
 
@@ -31,61 +60,70 @@ function send(response: ServerResponse, status: number, body: unknown, contentTy
   response.end(typeof body === 'string' ? body : JSON.stringify(body))
 }
 
-function context(key?: string): any {
-  return {
+/** 打桩宿主上下文：只提供 apply 实际读到的 tools / skills / credentials / logger。 */
+function context(key?: string): Context {
+  const stub = {
     effect: (callback: () => unknown) => callback(),
     provide: (name: string, value: unknown) => { void name; void value; return () => {} },
-    tools: { register: (definition: any) => { definitions.push(definition); return () => {} } },
-    skills: { register: (definition: any) => { skills.push(definition); return () => {} } },
+    tools: { register: (definition: ToolDefinition) => { definitions.push(definition); return () => {} } },
+    skills: { register: (definition: SkillDefinition) => { skills.push(definition); return () => {} } },
     credentials: {
       resolve: async () => key === undefined ? undefined : { value: key },
     },
     logger: { info: () => {} },
   }
+  // 真实 Context 的成员由 cordis 代理注入，测试替身只需覆盖上面这几项。
+  return stub as unknown as Context
 }
 
-function tool(name: string): any {
+function tool(name: string): ToolDefinition {
   const definition = definitions.find(item => item.name === name)
   if (!definition) throw new Error(`missing tool ${name}`)
   return definition
 }
 
-async function run(name: string, args: Record<string, unknown> = {}): Promise<any> {
-  return JSON.parse(await tool(name).execute(args, { signal: new AbortController().signal }))
+async function run(name: string, args: Record<string, unknown> = {}): Promise<JsonRecord> {
+  const result = await tool(name).execute(args, { signal: new AbortController().signal })
+  return obj(JSON.parse(result) as JsonRecord)
+}
+
+/** 记录每个入站请求并按固定应答表返回上游结果。 */
+async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const path = new URL(request.url || '/', 'http://local').pathname.replace(/^\/v1/, '')
+  const body = await readBody(request)
+  requests.push({ method: request.method || '', path, authorization: request.headers.authorization || '', body })
+  const failure = failures.get(path)
+  if (failure) {
+    if (failure.remaining <= 1) failures.delete(path)
+    else failure.remaining -= 1
+    send(response, failure.status, { error: { message: 'temporary upstream failure' } }); return
+  }
+  if (path === '/models') {
+    send(response, 200, { data: [
+      { id: 'aipdd-text', aipdd: { kind: 'llm' } },
+      { id: 'aipdd-image', aipdd: { kind: 'image' } },
+      { id: 'aipdd-video', aipdd: { kind: 'video' } },
+      { id: 'aipdd-speech', aipdd: { kind: 'audio' } },
+      { id: 'aipdd-asr', aipdd: { kind: 'asr' } },
+      { id: 'aipdd-embed', aipdd: { kind: 'embedding' } },
+      { id: 'aipdd-decision', aipdd: { kind: 'decision' } },
+    ] }); return
+  }
+  if (path === '/chat/completions') { send(response, 200, { choices: [{ message: { content: 'AIPDD 回答' } }], usage: { total_tokens: 3 } }); return }
+  if (path === '/images/generations') { send(response, 200, { data: [{ url: 'https://cdn.example/image.png' }] }); return }
+  if (path === '/images/edits') { send(response, 200, { data: [{ b64_json: Buffer.from('image-bytes').toString('base64') }] }); return }
+  if (path === '/videos') { send(response, 200, { task_id: 'video-1', status: 'queued' }); return }
+  if (path === '/videos/video-1') { send(response, 200, { task_id: 'video-1', status: 'completed', url: 'https://cdn.example/video.mp4' }); return }
+  if (path === '/audio/speech') { send(response, 200, Buffer.from('mp3-bytes'), 'audio/mpeg'); return }
+  if (path === '/embeddings') { send(response, 200, { data: [{ embedding: [0.1, 0.2] }, { embedding: [0.3, 0.4] }] }); return }
+  if (path === '/systemone') { send(response, 200, { answer: 42 }); return }
+  if (path === '/audio/transcriptions') { send(response, 200, { text: '识别结果' }); return }
+  send(response, 404, { error: { message: `unknown ${path}` } })
 }
 
 beforeAll(async () => {
-  server = createServer(async (request, response) => {
-    const path = new URL(request.url || '/', 'http://local').pathname.replace(/^\/v1/, '')
-    const body = await readBody(request)
-    requests.push({ method: request.method || '', path, authorization: String(request.headers.authorization || ''), body })
-    const failure = failures.get(path)
-    if (failure) {
-      if (failure.remaining <= 1) failures.delete(path)
-      else failure.remaining -= 1
-      return send(response, failure.status, { error: { message: 'temporary upstream failure' } })
-    }
-    if (path === '/models') {
-      return send(response, 200, { data: [
-        { id: 'aipdd-text', aipdd: { kind: 'llm' } },
-        { id: 'aipdd-image', aipdd: { kind: 'image' } },
-        { id: 'aipdd-video', aipdd: { kind: 'video' } },
-        { id: 'aipdd-speech', aipdd: { kind: 'audio' } },
-        { id: 'aipdd-asr', aipdd: { kind: 'asr' } },
-        { id: 'aipdd-embed', aipdd: { kind: 'embedding' } },
-        { id: 'aipdd-decision', aipdd: { kind: 'decision' } },
-      ] })
-    }
-    if (path === '/chat/completions') return send(response, 200, { choices: [{ message: { content: 'AIPDD 回答' } }], usage: { total_tokens: 3 } })
-    if (path === '/images/generations') return send(response, 200, { data: [{ url: 'https://cdn.example/image.png' }] })
-    if (path === '/images/edits') return send(response, 200, { data: [{ b64_json: Buffer.from('image-bytes').toString('base64') }] })
-    if (path === '/videos') return send(response, 200, { task_id: 'video-1', status: 'queued' })
-    if (path === '/videos/video-1') return send(response, 200, { task_id: 'video-1', status: 'completed', url: 'https://cdn.example/video.mp4' })
-    if (path === '/audio/speech') return send(response, 200, Buffer.from('mp3-bytes'), 'audio/mpeg')
-    if (path === '/embeddings') return send(response, 200, { data: [{ embedding: [0.1, 0.2] }, { embedding: [0.3, 0.4] }] })
-    if (path === '/systemone') return send(response, 200, { answer: 42 })
-    if (path === '/audio/transcriptions') return send(response, 200, { text: '识别结果' })
-    return send(response, 404, { error: { message: `unknown ${path}` } })
+  server = createServer((request, response) => {
+    void handleRequest(request, response)
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
@@ -98,7 +136,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   delete process.env.AIPDD_BASE_URL
-  await new Promise<void>(resolve => server.close(() => resolve()))
+  await new Promise<void>(resolve => server.close(() =>{  resolve() }))
 })
 
 beforeEach(async () => {
@@ -133,7 +171,7 @@ describe('AIPDD multimodal tools', () => {
 
   it('registers a routing skill for model discovery', () => {
     const skill = skills.find(item => item.name === 'aipdd-multimodal')
-    expect(skill).toBeTruthy()
+    if (skill === undefined) throw new Error('missing skill aipdd-multimodal')
     expect(skill.description).toContain('98')
     expect(skill.content).toContain('volc_mediakit_catalog')
     expect(skill.content).toContain('ARK_API_KEY')
@@ -144,13 +182,14 @@ describe('AIPDD multimodal tools', () => {
   it('discovers models and exposes capability groups', async () => {
     const result = await run('aipdd_capabilities')
     expect(result.configured).toBe(true)
-    expect(result.models.text).toEqual(['aipdd-text'])
-    expect(result.models.image).toEqual(['aipdd-image'])
-    expect(result.models.video).toEqual(['aipdd-video'])
-    expect(result.models.audio).toEqual(['aipdd-speech'])
-    expect(result.models.asr).toEqual(['aipdd-asr'])
-    expect(result.models.embedding).toEqual(['aipdd-embed'])
-    expect(result.models.decision).toEqual(['aipdd-decision'])
+    const models = obj(result.models)
+    expect(models.text).toEqual(['aipdd-text'])
+    expect(models.image).toEqual(['aipdd-image'])
+    expect(models.video).toEqual(['aipdd-video'])
+    expect(models.audio).toEqual(['aipdd-speech'])
+    expect(models.asr).toEqual(['aipdd-asr'])
+    expect(models.embedding).toEqual(['aipdd-embed'])
+    expect(models.decision).toEqual(['aipdd-decision'])
   })
 
   it('calls text and embeddings with the same key', async () => {
@@ -167,8 +206,9 @@ describe('AIPDD multimodal tools', () => {
     const image = join(home, 'source.png')
     await writeFile(image, Buffer.from('png'))
     const edited = await run('aipdd_image_edit', { images: [image], prompt: '改成水彩' })
-    expect(edited.images[0].path).toBeTruthy()
-    expect((await stat(edited.images[0].path)).isFile()).toBe(true)
+    const saved = strOf(obj(arr(edited.images)[0]).path)
+    expect(saved).toBeTruthy()
+    expect((await stat(saved)).isFile()).toBe(true)
     expect(requests.some(request => request.path === '/images/edits')).toBe(true)
   })
 
@@ -179,8 +219,9 @@ describe('AIPDD multimodal tools', () => {
 
   it('synthesizes speech to a local file', async () => {
     const result = await run('aipdd_audio_speech', { input: '你好世界' })
-    expect(result.path).toBeTruthy()
-    expect((await readFile(result.path)).toString()).toBe('mp3-bytes')
+    const speech = strOf(result.path)
+    expect(speech).toBeTruthy()
+    expect((await readFile(speech)).toString()).toBe('mp3-bytes')
   })
 
   it('transcribes local audio and calls systemone', async () => {
@@ -196,7 +237,7 @@ describe('AIPDD multimodal tools', () => {
     failures.set('/models', { status: 503, remaining: 1 })
     failures.set('/chat/completions', { status: 429, remaining: 1 })
     const capabilities = await run('aipdd_capabilities')
-    expect(capabilities.models.text).toEqual(['aipdd-text'])
+    expect(obj(capabilities.models).text).toEqual(['aipdd-text'])
     const chat = await run('aipdd_chat', { model: 'aipdd-text', prompt: '你好' })
     expect(chat.text).toBe('AIPDD 回答')
     expect(requests.filter(request => request.path === '/models')).toHaveLength(2)

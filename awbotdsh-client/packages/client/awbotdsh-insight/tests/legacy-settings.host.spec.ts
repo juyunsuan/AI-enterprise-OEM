@@ -83,7 +83,7 @@ function seedContent(overrides: Partial<InsightContent> = {}): InsightContent {
 /** 每次 rename 前先消费该计数器：>0 时模拟一次目标被占用的 EBUSY 失败。 */
 const fsControl = vi.hoisted(() => ({ failRenameTimes: 0 }))
 
-vi.mock('node:fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...actual,

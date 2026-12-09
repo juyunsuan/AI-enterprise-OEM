@@ -149,7 +149,7 @@ export function routeOf(platform: unknown, operation: unknown): MediaRoute {
   const value = MEDIA_ROUTES.find(row => row.platform === platform && row.operation === operation)
   if (value === undefined) {
     throw new Error(`不支持的接口：platform=${String(platform)} operation=${String(operation)}；`
-      + `平台取 xhs/dy/wx，操作取 search/detail/account_list/comments`)
+      + '平台取 xhs/dy/wx，操作取 search/detail/account_list/comments')
   }
   return value
 }
@@ -181,7 +181,7 @@ export function buildRequestBody(route: MediaRoute, args: Record<string, unknown
     }
     case 'detail': {
       applyLocator(route, { id, url }, payload)
-      if (clean(args.includeVideoUrl === undefined ? '' : String(args.includeVideoUrl)) && route.platform !== 'xhs') {
+      if (args.includeVideoUrl !== undefined && route.platform !== 'xhs') {
         throw new Error(`${routeLabel(route)} 不支持 include_video_url，只有小红书笔记详情有`)
       }
       if (route.platform === 'xhs' && args.includeVideoUrl === true) {
@@ -194,7 +194,7 @@ export function buildRequestBody(route: MediaRoute, args: Record<string, unknown
       const account = clean(args.accountId) || id
       if (!account) {
         throw new Error(`${routeLabel(route)} 需要 account_id（上游字段 ${route.accountField}；`
-          + `抖音取搜索结果里的 sec_uid，公众号取 gh_ 开头的 username）`)
+          + '抖音取搜索结果里的 sec_uid，公众号取 gh_ 开头的 username）')
       }
       payload[route.accountField] = account
       break
@@ -224,7 +224,7 @@ export function buildRequestBody(route: MediaRoute, args: Record<string, unknown
 }
 
 /** 详情与评论的定位方言：只认链接的不给 ID（抖音评论、公众号详情/评论），只认 ID 的不给链接。 */
-function applyLocator(route: MediaRoute, located: { id: string, url: string }, payload: Record<string, unknown>): void {
+function applyLocator(route: MediaRoute, located: { id: string; url: string }, payload: Record<string, unknown>): void {
   if (route.locator === 'url') {
     if (!located.url) throw new Error(`${routeLabel(route)} 只认 url（内容链接），请传 url`)
     payload.url = located.url
@@ -266,7 +266,7 @@ export function itemsOf(route: MediaRoute, data: unknown): Record<string, unknow
  * `text`＝评论正文（上游叫 content 的平台补齐），`account_id`／`content_id`＝下一步可用的入参。
  */
 export function normalizeItems(route: MediaRoute, data: unknown): Record<string, unknown>[] {
-  return itemsOf(route, data).map(item => {
+  return itemsOf(route, data).map((item) => {
     const next: Record<string, unknown> = { ...item }
     if (route.operation === 'comments' && next.text === undefined) {
       const content = item.content

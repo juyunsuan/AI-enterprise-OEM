@@ -2,8 +2,9 @@
  * Verify client package modes, the synchronous browser module-request graph, and package-asset publication.
  */
 
-import { globSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, posix, resolve, sep } from 'node:path'
+import { globSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, posix, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { transform } from 'lightningcss'
 import ts from 'typescript'
@@ -60,6 +61,8 @@ export interface ClientDeclaration {
   readonly runtimeSourceSpecifiers: Readonly<Record<string, readonly string[]>>
   /** Informational package dependencies declared by the row. */
   readonly inject: readonly string[]
+  /** Whether the row declares `dsh.client.immediately: true`. */
+  readonly immediately: boolean
   /** Raw `exports["./assets/*"]` value; undefined when the manifest declares no such subpath. */
   readonly assetExport: unknown
   /**
@@ -167,20 +170,35 @@ export function readStylesheetAssetReferences(
 ): { readonly stylesheets: readonly string[]; readonly references: readonly AssetReference[] } {
   const sourcePrefix = packageDirectory + '/src/'
   const imported = new Set<string>()
+  const dependencies = new Set<string>()
+  const packageRequire = createRequire(resolve(root, packageDirectory, 'package.json'))
   for (const [file, specifiers] of importers) {
     for (const specifier of specifiers) {
-      if (!specifier.startsWith('.') || !STYLESHEET_REQUEST.test(specifier)) continue
-      const stylesheet = posix.join(posix.dirname(file), specifier.replace(INLINE_STYLESHEET_QUERY, ''))
-      if (stylesheet.startsWith(sourcePrefix)) imported.add(stylesheet)
+      if (!STYLESHEET_REQUEST.test(specifier)) continue
+      const request = specifier.replace(INLINE_STYLESHEET_QUERY, '')
+      if (specifier.startsWith('.')) {
+        const stylesheet = posix.join(posix.dirname(file), request)
+        if (stylesheet.startsWith(sourcePrefix)) imported.add(stylesheet)
+        continue
+      }
+      let resolved: string
+      try {
+        resolved = realpathSync(packageRequire.resolve(request))
+      } catch (error) {
+        throw new Error(
+          GATE + ': ' + file + ' imports stylesheet ' + JSON.stringify(specifier) + ', which does not resolve from '
+          + packageDirectory,
+          { cause: error },
+        )
+      }
+      dependencies.add(normalizePath(relative(realpathSync(root), resolved)))
     }
   }
   const stylesheets = [...imported].sort()
-  return {
-    stylesheets,
-    references: stylesheets.flatMap(file =>
-      collectStylesheetAssetUrls(file, readFileSync(resolve(root, file), 'utf8'))
-        .map(url => ({ file, reference: 'url(' + JSON.stringify(url) + ')' }))),
-  }
+  const references = (files: readonly string[]): AssetReference[] => files.flatMap(file =>
+    collectStylesheetAssetUrls(file, readFileSync(resolve(root, file), 'utf8'))
+      .map(url => ({ file, reference: 'url(' + JSON.stringify(url) + ')' })))
+  return { stylesheets, references: [...references(stylesheets), ...references([...dependencies].sort())] }
 }
 
 export function readClientDeclarations(root: string): ClientDeclarations {
@@ -297,9 +315,13 @@ function collectModeViolations(facts: ClientPackageFacts): string[] {
   for (const specifier of facts.platformModules) {
     const owner = packageNameOf(specifier)
     if (!workspaceNames.has(owner) || owner === CORDIS || facts.staticLinkedPackages.has(owner)) continue
+    // A dynamic row answers its package name in the module table once the immediately tier has loaded.
+    const row = facts.declarations.find(entry => entry.dynamic && entry.name === specifier)
+    if (row?.immediately === true) continue
     violations.push(
-      PLATFORM_SOURCE + ': seeded workspace module ' + JSON.stringify(specifier)
-      + ' belongs to ' + owner + ', whose build does not use the staticLinked preset',
+      PLATFORM_SOURCE + ': workspace platform module ' + JSON.stringify(specifier)
+      + ' belongs to ' + owner + ', whose build does not use the staticLinked preset,'
+      + ' and has no dsh.client row of the same package name with immediately: true',
     )
   }
 
@@ -520,7 +542,7 @@ function readDeclaration(
   const assetExport = isRecord(manifest.exports) ? manifest.exports[PACKAGE_ASSET_EXPORT] : undefined
   const rowless = {
     name: manifest.name, manifest: manifestPath, dynamic: false, platform: undefined, external: [], inject: [],
-    runtimeSourceUses: {}, runtimeSourceSpecifiers: {}, assetExport, assetReferences: [],
+    immediately: false, runtimeSourceUses: {}, runtimeSourceSpecifiers: {}, assetExport, assetReferences: [],
   } satisfies ClientDeclaration
   if (rawClient === undefined) return rowless
   if (!isRecord(rawClient)) {
@@ -534,6 +556,7 @@ function readDeclaration(
     platform: typeof rawClient.platform === 'string' ? rawClient.platform : undefined,
     external: stringArray(rawClient.external, manifest.name, manifestPath, 'external', malformed),
     inject: stringArray(rawClient.inject, manifest.name, manifestPath, 'inject', malformed),
+    immediately: rawClient.immediately === true,
     runtimeSourceUses: {},
     runtimeSourceSpecifiers: {},
     assetExport,
@@ -647,7 +670,9 @@ async function readFacts(root: string): Promise<ClientPackageFacts> {
       }
       if (!scansAssets) continue
       const localSpecifiers = collectSourceFileUses(sourceFile, true, 'local')
-      importers.set(file, localSpecifiers)
+      const bareStylesheets = [...collectSourceFileUses(sourceFile, true, 'specifier')]
+        .filter(specifier => STYLESHEET_REQUEST.test(specifier))
+      importers.set(file, new Set([...localSpecifiers, ...bareStylesheets]))
       for (const specifier of localSpecifiers) {
         if (isAssetSpecifier(specifier)) assetReferences.push({ file, reference: JSON.stringify(specifier) })
       }

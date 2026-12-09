@@ -1,9 +1,9 @@
-/** Optional settings-header action for previewing the file-backed Host document. */
+/** Optional settings-header action for opening a file-backed Host document. */
 
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import type { ReactNode } from 'react'
-import { Button, CodeBlock, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsDocumentStore } from './settings-document-store.ts'
 import css from './SettingsDocumentAction.module.css'
 
@@ -24,7 +24,7 @@ export type SettingsDocumentActionProps =
 /**
  * Render the open-document action only after Host metadata confirms document availability.
  * @param props - header owner props, localized copy, and injected document state.
- * @returns the action and its read-only viewer, or null while unavailable.
+ * @returns the action, or null while unavailable or unresolved.
  */
 export function SettingsDocumentAction({ controller, useSnapshot, t }: SettingsDocumentActionProps): ReactNode {
   const state = useSnapshot(snapshot => snapshot)
@@ -33,44 +33,21 @@ export function SettingsDocumentAction({ controller, useSnapshot, t }: SettingsD
     void controller.load()
   }, [controller])
 
+  const openDocument = useCallback((): void => { void controller.open() }, [controller])
+
   if (state.status !== 'ready') return null
 
   return (
     <div className={css.action}>
-      {/* Disabling the focused trigger here would erase the modal's return-focus target. */}
+      {state.error === null ? null : <span className={css.error} role="alert">{t('openDocument.error')}</span>}
       <Button
         variant="outline"
         size="sm"
-        onClick={() => { void controller.open() }}
+        disabled={state.opening}
+        onClick={openDocument}
       >
         {t('openDocument')}
       </Button>
-      <Modal
-        open={state.visible}
-        onClose={() => { controller.close() }}
-        closeLabel={t('close')}
-        title={t('openDocument.title')}
-        description={t('openDocument.readOnly')}
-        className={css.dialog ?? ''}
-        contentClassName={css.content ?? ''}
-        footer={<>
-          {state.error === null ? null : <Button variant="outline" disabled={state.opening} onClick={() => { void controller.open() }}>
-            {t('openDocument.retry')}
-          </Button>}
-          <Button variant="outline" data-modal-autofocus onClick={() => { controller.close() }}>{t('close')}</Button>
-        </>}
-      >
-        {state.opening ? <div className={css.viewerMessage} role="status">{t('openDocument.loading')}</div> : null}
-        {state.error === null ? null : <div className={css.viewerError} role="alert">{t('openDocument.error')}</div>}
-        {state.content === null ? null : <CodeBlock
-          code={state.content}
-          lang="yaml"
-          lineNumbers
-          className={css.viewer}
-          copyLabel={t('openDocument.copy')}
-          copiedLabel={t('openDocument.copied')}
-        />}
-      </Modal>
     </div>
   )
 }

@@ -22,15 +22,27 @@ type RemotePlugin = {
 }
 
 /**
+ * 判断 bundle 导出的 `inject` 是否真是服务名数组。
+ * 自定义守卫而不是 `Array.isArray`：后者的收窄会把元素类型压成 `any[]`，把边界重新打开。
+ * @param value - 待判定的导出成员。
+ * @returns 是否为可读的服务名数组。
+ */
+function isServiceNames(value: readonly string[] | undefined): value is readonly string[] {
+  return Array.isArray(value)
+}
+
+/**
  * 把 Remote 挂成子 fiber。
  * @param ctx - 本插件的 context。
  */
 export async function mountRemote(ctx: Context): Promise<void> {
-  const module = await import('@aipdd/aipdd-ds-harness-remote' as string) as unknown as RemotePlugin
+  // 该包只发布产物，说明符走 string 变量以免编译期解析；边界类型就是上面的 RemotePlugin。
+  const specifier: string = '@aipdd/aipdd-ds-harness-remote'
+  const module = await import(specifier) as RemotePlugin
   // Config 来自无类型的构建产物，无法在这里约束成 schema；边界已收敛到本文件。
   ctx.plugin({
     name: module.name,
-    ...(Array.isArray(module.inject) ? { inject: [...module.inject] } : {}),
+    ...(isServiceNames(module.inject) ? { inject: [...module.inject] } : {}),
     ...(module.Config === undefined ? {} : { Config: module.Config }),
     apply: module.apply,
   } as never, undefined as never)

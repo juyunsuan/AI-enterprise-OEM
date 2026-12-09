@@ -84,7 +84,7 @@ describe('IPv6 scan', () => {
     const check = await scanIpv6({
       platform: 'win32',
       run,
-      interfaces: () => ({} as never),
+      interfaces: () => ({}),
       resolve6: async () => { throw new Error('ENOTFOUND') },
       fetchText: async () => { throw new Error('ECONNREFUSED') },
     })
@@ -121,7 +121,7 @@ describe('IPv6 readiness gate', () => {
     const gate = gateOfIpv6(await scanIpv6({
       platform: 'win32',
       run,
-      interfaces: () => ({} as never),
+      interfaces: () => ({}),
       resolve6: async () => { throw new Error('ENOTFOUND') },
       fetchText: async () => { throw new Error('ECONNREFUSED') },
     }))

@@ -108,7 +108,7 @@ export class SupplyService {
    * @param input - 平台与账号 ID。
    * @returns 账号主页、近期作品数、互动合计与样本；不按名称猜身份。
    */
-  async socialProfile (input: { platform: unknown, accountId: unknown, signal?: AbortSignal }): Promise<unknown> {
+  async socialProfile (input: { platform: unknown; accountId: unknown; signal?: AbortSignal }): Promise<unknown> {
     return socialProfile(this.ctx.get('awbotdshMediaApi') as MediaApiBridge | undefined, input)
   }
 

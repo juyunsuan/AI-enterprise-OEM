@@ -202,7 +202,11 @@ describe('bigdata settings', () => {
     expect(normalized.originPubkey).toHaveLength(44)
     expect(normalized.bootstrap).toEqual(['http://seed1.example.com', 'http://seed2.example.com'])
     expect(normalized.peerPort).toBe(47660)
-    expect(normalized.peerBind).toBe('0.0.0.0')
+    // 双栈：合法 IPv4/IPv6 字面量原样保留，非法值才回落 0.0.0.0
+    expect(normalized.peerBind).toBe('1.2.3.4')
+    expect(normalizeBigdataSettings({ peerBind: '::1' }, defaults).peerBind).toBe('::1')
+    expect(normalizeBigdataSettings({ peerBind: '[fe80::1]' }, defaults).peerBind).toBe('fe80::1')
+    expect(normalizeBigdataSettings({ peerBind: 'not-an-ip' }, defaults).peerBind).toBe('0.0.0.0')
     expect(normalized.advertiseEndpoint).toBe('https://peer.example.com')
     expect(normalized.pieceConcurrency).toBe(8)
     expect(normalized.queryConcurrency).toBe(1)
@@ -210,7 +214,8 @@ describe('bigdata settings', () => {
     expect(normalized.initialShards).toBe(8)
     expect(normalized.queryLimit).toBe(2000)
     expect(normalized.contributeBack).toBe(true)
-    expect(normalizeBigdataSettings({ originBase: 'ftp://x', originPubkey: 'zzz', advertiseEndpoint: 'x..y' }, defaults).originBase).toBe('https://api.aiworkin.com')
+    // 不内置平台域名：非法 originBase 回落为空串
+    expect(normalizeBigdataSettings({ originBase: 'ftp://x', originPubkey: 'zzz', advertiseEndpoint: 'x..y' }, defaults).originBase).toBe('')
     expect(normalizeBigdataSettings({ originPubkey: 'zzz' }, defaults).originPubkey).toBe('')
     expect(BIGDATA_APPLICATION_ID).toBe(0x42445348)
   })

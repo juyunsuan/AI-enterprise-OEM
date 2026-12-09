@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-small-world",
   "description": "AWBotDSH 小世界桌面导航与宿主适配",
-  "version": "0.5.0",
+  "version": "0.6.2",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -19,7 +19,7 @@
   "dsh": {
     "id": "awbotdsh-small-world",
     "name": "小世界",
-    "version": "0.5.0",
+    "version": "0.6.2",
     "permissions": "在本机保存小世界与灵宠数据；灵宠经宿主模型网关回复，按 R0–R3 风险级逐次请求确认，动键鼠、对外发送、删除、付费与名片出境必须逐次批准；天影线仅携带当次批准的出境内容（只存哈希与预览）；不保存平台私钥或模型 Key。",
     "client": {
       "inject": [
@@ -38,10 +38,8 @@
     "update": {
       "sources": [
         {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-dsh-awbotdsh-small-world-*.tgz"
+          "kind": "index",
+          "url": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/plugins/plugins-index.json"
         }
       ]
     }
@@ -60,7 +58,8 @@
     "imapflow": "^2.12.2",
     "koffi": "3.1.1",
     "mailparser": "^3.15.2",
-    "nodemailer": "^10.6.3"
+    "nodemailer": "^10.6.3",
+    "werift": "^0.29.3"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -75,7 +74,7 @@
     "@deepseek-ai/dsh-p2p-core": "workspace:*",
     "@types/mailparser": "^3.9.0",
     "@types/nodemailer": "^8.0.2",
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   },
   "files": [
     "cordis.patch.yml",

@@ -33,7 +33,7 @@ export interface PieceSink {
   /** Write one verified piece at its final offset. */
   write(index: number, body: Uint8Array): Promise<void>
   /** Verify the complete file and publish it atomically. */
-  commit(): Promise<{ path: string, sha256: string }>
+  commit(): Promise<{ path: string; sha256: string }>
   /** Discard the temporary destination. */
   abort(): Promise<void>
 }

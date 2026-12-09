@@ -1,11 +1,13 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { imageResults, saveGeneratedBase64, taskIdOf, taskStatusOf, type AipddModel } from './api.js'
+import { strOf } from '../narrow.js'
 
-export const tool: any = defineTool
+export const tool = defineTool
+export { abortReason, strOf } from '../narrow.js'
 
 export const output = {
-  schema: { type: 'string' },
-  render: (_args: unknown, value: string) => [{ type: 'text', text: value }],
+  schema: { type: 'string' } as const,
+  render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }],
 }
 
 export function json(value: unknown): string {
@@ -34,7 +36,7 @@ export async function responseError(response: Response, path: string): Promise<E
   let detail = text.trim().slice(0, 400)
   try {
     const parsed = object(JSON.parse(text))
-    detail = String(object(parsed.error).message || parsed.message || parsed.error || detail).slice(0, 400)
+    detail = (strOf(object(parsed.error).message) || strOf(parsed.message) || strOf(parsed.error) || detail).slice(0, 400)
   } catch {
     /* non-JSON upstream error body keeps its text */
   }

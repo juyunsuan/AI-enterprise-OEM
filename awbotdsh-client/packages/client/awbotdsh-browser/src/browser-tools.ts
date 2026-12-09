@@ -1,6 +1,7 @@
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { jsonText } from './narrow.ts'
 import { type BrowserAutomationService } from './browser-service.ts'
 import type { RpaService } from './rpa/service.ts'
 
@@ -23,7 +24,8 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function rpaJson(value: Record<string, unknown>): JsonValue {
-  return JSON.parse(JSON.stringify(value))
+  const parsed: unknown = JSON.parse(JSON.stringify(value))
+  return parsed as JsonValue
 }
 
 function rpaImage(value: unknown): ContentBlock | undefined {
@@ -66,7 +68,7 @@ function escapeJson(text: string): string {
 
 /** HTML 转义会把一个字符扩成六个；在转义后的最终文本上收口，保证仍是合法 JSON。 */
 export function boundedEscapedJson(value: unknown): string {
-  const raw = JSON.stringify(value) ?? 'null'
+  const raw = jsonText(value) ?? 'null'
   const escaped = escapeJson(raw)
   if (escaped.length <= MAX_OUTPUT_CHARS) return escaped
   let low = 0
@@ -109,14 +111,14 @@ function mediaAvailable(get?: () => unknown): boolean {
   }
 }
 
-export function browserTools(service: BrowserAutomationService, rpa?: RpaService, mediaBridge?: () => unknown): any[] {
-  const tools: any[] = [
+export function browserTools(service: BrowserAutomationService, rpa?: RpaService, mediaBridge?: () => unknown): ToolDefinition[] {
+  const tools: ToolDefinition[] = [
     defineTool({
       name: 'awbotdsh_browser_capabilities',
       description: 'Discover the local browser service before automating it. Returns managed Chromium profiles, open windows, installed extensions (including Automa and AIPDD), kernel readiness, and supported actions. Call this first when the user asks what browser/RPA capabilities are available. 中文：先发现本机浏览器服务，再按返回的档案、标签页 targetId、扩展和动作清单执行；用户询问浏览器/RPA 能力时优先调用。',
       parameters: {},
       output,
-      execute: async () => json({ ...service.capabilities(), mediaApi: mediaRouting(mediaAvailable(mediaBridge)) }),
+      execute: () => Promise.resolve(json({ ...service.capabilities(), mediaApi: mediaRouting(mediaAvailable(mediaBridge)) })),
     }),
     defineTool({
       name: 'awbotdsh_browser_extensions',
@@ -127,7 +129,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
         enabled: { type: 'boolean' as const, description: 'Desired state for set_enabled.' },
       },
       output,
-      execute: async (args: any) => json(args.action === 'list' ? service.extensions() : service.setExtension(args.id, args.enabled)),
+      execute: args => Promise.resolve(json(args.action === 'list' ? service.extensions() : service.setExtension(args.id, args.enabled))),
     }),
     defineTool({
       name: 'awbotdsh_browser_manage',
@@ -140,7 +142,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
       },
       output,
       timeoutMs: 120_000,
-      execute: async (args: any, exec: any) => json(await service.manage(args, exec.signal)),
+      execute: async (args, exec) => json(await service.manage(args, exec.signal)),
     }),
     defineTool({
       name: 'awbotdsh_browser_read',
@@ -155,7 +157,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
       },
       output,
       timeoutMs: 60_000,
-      execute: async (args: any, exec: any) => json(await service.read(args, exec.signal)),
+      execute: async (args, exec) => json(await service.read(args, exec.signal)),
     }),
     defineTool({
       name: 'awbotdsh_browser_act',
@@ -175,7 +177,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
       },
       output,
       timeoutMs: 60_000,
-      execute: async (args: any, exec: any) => json(await service.act(args, exec.signal)),
+      execute: async (args, exec) => json(await service.act(args, exec.signal)),
     }),
     defineTool({
       name: 'awbotdsh_browser_screenshot',
@@ -183,7 +185,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
       parameters: { profileId: profileParameter, targetId: targetParameter },
       output,
       timeoutMs: 60_000,
-      execute: async (args: any, exec: any) => json(await service.screenshot(args, exec.signal)),
+      execute: async (args, exec) => json(await service.screenshot(args, exec.signal)),
     }),
     defineTool({
       name: 'awbotdsh_browser_automa',
@@ -199,7 +201,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
       },
       output,
       timeoutMs: 3_700_000,
-      execute: async (args: any, exec: any) => json(await service.automa(args, exec.signal)),
+      execute: async (args, exec) => json(await service.automa(args, exec.signal)),
     }),
     defineTool({
       name: 'awbotdsh_browser_aipdd',
@@ -212,7 +214,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
       },
       output,
       timeoutMs: 120_000,
-      execute: async (args: any, exec: any) => json(await service.aipdd(args, exec.signal)),
+      execute: async (args, exec) => json(await service.aipdd(args, exec.signal)),
     }),
   ]
   if (rpa !== undefined) {
@@ -238,7 +240,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
         output: rpaOutput,
         projectContent: rpaProject,
         timeoutMs: 120_000,
-        execute: async (args: any, exec: any) => rpaJson(await rpa.observe(args, exec)),
+        execute: async (args, exec) => rpaJson(await rpa.observe(args, exec)),
       }),
       defineTool({
         name: 'awbotdsh_rpa_act',
@@ -282,7 +284,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
         output: rpaOutput,
         projectContent: rpaProject,
         timeoutMs: 120_000,
-        execute: async (args: any, exec: any) => rpaJson(await rpa.act(args, exec)),
+        execute: async (args, exec) => rpaJson(await rpa.act(args, exec)),
       }),
       defineTool({
         name: 'awbotdsh_rpa_screenshot',
@@ -300,7 +302,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
         output: rpaOutput,
         projectContent: rpaProject,
         timeoutMs: 60_000,
-        execute: async (args: any, exec: any) => rpaJson(await rpa.screenshot(args, exec)),
+        execute: async (args, exec) => rpaJson(await rpa.screenshot(args, exec)),
       }),
       defineTool({
         name: 'awbotdsh_rpa_windows',
@@ -313,7 +315,7 @@ export function browserTools(service: BrowserAutomationService, rpa?: RpaService
         output: rpaOutput,
         projectContent: rpaProject,
         timeoutMs: 60_000,
-        execute: async (args: any, exec: any) => rpaJson(await rpa.windows(args, exec)),
+        execute: async (args, exec) => rpaJson(await rpa.windows(args, exec)),
       }),
     )
   }

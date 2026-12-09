@@ -10,6 +10,8 @@ import {
 import { readRuntimePorts } from './env-ports.js'
 import { scanIpv6 } from './env-ipv6.js'
 import { OLLAMA_BASE_URL, listOllamaModels, locateOllama } from './ollama.js'
+import { strOf } from '../narrow.js'
+
 
 export interface ScanOptions {
   dshHome?: string
@@ -35,7 +37,7 @@ function text(zh: string, en: string): BilingualText {
 }
 
 function firstLine(result: CommandResult): string {
-  return String(result.stdout || result.stderr || '').split(/\r?\n/).map(line => line.trim()).find(Boolean) || ''
+  return strOf(result.stdout || result.stderr).split(/\r?\n/).map(line => line.trim()).find(Boolean) || ''
 }
 
 function item(
@@ -76,13 +78,13 @@ async function detectPython(run: CommandRunner, platform: NodeJS.Platform): Prom
   }
   const attempts: Array<[string, string[]]> = platform === 'win32'
     ? [
-        ['py', ['-3.12', '--version']], ['py', ['-3.11', '--version']],
-        ['python', ['--version']], ['python3', ['--version']], ['py', ['-3', '--version']],
-      ]
+      ['py', ['-3.12', '--version']], ['py', ['-3.11', '--version']],
+      ['python', ['--version']], ['python3', ['--version']], ['py', ['-3', '--version']],
+    ]
     : [
-        ['python3.12', ['--version']], ['python3.11', ['--version']],
-        ['python3', ['--version']], ['python', ['--version']],
-      ]
+      ['python3.12', ['--version']], ['python3.11', ['--version']],
+      ['python3', ['--version']], ['python', ['--version']],
+    ]
   for (const [command, args] of attempts) {
     let result: CommandResult
     try {
@@ -102,7 +104,7 @@ function pythonRange(version: string): { major: number; minor: number } | null {
 }
 
 function localProbeUrl(raw: string, path: string): string {
-  const base = String(raw || '').trim().replace(/\/+$/, '')
+  const base = strOf(raw).trim().replace(/\/+$/, '')
   return `${base}${path}`
 }
 
@@ -146,7 +148,7 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
   const settings = options.settings ?? await readDramaRuntimeSettings(dshHome)
   const run = options.run ?? runCommand
   const probe = options.probe ?? probeHealth
-  const hasCredential = options.hasCredential ?? (async () => false)
+  const hasCredential = options.hasCredential ?? (() => Promise.resolve(false))
   const releaseLookup = options.release ?? latestRelease
   const ipv6Probe = (options.ipv6 ?? (() => scanIpv6({ platform })))()
 
@@ -171,7 +173,7 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
   const ytdlpBundled = join(dshHome, 'awbotdsh-link', 'tools', 'yt-dlp', ytdlpBin)
   const ytdlpCommand = await existsFile(ytdlpBundled) ? ytdlpBundled : 'yt-dlp'
   const chromeUrl = settings.chromeCdpUrl || env.ST_CHROME_CDP_URL || 'http://127.0.0.1:9222'
-  const faceswapUrl = String(env.AWBOTDSH_FACESWAP_URL || 'http://127.0.0.1:18999').replace(/\/+$/, '')
+  const faceswapUrl = (env.AWBOTDSH_FACESWAP_URL || 'http://127.0.0.1:18999').replace(/\/+$/, '')
   const configuredChrome = settings.chromePath && await existsFile(settings.chromePath) ? settings.chromePath : ''
   const runtimePorts = await readRuntimePorts(dshHome)
   const rendererProbeUrl = runtimePorts.find(state => state.kind === 'renderer')?.url || PLUGIN_RENDERER_URL
@@ -227,7 +229,7 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
     ? item('ffmpeg', 'runtime', 'ok', true, text(`FFmpeg ${ffmpegVersion}`, `FFmpeg ${ffmpegVersion}`), { version: ffmpegVersion, path: ffmpegCommand })
     : item('ffmpeg', 'runtime', 'missing', true,
       text('未找到 FFmpeg', 'FFmpeg was not found'),
-      { hint: text('短剧合成、MG 与音频处理依赖 FFmpeg；也可在「设置 → 音视频创作」填写 FFmpeg 路径', 'Compose, MG and audio pipelines require FFmpeg; you can also set its path in Settings → Video creation') }))
+      { hint: text('短剧合成、MG 与音频处理依赖 FFmpeg；也可在「应用设置 → 创作」填写 FFmpeg 路径', 'Compose, MG and audio pipelines require FFmpeg; you can also set its path in Settings → App settings → Create') }))
 
   const ffprobeLine = firstLine(ffprobe)
   const ffprobeVersion = /ffprobe version\s+(\S+)/i.exec(ffprobeLine)?.[1] || ''
@@ -267,7 +269,7 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
   } else {
     items.push(item('chrome-cdp', 'render', 'missing', false,
       text('未检测到 Chrome 或 CDP 调试端口', 'Chrome or its CDP endpoint was not detected'),
-      { path: chromeUrl, hint: text('安装 Chrome 并以调试端口启动；或在「设置 → 音视频创作」填写 CDP 地址', 'Install Chrome and start it with a debugging port, or set the CDP URL in Settings → Video creation') }))
+      { path: chromeUrl, hint: text('安装 Chrome 并以调试端口启动；或在「应用设置 → 创作」填写 CDP 地址', 'Install Chrome and start it with a debugging port, or set the CDP URL in Settings → App settings → Create') }))
   }
 
   const rendererDetail = rendererHealth
@@ -284,7 +286,7 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
     const serviceDirs = [
       env.AWBOTDSH_HYPERFRAMES_DIR || '',
       resources ? join(resources, 'hyperframes-renderer') : '',
-      join(dshHome, 'awbotdsh-drama', 'hyperframes-renderer'),
+      join(dshHome, 'awbotdsh-media', 'hyperframes-renderer'),
     ].filter(Boolean)
     let serviceDir = ''
     for (const candidate of serviceDirs) {
@@ -327,7 +329,7 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
       text('AIPDD_API_KEY 未配置，图片/视频/语音阶段不可用', 'AIPDD_API_KEY is missing; image/video/speech stages are unavailable'),
       { hint: text('在「设置 → 模型 → AIPDD」或凭据管理里配置；只检查是否存在，不读取值', 'Configure it under Settings → Models → AIPDD; only existence is checked, never the value') }))
 
-  const electron = String(process.versions.electron || '')
+  const electron = strOf(process.versions.electron)
   items.push(item('client-runtime', 'runtime', electron ? 'ok' : 'info', false,
     electron ? text(`AWBotDSH Electron ${electron} / Node ${process.versions.node}`, `AWBotDSH Electron ${electron} / Node ${process.versions.node}`) : text('Web 预览：未检测 Electron 运行壳', 'Web preview: Electron shell not detected')))
 
@@ -375,40 +377,40 @@ export async function scanEnvironment(options: ScanOptions = {}): Promise<EnvRep
         path: ollamaFound.path,
         ...(newer
           ? {
-              upgradeable: 'ollama' as const,
-              hint: text(
-                `GitHub 已有新版 ${ollamaRelease.tag}，可一键升级`,
-                `A newer GitHub release ${ollamaRelease.tag} is available; upgrade in one click`,
-              ),
-            }
+            upgradeable: 'ollama' as const,
+            hint: text(
+              `GitHub 已有新版 ${ollamaRelease.tag}，可一键升级`,
+              `A newer GitHub release ${ollamaRelease.tag} is available; upgrade in one click`,
+            ),
+          }
           : !ollamaRunning
             ? {
-                hint: text(
-                  '在本页点「启动服务」，或打开 Ollama 应用后重新检测',
-                  'Start the service on this page, or open the Ollama app and rescan',
-                ),
-              }
+              hint: text(
+                '在本页点「启动服务」，或打开 Ollama 应用后重新检测',
+                'Start the service on this page, or open the Ollama app and rescan',
+              ),
+            }
             : {}),
       }))
   }
 
-  const installedVersion = String(env.DSH_CLIENT_VERSION || '').trim()
-  const releaseRepo = String(env.AWBOTDSH_RELEASE_REPOSITORY || 'liujh0729-jpg/AI-enterprise-OEM').trim()
+  const installedVersion = strOf(env.DSH_CLIENT_VERSION).trim()
+  const releaseRepo = (env.AWBOTDSH_RELEASE_REPOSITORY || 'liujh0729-jpg/AI-enterprise-OEM').trim()
   const release = await releaseLookup(releaseRepo)
   const update = installedVersion && release && isNewer(release.tag, installedVersion)
     ? item('client-update', 'runtime', 'warn', false,
-        text(`GitHub 上已有新版客户端/插件包 ${release.tag}（当前 ${installedVersion}）`, `A newer client/plugin release ${release.tag} is available on GitHub (current ${installedVersion})`),
-        { hint: text('插件随客户端发布；是否升级由你决定，点击「查看更新」打开 Release', 'Bundled plugins ship with the client; you decide whether to upgrade. Open the release page to review it') })
+      text(`GitHub 上已有新版客户端/插件包 ${release.tag}（当前 ${installedVersion}）`, `A newer client/plugin release ${release.tag} is available on GitHub (current ${installedVersion})`),
+      { hint: text('插件随客户端发布；是否升级由你决定，点击「查看更新」打开 Release', 'Bundled plugins ship with the client; you decide whether to upgrade. Open the release page to review it') })
     : item('client-update', 'runtime', 'ok', false,
-        release
-          ? text(`GitHub 最新发布 ${release.tag}，当前客户端 ${installedVersion || '未知'}`, `Latest GitHub release ${release.tag}; current client ${installedVersion || 'unknown'}`)
-          : text('暂时无法读取 GitHub 最新 Release（离线或网络受限）', 'Could not read the latest GitHub release (offline or network restricted)'))
+      release
+        ? text(`GitHub 最新发布 ${release.tag}，当前客户端 ${installedVersion || '未知'}`, `Latest GitHub release ${release.tag}; current client ${installedVersion || 'unknown'}`)
+        : text('暂时无法读取 GitHub 最新 Release（离线或网络受限）', 'Could not read the latest GitHub release (offline or network restricted)'))
   if (release?.url || releaseRepo) update.updateUrl = release?.url || `https://github.com/${releaseRepo}/releases`
   items.push(update)
 
   try {
     const fs = await statfs(dshHome)
-    const freeGb = (Number(fs.bavail) * Number(fs.bsize)) / (1024 ** 3)
+    const freeGb = (fs.bavail * fs.bsize) / (1024 ** 3)
     items.push(item('disk', 'runtime', freeGb >= 2 ? 'ok' : 'warn', false,
       text(`数据目录可用空间 ${freeGb.toFixed(1)} GB`, `Data directory free space ${freeGb.toFixed(1)} GB`),
       { path: dshHome, ...(freeGb < 2 ? { hint: text('建议至少保留 2GB 用于视频、模型输出与 HyperFrames 临时帧', 'Keep at least 2GB for videos, model outputs and HyperFrames temporary frames') } : {}) }))

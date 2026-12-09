@@ -8,24 +8,28 @@ import {
   listModels,
 } from './api.js'
 import { array, groupedModels, json, numberOr, object, output, tool } from './tool-kit.js'
+import { strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+
 
 function textMessages(args: Record<string, unknown>): Array<{ role: string; content: string }> {
-  const messages = array(args.messages).flatMap(entry => {
+  const messages = array(args.messages).flatMap((entry) => {
     const item = object(entry)
-    const role = String(item.role || '').trim()
+    const role = strOf(item.role).trim()
     const content = typeof item.content === 'string' ? item.content : ''
     return ['system', 'user', 'assistant'].includes(role) && content ? [{ role, content }] : []
   })
   if (messages.length === 0) {
-    const prompt = String(args.prompt || '').trim()
+    const prompt = strOf(args.prompt).trim()
     if (!prompt) throw new Error('请提供 messages 或 prompt')
     messages.push({ role: 'user', content: prompt })
   }
-  const system = String(args.system || '').trim()
+  const system = strOf(args.system).trim()
   return system ? [{ role: 'system', content: system }, ...messages] : messages
 }
 
-export function textAipddTools(ctx: any): any[] {
+export function textAipddTools(ctx: Context): ToolDefinition[] {
   return [
     tool({
       name: 'aipdd_capabilities',
@@ -84,7 +88,7 @@ export function textAipddTools(ctx: any): any[] {
           timeoutMs: 120_000,
         }))
         const choice = object(array(result.choices)[0])
-        const text = String(object(choice.message).content || choice.text || result.output_text || '')
+        const text = strOf(object(choice.message).content || choice.text || result.output_text)
         return json({ model, text, usage: result.usage ?? null, ...(text ? {} : { response: result }) })
       },
     }),
@@ -98,7 +102,7 @@ export function textAipddTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const texts = array(args.texts).map(value => String(value || '')).filter(Boolean).slice(0, 64)
+        const texts = array(args.texts).map(value => strOf(value)).filter(Boolean).slice(0, 64)
         if (texts.length === 0 && typeof args.text === 'string' && args.text.trim()) texts.push(args.text.trim())
         if (texts.length === 0) throw new Error('请提供 text 或 texts')
         const model = await chooseModel(ctx, 'embedding', args.model, exec.signal)
@@ -125,7 +129,7 @@ export function textAipddTools(ctx: any): any[] {
         const model = await chooseModel(ctx, 'decision', args.model, exec.signal)
         const payload = object(args.payload)
         const messages = array(args.messages)
-        const input = String(args.input || '').trim()
+        const input = strOf(args.input).trim()
         if (!input && messages.length === 0 && Object.keys(payload).length === 0) {
           throw new Error('请提供 input、messages 或 payload')
         }

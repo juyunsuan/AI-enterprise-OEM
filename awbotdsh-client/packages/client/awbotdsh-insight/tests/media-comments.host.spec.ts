@@ -17,6 +17,32 @@ function runContext(signal: AbortSignal): ToolRunContext {
   }
 }
 
+/** 本用例断言里实际读取的评论分析返回字段。 */
+interface CommentsResult {
+  platform: string
+  total: number
+  costNote: string
+  notices: string[]
+}
+
+/** 原型替身：只声明本规格注入的 ctx 读取面与被调方法，Object.create 的返回在此收敛一次。 */
+interface StubbedService {
+  ctx: { get(name: string): unknown }
+  analyzeComments(input: {
+    platform: unknown
+    id?: unknown
+    url?: unknown
+    cursor?: unknown
+    signal?: AbortSignal
+  }): Promise<CommentsResult>
+}
+
+function stubService(get: (name: string) => unknown): StubbedService {
+  const service = Object.create(InsightService.prototype) as StubbedService
+  service.ctx = { get }
+  return service
+}
+
 describe('comment signal analysis', () => {
   it('counts demand words, questions and sorts top comments by likes', () => {
     const result = analyzeComments({
@@ -45,10 +71,18 @@ describe('comment signal tool and service', () => {
   const bridge = (reply: unknown) => ({ call: vi.fn(async () => reply) })
 
   it('routes the tool through the service', async () => {
-    const analyze = vi.fn(async () => ({ total: 1 }))
+    const analyze = vi.fn(async (_input: {
+      platform: unknown
+      id?: unknown
+      url?: unknown
+      cursor?: unknown
+      signal?: AbortSignal
+    }) => ({ total: 1 }))
     const tool = commentSignalTools({ analyzeComments: analyze })[0]!
     const output = await tool.execute({ platform: 'dy', id: 'a1' }, runContext(new AbortController().signal))
-    expect(analyze).toHaveBeenCalledWith({ platform: 'dy', id: 'a1', url: undefined, cursor: undefined, signal: expect.any(AbortSignal) })
+    // vitest 的 expect.any 返回 any 标记，收敛成断言目标的参数类型后再进入对象字面量。
+    const signalMatcher = expect.any(AbortSignal) as AbortSignal
+    expect(analyze).toHaveBeenCalledWith({ platform: 'dy', id: 'a1', url: undefined, cursor: undefined, signal: signalMatcher })
     expect(output).toEqual({ total: 1 })
   })
 
@@ -58,8 +92,7 @@ describe('comment signal tool and service', () => {
       cost_note: '本次消耗 1 积分',
       dialect: { notices: ['抖音评论只认 aweme_id'] },
     })
-    const service = Object.create(InsightService.prototype) as any
-    service.ctx = { get: () => api }
+    const service = stubService(() => api)
     const result = await service.analyzeComments({ platform: '抖音', id: 'a1', cursor: 'c1', signal: new AbortController().signal })
     expect(api.call).toHaveBeenCalledWith('media_comments', 'dy', 'comments', { id: 'a1', cursor: 'c1' }, undefined, expect.any(AbortSignal))
     expect(result).toMatchObject({ platform: 'dy', total: 1, costNote: '本次消耗 1 积分' })
@@ -67,13 +100,8 @@ describe('comment signal tool and service', () => {
   })
 
   it('rejects missing capability, platform, or locator', async () => {
-    const withBridge = (reply: unknown) => {
-      const service = Object.create(InsightService.prototype) as any
-      service.ctx = { get: () => bridge(reply) }
-      return service
-    }
-    const missing = Object.create(InsightService.prototype) as any
-    missing.ctx = { get: () => undefined }
+    const withBridge = (reply: unknown): StubbedService => stubService(() => bridge(reply))
+    const missing = stubService(() => undefined)
     await expect(missing.analyzeComments({ platform: 'xhs', id: 'n1' })).rejects.toThrow('媒体接口不可用')
     await expect(withBridge({ items: [] }).analyzeComments({ platform: 'weibo', id: 'n1' })).rejects.toThrow('xhs / dy / wx')
     await expect(withBridge({ items: [] }).analyzeComments({ platform: 'xhs' })).rejects.toThrow('id 或 url')

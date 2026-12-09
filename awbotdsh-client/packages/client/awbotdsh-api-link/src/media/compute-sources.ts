@@ -2,6 +2,9 @@ import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+
 
 export type ComputeSourceId = 'plaza' | 'newapi'
 export type ComputeModelKind = 'text' | 'image' | 'video' | 'audio' | 'asr' | 'embedding' | 'rerank' | 'other'
@@ -44,7 +47,7 @@ function object(value: unknown): Record<string, unknown> {
 
 function envValue(names: readonly string[]): string {
   for (const name of names) {
-    const value = String(process.env[name] || '').trim()
+    const value = strOf(process.env[name]).trim()
     if (value) return value
   }
   return ''
@@ -58,10 +61,10 @@ async function readJson(path: string): Promise<Record<string, unknown>> {
   }
 }
 
-async function credentialValue(ctx: any, names: readonly string[]): Promise<string> {
+async function credentialValue(ctx: Context, names: readonly string[]): Promise<string> {
   for (const name of names) {
     const resolved = await ctx.credentials.resolve(credentialRef(name)).catch(() => undefined)
-    const value = String(resolved?.value || '').trim()
+    const value = strOf(resolved?.value).trim()
     if (value) return value
   }
   return ''
@@ -69,7 +72,7 @@ async function credentialValue(ctx: any, names: readonly string[]): Promise<stri
 
 /** Normalize a site base or an already-suffixed gateway URL without inventing a second /v1. */
 function normalizeBase(raw: string, kind: 'site' | 'gateway'): string {
-  const value = String(raw || '').trim().replace(/\/+$/, '')
+  const value = strOf(raw).trim().replace(/\/+$/, '')
   if (!value) return ''
   let url: URL
   try {
@@ -105,13 +108,13 @@ export async function readPlatformGrant(): Promise<Record<string, unknown>> {
   return readJson(join(dshHome(), 'awbotdsh-link', 'model.json'))
 }
 
-async function plazaConfig(ctx: any): Promise<ComputeSourceConfig> {
+async function plazaConfig(ctx: Context): Promise<ComputeSourceConfig> {
   const explicitBase = normalizeBase(envValue(PLAZA_BASE_REFS), 'site')
   const link = await readPlatformLink()
   const grant = await readPlatformGrant()
-  const siteBase = normalizeBase(String(link.baseUrl || ''), 'site') || explicitBase
-  const grantKey = String(grant.apiKey || '').trim()
-  const grantBase = normalizeBase(String(grant.baseUrl || ''), 'gateway')
+  const siteBase = normalizeBase(strOf(link.baseUrl), 'site') || explicitBase
+  const grantKey = strOf(grant.apiKey).trim()
+  const grantBase = normalizeBase(strOf(grant.baseUrl), 'gateway')
   const credentialKey = await credentialValue(ctx, PLAZA_KEY_REFS)
   const key = isPlatformKey(grantKey)
     ? grantKey
@@ -129,7 +132,7 @@ async function plazaConfig(ctx: any): Promise<ComputeSourceConfig> {
   return { id: 'plaza', label: SOURCE_LABELS.plaza, baseUrl, key, keyRefs: PLAZA_KEY_REFS }
 }
 
-async function newapiConfig(ctx: any): Promise<ComputeSourceConfig> {
+async function newapiConfig(ctx: Context): Promise<ComputeSourceConfig> {
   const baseUrl = normalizeBase(envValue(NEWAPI_BASE_REFS), 'gateway')
   if (!baseUrl) {
     throw new Error('尚未配置 NewAPI 算力：请设置 NEWAPI_BASE_URL（OpenAI 兼容 Base URL，如 https://newapi.example.com/v1）')
@@ -141,8 +144,8 @@ async function newapiConfig(ctx: any): Promise<ComputeSourceConfig> {
   return { id: 'newapi', label: SOURCE_LABELS.newapi, baseUrl, key, keyRefs: NEWAPI_KEY_REFS }
 }
 
-export async function resolveComputeSource(ctx: any, raw?: unknown): Promise<ComputeSourceConfig> {
-  const id = String(raw || '').trim().toLowerCase()
+export async function resolveComputeSource(ctx: Context, raw?: unknown): Promise<ComputeSourceConfig> {
+  const id = strOf(raw).trim().toLowerCase()
   if (id === 'plaza' || id === 'platform' || id === 'square') return plazaConfig(ctx)
   if (id === 'newapi' || id === 'new-api') return newapiConfig(ctx)
   if (id) throw new Error(`未知算力源：${id}；可用 plaza（本系统算力广场）与 newapi`)

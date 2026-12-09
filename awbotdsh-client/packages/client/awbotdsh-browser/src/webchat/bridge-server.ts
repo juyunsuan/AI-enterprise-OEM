@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import { dirname, join } from 'node:path'
 import { URL } from 'node:url'
+import { record, strOf } from '../narrow.ts'
 
 const DEFAULT_PORT = 35911
 const LONG_POLL_MS = 20000
@@ -35,11 +36,11 @@ export interface BridgeServer {
     pending: number
   }
   info(): { url: string; token: string }
-  call(action: string, params: Record<string, unknown>): Promise<any>
+  call(action: string, params: Record<string, unknown>): Promise<unknown>
 }
 
 function extensionIdOf(publicKeyBase64: string): string {
-  const der = Buffer.from(String(publicKeyBase64 || ''), 'base64')
+  const der = Buffer.from(publicKeyBase64 || '', 'base64')
   if (!der.length) return ''
   const hash = createHash('sha256').update(der).digest()
   let id = ''
@@ -58,22 +59,22 @@ function writeJson(res: http.ServerResponse, status: number, body: unknown): voi
   res.end(text)
 }
 
-function readBody(req: http.IncomingMessage): Promise<Record<string, any>> {
+function readBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve) => {
     let raw = ''
-    req.on('data', (chunk) => {
-      raw += chunk
+    req.on('data', (chunk: Buffer) => {
+      raw += chunk.toString()
       if (raw.length > 1024 * 1024) req.destroy()
     })
     req.on('end', () => {
       try {
-        const value = JSON.parse(raw || '{}')
-        resolve(value && typeof value === 'object' ? value : {})
+        const value: unknown = JSON.parse(raw || '{}')
+        resolve(record(value))
       } catch {
         resolve({})
       }
     })
-    req.on('error', () => resolve({}))
+    req.on('error', () =>{  resolve({}) })
   })
 }
 
@@ -83,7 +84,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
   let port = Number(options.port) > 0 ? Number(options.port) : DEFAULT_PORT
   try {
     if (existsSync(stateFile)) {
-      const stored = JSON.parse(readFileSync(stateFile, 'utf8'))
+      const stored = record(JSON.parse(readFileSync(stateFile, 'utf8')))
       if (typeof stored.token === 'string' && stored.token) token = stored.token
       if (Number(stored.port) > 0 && !options.port) port = Number(stored.port)
     }
@@ -102,10 +103,10 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
 
   const allowedIds = new Set(KNOWN_IDS)
   try {
-    const manifest = JSON.parse(
+    const manifest = record(JSON.parse(
       readFileSync(join(options.bundledExtensionsDir, 'chrome-bridge-extension', 'manifest.json'), 'utf8'),
-    )
-    const computed = extensionIdOf(manifest.key)
+    ))
+    const computed = extensionIdOf(strOf(manifest.key))
     if (computed) allowedIds.add(computed)
   } catch {
     /* 没有随包扩展时只认常量 */
@@ -120,7 +121,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
   const queue: Array<{ id: string; action: string; params: Record<string, unknown> }> = []
   const pending = new Map<
     string,
-    { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
+    { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
   >()
 
   function authorized(req: http.IncomingMessage): boolean {
@@ -133,7 +134,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
 
   /** 只给白名单扩展来源发放 CORS，其它页面即便探到端口也读不到响应体。 */
   function corsFor(req: http.IncomingMessage, res: http.ServerResponse): void {
-    const origin = String(req.headers.origin || '')
+    const origin = req.headers.origin || ''
     res.setHeader('vary', 'origin')
     if (!origin.startsWith('chrome-extension://')) return
     if (!allowedIds.has(origin.slice('chrome-extension://'.length))) return
@@ -156,19 +157,19 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     const url = new URL(req.url || '/', 'http://127.0.0.1')
     corsFor(req, res)
-    if (req.method === 'OPTIONS') return writeJson(res, 204, {})
+    if (req.method === 'OPTIONS') {  writeJson(res, 204, {}); return }
 
     if (req.method === 'GET' && url.pathname === '/bootstrap') {
-      const origin = String(req.headers.origin || '')
+      const origin = req.headers.origin || ''
       const id = origin.startsWith('chrome-extension://') ? origin.slice('chrome-extension://'.length) : ''
-      if (!id || !allowedIds.has(id)) return writeJson(res, 403, { ok: false, error: '来源不受信任' })
-      return writeJson(res, 200, { ok: true, bridgeUrl: 'http://127.0.0.1:' + port, token })
+      if (!id || !allowedIds.has(id)) {  writeJson(res, 403, { ok: false, error: '来源不受信任' }); return }
+      writeJson(res, 200, { ok: true, bridgeUrl: `http://127.0.0.1:${port}`, token }); return
     }
 
-    if (!authorized(req)) return writeJson(res, 401, { ok: false, error: '桥接令牌无效' })
+    if (!authorized(req)) {  writeJson(res, 401, { ok: false, error: '桥接令牌无效' }); return }
 
     if (req.method === 'GET' && url.pathname === '/pair') {
-      return writeJson(res, 200, { ok: true, bridgeUrl: 'http://127.0.0.1:' + port, token })
+      writeJson(res, 200, { ok: true, bridgeUrl: `http://127.0.0.1:${port}`, token }); return
     }
 
     if (req.method === 'POST' && url.pathname === '/hello') {
@@ -176,16 +177,16 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
       connected = true
       lastSeenAt = new Date().toISOString()
       extension = {
-        name: String(body.name || extension.name || '').slice(0, 60),
-        version: String(body.version || extension.version || '').slice(0, 20),
+        name: (strOf(body.name) || extension.name || '').slice(0, 60),
+        version: (strOf(body.version) || extension.version || '').slice(0, 20),
       }
-      return writeJson(res, 200, { ok: true, port })
+      writeJson(res, 200, { ok: true, port }); return
     }
 
     if (req.method === 'GET' && url.pathname === '/poll') {
       connected = true
       lastSeenAt = new Date().toISOString()
-      if (queue.length) return writeJson(res, 200, { ok: true, job: queue.shift() })
+      if (queue.length) {  writeJson(res, 200, { ok: true, job: queue.shift() }); return }
       const wait = Math.min(LONG_POLL_MS, Math.max(1000, Number(url.searchParams.get('wait')) || LONG_POLL_MS))
       const waiter = {
         res,
@@ -207,29 +208,31 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
       const body = await readBody(req)
       connected = true
       lastSeenAt = new Date().toISOString()
-      const job = pending.get(String(body.id || ''))
+      const jobId = strOf(body.id)
+      const job = pending.get(jobId)
       if (job) {
-        pending.delete(String(body.id))
-        if (body.ok === false) job.reject(new Error(String(body.error || '浏览器插件执行失败').slice(0, 500)))
+        pending.delete(jobId)
+        if (body.ok === false) job.reject(new Error((strOf(body.error) || '浏览器插件执行失败').slice(0, 500)))
         else job.resolve(body.data === undefined ? null : body.data)
       }
-      return writeJson(res, 200, { ok: true })
+      writeJson(res, 200, { ok: true }); return
     }
 
     if (req.method === 'GET' && url.pathname === '/status') {
-      return writeJson(res, 200, { ok: true, status: status(), lastSeenAt })
+      writeJson(res, 200, { ok: true, status: status(), lastSeenAt }); return
     }
 
-    return writeJson(res, 404, { ok: false, error: '未知桥接路由' })
+    writeJson(res, 404, { ok: false, error: '未知桥接路由' })
   }
 
   function start(): Promise<{ ok: boolean; port?: number; error?: string }> {
     if (server) return Promise.resolve({ ok: true, port })
     const attempt = (candidate: number, left: number): Promise<{ ok: boolean; port?: number; error?: string }> =>
       new Promise((resolve) => {
-        const instance = http.createServer((req, res) => void handle(req, res).catch((error) => {
+        const instance = http.createServer((req, res) => void handle(req, res).catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : ''
           try {
-            writeJson(res, 500, { ok: false, error: error.message })
+            writeJson(res, 500, { ok: false, error: message })
           } catch {
             /* 已断开 */
           }
@@ -241,7 +244,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
             void attempt(candidate + 1, left - 1).then(resolve)
             return
           }
-          resolve({ ok: false, error: '本机 Chrome 桥端口 ' + candidate + ' 起不来：' + error.message })
+          resolve({ ok: false, error: `本机 Chrome 桥端口 ${candidate} 起不来：${error.message}` })
         })
         instance.listen(candidate, '127.0.0.1', () => {
           server = instance
@@ -275,19 +278,19 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     }
   }
 
-  function call(action: string, params: Record<string, unknown>): Promise<any> {
+  function call(action: string, params: Record<string, unknown>): Promise<unknown> {
     if (!server) return Promise.reject(new Error('本机 Chrome 桥未启动'))
     if (!connected) {
       return Promise.reject(
         new Error(
           '本机 Chrome 桥还没有扩展连上来：在 Chrome 里加载 chrome-bridge-extension，' +
-            '并填入 http://127.0.0.1:' + port + ' 与令牌 ' + token,
+            `并填入 http://127.0.0.1:${port} 与令牌 ${token}`,
         ),
       )
     }
     if (queue.length >= MAX_QUEUE) return Promise.reject(new Error('浏览器动作排队过多，请稍后再试'))
     seq += 1
-    const id = 'w' + Date.now().toString(36) + '-' + seq
+    const id = `w${Date.now().toString(36)}-${seq}`
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id)
@@ -307,7 +310,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
         },
       })
       const waiter = waiters.shift()
-      queue.push({ id, action, params: params || {} })
+      queue.push({ id, action, params })
       if (waiter) {
         clearTimeout(waiter.timer)
         const job = queue.shift()
@@ -324,7 +327,7 @@ export function createBridgeServer(options: BridgeServerOptions): BridgeServer {
     start,
     stop,
     status,
-    info: () => ({ url: 'http://127.0.0.1:' + port, token }),
+    info: () => ({ url: `http://127.0.0.1:${port}`, token }),
     call,
   }
 }

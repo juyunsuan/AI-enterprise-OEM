@@ -4,14 +4,24 @@ import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { afterEach, describe, expect, it } from 'vitest'
+import { record, strOf, type JsonObject } from '../src/narrow.ts'
 
 const require = createRequire(import.meta.url)
 const wsClient = require('../src/vendor/ws-client.cjs') as {
   listPages(port: number, signal?: AbortSignal): Promise<Array<{ id: string }>>
   cdpCall(url: string, method: string, params: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<unknown>
-  browserSession(port: number, timeoutMs?: number, targetId?: string, signal?: AbortSignal): Promise<any>
+  browserSession(port: number, timeoutMs?: number, targetId?: string, signal?: AbortSignal): Promise<VendorSession>
   MAX_WS_FRAME_BYTES: number
   MAX_HTTP_RESPONSE_BYTES: number
+}
+
+/** vendor ws-client 交回的浏览器会话：只声明本用例用到的成员。 */
+interface VendorSession {
+  page: JsonObject | null
+  sessionId: string
+  call(method: string, params?: Record<string, unknown>): Promise<unknown>
+  browserCall(method: string, params?: Record<string, unknown>): Promise<unknown>
+  close(): void
 }
 
 const servers: Server[] = []
@@ -20,16 +30,16 @@ const sockets = new Set<Duplex>()
 afterEach(async () => {
   for (const socket of sockets) socket.destroy()
   sockets.clear()
-  await Promise.all(servers.splice(0).map(server => new Promise<void>((resolve) => server.close(() => resolve()))))
+  await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() =>{  resolve() }))))
 })
 
 async function listen(server: Server): Promise<number> {
   servers.push(server)
-  server.on('connection', socket => {
+  server.on('connection', (socket) => {
     sockets.add(socket)
     socket.on('close', () => sockets.delete(socket))
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   return (server.address() as AddressInfo).port
 }
 
@@ -50,7 +60,9 @@ function frame(text: string): Buffer {
   return Buffer.concat([header, payload])
 }
 
-async function websocket(onMessage?: (message: any, send: (value: unknown) => void) => void): Promise<{ port: number; upgraded: Promise<void> }> {
+async function websocket(
+  onMessage?: (message: JsonObject, send: (value: unknown) => void) => void,
+): Promise<{ port: number; upgraded: Promise<void> }> {
   let notify!: () => void
   const upgraded = new Promise<void>((resolve) => { notify = resolve })
   let port = 0
@@ -59,11 +71,11 @@ async function websocket(onMessage?: (message: any, send: (value: unknown) => vo
     response.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser` }))
   })
   server.on('upgrade', (_request, socket) => {
-    const key = String(_request.headers['sec-websocket-key'] || '')
+    const key = _request.headers['sec-websocket-key'] || ''
     const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
     let pending = Buffer.alloc(0)
-    socket.on('data', chunk => {
+    socket.on('data', (chunk) => {
       pending = Buffer.concat([pending, chunk])
       if (pending.length < 2) return
       let length = pending.readUInt8(1) & 0x7f
@@ -91,7 +103,7 @@ async function websocket(onMessage?: (message: any, send: (value: unknown) => vo
         }
       }
       pending = pending.subarray(offset + length)
-      const message = JSON.parse(payload.toString('utf8'))
+      const message = record(JSON.parse(payload.toString('utf8')))
       onMessage?.(message, value => socket.write(frame(JSON.stringify(value))))
     })
     notify()
@@ -136,7 +148,7 @@ describe('browser CDP vendor client', () => {
   it('supports browser-only sessions with zero pages', async () => {
     const methods: string[] = []
     const { port } = await websocket((message, send) => {
-      methods.push(message.method)
+      methods.push(strOf(message.method))
       send({ id: message.id, result: message.method === 'Target.getTargets' ? { targetInfos: [] } : { targetId: 'new-tab' } })
     })
     const session = await wsClient.browserSession(port, 5000, '')
@@ -149,8 +161,8 @@ describe('browser CDP vendor client', () => {
 
   it('aborts a pending call made after a browser session was established', async () => {
     const { port } = await websocket((message, send) => {
-      if (message.method === 'Target.getTargets') send({ id: message.id, result: { targetInfos: [{ targetId: 'tab', type: 'page' }] } })
-      else if (message.method === 'Target.attachToTarget') send({ id: message.id, result: { sessionId: 'session-1' } })
+      if (strOf(message.method) === 'Target.getTargets') send({ id: message.id, result: { targetInfos: [{ targetId: 'tab', type: 'page' }] } })
+      else if (strOf(message.method) === 'Target.attachToTarget') send({ id: message.id, result: { sessionId: 'session-1' } })
     })
     const controller = new AbortController()
     const session = await wsClient.browserSession(port, 5000, 'tab', controller.signal)
@@ -166,7 +178,7 @@ describe('browser CDP vendor client', () => {
       response.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser` }))
     })
     server.on('upgrade', (_request, socket) => {
-      const key = String(_request.headers['sec-websocket-key'] || '')
+      const key = _request.headers['sec-websocket-key'] || ''
       const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
       socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
       const header = Buffer.alloc(10)

@@ -25,12 +25,12 @@ interface QueuedResponse {
 
 interface Harness {
   service: MediaApiService
-  calls: Array<{ baseUrl: string, path: string, body: Record<string, unknown>, operation: MediaOperation, keyRef: string }>
+  calls: Array<{ baseUrl: string; path: string; body: Record<string, unknown>; operation: MediaOperation; keyRef: string }>
   ctx: Context
   mutations: Array<[string, string]>
 }
 
-function harness(responses: QueuedResponse[], settings: { enabled?: boolean, billing?: 'points' | 'awcoin', showCost?: boolean } = {}): Harness {
+function harness(responses: QueuedResponse[], settings: { enabled?: boolean; billing?: 'points' | 'awcoin'; showCost?: boolean } = {}): Harness {
   const values: Record<string, string> = { [API_PLAZA_KEY_REF]: EK, AIPDD_API_KEY: SK }
   const ctx = new Context()
   const mutations: Array<[string, string]> = []
@@ -105,7 +105,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllGlobals()
   // 调用台账是落盘写入，先等它收尾再删目录，避免 Windows 上的 ENOTEMPTY 竞争。
-  await Promise.all(spawned.map(async service => { await service.dispose() }))
+  await Promise.all(spawned.map(async (service) => { await service.dispose() }))
   spawned.length = 0
   await rm(join(home, 'awbotdsh-media-api'), { recursive: true, force: true, maxRetries: 10, retryDelay: 30 })
 })
@@ -139,7 +139,7 @@ describe('media call execution', () => {
     const { service, calls } = harness([success])
     const result = await service.call('media_search', 'wx', 'search', { platform: 'wx', keyword: '周报', type: 'account' }, 'awcoin', signal)
     expect(calls[0]).toMatchObject({ baseUrl: 'https://app.aipdd.work/v1', path: '/media/wx/search', body: { keyword: '周报', type: 'account' }, keyRef: 'AIPDD_API_KEY' })
-    expect(result.cost_note).toBe('本次由上游按次扣费（通道：AWcoin 直连，平台不经手）；续页会再计一次')
+    expect(result.cost_note).toBe('本次由上游按次扣费（通道：AIPDD 直连，平台不经手）；续页会再计一次')
     expect(result.endpoint).toBe('https://app.aipdd.work/v1/media/wx/search')
   })
 
@@ -155,7 +155,9 @@ describe('media call execution', () => {
     await expect(service.call('media_post', 'xhs', 'detail', { platform: 'xhs', id: 'n-1' }, undefined, signal))
       .rejects.toThrow('socket hang up')
     expect(calls).toHaveLength(1)
-    expect(service.recentCalls()[0]).toMatchObject({ status: 'failed', note: expect.stringContaining('不要直接重提') })
+    const dropped = service.recentCalls()[0]
+    expect(dropped?.status).toBe('failed')
+    expect(dropped?.note).toContain('不要直接重提')
   })
 
   it('surfaces a possible 502 charge and refuses to guess success', async () => {

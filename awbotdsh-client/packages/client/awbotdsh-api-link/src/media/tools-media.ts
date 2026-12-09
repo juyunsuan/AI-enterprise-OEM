@@ -14,6 +14,7 @@ import {
   unwrapEnvelope,
 } from './api.js'
 import {
+
   array,
   arrayBufferOf,
   audioExtension,
@@ -27,8 +28,17 @@ import {
   tool,
   waitOf,
 } from './tool-kit.js'
+import { strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 
-async function generatedImages(ctx: any, model: string, result: unknown, waitMs: number, signal: AbortSignal): Promise<Record<string, unknown>> {
+async function generatedImages(
+  ctx: Context,
+  model: string,
+  result: unknown,
+  waitMs: number,
+  signal: AbortSignal,
+): Promise<Record<string, unknown>> {
   const images = await materializeImages(result)
   if (images.length > 0) return { model, images }
   const taskId = taskIdOf(result)
@@ -39,7 +49,7 @@ async function generatedImages(ctx: any, model: string, result: unknown, waitMs:
   return { model, taskId, status: polled.status }
 }
 
-export function mediaAipddTools(ctx: any): any[] {
+export function mediaAipddTools(ctx: Context): ToolDefinition[] {
   return [
     tool({
       name: 'aipdd_image_generate',
@@ -53,7 +63,7 @@ export function mediaAipddTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const prompt = String(args.prompt || '').trim()
+        const prompt = strOf(args.prompt).trim()
         if (!prompt) throw new Error('请提供 prompt')
         const model = await chooseModel(ctx, 'image', args.model, exec.signal)
         const result = await apiJson(ctx, AIPDD_ENDPOINTS.images, {
@@ -61,7 +71,7 @@ export function mediaAipddTools(ctx: any): any[] {
             model,
             prompt,
             n: Math.max(1, Math.min(4, Math.round(numberOr(args.count, 1)))),
-            ...(args.size ? { size: String(args.size) } : {}),
+            ...(args.size ? { size: strOf(args.size) } : {}),
           },
           signal: exec.signal,
           timeoutMs: 180_000,
@@ -83,9 +93,9 @@ export function mediaAipddTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const paths = array(args.images).map(value => String(value || '')).filter(Boolean).slice(0, 4)
+        const paths = array(args.images).map(value => strOf(value)).filter(Boolean).slice(0, 4)
         if (paths.length === 0) throw new Error('请提供至少一张本机图片')
-        const prompt = String(args.prompt || '').trim()
+        const prompt = strOf(args.prompt).trim()
         if (!prompt) throw new Error('请提供 prompt')
         const model = await chooseModel(ctx, 'image', args.model, exec.signal)
         const form = new FormData()
@@ -100,7 +110,7 @@ export function mediaAipddTools(ctx: any): any[] {
         form.append('model', model)
         form.append('prompt', prompt)
         form.append('n', String(Math.max(1, Math.min(4, Math.round(numberOr(args.count, 1))))))
-        if (args.size) form.append('size', String(args.size))
+        if (args.size) form.append('size', strOf(args.size))
         const result = await apiJson(ctx, AIPDD_ENDPOINTS.imageEdits, {
           form,
           signal: exec.signal,
@@ -122,7 +132,7 @@ export function mediaAipddTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const prompt = String(args.prompt || '').trim()
+        const prompt = strOf(args.prompt).trim()
         if (!prompt) throw new Error('请提供 prompt')
         const model = await chooseModel(ctx, 'video', args.model, exec.signal)
         const result = await apiJson(ctx, AIPDD_ENDPOINTS.videos, {
@@ -130,8 +140,8 @@ export function mediaAipddTools(ctx: any): any[] {
             model,
             prompt,
             ...(args.duration === undefined ? {} : { duration: Math.max(1, numberOr(args.duration, 5)) }),
-            ...(args.resolution ? { resolution: String(args.resolution) } : {}),
-            ...(args.ratio ? { ratio: String(args.ratio) } : {}),
+            ...(args.resolution ? { resolution: strOf(args.resolution) } : {}),
+            ...(args.ratio ? { ratio: strOf(args.ratio) } : {}),
           },
           signal: exec.signal,
           timeoutMs: 180_000,
@@ -163,29 +173,29 @@ export function mediaAipddTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const input = String(args.input || '').trim()
+        const input = strOf(args.input).trim()
         if (!input) throw new Error('请提供 input')
         const model = await chooseModel(ctx, 'audio', args.model, exec.signal)
-        const format = audioExtension(String(args.format || 'mp3'))
+        const format = audioExtension(strOf(args.format) || 'mp3')
         const response = await apiResponse(ctx, AIPDD_ENDPOINTS.speech, {
           json: {
             model,
             input,
             response_format: format,
-            ...(args.voice ? { voice: String(args.voice) } : {}),
+            ...(args.voice ? { voice: strOf(args.voice) } : {}),
             ...(args.speed === undefined ? {} : { speed: numberOr(args.speed, 1) }),
           },
           signal: exec.signal,
           timeoutMs: 180_000,
         })
         if (!response.ok) throw await responseError(response, AIPDD_ENDPOINTS.speech)
-        const contentType = String(response.headers.get('content-type') || '')
+        const contentType = strOf(response.headers.get('content-type'))
         if (contentType.includes('json')) {
           const body = unwrapEnvelope(JSON.parse(await response.text()) as unknown)
           const url = extractUrl(body)
           if (url !== undefined) return json({ model, url })
           const data = object(body)
-          const b64 = String(data.audio || data.b64_json || data.base64 || '')
+          const b64 = strOf(data.audio || data.b64_json || data.base64)
           if (b64) return json({ model, path: await saveGeneratedBase64(b64, format) })
           return json({ model, response: body })
         }
@@ -210,9 +220,9 @@ export function mediaAipddTools(ctx: any): any[] {
         const form = new FormData()
         form.append('file', new Blob([arrayBufferOf(file.bytes)], { type: file.mime }), file.name)
         form.append('model', model)
-        if (args.language) form.append('language', String(args.language))
-        if (args.prompt) form.append('prompt', String(args.prompt))
-        form.append('response_format', String(args.responseFormat || 'json'))
+        if (args.language) form.append('language', strOf(args.language))
+        if (args.prompt) form.append('prompt', strOf(args.prompt))
+        form.append('response_format', strOf(args.responseFormat) || 'json')
         const response = await apiResponse(ctx, AIPDD_ENDPOINTS.transcriptions, {
           form,
           signal: exec.signal,
@@ -220,7 +230,7 @@ export function mediaAipddTools(ctx: any): any[] {
         })
         if (!response.ok) throw await responseError(response, AIPDD_ENDPOINTS.transcriptions)
         const text = await response.text()
-        if (!String(response.headers.get('content-type') || '').includes('json')) return json({ model, text: text.trim() })
+        if (!strOf(response.headers.get('content-type')).includes('json')) return json({ model, text: text.trim() })
         return json({ model, response: unwrapEnvelope(JSON.parse(text) as unknown) })
       },
     }),
@@ -233,9 +243,9 @@ export function mediaAipddTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const kind = String(args.kind || '')
+        const kind = strOf(args.kind)
         if (kind !== 'image' && kind !== 'video') throw new Error('kind 必须是 image 或 video')
-        const taskId = String(args.taskId || '').trim()
+        const taskId = strOf(args.taskId).trim()
         if (!taskId) throw new Error('请提供 taskId')
         const basePath = kind === 'video' ? AIPDD_ENDPOINTS.videos : AIPDD_ENDPOINTS.images
         const body = await apiJson(ctx, `${basePath}/${encodeURIComponent(taskId)}`, { method: 'GET', signal: exec.signal, timeoutMs: 45_000 })

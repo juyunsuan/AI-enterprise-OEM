@@ -185,7 +185,7 @@ export const fr: KnowledgeDictionary = {
   'frame.quick': 'Panneau rapide des connaissances de la session',
   'frame.workbench': 'Espace de travail des connaissances',
   close: 'Fermer',
-  'quick.progress': "Voir la progression de l’importation",
+  'quick.progress': 'Voir la progression de l’importation',
   'quick.dismiss': 'Fermer la notification de commande',
   'online.title': 'Connaissances en ligne',
   'online.description': 'Connectez un compte de plateforme pour synchroniser les connaissances et la mémoire. La recherche locale inclut automatiquement les extraits en ligne.',

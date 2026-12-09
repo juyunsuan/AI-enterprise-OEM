@@ -10,7 +10,7 @@ import type {
   IntelFeedQuery,
   IntelFeedResult,
   IntelSort,
-  IntelStatus
+  IntelStatus,
 } from './types.ts'
 
 /** 互动分沿用电商情报常用口径：10×log10(1 + 赞 + 3×评 + 5×转)。 */
@@ -33,7 +33,7 @@ export function scoreOf (row: Pick<InsightContent, 'likes' | 'comments' | 'share
 function favoriteSet (favorites: InsightFavorite[]): { contents: Set<string>; creators: Set<string> } {
   return {
     contents: new Set(favorites.filter(item => item.kind === 'content').map(item => item.id)),
-    creators: new Set(favorites.filter(item => item.kind === 'creator').map(item => item.id))
+    creators: new Set(favorites.filter(item => item.kind === 'creator').map(item => item.id)),
   }
 }
 
@@ -59,7 +59,7 @@ function toIntel (row: InsightContent, now: number, favorite: boolean): IntelCon
     collectedAt: row.collectedAt,
     interaction: Number(interactionOf(row).toFixed(2)),
     score: Number(scoreOf(row, now).toFixed(2)),
-    favorite
+    favorite,
   }
 }
 
@@ -77,7 +77,7 @@ export function buildFeed (
   rows: InsightContent[],
   query: IntelFeedQuery,
   favorites: InsightFavorite[],
-  now = Date.now()
+  now = Date.now(),
 ): IntelFeedResult {
   const fav = favoriteSet(favorites)
   const search = (query.q ?? '').trim().toLowerCase()
@@ -90,7 +90,7 @@ export function buildFeed (
   const offset = Math.max(0, Number(query.offset) || 0)
   const limit = Math.min(200, Math.max(1, Number(query.limit) || 50))
 
-  const filtered = rows.filter(row => {
+  const filtered = rows.filter((row) => {
     if (platform && row.platform !== platform) return false
     if (minLikes && row.likes < minLikes) return false
     if (!withinDays(row, days, now)) return false
@@ -115,7 +115,7 @@ export function buildFeed (
     limit,
     hasMore: offset + items.length < filtered.length,
     method: sort,
-    generatedAt: new Date(now).toISOString()
+    generatedAt: new Date(now).toISOString(),
   }
 }
 
@@ -167,7 +167,7 @@ export function buildCreators (rows: InsightContent[], favorites: InsightFavorit
       tags,
       sampleUrl: best?.url ?? '',
       sampleTitle: best?.title ?? '',
-      favorite: fav.creators.has(id)
+      favorite: fav.creators.has(id),
     }
   })
 }
@@ -175,7 +175,7 @@ export function buildCreators (rows: InsightContent[], favorites: InsightFavorit
 export function buildCreatorResult (
   rows: InsightContent[],
   query: IntelCreatorQuery,
-  favorites: InsightFavorite[]
+  favorites: InsightFavorite[],
 ): IntelCreatorResult {
   const search = (query.q ?? '').trim().toLowerCase()
   const platform = (query.platform ?? '').trim()
@@ -184,7 +184,7 @@ export function buildCreatorResult (
   const page = Math.max(1, Number(query.page) || 1)
   const pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20))
 
-  const filtered = buildCreators(rows, favorites).filter(item => {
+  const filtered = buildCreators(rows, favorites).filter((item) => {
     if (platform && item.platform !== platform) return false
     if (favoritesOnly && !item.favorite) return false
     if (search && ![item.author, item.platform, ...item.tags].some(value => contains(value, search))) return false
@@ -202,7 +202,7 @@ export function buildCreatorResult (
     total: filtered.length,
     page,
     pageSize,
-    hasMore: page * pageSize < filtered.length
+    hasMore: page * pageSize < filtered.length,
   }
 }
 
@@ -214,7 +214,7 @@ function shanghaiDate (time: number): string {
 export function buildDigest (rows: InsightContent[], favorites: InsightFavorite[], now = Date.now()): IntelDigest {
   const periodHours = 24
   const cutoff = now - periodHours * 3_600_000
-  const recent = rows.filter(row => {
+  const recent = rows.filter((row) => {
     const time = Date.parse(row.collectedAt || row.publishedAt)
     return Number.isFinite(time) && time >= cutoff
   })
@@ -261,7 +261,7 @@ export function buildDigest (rows: InsightContent[], favorites: InsightFavorite[
     topContents,
     topCreators,
     summary,
-    note: '互动量不等于销量；共享层数据需先完成采集与贡献义务。'
+    note: '互动量不等于销量；共享层数据需先完成采集与贡献义务。',
   }
 }
 
@@ -269,7 +269,7 @@ export function buildIntelStatus (
   contents: InsightContent[],
   sources: InsightSource[],
   runs: InsightRun[],
-  favorites: InsightFavorite[]
+  favorites: InsightFavorite[],
 ): IntelStatus {
   const creators = buildCreators(contents, favorites)
   const hotspotRuns = runs.filter(run => run.scope === 'hotspot')
@@ -288,6 +288,6 @@ export function buildIntelStatus (
     favorites: favorites.length,
     localContents: contents.length - sharedContents,
     sharedContents,
-    sources: [...bySource.entries()].sort((left, right) => right[1] - left[1]).map(([name, count]) => ({ name, count }))
+    sources: [...bySource.entries()].sort((left, right) => right[1] - left[1]).map(([name, count]) => ({ name, count })),
   }
 }

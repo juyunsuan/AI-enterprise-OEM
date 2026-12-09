@@ -1,7 +1,7 @@
 /**
  * 环境监测的凭据分组只保留 AIPDD 媒体 Key。
  *
- * 短剧没有独立的 API Key；火山 MediaKit 由用户在音视频的服务设置里配置，
+ * 短剧没有独立的 API Key；火山 MediaKit 由用户在创作的服务设置里配置，
  * 两者都不属于环境层，重复出现在环境页只会误导用户。
  */
 import { mkdtemp, rm } from 'node:fs/promises'

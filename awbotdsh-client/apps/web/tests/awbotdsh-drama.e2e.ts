@@ -14,6 +14,18 @@ const DRAMA_TOOLS = [
   'drama_media', 'drama_run', 'drama_models', 'drama_cancel',
 ]
 
+// window.DramaPanel 只在浏览器里存在，是本测试真正的无类型边界：按 evaluate 回调实际读写的字段就地收窄，不改断言语义。
+interface DramaReference { url?: string }
+interface DramaPanelState {
+  currentId?: string
+  view?: string
+  configs?: { video?: { video?: { references?: DramaReference[] } } }
+}
+interface DramaPanelGlobal {
+  state: DramaPanelState
+  refresh(): Promise<void>
+}
+
 describe('web e2e: AWBotDSH drama integration', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -28,7 +40,7 @@ describe('web e2e: AWBotDSH drama integration', () => {
             enabled: true,
           },
           {
-            dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-drama/', import.meta.url)),
+            dir: fileURLToPath(new URL('../../../packages/client/awbotdsh-media/', import.meta.url)),
             enabled: true,
           },
         ],
@@ -42,33 +54,34 @@ describe('web e2e: AWBotDSH drama integration', () => {
   })
 
   it('activates the Host plugin and exposes drama tools to the real Agent registry', () => {
-    const entry = [...scaffold.ctx.loader.entries()].find(candidate => candidate.options.id === 'awbotdsh-drama')
+    const entry = [...scaffold.ctx.loader.entries()].find(candidate => candidate.options.id === 'awbotdsh-media')
     expect(entry, [...scaffold.ctx.loader.entries()].map(candidate => candidate.options.id).join(', ')).toBeDefined()
     expect(entry?.fiber?.state).toBe(FiberState.ACTIVE)
     expect(scaffold.ctx.aipddMedia.api.AIPDD_KEY_REF).toBe('AIPDD_API_KEY')
     const agent = scaffold.ctx.agents.list()[0]!
-    expect(scaffold.ctx.tools.schemas(agent).map(tool => tool.name)).toEqual(expect.arrayContaining(DRAMA_TOOLS))
+    expect(scaffold.ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(expect.arrayContaining(DRAMA_TOOLS))
   })
 
   it.each([
-    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, settings: '设置', title: '音视频', panelTitle: '音视频工作台', heading: '影视画布' },
-    { locale: 'en', browserLocale: 'en-US', settings: 'Settings', title: 'Audio / video', panelTitle: 'Audio / video workspace', heading: 'Canvas' },
-  ] as const)('renders the workspace and settings frame in $locale', async ({ locale, browserLocale, settings, title, panelTitle, heading }) => {
+    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, sidebar: '创作', settings: '设置', appSettings: '应用设置', title: '创作', panelTitle: '创作工作台', heading: '影视画布' },
+    { locale: 'en', browserLocale: 'en-US', sidebar: 'Create', settings: 'Settings', appSettings: 'App settings', title: 'Create', panelTitle: 'Create workspace', heading: 'Canvas' },
+  ] as const)('renders the workspace and settings frame in $locale', async ({ locale, browserLocale, sidebar, settings, appSettings, title, panelTitle, heading }) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: browserLocale })
     await page.addInitScript(() => { localStorage.setItem('awbotdsh.welcome.seen.v1', '1') })
     const tripwire = watchConsole(page)
     try {
       await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
       await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
-      await page.getByRole('button', { name: title, exact: true }).click()
+      await page.getByRole('button', { name: sidebar, exact: true }).click()
       const workspace = page.frameLocator(`iframe[title="${panelTitle}"]`)
       await workspace.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 30_000 })
       await expectFrameLocale(workspace, locale)
 
       await openSettings(page, locale)
       const dialog = page.getByRole('dialog', { name: settings, exact: true })
-      await dialog.getByRole('button', { name: title, exact: true }).click()
-      const frame = page.frameLocator(`iframe[title="${locale === 'zh' ? '音视频设置' : 'Audio / video settings'}"]`)
+      await dialog.getByRole('button', { name: appSettings, exact: true }).click()
+      await dialog.getByRole('button', { name: title }).click()
+      const frame = page.frameLocator(`iframe[title="${locale === 'zh' ? '创作设置' : 'Create settings'}"]`)
       await frame.getByRole('heading', { name: locale === 'zh' ? '短剧生产设置' : 'Drama production settings', exact: true }).waitFor({ timeout: 30_000 })
       await frame.locator('#set-asset-channel').waitFor()
       await expectFrameLocale(frame, locale)
@@ -92,7 +105,7 @@ describe('web e2e: AWBotDSH drama integration', () => {
         { timeout: 30_000 },
       )
       await page.evaluate(async () => {
-        const DP = (window as unknown as { DramaPanel: Record<string, any> }).DramaPanel
+        const DP = (window as unknown as { DramaPanel: DramaPanelGlobal }).DramaPanel
         const created = await fetch('/api/drama/create', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -141,19 +154,18 @@ describe('web e2e: AWBotDSH drama integration', () => {
       await library.getByRole('button', { name: '用作参考', exact: true }).click()
       await page.locator('#config-layer .dp-ref-chip').waitFor()
       const referenceState = await page.evaluate(() => {
-        const DP = (window as unknown as { DramaPanel: Record<string, any> }).DramaPanel
-        const bag = DP.state.configs?.video?.video || {}
-        return { references: bag.references || [] }
+        const DP = (window as unknown as { DramaPanel: DramaPanelGlobal }).DramaPanel
+        return { references: DP.state.configs?.video?.video?.references ?? [] }
       })
       expect(referenceState.references).toHaveLength(1)
-      const publicUrl = String(referenceState.references[0].url)
+      const publicUrl = String(referenceState.references[0]?.url)
       expect(publicUrl).toMatch(/^http:\/\/.+\/drama-asset\//)
       const fetched = await page.request.get(publicUrl)
       expect(fetched.status()).toBe(200)
       expect(fetched.headers()['content-type']).toContain('image/png')
       const sync = await page.evaluate(async () => {
-        const response = await fetch('/api/drama/asset-sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: (window as any).DramaPanel.state.currentId }) })
-        return response.json()
+        const response = await fetch('/api/drama/asset-sync', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: (window as unknown as { DramaPanel: DramaPanelGlobal }).DramaPanel.state.currentId }) })
+        return await response.json() as { error?: string }
       })
       expect(sync.error).toBeUndefined()
       await page.locator('#config-layer [data-asset-library]').click()
@@ -165,12 +177,12 @@ describe('web e2e: AWBotDSH drama integration', () => {
   }, 90_000)
 
   it('removes drama tools on disposal without removing the AIPDD media service', async () => {
-    const entry = [...scaffold.ctx.loader.entries()].find(candidate => candidate.options.id === 'awbotdsh-drama')
+    const entry = [...scaffold.ctx.loader.entries()].find(candidate => candidate.options.id === 'awbotdsh-media')
     expect(entry?.fiber).toBeDefined()
     await entry?.fiber?.dispose()
 
     const agent = scaffold.ctx.agents.list()[0]!
-    const names = scaffold.ctx.tools.schemas(agent).map(tool => tool.name)
+    const names = scaffold.ctx.tools.getAll(agent).map(tool => tool.name)
     for (const name of DRAMA_TOOLS) expect(names).not.toContain(name)
     expect(scaffold.ctx.aipddMedia.api.AIPDD_KEY_REF).toBe('AIPDD_API_KEY')
   })

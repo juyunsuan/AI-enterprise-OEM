@@ -200,7 +200,7 @@ function memoryStore(initial: InsightDatabase, hooks: StoreHooks = {}): InsightS
       return next
     },
   }
-  return Object.assign(Object.create(InsightStore.prototype), methods)
+  return Object.assign(Object.create(InsightStore.prototype) as InsightStore, methods)
 }
 
 type CollectFetch = NonNullable<CollectDeps['web']['fetch']>
@@ -808,7 +808,7 @@ describe('InsightCollector', () => {
     const collector = new InsightCollector({
       web: {
         fetch: async () => {
-          await store.mutate(draft => { draft.runs.length = 0 })
+          await store.mutate((draft) => { draft.runs.length = 0 })
           return htmlBody(pageHtml)
         },
         search: async () => ({ sources: [] }),
@@ -999,7 +999,7 @@ describe('InsightCollector', () => {
     const db = countersOf({ sources: [sourceOf()], subscriptions: [subscriptionOf()] })
     const inner = memoryStore(db)
     let snapshots = 0
-    const store: InsightStore = Object.assign(Object.create(InsightStore.prototype), {
+    const store: InsightStore = Object.assign(Object.create(InsightStore.prototype) as InsightStore, {
       snapshot: (): InsightDatabase => {
         snapshots += 1
         if (snapshots === 2) throw '调度失败'
@@ -1022,7 +1022,7 @@ describe('InsightCollector', () => {
     const collector = new InsightCollector({
       web: {
         fetch: async () => {
-          await store.mutate(draft => { draft.subscriptions.length = 0 })
+          await store.mutate((draft) => { draft.subscriptions.length = 0 })
           return htmlBody(pageHtml)
         },
         search: async () => ({ sources: [] }),

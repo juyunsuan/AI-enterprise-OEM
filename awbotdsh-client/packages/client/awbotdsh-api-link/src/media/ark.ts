@@ -1,6 +1,9 @@
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { saveGeneratedBase64 } from './api.js'
 import { fetchWithSelfHeal, retryNote, responseAttempts, SelfHealError } from './self-heal.js'
+import { abortReason, strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+
 
 export const ARK_DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3'
 export const ARK_KEY_REFS = ['ARK_API_KEY', 'VOLCENGINE_ARK_API_KEY'] as const
@@ -16,19 +19,19 @@ function object(value: unknown): JsonObject {
 }
 
 export function arkBaseUrl(): string {
-  return String(process.env.ARK_BASE_URL || ARK_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
+  return (process.env.ARK_BASE_URL || ARK_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
 }
 
-export async function resolveArkKey(ctx: any): Promise<string> {
+export async function resolveArkKey(ctx: Context): Promise<string> {
   for (const name of ARK_KEY_REFS) {
     const resolved = await ctx.credentials.resolve(credentialRef(name)).catch(() => undefined)
-    const value = String(resolved?.value || '').trim()
+    const value = strOf(resolved?.value).trim()
     if (value) return value
   }
   throw new Error('尚未配置火山方舟 API Key：请设置 ARK_API_KEY（或 VOLCENGINE_ARK_API_KEY）后重试')
 }
 
-export async function hasArkKey(ctx: any): Promise<boolean> {
+export async function hasArkKey(ctx: Context): Promise<boolean> {
   try {
     await resolveArkKey(ctx)
     return true
@@ -47,12 +50,12 @@ export interface ArkRequest {
 function arkError(value: unknown): string {
   const body = object(value)
   const error = object(body.error)
-  const message = String(error.message || body.message || '').slice(0, 400)
-  const code = String(error.code || body.code || '').slice(0, 80)
+  const message = strOf(error.message || body.message).slice(0, 400)
+  const code = strOf(error.code || body.code).slice(0, 80)
   return `${code ? `code=${code}` : ''}${code && message ? '：' : ''}${message}`
 }
 
-export async function arkJson(ctx: any, path: string, options: ArkRequest): Promise<JsonObject> {
+export async function arkJson(ctx: Context, path: string, options: ArkRequest): Promise<JsonObject> {
   const key = await resolveArkKey(ctx)
   const timeoutMs = options.timeoutMs ?? 120_000
   const init: RequestInit = {
@@ -89,12 +92,12 @@ export async function arkJson(ctx: any, path: string, options: ArkRequest): Prom
 }
 
 export function arkTaskId(value: unknown): string | undefined {
-  const id = String(object(value).id || object(value).task_id || '').trim()
+  const id = strOf(object(value).id || object(value).task_id).trim()
   return id || undefined
 }
 
 export function arkTaskStatus(value: unknown): string {
-  return String(object(value).status || '').trim().toLowerCase()
+  return strOf(object(value).status).trim().toLowerCase()
 }
 
 export function arkVideoUrl(value: unknown): string | undefined {
@@ -111,25 +114,25 @@ export function arkTaskError(value: unknown): string | undefined {
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolveSleep, rejectSleep) => {
-    if (signal.aborted) return rejectSleep(signal.reason)
+    if (signal.aborted) {  rejectSleep(abortReason(signal)); return }
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', abort)
       resolveSleep()
     }, ms)
     const abort = (): void => {
       clearTimeout(timer)
-      rejectSleep(signal.reason)
+      rejectSleep(abortReason(signal))
     }
     signal.addEventListener('abort', abort, { once: true })
   })
 }
 
-export async function queryArkVideoTask(ctx: any, taskId: string, signal: AbortSignal): Promise<JsonObject> {
+export async function queryArkVideoTask(ctx: Context, taskId: string, signal: AbortSignal): Promise<JsonObject> {
   return arkJson(ctx, `${ARK_ENDPOINTS.videoTasks}/${encodeURIComponent(taskId)}`, { method: 'GET', signal, timeoutMs: 45_000 })
 }
 
 export async function pollArkVideo(
-  ctx: any,
+  ctx: Context,
   taskId: string,
   signal: AbortSignal,
   waitMs: number,
@@ -159,12 +162,12 @@ export async function arkImageResults(value: unknown): Promise<ArkImageResult[]>
   const results: ArkImageResult[] = []
   for (const entry of data) {
     const item = object(entry)
-    const url = String(item.url || '').trim()
+    const url = strOf(item.url).trim()
     if (url) {
       results.push({ url })
       continue
     }
-    const b64 = String(item.b64_json || '').trim()
+    const b64 = strOf(item.b64_json).trim()
     if (b64) results.push({ path: await saveGeneratedBase64(b64, 'png') })
   }
   return results

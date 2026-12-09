@@ -128,7 +128,7 @@ NewAPI 是自建 OpenAI 兼容聚合网关，接口与算力广场同形：'/v1/
 ## 错误处理
 
 - 缺少 AIPDD_API_KEY：提示用户到「通用设置 → API 聚合设置」填写（或 设置 → 模型 → AIPDD），并可用 aipdd_capabilities 复验。
-- 缺少 VOLCENGINE_MEDIAKIT_API_KEY：提示用户到「设置 → 音视频 → 火山 MediaKit」填写，再跑 volc_mediakit_capabilities。
+- 缺少 VOLCENGINE_MEDIAKIT_API_KEY：提示用户到「设置 → 创作 → 火山 MediaKit」填写，再跑 volc_mediakit_capabilities。
 - 缺少 ARK_API_KEY：提示 Seedance/Seedream 需要方舟 Key，不能用 MediaKit Key 代替。
 - 算力广场未配置：提示先在 AWBotDSH 登录并配对平台账号；或到「API Key 管理」签发 ek_，并设置 AWBOTDSH_PLATFORM_KEY。
 - 算力广场只有 sk-：说明 AIPDD Key 不是广场 Key，广场需要 ek_ 或 LocalAPI 的 lk_；AIPDD 请走 aipdd_* 工具。

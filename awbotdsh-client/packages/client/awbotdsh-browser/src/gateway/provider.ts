@@ -117,7 +117,7 @@ export function pumpFrame(frame: SseFrame, state: PumpState): StreamChunk[] {
 
   const choices = entry.choices
   if (!Array.isArray(choices) || choices.length === 0) return out
-  const first = choices[0]
+  const first: unknown = choices[0]
   if (first === null || typeof first !== 'object') return out
   const choice = first as Record<string, unknown>
 
@@ -163,7 +163,7 @@ export function pumpFrame(frame: SseFrame, state: PumpState): StreamChunk[] {
 async function failureText(response: Response): Promise<string> {
   try {
     const value = await response.json() as { error?: { message?: unknown } }
-    const message = value?.error?.message
+    const message = value.error?.message
     return typeof message === 'string' && message !== '' ? message : '网关返回了错误状态'
   } catch {
     return '网关返回了错误状态'
@@ -205,10 +205,10 @@ export class GatewayLlmAdapter extends LlmAdapter {
     return { id: provider, name: '网页模型网关（AWBotDSH）' }
   }
 
-  override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+  override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const status = this.deps.status()
     const pending = new Map((status.pending ?? []).map(item => [item.id, item.reason]))
-    return status.catalog.map((model) => {
+    return Promise.resolve(status.catalog.map((model) => {
       const blocked = pending.get(model.id)
       return {
         provider,
@@ -224,20 +224,20 @@ export class GatewayLlmAdapter extends LlmAdapter {
               : '网关未启动：请在 设置 → 浏览器设置 → 指纹窗口 打开并登录该站点，再看设置面板的原因说明',
         inputModalities: ['text'],
       }
-    })
+    }))
   }
 
-  override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
     const found = this.deps.status().catalog.find(item => item.id === model)
     if (found === undefined) throw new LlmError('模型不在网关的站点表里：' + model, 'UNKNOWN_MODEL')
-    return {
+    return Promise.resolve({
       provider,
       id: found.id,
       name: found.name,
       inputModalities: ['text'],
       // 站点真实预算，不许吹大：DSH 按它决定压缩时机。
       context: { contextWindow: found.contextWindow },
-    }
+    })
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
@@ -290,9 +290,10 @@ export class GatewayLlmAdapter extends LlmAdapter {
     try {
       for (;;) {
         const read = await reader.read()
-        if (read.done === true) break
-        if (read.value === undefined) continue
-        for (const frame of splitter.push(decoder.decode(read.value, { stream: true }))) {
+        if (read.done) break
+        const rawValue: unknown = read.value
+        if (rawValue === undefined) continue
+        for (const frame of splitter.push(decoder.decode(rawValue as Uint8Array, { stream: true }))) {
           for (const chunk of pumpFrame(frame, state)) yield chunk
         }
       }

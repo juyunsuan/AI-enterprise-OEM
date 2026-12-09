@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign as edSign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,13 +14,15 @@ import { defaultBigdataSettings, type BigdataSettings } from '../src/bigdata/set
 const keyPair = generateKeyPairSync('ed25519')
 const der = Buffer.from(keyPair.publicKey.export({ type: 'spki', format: 'pem' }).toString().replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')
 const PUBKEY = der.subarray(der.length - 32).toString('base64')
-const PEER_ID = 'a'.repeat(40)
+// peer_id 由公钥派生：与线上自认证令牌同一口径
+const PEER_ID = createHash('sha256').update(Buffer.from(PUBKEY, 'base64')).digest('hex').slice(0, 40)
 
-/** 自签令牌：三段式、sub 为 40 位 peer_id；签名段留空（自签生态不做中心签发）。 */
+/** 自认证令牌：header 带公钥 pk，并用对应私钥真签名（sub 必须等于 sha256(pk) 派生的 peer_id）。 */
 function mint(claims: Record<string, unknown>): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url')
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', pk: PUBKEY })).toString('base64url')
   const payload = Buffer.from(JSON.stringify({ verified: 'self', ...claims })).toString('base64url')
-  return `${header}.${payload}.`
+  const signature = edSign(null, Buffer.from(`${header}.${payload}`), keyPair.privateKey).toString('base64url')
+  return `${header}.${payload}.${signature}`
 }
 
 let home = ''
@@ -109,5 +111,22 @@ describe('peer server edge responses', () => {
     expect([400, 404]).toContain(bad.status)
     const missing = await fetch(`${base()}/p2p/piece/unknown/city/aa/r1/0`, { headers: { authorization: `Bearer ${token}` } })
     expect(missing.status).toBe(403)
+  })
+
+  it('serves held deltas by dataset and seq with their digest', async () => {
+    const token = state.licenseValue('token')
+    const path = join(home, 'deltas', 'd', 'd1.sqlite')
+    await mkdir(join(home, 'deltas', 'd'), { recursive: true })
+    await writeFile(path, 'delta-body')
+    state.run(
+      "INSERT INTO deltas_seen (dataset, seq, delta_id, sha256, row_count, path, status, updated_at) VALUES ('d', 1, 'x', 'abc', 1, ?, 'held', '')",
+      path,
+    )
+    const response = await fetch(`${base()}/p2p/delta/d/1`, { headers: { authorization: `Bearer ${token}` } })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('x-delta-sha256')).toBe('abc')
+    expect(await response.text()).toBe('delta-body')
+    const missing = await fetch(`${base()}/p2p/delta/d/2`, { headers: { authorization: `Bearer ${token}` } })
+    expect(missing.status).toBe(404)
   })
 })

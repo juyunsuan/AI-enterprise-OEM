@@ -45,7 +45,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await new Promise<void>(resolve => { origin.close(() => resolve()) })
+  await new Promise<void>((resolve) => { origin.close(() =>{  resolve() }) })
 })
 
 interface Harness {
@@ -98,7 +98,8 @@ async function harness(): Promise<Harness> {
   const manifest: ManifestSnapshot = {
     dataset: 'demo', manifest_version: 3, shards: [shard], deltas: [],
     watermarks: [{ dataset: 'demo', delta_seq: 1, last_base_revision: 1 }],
-    signature: 's', key_id: 'k', canonical: '', verified: true, fetched_at: new Date().toISOString(),
+    removed_shards: [], owner_node: '', owner_endpoint: '',
+    signature: 's', key_id: 'k', canonical: '', verified: true, fetched_at: new Date().toISOString(), raw: {},
   }
   await mkdir(base, { recursive: true })
   await writeFile(join(base, 'registry.json'), JSON.stringify(registry))
@@ -145,7 +146,7 @@ function request(method: string, url: string, body?: unknown, headers: Record<st
   return Object.assign(source, { method, url, headers }) as IncomingMessage
 }
 
-function reply(): { res: ServerResponse, status: () => number, text: () => string } {
+function reply(): { res: ServerResponse; status: () => number; text: () => string } {
   let status = 0
   let text = ''
   const res = {
@@ -330,18 +331,18 @@ describe('bigdata routes and mcp', () => {
         'bigdata_datasets', 'bigdata_query', 'bigdata_shard_status', 'bigdata_report', 'bigdata_network_stats',
       ])
       const byName = new Map(tools.map(tool => [tool.name, tool]))
-      const datasets = await byName.get('bigdata_datasets')?.execute({} as never, {} as never) as { datasets: unknown[] }
+      const datasets = await byName.get('bigdata_datasets')?.execute({}, {} as never) as { datasets: unknown[] }
       expect(datasets.datasets).toHaveLength(2)
-      const queried = await byName.get('bigdata_query')?.execute({ dataset: 'demo', filters: { city: '广州' }, limit: 1 } as never, {} as never) as { served_by: string }
+      const queried = await byName.get('bigdata_query')?.execute({ dataset: 'demo', filters: { city: '广州' }, limit: 1 }, {} as never) as { served_by: string }
       expect(queried.served_by).toBe('local')
-      const failed = await byName.get('bigdata_query')?.execute({ dataset: 'demo', filters: { nope: 1 }, limit: 1 } as never, {} as never) as { ok: boolean, error_code: string }
+      const failed = await byName.get('bigdata_query')?.execute({ dataset: 'demo', filters: { nope: 1 }, limit: 1 }, {} as never) as { ok: boolean; error_code: string }
       expect(failed.ok).toBe(false)
       expect(failed.error_code).toBe('P2P_DECLARATION_MISSING')
-      const report = await byName.get('bigdata_report')?.execute({ dataset: 'demo', payload: { a: 1 }, provenance: { source_type: 'public_web', collection_method: 't', legal_confirm: true } } as never, {} as never) as { inbox: { status: string } }
+      const report = await byName.get('bigdata_report')?.execute({ dataset: 'demo', payload: { a: 1 }, provenance: { source_type: 'public_web', collection_method: 't', legal_confirm: true } }, {} as never) as { inbox: { status: string } }
       expect(report.inbox.status).toBe('queued')
       expect(byName.get('bigdata_shard_status')).toBeDefined()
       expect(byName.get('bigdata_network_stats')).toBeDefined()
-      const deniedReport = await byName.get('bigdata_report')?.execute({ dataset: 'demo', payload: { a: 1 }, provenance: {} } as never, {} as never) as { ok: boolean, error_code: string }
+      const deniedReport = await byName.get('bigdata_report')?.execute({ dataset: 'demo', payload: { a: 1 }, provenance: {} }, {} as never) as { ok: boolean; error_code: string }
       expect(deniedReport.ok).toBe(false)
       expect(deniedReport.error_code).toBe('P2P_DECLARATION_MISSING')
     } finally {

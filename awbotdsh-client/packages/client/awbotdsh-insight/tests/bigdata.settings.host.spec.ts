@@ -75,7 +75,10 @@ describe('bigdata settings persistence', () => {
     })
     expect(saved.bootstrap).toEqual(['https://seed.example.com'])
     expect(saved.peerPort).toBe(65535)
-    expect(saved.peerBind).toBe('0.0.0.0')
+    // 双栈：合法地址保留；这里验证非法绑定值才被拒绝
+    expect(saved.peerBind).toBe('10.0.0.1')
+    const hostile = await saveBigdataSettings({ peerBind: 'javascript:1' })
+    expect(hostile.peerBind).toBe('0.0.0.0')
     expect(saved.advertiseEndpoint).toBe('')
     expect(saved.originPubkey).toBe('')
   })

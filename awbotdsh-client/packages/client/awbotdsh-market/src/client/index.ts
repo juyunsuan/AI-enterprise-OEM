@@ -6,7 +6,7 @@
  */
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import { Button, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconSkillOutlineRegular, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconSkillOutlineRegular, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 
@@ -45,18 +45,44 @@ const CSS = `
 
 /** 与 Web 端技能中心一致：默认推荐关键词。 */
 const DEFAULT_SKILL_KEYWORD = 'AIPDD'
-let clientCtx: any
+let clientCtx: Context | undefined
 
-type Card = Record<string, any>
+/** One market row: the endpoint returns heterogeneous JSON, so every field is optional and loosely typed at this boundary. */
+interface Card {
+  slug?: string
+  name?: string
+  owner?: string
+  spec?: string
+  version?: string
+  description?: string
+  category?: string
+  source?: string
+  updatedAt?: string
+  downloads?: number
+  stars?: number
+  installed?: boolean
+  builtin?: boolean
+  managed?: boolean
+  removable?: boolean
+  [field: string]: unknown
+}
 
-async function api(method: string, payload: Record<string, unknown> = {}): Promise<any> {
+/** Response body of the market HTTP endpoint: `ok` gates the payload, `error` is user-facing text. */
+interface MarketResponse {
+  ok?: boolean
+  error?: string
+  // oxlint-disable-next-line typescript/no-explicit-any -- the endpoint returns heterogeneous JSON rendered directly as cards
+  [key: string]: any
+}
+
+async function api(method: string, payload: Record<string, unknown> = {}): Promise<MarketResponse> {
   const res = await fetch('/awbotdsh-market?method=' + encodeURIComponent(method), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ method, ...payload }),
   })
-  const data = await res.json().catch(() => ({ ok: false, error: '返回不是 JSON' }))
-  if (!data || data.ok !== true) throw new Error((data && data.error) || '请求失败')
+  const data = (await res.json().catch(() => ({ ok: false, error: '返回不是 JSON' }))) as MarketResponse
+  if (data.ok !== true) { const message: string = data.error ?? '请求失败'; throw new Error(message) }
   return data
 }
 
@@ -68,19 +94,19 @@ function SkillCard(props: { item: Card; busy: boolean; onInstall: () => void }):
     h(
       'div',
       { className: 'adm-row' },
-      h('span', { className: 'adm-name', title: item.name }, item.name || item.slug),
+      h('span', { className: 'adm-name', title: String(item.name) }, String(item.name ?? item.slug)),
       item.installed ? h('span', { className: 'adm-badge' }, '已安装') : null,
-      item.category ? h('span', { className: 'adm-badge plain' }, item.category) : null
+      item.category ? h('span', { className: 'adm-badge plain' }, item.category) : null,
     ),
-    h('div', { className: 'adm-desc' }, item.description || ''),
+    h('div', { className: 'adm-desc' }, item.description ?? ''),
     h(
       'div',
       { className: 'adm-foot' },
-      h('span', { className: 'adm-note' }, '↓ ' + (item.downloads || 0) + ' · ' + item.slug),
+      h('span', { className: 'adm-note' }, `↓ ${item.downloads || 0} · ${item.slug}`),
       item.installed
         ? null
-        : h('button', { className: 'adm-btn primary', disabled: busy, onClick: props.onInstall }, busy ? '安装中…' : '安装')
-    )
+        : h('button', { className: 'adm-btn primary', disabled: busy, onClick: props.onInstall }, busy ? '安装中…' : '安装'),
+    ),
   )
 }
 
@@ -93,26 +119,26 @@ function PluginCard(props: { item: Card; busy: boolean; onInstall: () => void; o
     h(
       'div',
       { className: 'adm-row' },
-      h('span', { className: 'adm-name', title: item.name }, item.name),
+      h('span', { className: 'adm-name', title: String(item.name) }, String(item.name)),
       item.builtin ? h('span', { className: 'adm-badge' }, '内置') : null,
       item.installed && !item.builtin ? h('span', { className: 'adm-badge' }, '已安装') : null,
       item.source === 'remote' ? h('span', { className: 'adm-badge plain' }, '远程目录') : null,
-      item.source === 'skillhub' ? h('span', { className: 'adm-badge plain' }, 'SkillHub') : null
+      item.source === 'skillhub' ? h('span', { className: 'adm-badge plain' }, 'SkillHub') : null,
     ),
-    h('div', { className: 'adm-desc' }, item.description || ''),
+    h('div', { className: 'adm-desc' }, item.description ?? ''),
     h(
       'div',
       { className: 'adm-foot' },
-      h('span', { className: 'adm-note' }, item.version ? 'v' + item.version : ''),
+      h('span', { className: 'adm-note' }, item.version ? `v${item.version}` : ''),
       item.source === 'skillhub'
-        ? h('span', { className: 'adm-note' }, '↑ ' + (item.stars || 0))
+        ? h('span', { className: 'adm-note' }, `↑ ${String(item.stars || 0)}`)
         : null,
       item.installed
         ? h('button', { className: 'adm-btn', onClick: props.onOpen }, '打开')
         : canInstall
           ? h('button', { className: 'adm-btn primary', disabled: busy, onClick: props.onInstall }, busy ? '安装中…' : '安装')
-          : null
-    )
+          : null,
+    ),
   )
 }
 
@@ -142,15 +168,14 @@ function SkillsPanel(): ReturnType<typeof h> {
 
   useEffect(() => {
     void load(DEFAULT_SKILL_KEYWORD)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const install = async (item: Card): Promise<void> => {
-    setBusy(item.slug)
-    setStatus('正在安装 ' + item.slug + '…')
+    setBusy(String(item.slug))
+    setStatus(`正在安装 ${String(item.slug)}…`)
     try {
       const data = await api('skills.install', { slug: item.slug, version: item.version || undefined })
-      setStatus('已安装：' + (data.name || item.slug))
+      setStatus(`已安装：${String(data.name ?? item.slug)}`)
       await load(query)
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err))
@@ -170,22 +195,22 @@ function SkillsPanel(): ReturnType<typeof h> {
         className: 'adm-input',
         value: query,
         placeholder: '搜索技能，如 AIPDD、PDF、周报',
-        onChange: (event: any) => setQuery(event.target.value),
-        onKeyDown: (event: any) => { if (event.key === 'Enter') void load(query) },
+        onChange: (event: React.ChangeEvent<HTMLInputElement>) =>{  setQuery(event.target.value) },
+        onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') void load(query) },
       }),
       h('button', { className: 'adm-btn', onClick: () => void load(query) }, '搜索'),
-      h('button', { className: 'adm-btn', onClick: () => { setQuery(DEFAULT_SKILL_KEYWORD); void load(DEFAULT_SKILL_KEYWORD) } }, '重置')
+      h('button', { className: 'adm-btn', onClick: () => { setQuery(DEFAULT_SKILL_KEYWORD); void load(DEFAULT_SKILL_KEYWORD) } }, '重置'),
     ),
     loading
       ? h('div', { className: 'adm-empty' }, '加载中…')
       : items.length === 0
         ? h('div', { className: 'adm-empty' }, status || '没有内容')
         : h(
-            'div',
-            { className: 'adm-grid' },
-            ...items.map((item) => h(SkillCard, { key: item.slug, item, busy: busy === item.slug, onInstall: () => void install(item) }))
-          ),
-    h('div', { className: 'adm-status', style: { borderTop: 0, padding: '0 2px' } }, status || '技能安装到 $DSH_HOME/skills')
+          'div',
+          { className: 'adm-grid' },
+          ...items.map(item => h(SkillCard, { key: item.slug, item, busy: busy === item.slug, onInstall: () => void install(item) })),
+        ),
+    h('div', { className: 'adm-status', style: { borderTop: 0, padding: '0 2px' } }, status || '技能安装到 $DSH_HOME/skills'),
   )
 }
 
@@ -211,17 +236,16 @@ function InstalledSkills(): ReturnType<typeof h> {
 
   useEffect(() => {
     void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const remove = async (item: Card): Promise<void> => {
-    const label = item.name || item.slug
+    const label = item.name ?? item.slug ?? ''
     if (!window.confirm(`确定卸载「${label}」？技能文件会从本机删除。`)) return
-    setBusy(item.slug)
+    setBusy(item.slug ?? '')
     setStatus('')
     try {
       await api('skills.uninstall', { slug: item.slug, source: item.source })
-      setStatus('已卸载：' + label)
+      setStatus(`已卸载：${label}`)
       await load()
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err))
@@ -240,25 +264,25 @@ function InstalledSkills(): ReturnType<typeof h> {
     h(
       'div',
       { className: 'adm-grid' },
-      ...items.map((item) => h(
+      ...items.map(item => h(
         'div',
         { className: 'adm-card', key: item.slug },
         h('div', { className: 'adm-row' },
           h('span', { className: 'adm-name', title: item.name || item.slug }, item.name || item.slug),
-          h('span', { className: 'adm-badge plain' }, item.managed === false ? (item.source || '系统') : item.slug)
+          h('span', { className: 'adm-badge plain' }, item.managed === false ? (item.source || '系统') : item.slug),
         ),
         h('div', { className: 'adm-desc' }, item.description || ''),
         h('div', { className: 'adm-foot' },
-          h('span', { className: 'adm-note' }, item.updatedAt ? '更新于 ' + String(item.updatedAt).slice(0, 10) : ''),
+          h('span', { className: 'adm-note' }, item.updatedAt ? `更新于 ${item.updatedAt.slice(0, 10)}` : ''),
           item.removable === false ? null : h('button', {
             className: 'adm-btn danger',
             disabled: busy === item.slug,
             onClick: () => void remove(item),
-          }, busy === item.slug ? '卸载中…' : '卸载')
-        )
-      ))
+          }, busy === item.slug ? '卸载中…' : '卸载'),
+        ),
+      )),
     ),
-    status ? h('div', { className: 'adm-status', style: { borderTop: 0, padding: '0 2px' } }, status) : null
+    status ? h('div', { className: 'adm-status', style: { borderTop: 0, padding: '0 2px' } }, status) : null,
   )
 }
 
@@ -272,17 +296,19 @@ function SkillsPage(): ReturnType<typeof h> {
 
   useEffect(() => {
     if (!menuOpen) return
-    const close = (event: any) => { if (!menuRef.current?.contains(event.target)) setMenuOpen(false) }
+    const close = (event: MouseEvent) => {
+      if (!(event.target instanceof Node) || !menuRef.current?.contains(event.target)) setMenuOpen(false)
+    }
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    return () =>{  document.removeEventListener('mousedown', close) }
   }, [menuOpen])
 
   const createSkill = (): void => {
     setMenuOpen(false)
-    const prompt = '进入技能创造模式：请先问我 3 个关键问题，了解我希望这个技能解决什么问题、在什么场景触发、需要哪些工具或输出格式；然后在本机 $DSH_HOME/skills 下新建技能目录并写入 SKILL.md。name 必须是 [a-z0-9-] 形式，description 要写清触发场景；不要覆盖已有技能。';
-    const workspace = clientCtx?.get?.('uiWorkspace')
+    const prompt = '进入技能创造模式：请先问我 3 个关键问题，了解我希望这个技能解决什么问题、在什么场景触发、需要哪些工具或输出格式；然后在本机 $DSH_HOME/skills 下新建技能目录并写入 SKILL.md。name 必须是 [a-z0-9-] 形式，description 要写清触发场景；不要覆盖已有技能。'
+    const workspace = clientCtx?.get('uiWorkspace') as { startSession?(id: undefined, options: { prompt: string; whenDraftExists: 'append' }): void } | undefined
     if (workspace?.startSession) workspace.startSession(undefined, { prompt, whenDraftExists: 'append' })
-    else { void navigator.clipboard?.writeText(prompt); setMessage('已复制创作提示词，可粘贴到会话中'); }
+    else { void navigator.clipboard.writeText(prompt); setMessage('已复制创作提示词，可粘贴到会话中') }
   }
 
   const importSkill = async (file: File): Promise<void> => {
@@ -291,13 +317,15 @@ function SkillsPage(): ReturnType<typeof h> {
     try {
       const data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
-        reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
-        reader.onerror = () => reject(new Error('读取技能文件失败'))
+        reader.onload = () => {
+          resolve(typeof reader.result === 'string' ? reader.result.split(',')[1] ?? '' : '')
+        }
+        reader.onerror = () =>{  reject(new Error('读取技能文件失败')) }
         reader.readAsDataURL(file)
       })
-      const slug = file.name.replace(/\.(zip|md|markdown)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || ('skill-' + Date.now())
+      const slug = file.name.replace(/\.(zip|md|markdown)$/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || (`skill-${Date.now()}`)
       const result = await api('skills.import', { slug, data, filename: file.name })
-      setMessage('已添加：' + (result.name || slug))
+      setMessage(`已添加：${String(result.name ?? slug)}`)
       setTab('installed')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error))
@@ -312,7 +340,7 @@ function SkillsPage(): ReturnType<typeof h> {
     h('div', null,
       h('h1', { style: { margin: 0, fontSize: 20, fontWeight: 500, lineHeight: '28px' } }, '技能'),
       h('p', { style: { margin: '4px 0 0', fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-secondary,#6b7280)' } },
-        '搜索并安装 SkillHub 技能，安装后可在会话中调用。')
+        '搜索并安装 SkillHub 技能，安装后可在会话中调用。'),
     ),
     h('div', { ref: menuRef, style: { display: 'flex', alignItems: 'center', paddingTop: 4, position: 'relative' } },
       h('input', {
@@ -320,7 +348,7 @@ function SkillsPage(): ReturnType<typeof h> {
         type: 'file',
         accept: '.zip,.md,.markdown,application/zip,text/markdown',
         style: { display: 'none' },
-        onChange: (event: any) => {
+        onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
           const file = event.target.files?.[0]
           event.target.value = ''
           if (file) void importSkill(file)
@@ -340,17 +368,17 @@ function SkillsPage(): ReturnType<typeof h> {
           size: 'sm',
           'aria-label': '选择添加技能方式',
           style: { width: 32, padding: 0, height: 32, borderRadius: '0 8px 8px 0', borderLeft: '0.5px solid rgba(255,255,255,.3)' },
-          onClick: () => setMenuOpen(value => !value),
-        }, h(IconChevronDownOutlineRegular, { size: 14 }))
+          onClick: () =>{  setMenuOpen(value => !value) },
+        }, h(IconChevronDownOutlineRegular, { size: 14 })),
       ),
       menuOpen ? h('div', { className: 'adm-menu' },
         h('button', { type: 'button', className: 'adm-menu-item', onClick: createSkill },
           h('span', { className: 'adm-menu-title' }, '让 Agent 创造技能'),
-          h('span', { className: 'adm-menu-desc' }, '进入创造模式，制作属于你的技能')
-        )
-      ) : null
-    )
- )
+          h('span', { className: 'adm-menu-desc' }, '进入创造模式，制作属于你的技能'),
+        ),
+      ) : null,
+    ),
+  )
 
   return h(
     'div',
@@ -366,14 +394,14 @@ function SkillsPage(): ReturnType<typeof h> {
         className: 'adm-tabs',
         label: '技能页签',
         value: tab,
-        onChange: (next: string) => setTab(next === 'installed' ? 'installed' : 'market'),
+        onChange: (next: string) =>{  setTab(next === 'installed' ? 'installed' : 'market') },
         items: [
           { value: 'market', label: '技能广场', id: 'skills-market-tab', panelId: 'skills-market-panel' },
           { value: 'installed', label: '已安装', id: 'skills-installed-tab', panelId: 'skills-installed-panel' },
         ],
       }),
-      h('div', { style: { marginTop: 16 } }, tab === 'market' ? h(SkillsPanel) : h(InstalledSkills))
-    )
+      h('div', { style: { marginTop: 16 } }, tab === 'market' ? h(SkillsPanel) : h(InstalledSkills)),
+    ),
   )
 }
 function SkillsIcon({ size = 18 }: { size?: number }): ReturnType<typeof h> {
@@ -405,12 +433,11 @@ function MarketPanel({ openPackage }: { openPackage?: (name: string) => void }):
 
   useEffect(() => {
     void load('')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const installPlugin = async (item: Card): Promise<void> => {
-    setBusy(item.name)
-    setStatus('正在安装 ' + item.name + '…')
+    setBusy(String(item.name))
+    setStatus(`正在安装 ${String(item.name)}…`)
     try {
       const data = await api('plugins.install', { name: item.name })
       setStatus(data.restartRequired ? '已安装，重启 AWBotDSH 后生效' : '本来就已安装')
@@ -433,8 +460,8 @@ function MarketPanel({ openPackage }: { openPackage?: (name: string) => void }):
         className: 'adm-input',
         value: query,
         placeholder: '搜索插件，如 MCP、浏览器',
-        onChange: (event: any) => setQuery(event.target.value),
-        onKeyDown: (event: any) => { if (event.key === 'Enter') void load(query) },
+        onChange: (event: React.ChangeEvent<HTMLInputElement>) =>{  setQuery(event.target.value) },
+        onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter') void load(query) },
       }),
       h('button', { className: 'adm-btn', onClick: () => void load(query) }, '搜索'),
       h('button', { className: 'adm-btn', onClick: () => {
@@ -442,7 +469,10 @@ function MarketPanel({ openPackage }: { openPackage?: (name: string) => void }):
           let note = ''
           try {
             const data = await api('plugins.refreshCatalog')
-            note = data.catalog?.error ? '目录刷新失败：' + data.catalog.error : '目录已刷新（远端 ' + (data.catalog?.remote || 0) + ' 项）'
+            const catalog = (data.catalog ?? {}) as { error?: string; remote?: number }
+            note = catalog.error
+              ? `目录刷新失败：${catalog.error}`
+              : `目录已刷新（远程 ${catalog.remote ?? 0} 项）`
           } catch (error) {
             note = error instanceof Error ? error.message : String(error)
           }
@@ -450,24 +480,24 @@ function MarketPanel({ openPackage }: { openPackage?: (name: string) => void }):
           setStatus(note)
         })()
       } }, '刷新目录'),
-      h('button', { className: 'adm-btn', onClick: () => { setQuery(''); void load('') } }, '重置')
+      h('button', { className: 'adm-btn', onClick: () => { setQuery(''); void load('') } }, '重置'),
     ),
     loading
       ? h('div', { className: 'adm-empty' }, '加载中…')
       : items.length === 0
         ? h('div', { className: 'adm-empty' }, status || '没有内容')
         : h(
-            'div',
-            { className: 'adm-grid' },
-            ...items.map((item) => h(PluginCard, {
-              key: item.name + item.owner,
-              item,
-              busy: busy === item.name,
-              onInstall: () => void installPlugin(item),
-              onOpen: () => openPackage?.(String(item.name || '')),
-            }))
-          ),
-    h('div', { className: 'adm-status', style: { borderTop: 0, padding: '0 2px' } }, status || '插件安装到当前 profile')
+          'div',
+          { className: 'adm-grid' },
+          ...items.map(item => h(PluginCard, {
+            key: String(item.name) + String(item.owner),
+            item,
+            busy: busy === item.name,
+            onInstall: () => void installPlugin(item),
+            onOpen: () => openPackage?.(item.name ?? ''),
+          })),
+        ),
+    h('div', { className: 'adm-status', style: { borderTop: 0, padding: '0 2px' } }, status || '插件安装到当前 profile'),
   )
 }
 
@@ -478,14 +508,15 @@ export function apply(ctx: Context): void {
   style.dataset.awbotdsh = 'hide-skillhub-plaza'
   style.textContent = '.sh-plaza-wrap,.sh-plaza-trigger,.dwmc-scrim{display:none!important}'
   document.head.appendChild(style)
-  ctx.effect(() => () => style.remove())
-  ;(ctx.slots as any).inject('main', () =>
-    (ctx.slots as any).register({ name: 'main', key: 'awbotdsh-skills' }, SkillsPage)
+  ctx.effect(() => () =>{  style.remove() })
+  ctx.slots.inject('main', () =>
+    ctx.slots.register({ name: 'main', key: 'awbotdsh-skills' }, SkillsPage),
   )
-  ;(ctx.slots as any).inject('sidebar.panellist', () =>
-    (ctx.slots as any).register({ name: 'sidebar.panellist', id: 'awbotdsh-skills', order: 5, label: '技能' }, SkillsIcon)
+  ctx.slots.inject('sidebar.panellist', () =>
+    ctx.slots.register({ name: 'sidebar.panellist', id: 'awbotdsh-skills', order: 5, label: '技能' }, SkillsIcon),
   )
-  ;(ctx.slots as any).inject('plugins.tab', () =>
-    (ctx.slots as any).register({ name: 'plugins.tab', id: 'awbotdsh-market', order: 0, label: '插件广场' }, MarketPanel)
+  // The plugin-manager owns the `plugins.tab` slot declaration; this package does not reference it.
+  ;(ctx.slots as { inject(key: string, callback: () => unknown): void }).inject('plugins.tab', () =>
+    ctx.slots.register({ name: 'plugins.tab', id: 'awbotdsh-market', order: 0, label: '插件广场' } as never, MarketPanel),
   )
 }

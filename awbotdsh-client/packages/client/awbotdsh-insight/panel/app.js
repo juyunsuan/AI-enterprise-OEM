@@ -582,7 +582,29 @@
     var queue = (data.queue || []).map(function (row) {
       return { shard_id: row.shard_id, state: row.state, attempts: row.attempts, error: row.last_error || '' }
     })
+    var watermark = (data.watermark || []).map(function (row) {
+      return { dataset: row.dataset, downloaded: row.downloaded_seq, applied: row.applied_seq, gap: row.gap }
+    })
+    var receipts = (data.receipts || []).map(function (row) {
+      return { event_id: row.event_id, status: row.status, reason: row.reason || '', received_at: row.received_at }
+    })
     return h('div', null,
+      h('div', { class: 'panel' },
+        h('h3', null, t('bigdata.delta')),
+        table([
+          { title: t('bigdata.dataset'), key: 'dataset' },
+          { title: t('bigdata.received'), key: 'downloaded' },
+          { title: t('bigdata.verified'), key: 'applied' },
+          { title: t('bigdata.deltaGap'), key: 'gap' }
+        ], watermark, t('bigdata.none'))),
+      h('div', { class: 'panel' },
+        h('h3', null, t('bigdata.receipts')),
+        table([
+          { title: 'event', key: 'event_id' },
+          { title: t('bigdata.receiptStatus'), key: 'status' },
+          { title: t('bigdata.error'), key: 'reason' },
+          { title: t('bigdata.lastSync'), key: 'received_at' }
+        ], receipts, t('bigdata.none'))),
       h('div', { class: 'panel' },
         h('h3', null, t('bigdata.holdings')),
         table([

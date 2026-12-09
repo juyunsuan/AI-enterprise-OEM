@@ -445,12 +445,12 @@ function installationOwnedDependencies(manifest: ProfileManifest, anchor: string
  * @param args The pnpm arguments about to run.
  * @returns The dependencies to hide for this run.
  */
-export function hiddenDependenciesForRun(hidden: Readonly<Record<string, string>>, args: readonly string[]): Readonly<Record<string, string>> {
+export function hiddenDependenciesForRun(
+  hidden: Readonly<Record<string, string>>, args: readonly string[],
+): Readonly<Record<string, string>> {
   const target = args[0] === 'remove' ? args[1] : undefined
   if (target === undefined || !Object.hasOwn(hidden, target)) return hidden
-  const next = { ...hidden }
-  delete next[target]
-  return next
+  return Object.fromEntries(Object.entries(hidden).filter(([name]) => name !== target))
 }
 
 /** Take installation-owned dependencies out of the manifest for one pnpm resolution. */
@@ -522,10 +522,6 @@ function bundleComponentManifests(manifest: ProfileManifest, dir: string, anchor
  * untouched dependency never blocks an unrelated operation and stays denied at startup.
  * A denial before pnpm runs changes nothing; one after it restores the profile manifest and lockfile and reinstalls
  * the restored lockfile, while downloaded files stay in the pnpm store.
- * While pnpm resolves the profile, registry dependencies also declared by the
- * installation are hidden: runtime resolution already supplies them, and private
- * bundled copies may have no registry artifact. Their original declarations are
- * restored on every exit path; path, alias, and non-registry specs stay visible.
  * @param context Launcher-owned profile and resolution locations.
  * @param args Pnpm arguments, before relative path anchoring.
  * @param options Output, activation and cancellation policy.
@@ -742,7 +738,6 @@ export async function runProfilePnpm(
       truncated = Buffer.byteLength(diagnostic) > options.outputBytes
       output = Buffer.from(diagnostic).subarray(0, options.outputBytes)
     }
-    await restoreInstallationOwnedDependencies(dir, hidden, Object.keys(before.dependencies ?? {}))
     // A terminated run's exit status says nothing about what it wrote, so it never reconciles the selection.
     if (exitCode === 0 && !control.stalled) {
       const after = readProfileManifest('dsh', dir)
@@ -799,27 +794,21 @@ export async function runProfilePnpm(
         // from its restored manifest without creating one, which removes what this run added.
         await restore()
         const hadLockfile = savedFiles.some(file => file.path.endsWith('pnpm-lock.yaml') && file.text !== undefined)
-        const hiding = Object.keys(hidden).length > 0
-        const repair = ['install', !hadLockfile ? '--config.lockfile=false' : hiding ? '--no-frozen-lockfile' : '--frozen-lockfile']
-        try {
-          await hideInstallationOwnedDependencies(dir, hidden)
-          const repairing = execa(options.command ?? 'pnpm', [...options.args ?? [], ...repair], {
-            cwd: dir, env: environment, extendEnv: false, reject: false, stdin: 'ignore',
-            ...options.idleTimeoutMs === undefined ? {} : { timeout: options.idleTimeoutMs },
-          })
-          await recordRun(dir, { pid: repairing.pid, grouped: false })
-          const repaired = await repairing
-          exitCode = 1
-          const restoration = repaired.exitCode === 0
-            ? 'restored package.json, pnpm-lock.yaml, and node_modules'
-            : "restored package.json and pnpm-lock.yaml, but node_modules could not be reinstalled; run 'dsh plugin install'"
-          const diagnostic = `\ndsh: installation rejected: ${warnings.join('\n')}\ndsh: ${restoration}.\n`
-          await log.write(diagnostic)
-          options.onOutput?.(diagnostic, 'stderr')
-          append(Buffer.from(diagnostic))
-        } finally {
-          await restore()
-        }
+        const repair = ['install', hadLockfile ? '--frozen-lockfile' : '--config.lockfile=false']
+        const repairing = execa(options.command ?? 'pnpm', [...options.args ?? [], ...repair], {
+          cwd: dir, env: environment, extendEnv: false, reject: false, stdin: 'ignore',
+          ...options.idleTimeoutMs === undefined ? {} : { timeout: options.idleTimeoutMs },
+        })
+        await recordRun(dir, { pid: repairing.pid, grouped: false })
+        const repaired = await repairing
+        exitCode = 1
+        const restoration = repaired.exitCode === 0
+          ? 'restored package.json, pnpm-lock.yaml, and node_modules'
+          : "restored package.json and pnpm-lock.yaml, but node_modules could not be reinstalled; run 'dsh plugin install'"
+        const diagnostic = `\ndsh: installation rejected: ${warnings.join('\n')}\ndsh: ${restoration}.\n`
+        await log.write(diagnostic)
+        options.onOutput?.(diagnostic, 'stderr')
+        append(Buffer.from(diagnostic))
       } else if (options.activateNewBundles !== false) {
         const unsupported = await reconcile(before, dir, context.installAnchor, options)
         if (unsupported.length > 0) {

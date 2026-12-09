@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { strOf } from '../../knowledge/narrow.ts'
 import type { DhtNode, NodeInfo } from './dht.ts'
 import { isPeerId } from './identity.ts'
 import type { SignedRecord } from './record-store.ts'
@@ -50,7 +51,7 @@ export class DhtServer {
   private server: Server | null = null
   private port = 0
 
-  constructor(private readonly node: DhtNode, private readonly bind: () => { host: string, port: number }) {}
+  constructor(private readonly node: DhtNode, private readonly bind: () => { host: string; port: number }) {}
 
   get listening(): boolean {
     return !!this.server?.listening
@@ -85,11 +86,11 @@ export class DhtServer {
         return true
       }
       if (action === 'find_node') {
-        sendJson(res, 200, { nodes: await this.node.handleFindNode(from, String(body.target ?? '')) })
+        sendJson(res, 200, { nodes: await this.node.handleFindNode(from, strOf(body.target)) })
         return true
       }
       if (action === 'find_value') {
-        sendJson(res, 200, await this.node.handleFindValue(from, String(body.key ?? '')))
+        sendJson(res, 200, await this.node.handleFindValue(from, strOf(body.key)))
         return true
       }
       if (action === 'store') {
@@ -125,8 +126,8 @@ export class DhtServer {
     const server = this.server
     this.server = null
     if (!server) return
-    await new Promise<void>(resolve => {
-      server.close(() => resolve())
+    await new Promise<void>((resolve) => {
+      server.close(() =>{  resolve() })
       server.closeAllConnections()
     })
   }

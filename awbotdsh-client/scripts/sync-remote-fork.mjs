@@ -9,7 +9,7 @@
  * Branding is part of the copy: the fork exports the upstream name/module id,
  * while the DSH loader expects the AIPDD package id.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const brand = "@aipdd/aipdd-ds-harness-remote";
@@ -51,6 +51,34 @@ function mirrorLocale() {
   console.log(`synced locale (${names.length} resources) -> ${join(wrapper, "locale")}`);
 }
 
+/**
+ * Mirror the fork's TypeScript sources into this repository.
+ *
+ * The plugin wrapper ships a prebuilt bundle, but the gates only trust source:
+ * `verify-client-packages` needs the dynamic Web row's own sources to read its
+ * package-asset references, and the plugin market needs the same tree reviewers
+ * can diff. The fork's four sibling libraries move with it because the plugin
+ * imports them by name.
+ */
+function mirrorSources() {
+  const targets = [
+    [join(forkPlugin, "src"), join(wrapper, "src")],
+    ...["protocol", "client-core", "webrtc", "crypto"].map((name) => [
+      join(root, "services", "ds-harness-remote", "packages", name, "src"),
+      join(root, "awbotdsh-client", "packages", "remote", name, "src"),
+    ]),
+  ];
+  for (const [from, to] of targets) {
+    if (!existsSync(from)) throw new Error(`Missing fork source directory: ${from}`);
+    rmSync(to, { recursive: true, force: true });
+    mkdirSync(to, { recursive: true });
+    cpSync(from, to, { recursive: true, force: true });
+    const files = readdirSync(from, { recursive: true }).filter((entry) => statSync(join(from, entry)).isFile());
+    if (files.length === 0) throw new Error(`Fork source directory is empty: ${from}`);
+    console.log(`synced source (${String(files.length)} files) -> ${to}`);
+  }
+}
+
 function built(file) {
   const path = join(source, file);
   if (!existsSync(path) || statSync(path).size === 0) {
@@ -79,3 +107,4 @@ branded("client.js", [
   ['var clientModuleId = "ds-harness-remote"', `var clientModuleId = "${brand}"`],
 ]);
 mirrorLocale();
+mirrorSources();

@@ -56,7 +56,10 @@ export function referencedProjectsCompilerArgs(
   face: 'host' | 'client',
   mode: CompilationMode = 'checked',
 ): string[] {
-  const configPath = resolve(root, `tsconfig.${face}.json`)
+  // TypeScript compares the config path string against what sys.readFile reports, and on
+  // Windows a resolved absolute path can differ in drive-letter case (E: vs e:) or separators.
+  // A normalized forward-slash path relative to root parses cleanly.
+  const configPath = relative(root, resolve(root, `tsconfig.${face}.json`)).replace(/\\/g, '/')
   const config = ts.getParsedCommandLineOfConfigFile(configPath, {}, {
     ...ts.sys,
     onUnRecoverableConfigFileDiagnostic(diagnostic) {

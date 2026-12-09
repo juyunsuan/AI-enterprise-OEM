@@ -65,7 +65,7 @@ function strings(value: unknown, path: string, out: Candidate[], depth: number):
   }
   if (value === null || typeof value !== 'object') return
   if (Array.isArray(value)) {
-    value.forEach((item, index) => strings(item, path + '[' + String(index) + ']', out, depth + 1))
+    value.forEach((item, index) =>{  strings(item, path + '[' + String(index) + ']', out, depth + 1) })
     return
   }
   for (const [key, child] of Object.entries(value)) {

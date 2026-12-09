@@ -156,7 +156,7 @@ describe('平台故障的退路与提示', () => {
 
   it('MCP 权限服务 503 时类目退回 REST，仍能按一级类目筛选', async () => {
     stubFetch('authority-down')
-    const categories = await service.categories('SUPPLY') as { categories: Array<{ key: string, children: Array<{ key: string }> }> }
+    const categories = await service.categories('SUPPLY') as { categories: Array<{ key: string; children: Array<{ key: string }> }> }
     expect(categories.categories[0]).toMatchObject({ key: 'influencer_distribution' })
     expect(categories.categories[0]?.children[0]).toMatchObject({ key: 'influencer_distribution.store_visits' })
     expect(fetchCalls.some(call => call.url.includes('/market/categories?direction=SUPPLY'))).toBe(true)
@@ -167,7 +167,7 @@ describe('平台故障的退路与提示', () => {
     await expect(service.market({ direction: 'SUPPLY' })).rejects.toMatchObject({
       code: 'AIWORKIN_UNAVAILABLE',
       status: 503,
-      message: expect.stringContaining('公开服务池'),
+      message: expect.stringContaining('公开服务池') as string,
     })
   })
 
@@ -176,7 +176,7 @@ describe('平台故障的退路与提示', () => {
     await expect(service.categories('DEMAND')).resolves.toBeDefined()
     await expect(service.talents({ keyword: '探店' })).rejects.toMatchObject({
       code: 'AIWORKIN_UNAVAILABLE',
-      message: expect.stringContaining('MCP_AUTHORITY_UNAVAILABLE'),
+      message: expect.stringContaining('MCP_AUTHORITY_UNAVAILABLE') as string,
     })
   })
 })

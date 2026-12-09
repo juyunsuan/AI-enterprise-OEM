@@ -4,7 +4,7 @@ import { DhtNode, hashOfRecordKey } from '../src/bigdata/p2p/dht.ts'
 import { DhtServer } from '../src/bigdata/p2p/dht-server.ts'
 import { bucketIndex, RoutingTable, xorDistance } from '../src/bigdata/p2p/routing.ts'
 import { recordKeyOf, signRecord } from '../src/bigdata/p2p/record-store.ts'
-import { makeDht, makeIdentity, seedRecord } from './helpers/dht-harness.ts'
+import { makeDht, makeIdentity, seedRecord } from './helpers/dht-harness.host.ts'
 
 function request(method: string, url: string, body?: unknown): never {
   return Object.assign(Readable.from(body === undefined ? [] : [JSON.stringify(body)]), {
@@ -14,7 +14,7 @@ function request(method: string, url: string, body?: unknown): never {
   }) as never
 }
 
-function reply(): { res: never, status: () => number, json: () => Record<string, unknown> } {
+function reply(): { res: never; status: () => number; json: () => Record<string, unknown> } {
   let status = 0
   let text = ''
   const res = { writeHead(code: number) { status = code; return this }, end(chunk?: string) { text += chunk ?? '' } }
@@ -105,8 +105,12 @@ describe('dht server', () => {
     const foreign = signRecord(node.identity, {
       recordKey: recordKeyOf('manifest', 'demo'), kind: 'manifest', dataset: 'demo', version: 2, payload: { a: 2 }, expiresAt: Date.now() + 60_000,
     })
-    const rejected = await handle(node, 'POST', '/p2p/dht/store', { from, record: foreign })
+    // 存储只校验记录自身完整性（公钥可验签、publisher = sha256(公钥)）：伪造他人身份的记录会被拒
+    const forged = { ...foreign, publisher: from.peerId }
+    const rejected = await handle(node, 'POST', '/p2p/dht/store', { from, record: forged })
     expect(rejected.json()).toEqual({ stored: false })
+    const accepted = await handle(node, 'POST', '/p2p/dht/store', { from, record: foreign })
+    expect(accepted.json()).toEqual({ stored: true })
     // find_value 的 key 是 recordKey 在 DHT 键空间中的哈希
     const findValue = await handle(node, 'POST', '/p2p/dht/find_value', { from, key: hashOfRecordKey(mine.recordKey) })
     expect((findValue.json().record as { version: number }).version).toBe(1)

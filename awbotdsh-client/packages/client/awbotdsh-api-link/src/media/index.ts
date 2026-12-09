@@ -51,5 +51,5 @@ export function apply(ctx: Context): void {
     content: AIPDD_SKILL_CONTENT,
     whenToUse: '用户要生成或处理文本、图片、视频、音频，做字幕擦除/切片/抠图/转码/画质增强，或选择 AIPDD、MediaKit、Seedance、Seedream、本系统算力广场、NewAPI 算力时使用。',
   }))
-  ctx.logger?.info('AIPDD 多模态与算力已启用：AIPDD + MediaKit + ARK + 本系统算力广场(plaza) + NewAPI')
+  ctx.logger.info('AIPDD 多模态与算力已启用：AIPDD + MediaKit + ARK + 本系统算力广场(plaza) + NewAPI')
 }

@@ -50,7 +50,9 @@ export function verifyEd25519(message: string, signatureBase64: string, publicKe
  * 任何一侧改变序列化方式都会导致验签失败（属预期失败，不降级）。
  */
 export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  // undefined 时 JSON.stringify 返回 undefined，旧口径以 'null' 文本代替。
+  if (value === undefined || value === null) return 'null'
+  if (typeof value !== 'object') return JSON.stringify(value)
   if (Array.isArray(value)) return `[${value.map(item => canonicalJson(item)).join(',')}]`
   const record = value as Record<string, unknown>
   const keys = Object.keys(record).filter(key => record[key] !== undefined).sort()

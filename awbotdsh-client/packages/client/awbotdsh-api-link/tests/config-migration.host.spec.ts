@@ -57,7 +57,7 @@ describe('migrateLegacyConfig', () => {
       const replaced: Array<Record<string, unknown>> = []
       const first = await migrateLegacyConfig({
         readDocument: async () => DOCUMENT,
-        replace: async patch => { replaced.push(patch) },
+        replace: async (patch) => { replaced.push(patch) },
         marker,
       })
       expect(first.skipped).toBe(false)
@@ -66,7 +66,7 @@ describe('migrateLegacyConfig', () => {
 
       const second = await migrateLegacyConfig({
         readDocument: async () => DOCUMENT,
-        replace: async patch => { replaced.push(patch) },
+        replace: async (patch) => { replaced.push(patch) },
         marker,
       })
       expect(second.skipped).toBe(true)
@@ -86,7 +86,8 @@ describe('migrateLegacyConfig', () => {
         marker,
       })
       const written = JSON.parse(await (await import('node:fs/promises')).readFile(marker, 'utf8')) as {
-        found: string[]; moved: string[]
+        found: string[]
+        moved: string[]
       }
       expect(written.found).toEqual(expect.arrayContaining(['awbotdsh-mcp', 'media-api']))
       expect(written.moved).toEqual(expect.arrayContaining(['path', 'billing']))

@@ -8,11 +8,12 @@
 import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-settings'
-import { channelOf, resolveChannel } from './channels.ts'
+import { AIPDD_LABEL, channelOf, POINTS_LABEL, resolveChannel } from './channels.ts'
 import { CallLog } from './call-log.ts'
 import { buildRequestBody, countItems, normalizeItems, operationLabel, platformLabel, routeOf } from './matrix.ts'
 import { AIPDD_KEY_REF, awcoinBalance, awcoinMediaBase, maskSecret, platformCatalogUrl, PlazaProbe, readLinkProfile } from './plaza.ts'
 import type {
+
   ChannelReport,
   MediaApiStatus,
   MediaCallRecord,
@@ -20,6 +21,7 @@ import type {
   MediaChannel,
   MediaTransport,
 } from './types.ts'
+import { strOf } from '../narrow.js'
 
 /** 设置命名空间 `media-api` 的三项。 */
 export interface MediaApiSettings {
@@ -50,7 +52,7 @@ function booleanOf(name: string) {
 
 /** 可写入的设置项校验：越界值在落盘前拒掉。 */
 const SETTING_VALUES: Record<MediaSettingKey, (value: unknown) => MediaApiSettings[MediaSettingKey]> = {
-  billing: value => {
+  billing: (value) => {
     const parsed = channelOf(value)
     if (parsed === undefined) throw new Error('billing 只接受 points 或 awcoin')
     return parsed
@@ -68,7 +70,7 @@ const SETTING_VALUES: Record<MediaSettingKey, (value: unknown) => MediaApiSettin
 export function statusHint(status: number): string {
   if (status === 400) return '参数不合规，未发起查询，不扣费'
   if (status === 401) return '凭据无效或已失效，未发起查询，不扣费'
-  if (status === 402) return '余额不足，本次未扣费：请到平台充值，或在「设置 → 接口能力」改用已绑定的 awcoin 通道'
+  if (status === 402) return '余额不足，本次未扣费：请到平台充值，或在「设置 → 接口能力」改用已绑定的 AIPDD 直连通道'
   if (status === 403) return '平台拒绝该调用（未启用或无权限），不扣费'
   if (status === 404) return '该接口未上架，不扣费'
   if (status === 429) return '上游限流，本次按未受理处理；不要连续重提'
@@ -100,12 +102,12 @@ function errorDetail(parsed: Record<string, unknown>, text: string): string {
   const error = parsed.error
   if (error !== null && typeof error === 'object' && !Array.isArray(error)) {
     const row = error as Record<string, unknown>
-    const message = String(row.message || row.code || '').trim()
-    const type = String(row.type || '').trim()
-    const param = String(row.param || '').trim()
+    const message = strOf(row.message || row.code).trim()
+    const type = strOf(row.type).trim()
+    const param = strOf(row.param).trim()
     return [message, type !== '' && `type=${type}`, param !== '' && `param=${param}`].filter(Boolean).join(' · ').slice(0, 400)
   }
-  return String(parsed.message ?? text.trim()).slice(0, 400)
+  return (typeof parsed.message === 'string' ? parsed.message : text.trim()).slice(0, 400)
 }
 
 function parseJson(text: string): Record<string, unknown> {
@@ -154,7 +156,7 @@ export class MediaApiService {
    * @returns 最新设置。
    */
   async setSetting(key: unknown, value: unknown): Promise<MediaApiSettings> {
-    const name = String(key ?? '') as MediaSettingKey
+    const name = strOf(key) as MediaSettingKey
     if (!Object.hasOwn(SETTING_VALUES, name)) throw new Error(`未知设置项：${String(key)}`)
     const next = SETTING_VALUES[name](value)
     await this.config.write(name, next)
@@ -260,9 +262,9 @@ export class MediaApiService {
   costNote(channel: MediaChannel, points: number | null, empty: boolean, hasNext: boolean, attempts: number): string {
     const parts: string[] = [channel === 'points'
       ? points === null
-        ? '本次消耗 1 次调用积分（单价见平台 API 广场，通道：平台积分）'
-        : `本次消耗 ${String(points)} 积分（通道：平台积分）`
-      : '本次由上游按次扣费（通道：AWcoin 直连，平台不经手）']
+        ? `本次消耗 1 次调用积分（单价见平台 API 广场，通道：${POINTS_LABEL}）`
+        : `本次消耗 ${String(points)} 积分（通道：${POINTS_LABEL}）`
+      : `本次由上游按次扣费（通道：${AIPDD_LABEL}，平台不经手）`]
     if (empty) parts.push('空结果同样计一次')
     if (hasNext) parts.push('续页会再计一次')
     if (attempts > 1) parts.push(`429 退避重提 ${String(attempts - 1)} 次`)
@@ -287,14 +289,14 @@ export class MediaApiService {
     const channels: ChannelReport[] = [
       {
         channel: 'points',
-        label: '平台积分',
+        label: POINTS_LABEL,
         available: settings.enabled && plaza.paired && plaza.enabled && plaza.keyConfigured,
         reason: !settings.enabled
           ? '接口能力总开关已关闭：到「设置 → 接口能力」打开'
           : !plaza.paired
-            ? plaza.reason || '未配对平台账号：到「设置 → 账号与余额」用服务器地址 + 绑定码完成配对'
+            ? plaza.reason || '未配对平台账号：到「设置 → 账号与余额」用平台地址 + 绑定码完成配对'
             : !plaza.enabled
-              ? plaza.reason || '平台未启用 API 广场：平台后台「API 广场 → 策略」打开对接开关，或在「设置 → 接口能力」改用 awcoin 通道'
+              ? plaza.reason || '平台未启用 API 广场：平台后台「API 广场 → 策略」打开对接开关，或在「设置 → 接口能力」改用 AIPDD 直连通道'
               : !plaza.keyConfigured
                 ? '缺少平台签发的 ek_ Key：在平台「API Key 管理」签发后重新配对，或点本页「重新读取平台配置」'
                 : '',
@@ -307,7 +309,7 @@ export class MediaApiService {
       },
       {
         channel: 'awcoin',
-        label: 'AWcoin 直连',
+        label: AIPDD_LABEL,
         available: settings.enabled && aipdd.bound,
         reason: !settings.enabled
           ? '接口能力总开关已关闭：到「设置 → 接口能力」打开'

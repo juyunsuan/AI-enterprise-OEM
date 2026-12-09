@@ -39,7 +39,7 @@ export function createAsker(deps: AskerDeps) {
     void next.finally(() => {
       if (queues.get(key) === next) queues.delete(key)
     }).catch(() => undefined)
-    return next as Promise<T>
+    return next
   }
 
   async function throttle(recipe: Recipe): Promise<void> {
@@ -94,12 +94,12 @@ export function createAsker(deps: AskerDeps) {
       // last：取文档顺序里的最后一条答案，也就是这一问的回答；再配合 step.ts 的 NOISE
       // 把追问推荐、搜索过程剔掉，就不会抓到上一条（更长的）旧答案。
       const read = await run({ op: 'read', selectors: recipe.reply, mode: 'last' })
-      const count = recipe.reply && recipe.reply.length
+      const count = recipe.reply.length
         ? await run({ op: 'count', selectors: recipe.reply }).catch(() => ({ count: 0 }))
         : { count: 0 }
-      const fresh = Number(count.count || 0) > baseline.count || String((read && read.value) || '').trim() !== baseline.text
-      const text = fresh ? String((read && read.value) || '').trim() : ''
-      const stop = recipe.stop && recipe.stop.length
+      const fresh = (count.count || 0) > baseline.count || (read.value || '').trim() !== baseline.text
+      const text = fresh ? (read.value || '').trim() : ''
+      const stop = recipe.stop.length
         ? await run({ op: 'count', selectors: recipe.stop }).catch(() => ({ count: 0 }))
         : { count: 0 }
       const now = Date.now()
@@ -117,7 +117,7 @@ export function createAsker(deps: AskerDeps) {
 
       if (!clickedSend && now - startedAt > 3000) {
         clickedSend = true
-        if (recipe.send && recipe.send.length) {
+        if (recipe.send.length) {
           await run({ op: 'click', selectors: recipe.send }).catch(() => undefined)
         }
       }
@@ -158,28 +158,29 @@ export function createAsker(deps: AskerDeps) {
 
     await run({ op: 'wait', selectors: recipe.input, timeoutMs: 8000 }).catch(() => undefined)
     // 发送前记下当前最后一条答案：后面只认「比它新」的内容，避免把上一条旧答复当成本次结果。
-    const baselineRead = await run({ op: 'read', selectors: recipe.reply, mode: 'last' }).catch(() => ({}) as StepResult)
+    // 失败按「读不到」处理：回退值用 undefined，与后面 `x && x.value` 的取值语义一致。
+    const baselineRead = await run({ op: 'read', selectors: recipe.reply, mode: 'last' }).catch(() => undefined)
     const baselineCount = await run({ op: 'count', selectors: recipe.reply }).catch(() => ({ count: 0 }))
     const baseline = {
-      text: String((baselineRead && baselineRead.value) || '').trim(),
-      count: Number((baselineCount && baselineCount.count) || 0),
+      text: (baselineRead?.value || '').trim(),
+      count: baselineCount.count || 0,
     }
     const filled = await run({ op: 'fill', selectors: recipe.input, value: prompt })
     await sleep(300)
-    if (!filled || filled.ok === false) {
+    if (filled.ok === false) {
       const inputCount = await run({ op: 'count', selectors: recipe.input }).catch(() => ({ count: 0 }))
       if (!inputCount.count) {
         throw new Error('找不到输入框：请先在弹出的浏览器窗口里登录该站点（登录态会保存在这个窗口里），登录后再重试')
       }
-      throw new Error((filled && filled.error) || '填写失败')
+      throw new Error(filled.error || '填写失败')
     }
 
     // 发送是否真的生效，用「输入框被清空」来判定：点了禁用按钮或页面要求登录时，
     // 内容会原样留在输入框，这时换另一种发送方式，仍不行就给出可执行的引导。
     const inputHasText = async (): Promise<boolean> => {
-      const value = await run({ op: 'read', selectors: recipe.input, mode: 'attribute', attribute: 'value' }).catch(() => ({}) as StepResult)
-      const text = await run({ op: 'read', selectors: recipe.input, mode: 'last', keepLines: true }).catch(() => ({}) as StepResult)
-      return Boolean(String((value && value.value) || '').trim() || String((text && text.value) || '').trim())
+      const value = await run({ op: 'read', selectors: recipe.input, mode: 'attribute', attribute: 'value' }).catch(() => undefined)
+      const text = await run({ op: 'read', selectors: recipe.input, mode: 'last', keepLines: true }).catch(() => undefined)
+      return Boolean((value?.value || '').trim() || (text?.value || '').trim())
     }
     const clickSend = () => run({ op: 'click', selectors: recipe.send }).then(() => undefined).catch(() => undefined)
     const enterSend = () => run({ op: 'press', key: 'Enter' }).then(() => undefined).catch(() => undefined)

@@ -7,28 +7,14 @@ import electronUpdater, { type AppUpdater, type ProgressInfo, type UpdateInfo, t
 import { gt, valid } from 'semver'
 import type { DesktopUpdateState } from './ipc.ts'
 import { DesktopUpdateHttpExecutor } from './updates/electron-updater/http-executor.ts'
+import { installDesktopUpdateProvider } from './updates/electron-updater/provider.ts'
 import { DesktopUpdatePreparationError, downloadFailureDetails } from './update-error.ts'
 import type { DesktopUpdateChannel } from './update-channel.ts'
+import type { DesktopUpdateConfigVersion } from './update-settings.ts'
 import { selectUpdateChannel } from './updates/electron-updater/channel.ts'
 import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
 
 const { autoUpdater } = electronUpdater
-
-/**
- * Whether the installed application sealed an updater feed at packaging time.
- * @returns True when a feed-backed check can resolve a candidate version.
- */
-export function hasPackagedUpdateSource(): boolean {
-  return app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))
-}
-
-/** Raised when a check is asked of an application packaged without an updater feed. */
-export class DesktopUpdateSourceMissingError extends Error {
-  constructor() {
-    super('desktop update: this application has no packaged update source')
-    this.name = 'DesktopUpdateSourceMissingError'
-  }
-}
 
 /** Owns one updater target until its download and installation settle. */
 export class DesktopUpdateCoordinator {
@@ -69,19 +55,25 @@ export class DesktopUpdateCoordinator {
    * @param updater - Process-owned Electron updater, replaceable at the network/platform test boundary.
    * @param enabled - Whether this process has a packaged update source.
    * @param currentVersion - Actual installed application version.
-   * @param channel - Installed package channel; omitted test/local callers retain nightly.
-   * @param discard - Clears settled library targets and platform resources before another channel is used.
    * @param downloadResult - Once per completed download attempt, including platform preparation failures.
+   * @param channel - Initial runtime channel; omitted test/local callers retain nightly.
+   * @param discard - Clears settled library targets and platform resources before another channel is used.
+   * @param feedState - Samples current settings config generation, unlock status, and bundled dsh version for feed headers.
    */
   constructor(
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
     private readonly beforeRestart: () => Promise<boolean>,
     private readonly updater: AppUpdater = autoUpdater,
-    private readonly enabled: () => boolean = hasPackagedUpdateSource,
+    private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     private readonly currentVersion: () => string = () => app.getVersion(),
     private readonly downloadResult?: (success: boolean, reason?: string) => void,
     private channel: DesktopUpdateChannel = 'nightly',
     private readonly discard: (updater: AppUpdater) => Promise<void> = discardDesktopUpdate,
+    private readonly feedState?: () => {
+      readonly configVersion: DesktopUpdateConfigVersion
+      readonly unlocked: boolean
+      readonly bundledDshVersion?: string
+    },
   ) {
     if (updater === autoUpdater) {
       // electron-updater omits this internal transport property from its public declarations.
@@ -91,6 +83,17 @@ export class DesktopUpdateCoordinator {
         Number(process.env.DSH_DESKTOP_UPDATE_HTTP_IDLE_TIMEOUT_MS ?? 60_000),
         (authInfo, callback) => { updater.emit('login', authInfo, callback) },
       )
+      installDesktopUpdateProvider(updater, () => {
+        const state = this.feedState?.()
+        const clientVersion = this.currentVersion()
+        return {
+          configVersion: state?.configVersion ?? '0',
+          channel: this.channel,
+          channelSource: state?.unlocked === true ? 'explicit' : 'default',
+          clientVersion,
+          bundledDshVersion: state?.bundledDshVersion ?? clientVersion,
+        }
+      })
     }
     this.updater.autoDownload = false
     this.updater.autoInstallOnAppQuit = false
@@ -131,7 +134,10 @@ export class DesktopUpdateCoordinator {
    * @param persist - Atomic settings save; rejects before a choice is applied on failure.
    * @returns Whether the selection changed; healthy repeated choices preserve the current operation.
    */
-  switchChannel(channel: DesktopUpdateChannel, persist: () => Promise<void>): Promise<'applied' | 'unchanged'> {
+  switchChannel(
+    channel: DesktopUpdateChannel,
+    persist: () => Promise<void>,
+  ): Promise<'applied' | 'unchanged'> {
     this.assertLive()
     if (this.installOperation !== undefined || this.current.phase === 'installing' || this.release.kind === 'handed-off') {
       return Promise.reject(new Error('desktop update: installation is in progress'))
@@ -271,7 +277,6 @@ export class DesktopUpdateCoordinator {
     return { phase: 'error', ...this.target(), failedOperation,
       message: error instanceof Error ? error.message : String(error),
       ...(failedOperation === 'download' ? downloadFailureDetails(error) : {}),
-      ...(error instanceof DesktopUpdateSourceMissingError ? { noSource: true } : {}),
       ...(error instanceof DesktopUpdatePreparationError ? {
         preparationFailure: error.kind,
         ...(error.technicalDetails === undefined ? {} : { technicalDetails: error.technicalDetails }),
@@ -286,7 +291,7 @@ export class DesktopUpdateCoordinator {
     const generation = this.generation
     try {
       this.assertLive()
-      if (!this.enabled()) throw new DesktopUpdateSourceMissingError()
+      if (!this.enabled()) throw new Error('desktop update: this application has no packaged update source')
       const result = await this.updater.checkForUpdates()
       if (generation !== this.generation || this.disposed) return this.current
       if (result === null) throw new Error('desktop update: no check result was returned')
@@ -301,4 +306,12 @@ export class DesktopUpdateCoordinator {
       return this.failure(error, 'check')
     }
   }
+}
+
+/**
+ * Whether the installed application sealed an updater feed at packaging time.
+ * @returns True when a feed-backed check can resolve a candidate version.
+ */
+export function hasPackagedUpdateSource(): boolean {
+  return app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml'))
 }

@@ -1,4 +1,5 @@
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { isAborted } from '../narrow.ts'
 
 export interface BrowserProfile {
   id: string
@@ -160,10 +161,12 @@ export class BrowserSettingsController {
       const result = record(await this.request(action, payload, 'POST', this.lifecycle.signal))
       if (result.ok === false) throw new Error('The browser action was rejected.')
       await this.load()
-      if (operation === this.operation && !this.lifecycle.signal.aborted) this.set({ message: success })
+      if (operation === this.operation && !isAborted(this.lifecycle.signal)) this.set({ message: success })
       return true
     } catch (error) {
-      if (operation === this.operation && !this.lifecycle.signal.aborted) this.set({ error: message(error), errorCode: errorCode(error) })
+      if (operation === this.operation && !isAborted(this.lifecycle.signal)) {
+        this.set({ error: message(error), errorCode: errorCode(error) })
+      }
       return false
     } finally {
       if (operation === this.operation) this.set({ busy: '' })

@@ -1,4 +1,5 @@
 import { decodeRawPublicKey, verifyEd25519 } from './crypto.ts'
+import { peerIdOf } from './identity.ts'
 import { OBLIGATION, TOKEN_SCOPES } from '../constants.ts'
 import type { LicenseClaims, TokenScope, TokenState, TokenVerdict } from '../types.ts'
 
@@ -38,6 +39,9 @@ function normalizeClaims(raw: unknown): LicenseClaims | null {
 /**
  * 令牌验签：Ed25519 本地校验 + 过期判定，无需回 Origin。
  * 公钥缺失或格式非法一律视为不可信，绝不退化为"信任 payload"。
+ *
+ * 自认证模式（selfAuth）：header 携带节点公钥 `pk`，令牌必须真签名，
+ * 且 `sub` 必须等于 sha256(公钥) 派生的 peer_id。这样任何进程都不能只改 sub 冒充他人。
  */
 export function verifyToken(
   token: string,
@@ -50,8 +54,20 @@ export function verifyToken(
   if (!raw) return verdictOf('missing')
   const parts = raw.split('.')
   if (parts.length !== 3) return verdictOf('malformed')
+  const header = base64UrlDecode(parts[0] ?? '')
   const payload = base64UrlDecode(parts[1] ?? '')
   if (!payload) return verdictOf('malformed')
+  let parsedHeader: Record<string, unknown> = {}
+  if (header) {
+    try {
+      const value: unknown = JSON.parse(header.toString('utf8'))
+      parsedHeader = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+    } catch (error) {
+      // 头部非 JSON：按畸形处理
+      void error
+      return verdictOf('malformed')
+    }
+  }
   let parsed: unknown
   try {
     parsed = JSON.parse(payload.toString('utf8'))
@@ -62,14 +78,19 @@ export function verifyToken(
   }
   const claims = normalizeClaims(parsed)
   if (!claims) return verdictOf('malformed')
-  // 自签模式：身份由 peer_id 的哈希关系与 DHT 记录验签保证，这里只校验结构与过期
-  if (options.allowUnsigned && claims.verified === 'self' && (parts[2] ?? '') === '') {
-    return claims.exp <= seconds ? { verdict: 'expired', claims, seconds_left: 0 } : { verdict: 'valid', claims, seconds_left: Math.max(0, claims.exp - seconds) }
-  }
-  const publicKey = decodeRawPublicKey(pubkeyBase64)
-  if (!publicKey) return verdictOf('bad_signature')
   const signingInput = `${parts[0]}.${parts[1]}`
-  if (!verifyEd25519(signingInput, parts[2] ?? '', publicKey)) return verdictOf('bad_signature')
+  const selfKey = options.allowUnsigned && claims.verified === 'self'
+    ? decodeRawPublicKey(typeof parsedHeader.pk === 'string' ? parsedHeader.pk : '')
+    : null
+  if (selfKey) {
+    // 自认证：必须真签名，且 sub 与公钥绑定
+    if (claims.sub !== peerIdOf(selfKey)) return verdictOf('bad_signature')
+    if (!verifyEd25519(signingInput, parts[2] ?? '', selfKey)) return verdictOf('bad_signature')
+  } else {
+    const publicKey = decodeRawPublicKey(pubkeyBase64)
+    if (!publicKey) return verdictOf('bad_signature')
+    if (!verifyEd25519(signingInput, parts[2] ?? '', publicKey)) return verdictOf('bad_signature')
+  }
   if (claims.exp <= seconds) return { verdict: 'expired', claims, seconds_left: 0 }
   return { verdict: 'valid', claims, seconds_left: Math.max(0, claims.exp - seconds) }
 }

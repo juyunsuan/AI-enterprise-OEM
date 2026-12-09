@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import {
   BrowserAutomationService,
   boundedJson,
@@ -10,8 +12,22 @@ import {
   type BrowserServiceDeps,
 } from '../src/browser-service.ts'
 import { boundedEscapedJson, browserTools } from '../src/browser-tools.ts'
+import { list, record, records, strOf } from '../src/narrow.ts'
 
 const temporaryDirectories: string[] = []
+
+function runContext(signal: AbortSignal): ToolRunContext {
+  return {
+    callId: 'call-browser-tool' as ToolCallId,
+    rootCallId: 'call-browser-tool' as ToolCallId,
+    name: 'awbotdsh_browser',
+    arguments: {},
+    signal,
+    token: Symbol('browser-tool') as ToolExecutionToken,
+    deferContext() {},
+    concludeTurn() {},
+  }
+}
 
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map(path => rm(path, { recursive: true, force: true })))
@@ -113,10 +129,11 @@ describe('browser service boundaries', () => {
         markOpened: () => undefined,
       },
     }))
-    const capabilities = service.capabilities() as any
-    expect(capabilities.profiles[0].proxy).toEqual({ mode: 'proxy', host: 'proxy.local', hasPassword: true })
-    expect(capabilities.unifiedRpa.tools).toContain('awbotdsh_rpa_act')
-    expect(capabilities.unifiedRpa.channels).toEqual(['managed', 'local', 'desktop'])
+    const capabilities = record(service.capabilities())
+    const unified = record(capabilities.unifiedRpa)
+    expect(record(records(capabilities.profiles)[0]?.proxy)).toEqual({ mode: 'proxy', host: 'proxy.local', hasPassword: true })
+    expect(list(unified.tools)).toContain('awbotdsh_rpa_act')
+    expect(list(unified.channels)).toEqual(['managed', 'local', 'desktop'])
     expect(JSON.stringify(capabilities)).not.toContain('passwordCipher')
     expect(JSON.stringify(capabilities)).not.toContain('cdpPort')
   })
@@ -124,8 +141,8 @@ describe('browser service boundaries', () => {
   it('serializes RPA catalog calls', async () => {
     const first = deferred<unknown[]>()
     const second = deferred<unknown[]>()
-    const started = deferred<void>()
-    const secondStarted = deferred<void>()
+    const started = deferred<undefined>()
+    const secondStarted = deferred<undefined>()
     let calls = 0
     let active = 0
     let maximumActive = 0
@@ -135,8 +152,8 @@ describe('browser service boundaries', () => {
         status: () => ({ active: false }),
         catalog: async () => {
           const index = calls++
-          if (index === 0) started.resolve()
-          else secondStarted.resolve()
+          if (index === 0) started.resolve(undefined)
+          else secondStarted.resolve(undefined)
           active += 1
           maximumActive = Math.max(maximumActive, active)
           const result = await (index === 0 ? first.promise : second.promise)
@@ -270,9 +287,9 @@ describe('browser service boundaries', () => {
           browserCall: async (method: string) => method === 'Target.getTargets'
             ? { targetInfos: [{ targetId: 'extension-page', type: 'page', url: `chrome-extension://${'a'.repeat(32)}/sidepanel.html` }] }
             : {},
-          call: async (_method: string, params: any) => {
-            const match = String(params.expression).match(/chrome\.runtime\.sendMessage\((.*), \(response\)/)
-            extensionMessage = JSON.parse(match?.[1] || '{}')
+          call: async (_method: string, params: Record<string, unknown>) => {
+            const match = strOf(params.expression).match(/chrome\.runtime\.sendMessage\((.*), \(response\)/)
+            extensionMessage = record(JSON.parse(strOf(match?.[1]) || '{}'))
             if (extensionMessage.type === 'AIPDD_RPA_STATUS') {
               return { result: { value: JSON.stringify({ response: { ok: true, token: 'secret-token', confirms: [{ id: 1 }], phase: 'ready' } }) } }
             }
@@ -347,13 +364,16 @@ describe('Agent browser tools', () => {
       },
     })))
     const automa = tools.find(tool => tool.name === 'awbotdsh_browser_automa')
+    const capabilitiesTool = tools.find(tool => tool.name === 'awbotdsh_browser_capabilities')
+    if (!automa || !capabilitiesTool) throw new Error('browser tools missing')
     const controller = new AbortController()
     controller.abort()
-    await expect(automa.execute({ action: 'list' }, { signal: controller.signal }))
+    await expect(automa.execute({ action: 'list' }, runContext(controller.signal)))
       .rejects.toMatchObject({ code: 'ABORTED' })
-    const output = await automa.execute({ action: 'list' }, { signal: new AbortController().signal })
+    const output = await automa.execute({ action: 'list' }, runContext(new AbortController().signal))
     expect(output).toContain('\\u003cscript\\u003e\\u0026')
-    const large = await tools.find(tool => tool.name === 'awbotdsh_browser_capabilities').execute({}, { signal: new AbortController().signal })
+    const large = await capabilitiesTool.execute({}, runContext(new AbortController().signal))
+    if (typeof large !== 'string') throw new Error('capabilities output is not text')
     expect(large.length).toBeLessThanOrEqual(24_000)
   })
 })

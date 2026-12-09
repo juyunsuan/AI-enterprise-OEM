@@ -1,6 +1,6 @@
 /** 「设置 → 接口能力」面板：默认通道、总开关、成本说明、最近调用与平台目录入口。 */
-import { useEffect, useState } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { useEffect, useRef, useState } from 'react'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from './locales.ts'
 
 interface ChannelRow {
@@ -14,6 +14,13 @@ interface ChannelRow {
   credentialRef: string
   balance: number | null
   balanceSource: string
+}
+
+/** `POST /api/platform/media-api/settings` 的回执：写盘后的三项设置，不含任何网络探测。 */
+interface SettingsRow {
+  billing: 'points' | 'awcoin'
+  enabled: boolean
+  showCost: boolean
 }
 
 interface CallRow {
@@ -31,10 +38,7 @@ interface CallRow {
   note: string
 }
 
-interface StatusView {
-  enabled: boolean
-  billing: 'points' | 'awcoin'
-  showCost: boolean
+interface StatusView extends SettingsRow {
   catalogUrl: string
   channels: ChannelRow[]
   calls: CallRow[]
@@ -42,14 +46,16 @@ interface StatusView {
 
 type PanelProps = PropsLocale<typeof NS>
 
-async function call(action: string, payload: Record<string, unknown> = {}): Promise<StatusView> {
+type SettingKey = keyof SettingsRow
+
+async function call<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const query = action === 'status' && payload.fresh === true ? '?fresh=1' : ''
   const response = await fetch(`/api/platform/media-api/${action}${query}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
   })
-  const data = await response.json().catch(() => null) as StatusView & { error?: string } | null
+  const data = await response.json().catch(() => null) as T & { error?: string } | null
   if (!data || data.error) throw new Error(data?.error || '请求失败')
   return data
 }
@@ -75,36 +81,55 @@ function money(balance: number | null): string {
 export function MediaApiPanel(props: PanelProps) {
   const t = props.t
   const [status, setStatus] = useState<StatusView | null>(null)
-  const [busy, setBusy] = useState('')
+  const [saving, setSaving] = useState<SettingKey | ''>('')
+  const [refreshing, setRefreshing] = useState(false)
   const [message, setMessage] = useState('')
   const [failed, setFailed] = useState(false)
+  /** 最近一次写盘成功的设置。状态刷新要探平台与上游余额，可能慢几十秒并带回写盘前的旧值，
+   *  不能让它在后台把用户刚选定的通道退回去，所以三项设置只认写盘回执。 */
+  const saved = useRef<SettingsRow | null>(null)
 
-  const load = async (fresh = false): Promise<void> => {
+  const load = async (fresh = false): Promise<boolean> => {
     try {
-      setStatus(await call('status', fresh ? { fresh: true } : {}))
+      const view = await call<StatusView>('status', fresh ? { fresh: true } : {})
+      setStatus(saved.current === null ? view : { ...view, ...saved.current })
+      return true
     } catch (error) {
       setFailed(true)
       setMessage(error instanceof Error ? error.message : String(error))
+      return false
     }
   }
   useEffect(() => {
     void load()
   }, [])
 
-  const mutate = async (action: string, payload: Record<string, unknown>, okText: string): Promise<void> => {
-    setBusy(action)
+  /** 写一项设置：本地立即生效，控件只锁这一项自己的在途写，余额与可用性随后在后台刷新。 */
+  const save = async (key: SettingKey, value: SettingsRow[SettingKey], okText: string): Promise<void> => {
+    setSaving(key)
     setFailed(false)
     setMessage('')
     try {
-      await call(action, payload)
-      await load()
+      const next = await call<SettingsRow>('settings', { key, value })
+      saved.current = next
+      setStatus(current => (current === null ? current : { ...current, ...next }))
       setMessage(okText)
     } catch (error) {
       setFailed(true)
       setMessage(error instanceof Error ? error.message : String(error))
     } finally {
-      setBusy('')
+      setSaving('')
     }
+    void load()
+  }
+
+  /** 「重新读取平台配置」是显式网络同步，慢也值得等：只有这个按钮受在途状态影响。 */
+  const sync = async (): Promise<void> => {
+    setRefreshing(true)
+    setFailed(false)
+    setMessage('')
+    if (await load(true)) setMessage(t('panel.refreshed'))
+    setRefreshing(false)
   }
 
   const points = status?.channels.find(channel => channel.channel === 'points')
@@ -127,8 +152,8 @@ export function MediaApiPanel(props: PanelProps) {
           <input
             type="checkbox"
             checked={status?.enabled !== false}
-            disabled={busy !== ''}
-            onChange={(event) => void mutate('settings', { key: 'enabled', value: event.target.checked }, t('panel.saved'))}
+            disabled={saving === 'enabled'}
+            onChange={event => void save('enabled', event.target.checked, t('panel.saved'))}
           />
           {t('panel.enabled')}
         </label>
@@ -136,17 +161,17 @@ export function MediaApiPanel(props: PanelProps) {
           <input
             type="checkbox"
             checked={status?.showCost !== false}
-            disabled={busy !== ''}
-            onChange={(event) => void mutate('settings', { key: 'showCost', value: event.target.checked }, t('panel.saved'))}
+            disabled={saving === 'showCost'}
+            onChange={event => void save('showCost', event.target.checked, t('panel.saved'))}
           />
           {t('panel.showCost')}
         </label>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
-        {(['points', 'awcoin'] as const).map(key => {
+        {(['points', 'awcoin'] as const).map((key) => {
           const channel = key === 'points' ? points : awcoin
-          const selected = (status?.billing ?? 'points') === key
+          const selected = status !== null && status.billing === key
           return (
             <div key={key} style={{ ...card, ...(selected ? { borderColor: 'var(--dsw-alias-button-primary-fill,#111827)' } : {}) }}>
               <label style={{ ...row, cursor: 'pointer' }}>
@@ -154,8 +179,8 @@ export function MediaApiPanel(props: PanelProps) {
                   type="radio"
                   name="media-api-billing"
                   checked={selected}
-                  disabled={busy !== ''}
-                  onChange={() => void mutate('settings', { key: 'billing', value: key }, t('panel.saved'))}
+                  disabled={saving === 'billing'}
+                  onChange={() => void save('billing', key, t('panel.saved'))}
                 />
                 <strong style={{ fontSize: 14 }}>{key === 'points' ? t('panel.pointsLabel') : t('panel.awcoinLabel')}</strong>
               </label>
@@ -179,9 +204,9 @@ export function MediaApiPanel(props: PanelProps) {
         <button
           type="button"
           style={button}
-          disabled={busy !== ''}
-          onClick={() => void mutate('status', { fresh: true }, t('panel.refreshed'))}
-        >{busy === 'status' ? t('panel.refreshing') : t('panel.refresh')}</button>
+          disabled={refreshing}
+          onClick={() => void sync()}
+        >{refreshing ? t('panel.refreshing') : t('panel.refresh')}</button>
         {status?.catalogUrl
           ? <a style={{ ...button, textDecoration: 'none', display: 'inline-block' }} href={status.catalogUrl} target="_blank" rel="noreferrer">{t('panel.catalog')}</a>
           : <span style={label}>{t('panel.catalogMissing')}</span>}

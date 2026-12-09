@@ -75,6 +75,34 @@ test('知识中心：行业包发布与下载走 bigdata 适配层', async () =>
   assert.equal(imported[0].inputs[0].sourceRef, 'p2p:p1:x1')
 })
 
+function loggingFixture(fetchPack) {
+  const { center: _center, imported: _imported } = fixture()
+  const base = fixture()
+  const records = []
+  const service = {
+    store: base.center.service.store,
+    importExternal: async (inputs, options) => ({ added: inputs.length, skipped: 0, entryIds: [] }),
+  }
+  const p2p = { ...base.center.p2p, fetchPack }
+  return { center: new KnowledgeCenter(service, base.center.online, p2p, { record: (input) => records.push(input) }), records }
+}
+
+test('知识中心：导入交付写入大数据导入记录', async () => {
+  const { center, records } = loggingFixture(async () => ({ revision: 3, entries: [{ id: 'x', title: 't', body: 'b' }] }))
+  await center.downloadIndustry({ packId: 'p9' })
+  assert.equal(records.length, 1)
+  assert.equal(records[0].pack_id, 'p9')
+  assert.equal(records[0].status, 'done')
+  assert.equal(records[0].entries, 1)
+})
+
+test('知识中心：导入失败也记录原因且不吞掉错误', async () => {
+  const { center, records } = loggingFixture(async () => { throw new Error('p2p down') })
+  await assert.rejects(() => center.downloadIndustry({ packId: 'p10' }))
+  assert.equal(records[0].status, 'failed')
+  assert.match(records[0].error, /p2p down/)
+})
+
 test('P2P 适配器：配对头、协议版本与目录解包', async () => {
   const seen = []
   const server = createServer((req, res) => {

@@ -1,5 +1,5 @@
 /* oxlint-disable typescript/no-confusing-void-expression -- 路由处理器以 return 提前结束；send 写响应并返回 void */
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context } from '@deepseek-ai/cordis'
 import { createPanelHost, readJsonBody } from '@aipdd/dsh-awbotdsh-host-kit'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -14,7 +14,8 @@ const host = createPanelHost({
   staticFiles: ['panel.css', 'locales.js', 'app.js', 'icon.svg'],
   csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'",
 })
-const { staticFiles: STATIC_FILES, sendJson: send } = host
+const STATIC_FILES = host.staticFiles
+const send = (res: ServerResponse, status: number, body: unknown): void => host.sendJson(res, status, body)
 
 async function readBody (req: IncomingMessage): Promise<Record<string, unknown>> {
   return readJsonBody(req, MAX_BODY)
@@ -147,7 +148,11 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
           const inputs = body.inputs && typeof body.inputs === 'object' && !Array.isArray(body.inputs)
             ? body.inputs as Record<string, unknown>
             : {}
-          return reply(200, await service.runSkill(typeof body.skillKey === 'string' ? body.skillKey : '', inputs))
+          return reply(200, await service.runSkill(
+            typeof body.skillKey === 'string' ? body.skillKey : '',
+            inputs,
+            typeof body.model === 'string' ? body.model : undefined,
+          ))
         }
         if (action === 'skill/save') return reply(200, await service.saveSkill(body))
         if (action === 'skill/delete') return reply(200, await service.removeSkill(Number(body.id || 0)))
@@ -187,17 +192,25 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
           const codes = Array.isArray(body.platformCodes)
             ? body.platformCodes.flatMap(item => typeof item === 'string' ? [item] : [])
             : []
-          return reply(200, await service.generateDistributionVariants(Number(body.id || 0), codes))
+          return reply(200, await service.generateDistributionVariants(
+            Number(body.id || 0),
+            codes,
+            typeof body.model === 'string' ? body.model : undefined,
+          ))
         }
         if (action === 'lead/save') return reply(200, await service.saveLead(body))
         if (action === 'lead/delete') return reply(200, await service.removeLead(Number(body.id || 0)))
-        if (action === 'lead/score') return reply(200, await service.scoreLead(Number(body.id || 0)))
+        if (action === 'lead/score') return reply(200, await service.scoreLead(
+          Number(body.id || 0),
+          typeof body.model === 'string' ? body.model : undefined,
+        ))
         if (action === 'lead/import') return reply(200, await service.importLeads(body))
         if (action === 'outreach/generate') {
           return reply(200, await service.generateOutreach(
             Number(body.leadId || 0),
             typeof body.channel === 'string' ? body.channel : '',
             typeof body.goal === 'string' ? body.goal : '',
+            typeof body.model === 'string' ? body.model : undefined,
           ))
         }
         if (action === 'outreach/save') return reply(200, await service.saveOutreach(body))
@@ -208,6 +221,7 @@ export function registerRoutes (ctx: Context, service: MarketingService): void {
           return reply(200, await service.googleProspect(
             typeof body.query === 'string' ? body.query : '',
             Number(body.maxResults || 10),
+            typeof body.model === 'string' ? body.model : undefined,
           ))
         }
         return reply(404, { error: '接口不存在' })

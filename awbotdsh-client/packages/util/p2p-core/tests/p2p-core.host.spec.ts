@@ -109,7 +109,7 @@ describe('piece scheduler', () => {
     const target = join(directory, 'asset.bin')
     const firstSource: PieceSource = {
       label: 'first',
-      fetch: async index => {
+      fetch: async (index) => {
         if (index !== 0) throw new Error('offline')
         return { body: slice(0) }
       },

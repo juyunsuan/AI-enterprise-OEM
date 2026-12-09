@@ -197,8 +197,9 @@ h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.01em; }
 .stat:last-child { border-right: 0; }
 .stat span { overflow: hidden; color: var(--dsw-alias-label-secondary); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .stat strong { font-size: 24px; font-weight: 500; line-height: 30px; font-variant-numeric: tabular-nums; }
-.worldGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; }
-.worldGrid > :first-child { grid-row: span 2; }
+/* 卡片高度不一，按列瀑布流排布，短卡片不会在下方留出空白。 */
+.worldGrid { columns: 2; column-gap: 20px; }
+.worldGrid > * { break-inside: avoid; margin-bottom: 20px; }
 .worldCard { min-height: 180px; }
 .worldCard h2 { font-size: 16px; }
 .contentList { display: grid; gap: 12px; }
@@ -239,6 +240,19 @@ h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.01em; }
 .liveDot { flex: 0 0 8px; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-label-tertiary); }
 .liveDot[data-active='true'] { background: var(--dsw-alias-state-success-primary); }
 .liveState .hint { margin: 6px 0 0; font-size: 12px; }
+.obsStudio { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); align-items: start; gap: 24px; }
+.obsSteps { display: grid; gap: 18px; margin: 0; padding: 0; list-style: none; }
+.obsStep { display: flex; align-items: flex-start; gap: 14px; min-width: 0; }
+.obsStep > div { display: grid; gap: 6px; min-width: 0; }
+.obsStep strong { font-size: 14px; font-weight: 500; }
+.obsStep p { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
+.obsStepIndex { display: grid; flex: 0 0 26px; width: 26px; height: 26px; place-items: center; border-radius: var(--dsw-radius-round); corner-shape: round; background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-link); font-size: 12px; font-weight: 500; }
+.obsField { display: grid; gap: 8px; min-width: 0; }
+.obsField .actions > :first-child { flex: 1 1 220px; min-width: 0; }
+.obsValue { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); }
+.obsValue code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--dsw-alias-label-primary); font: 400 12px/18px var(--ds-font-family-code); }
+.obsStatus { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); font-size: 13px; }
+.obsStatus .liveDot { margin-top: 0; }
 
 @media (width <= 1000px) {
   .overview { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 20px; }
@@ -254,7 +268,7 @@ h2 { font-size: 16px; line-height: 24px; letter-spacing: -0.01em; }
   .page { padding: 24px; }
   .grid { columns: 1; }
   .worldGrid { grid-template-columns: minmax(0, 1fr); }
-  .liveStudio, .mailLayout { grid-template-columns: minmax(0, 1fr); }
+  .liveStudio, .mailLayout, .obsStudio { grid-template-columns: minmax(0, 1fr); }
   .mailAccounts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .worldGrid > :first-child { grid-row: auto; }
   .worldHero { align-items: flex-start; flex-direction: column; gap: 24px; }

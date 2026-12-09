@@ -11,36 +11,51 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountUpdate, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
 import { ContactConfig, CONTACT_CONFIG_GLOBAL } from '../contact-config.ts'
 import { contactUrl } from './contact-url.ts'
 import { authorizeUrlWithTheme } from './authorize-url.ts'
 import { BrowserLogin } from './browser-login.ts'
+import { AccountOnboarding } from './AccountOnboarding.tsx'
 import { AccountPlatformHost, type AccountPlatformHostInjected } from './AccountPlatformHost.tsx'
 import { AccountMenu } from './AccountMenu.tsx'
 import { AccountNotices } from './AccountNotices.tsx'
 import { createPlatformPages, type PlatformPages } from './platform-pages.ts'
-import { AccountSection, type AccountSnapshot, type AccountSectionInjected, type AipddKeyState, type AwcoinBalance } from './AccountSection.tsx'
+import { AccountSection, type AccountSnapshot, type AccountSectionInjected } from './AccountSection.tsx'
 import { accountClientMetadata } from './client-metadata.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AccountKey } from './locales.ts'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
 import { DesktopOnboardingController } from './onboarding-state.ts'
+import { DesktopOnboardingEntry, type DesktopOnboardingInjected } from './DesktopOnboardingEntry.tsx'
 import { readOnboardingApiKeyPresence } from './onboarding-credentials.ts'
 import { refreshAfterReturn } from './account-refresh.ts'
 import { AccountAvatarLoader } from './account-avatar.ts'
 export type { AccountSectionInjected, AccountSectionProps } from './AccountSection.tsx'
 export type { AccountMenuProps } from './AccountMenu.tsx'
-export type { AccountSnapshot, AipddKeyState, AwcoinBalance } from './AccountSection.tsx'
+export type { AccountSnapshot } from './AccountSection.tsx'
 export type { AccountKey } from './locales.ts'
 export type { AccountUi, AccountUiState, AccountNotificationsOwnerProps } from './account-ui.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { 'settings.account': AccountKey }
 }
 
-/** Services required by account settings. */
-export const inject = ['slots', 'locale', 'remote', 'remote.account', 'remote.session', 'theme', 'configForms', 'remoteAccess']
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Cross-plugin entry to the account sign-in dialog; present while this Peer may watch the account. */
+    accountSignIn: {
+      /** Show the sign-in dialog and start a browser attempt; call it from the user's click so the tab can preopen. */
+      open(): void
+    }
+  }
+}
+
+/** Services required by account settings; `uiResponsive` owns the desktop introduction's `useMediaQuery` prop. */
+export const inject = [
+  'slots', 'locale', 'remote', 'remote.account', 'remote.models', 'theme', 'configForms', 'remoteAccess', 'uiResponsive',
+]
 /** Register account UI in Desktop and plain Web clients. @param ctx - client plugin context. */
 export function apply(ctx: Context): void {
   const desktop = 'dshDesktop' in globalThis
@@ -49,8 +64,7 @@ export function apply(ctx: Context): void {
   const page = globalThis as Partial<Record<typeof CONTACT_CONFIG_GLOBAL, unknown>>
   const config = ContactConfig(page[CONTACT_CONFIG_GLOBAL] ?? {})
   let snapshot: AccountSnapshot = {
-    view: undefined, details: undefined, avatar: undefined, awcoin: { status: 'loading' }, aipddKey: { status: 'loading' },
-    failed: false, loginVisible: false, desktopOnboardingVisible: desktop,
+    view: undefined, details: undefined, avatar: undefined, failed: false, loginVisible: false, desktopOnboardingVisible: desktop,
   }
   // Desktop main opens the authorization page natively; a plain browser opens it in a tab it owns.
   const browser = new BrowserLogin(url => authorizeUrlWithTheme(url, ctx.theme.getTheme().active.colorScheme))
@@ -59,46 +73,12 @@ export function apply(ctx: Context): void {
   const publish = (value: AccountSnapshot) => { snapshot = value; for (const listener of listeners) listener() }
   const avatar = new AccountAvatarLoader((value) => { publish({ ...snapshot, avatar: value }) })
   ctx.effect(() => () => { avatar.dispose() }, 'account: profile picture lifetime')
-  // The AIPDD card reads Host-side platform facts: whether the shared AIPDD API Key is
-  // configured and the upstream AWcoin balance. Both stay available signed out of DeepSeek.
-  const platformLifetime = new AbortController()
-  ctx.effect(() => () => { platformLifetime.abort() }, 'account: platform read lifetime')
-  let platformReading: Promise<void> | undefined
-  const readPlatform = (): Promise<void> => {
-    if (platformReading !== undefined) return platformReading
-    const request = (async () => {
-      const read = async <T>(path: string): Promise<T | null> => {
-        try {
-          const response = await fetch(path, { headers: { accept: 'application/json' }, signal: platformLifetime.signal })
-          if (!response.ok) return null
-          return await response.json().catch(() => null) as T | null
-        } catch {
-          return null
-        }
-      }
-      const [balance, key] = await Promise.all([
-        read<{ value?: unknown }>('/api/link/awcoin-balance'),
-        read<{ configured?: unknown; masked?: unknown }>('/api/link/key-status'),
-      ])
-      if (platformLifetime.signal.aborted) return
-      const amount = typeof balance?.value === 'number' && Number.isFinite(balance.value) ? balance.value : null
-      const awcoin: AwcoinBalance = amount === null ? { status: 'unavailable' } : { status: 'ready', value: amount }
-      let aipddKey: AipddKeyState
-      if (key === null || typeof key.configured !== 'boolean') aipddKey = { status: 'unavailable' }
-      else aipddKey = { status: 'ready', configured: key.configured, masked: typeof key.masked === 'string' ? key.masked : '' }
-      publish({ ...snapshot, awcoin, aipddKey })
-    })()
-    platformReading = request
-    void request.finally(() => { if (platformReading === request) platformReading = undefined })
-    return request
-  }
   /** @param locale - requested language. @returns client metadata with the current timezone. */
   const client = (locale: string) => accountClientMetadata(locale, process.env.DSH_CLIENT_VERSION)
   ctx.provide('accountUi', { getSnapshot: () => snapshot, clientMetadata: client })
   let revision = 0
   let refreshing: Promise<void> | undefined
   const refresh = (): Promise<void> => {
-    void readPlatform()
     if (snapshot.view?.status !== 'credential-stored') return Promise.resolve()
     if (refreshing !== undefined) return refreshing
     const generation = revision
@@ -172,7 +152,7 @@ export function apply(ctx: Context): void {
         ctx.emit('account-ui/change', snapshot, reset)
         if (initialize) void (async () => {
           try {
-            const initialized = await ctx.remote.session.initializeDefaultModel()
+            const initialized = await ctx.remote.models.initializeDefaultModel()
             if (!initialized.ok) console.error('[deepseek-account] default model initialization failed', { reason: 'refused' })
           } catch (_error) {
             console.error('[deepseek-account] default model initialization failed', { reason: 'disconnected' })
@@ -252,10 +232,6 @@ export function apply(ctx: Context): void {
         getSnapshot: () => snapshot,
         subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
       },
-      theme: {
-        getSnapshot: () => ctx.theme.getTheme(),
-        subscribe: listener => ctx.on('theme/change', listener),
-      },
     },
     async start() {
       publish({ ...snapshot, loginVisible: true, loginFailed: false })
@@ -308,7 +284,25 @@ export function apply(ctx: Context): void {
       ]
       return () => { for (const dispose of disposers) dispose() }
     }, 'account: desktop credential readiness')
+    ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+      name: 'shell.overlay', id: 'desktop-onboarding', locale: 'settings.account',
+      inject: (): DesktopOnboardingInjected => ({
+        hooks: { account: operations.hooks.account, onboarding: controller.state },
+        setVisible: (visible: boolean) => {
+          if (snapshot.desktopOnboardingVisible !== visible) publish({ ...snapshot, desktopOnboardingVisible: visible })
+        },
+        // Onboarding's recharge return re-reads profile and balance only.
+        ...nativePlatform === undefined ? {} : { openPlatformPage: platformPageOpener(refresh) },
+        update: (change: OnboardingChange) => controller.update(change),
+        complete: (reason: 'completed' | 'skipped') => controller.complete(reason),
+        retry: () => controller.retry(),
+        track: (name, attributes) => ctx.get('productAnalytics')?.track(name, attributes),
+      }),
+    }, DesktopOnboardingEntry))
   }
+  ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.models.sign-in', () => ctx.slots.register({
+    name: 'settings.models.sign-in', locale: 'settings.account', inject: () => operations,
+  }, AccountOnboarding)))
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('shell.quota-notice', () => ctx.slots.register({
     name: 'shell.quota-notice', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
@@ -329,16 +323,20 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
   }, AccountMenu)))
+  ctx.remoteAccess.whenAccess('account/watch', () => {
+    const withdraw = ctx.reflect.provide('accountSignIn', { open: () => { void operations.start().catch((_shownInDialog: unknown) => {
+      // start() already published loginFailed, which the sign-in dialog renders for this attempt.
+    }) } })
+    return () => { void withdraw() }
+  })
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.notice', () => ctx.slots.register({
     name: 'settings.notice', inject: () => operations,
     children: { 'settings.launcher.notifications': { kind: 'single', scope: 'root' } },
   }, AccountNotices)))
-  // AWcoin and the financial links stay usable without a DeepSeek sign-in, so the page
-  // appears after the first account snapshot whatever that snapshot reports.
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.section', () => {
     let unregister: (() => void) | undefined
     const update = () => {
-      if (snapshot.view !== undefined) {
+      if (snapshot.view?.status === 'credential-stored') {
         unregister ??= ctx.slots.register({
           name: 'settings.section', id: 'account', order: -10, label: () => t('nav'),
           locale: 'settings.account', children: { 'settings.account.top': { kind: 'single', scope: 'root' } },

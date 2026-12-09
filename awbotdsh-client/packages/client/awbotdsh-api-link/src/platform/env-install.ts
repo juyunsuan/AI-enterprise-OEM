@@ -3,6 +3,8 @@ import { open, chmod, copyFile, cp, mkdir, readdir, rm, stat, writeFile } from '
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { dshHome, prependInstalledTools, toolsDir } from './env-probe.js'
+import { strOf } from '../narrow.js'
+
 
 const exec = promisify(execFile)
 const MAX_DOWNLOAD = 600 * 1024 * 1024
@@ -69,7 +71,7 @@ async function findFile(root: string, name: string): Promise<string> {
 
 async function versionOf(command: string, args: string[]): Promise<string> {
   const result = await exec(command, args, { windowsHide: true, timeout: 20_000 }).catch(() => ({ stdout: '', stderr: '' }))
-  return String(result.stdout || result.stderr || '').split(/\r?\n/).find(Boolean)?.trim().slice(0, 120) || ''
+  return strOf(result.stdout || result.stderr).split(/\r?\n/).find(Boolean)?.trim().slice(0, 120) || ''
 }
 
 async function installArchive(id: 'node' | 'ffmpeg' | 'uv', signal: AbortSignal): Promise<InstallResult> {
@@ -131,8 +133,8 @@ async function installPython(signal: AbortSignal): Promise<InstallResult> {
     },
   })
   const find = await exec(uv, ['python', 'find', '3.12'], { windowsHide: true, timeout: 30_000 }).catch(() => ({ stdout: '' }))
-  const path = String(find.stdout || '').trim().split(/\r?\n/)[0] || ''
-  return { id: 'python', path, version: String(result.stdout || '').trim().slice(0, 160), detail: 'Python 3.12 已由 uv 安装' }
+  const path = strOf(find.stdout).trim().split(/\r?\n/)[0] || ''
+  return { id: 'python', path, version: strOf(result.stdout).trim().slice(0, 160), detail: 'Python 3.12 已由 uv 安装' }
 }
 
 async function installHyperframes(signal: AbortSignal): Promise<InstallResult> {
@@ -149,7 +151,7 @@ async function installHyperframes(signal: AbortSignal): Promise<InstallResult> {
     }
   }
   if (!source) throw new Error('没有找到随包 HyperFrames 资源：请重新安装客户端')
-  const target = join(dshHome(), 'awbotdsh-drama', 'hyperframes-renderer')
+  const target = join(dshHome(), 'awbotdsh-media', 'hyperframes-renderer')
   if (source === target) {
     const producer = join(target, 'node_modules', '@hyperframes', 'producer', 'package.json')
     if (!await stat(producer).then(info => info.isFile()).catch(() => false)) throw new Error('HyperFrames 资源不完整：请重新安装客户端')

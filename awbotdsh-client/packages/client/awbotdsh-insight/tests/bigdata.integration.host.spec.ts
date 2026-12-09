@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -19,26 +19,27 @@ import { ShardStore } from '../src/bigdata/shard-store.ts'
 import { BigdataState } from '../src/bigdata/state-db.ts'
 import { SyncLoop } from '../src/bigdata/sync.ts'
 import { defaultBigdataSettings, type BigdataSettings } from '../src/bigdata/settings.ts'
-import type { ManifestShard } from '../src/bigdata/types.ts'
+import type { ManifestShard, RegistrySnapshot } from '../src/bigdata/types.ts'
 import { DhtNode } from '../src/bigdata/p2p/dht.ts'
 import { DhtServer } from '../src/bigdata/p2p/dht-server.ts'
 import { httpDhtRpc } from '../src/bigdata/p2p/dht-rpc.ts'
 import { NodeIdentity } from '../src/bigdata/p2p/identity.ts'
-import { recordKeyOf } from '../src/bigdata/p2p/record-store.ts'
+import type { ManifestSnapshot } from '../src/bigdata/types.ts'
 import { DhtPublisher } from '../src/bigdata/dht-publish.ts'
-import { mirrorRecords } from './helpers/dht-harness.ts'
+import { mirrorRecords } from './helpers/dht-harness.host.ts'
 
 const PIECE = 2048
 const keyPair = generateKeyPairSync('ed25519')
 const privatePem = keyPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
 const der = Buffer.from(keyPair.publicKey.export({ type: 'spki', format: 'pem' }).toString().replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')
 const PUBKEY = der.subarray(der.length - 32).toString('base64')
-const PEER_ID = 'a'.repeat(40)
+// 自认证令牌的 sub 必须等于 sha256(公钥)；这里用 pubkey 派生
+const PEER_ID = createHash('sha256').update(Buffer.from(PUBKEY, 'base64')).digest('hex').slice(0, 40)
 
 function mintToken(claims: Record<string, unknown>): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', kid: 'test' })).toString('base64url')
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', pk: PUBKEY })).toString('base64url')
   const payload = Buffer.from(JSON.stringify({ verified: 'self', ...claims })).toString('base64url')
-  return `${header}.${payload}.`
+  return `${header}.${payload}.${sign(null, Buffer.from(`${header}.${payload}`), privatePem).toString('base64url')}`
 }
 
 const PEER_TOKEN = mintToken({ sub: PEER_ID, scope: ['query', 'download', 'ingest', 'seed'], iat: 1, exp: 9_999_999_999, jti: 'j' })
@@ -128,20 +129,20 @@ beforeAll(async () => {
   const token = mintToken({ sub: 'p2p_origin_test', scope: ['query', 'download', 'ingest', 'seed'], iat: 1, exp: 9_999_999_999, jti: 'j' })
   origin = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://origin')
-    if (url.pathname === '/p2p/pubkey') return json(res, 200, { status: 'ok', data: { available: true, public_key: PUBKEY } })
-    if (url.pathname === '/p2p/registry') return json(res, 200, { status: 'ok', data: registryBody() })
-    if (url.pathname === '/p2p/manifest') return json(res, 200, { status: 'ok', data: manifestBody() })
+    if (url.pathname === '/p2p/pubkey') {  json(res, 200, { status: 'ok', data: { available: true, public_key: PUBKEY } }); return }
+    if (url.pathname === '/p2p/registry') {  json(res, 200, { status: 'ok', data: registryBody() }); return }
+    if (url.pathname === '/p2p/manifest') {  json(res, 200, { status: 'ok', data: manifestBody() }); return }
     if (url.pathname === '/p2p/peer/register') {
-      return json(res, 200, { status: 'ok', data: { peer_id: 'p2p_self', peer_key: 'k', token, expires_at: 9_999_999_999 } })
+      json(res, 200, { status: 'ok', data: { peer_id: 'p2p_self', peer_key: 'k', token, expires_at: 9_999_999_999 } }); return
     }
     if (url.pathname === '/p2p/peer/heartbeat') {
       let raw = ''
-      req.on('data', chunk => { raw += chunk })
+      req.on('data', (chunk: Buffer) => { raw += chunk.toString('utf8') })
       req.on('end', () => {
         const parsed = JSON.parse(raw) as { holds?: Array<{ shard_id?: string }> }
         heartbeats.push({ ...parsed, authorization: req.headers.authorization })
         const holdsShard = (parsed.holds ?? []).some(hold => hold.shard_id === 'demo/city/aaaa/r1')
-        return json(res, 200, { status: 'ok', data: {
+        json(res, 200, { status: 'ok', data: {
           registry_version: 2,
           watermarks: { demo: { delta_seq: 1 } },
           revocations: [],
@@ -155,10 +156,10 @@ beforeAll(async () => {
     }
     if (url.pathname === '/p2p/peer/challenge') {
       let raw = ''
-      req.on('data', chunk => { raw += chunk })
+      req.on('data', (chunk: Buffer) => { raw += chunk.toString('utf8') })
       req.on('end', () => {
-        challenges.push(JSON.parse(raw))
-        return json(res, 200, { status: 'ok', data: { ok: true } })
+        challenges.push(JSON.parse(raw) as Record<string, unknown>)
+        json(res, 200, { status: 'ok', data: { ok: true } })
       })
       return
     }
@@ -174,7 +175,7 @@ beforeAll(async () => {
       res.end(deltaBytes)
       return
     }
-    if (url.pathname === '/p2p/ingest/events') return json(res, 202, { status: 'ok', data: { accepted: 1 } })
+    if (url.pathname === '/p2p/ingest/events') {  json(res, 202, { status: 'ok', data: { accepted: 1 } }); return }
     json(res, 404, { detail: { status: 'error', error_code: 'P2P_SHARD_UNKNOWN', error_message: url.pathname } })
   })
   await new Promise<void>(resolve => origin.listen(0, '127.0.0.1', resolve))
@@ -195,7 +196,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const server of dhtServers) await server.stop()
-  await new Promise<void>(resolve => { origin.close(() => resolve()) })
+  await new Promise<void>((resolve) => { origin.close(() =>{  resolve() }) })
   await rm(root, { recursive: true, force: true })
 })
 
@@ -216,21 +217,29 @@ interface Stack {
 async function publishCatalog(): Promise<void> {
   const publisherNode = dhtNodes[0]
   if (!publisherNode) throw new Error('missing dht node')
+  const datasets = registryDatasets()
+  const registryBody = { registry_version: 2, datasets, removed: [] }
   const publisher = new DhtPublisher({
     node: publisherNode,
     registry: () => ({
       registry_version: 2,
-      datasets: [{
-        dataset: 'demo', schema_version: '1.0', label: '演示', value_language: 'zh',
-        columns: [{ key: 'name', label: 'name', type: 'text' }, { key: 'city', label: 'city', type: 'text' }],
-        filter_fields: [{ key: 'city', label: 'city', value_type: 'text' }],
-        shard_dimensions: ['city'], max_rows_per_shard: 1000, api_path: '/api/demo/query', p2p_status: 'active', freshness_strict: false,
-      }],
+      datasets,
       removed: [], unchanged: false, fetched_at: new Date().toISOString(),
+      signature: sign(null, Buffer.from(canonicalJson(registryBody)), privatePem).toString('base64'),
+      key_id: 'test',
     }),
     manifest: () => signedManifest(),
   })
   await publisher.publishOnce()
+}
+
+function registryDatasets(): RegistrySnapshot['datasets'] {
+  return [{
+    dataset: 'demo', schema_version: '1.0', label: '演示', value_language: 'zh',
+    columns: [{ key: 'name', label: 'name', type: 'text' }, { key: 'city', label: 'city', type: 'text' }],
+    filter_fields: [{ key: 'city', label: 'city', value_type: 'text' }],
+    shard_dimensions: ['city'], max_rows_per_shard: 1000, api_path: '/api/demo/query', p2p_status: 'active', freshness_strict: false,
+  }]
 }
 
 /** 数据母机对清单正文签名：客户端用 originPubkey 验签后才会采纳。 */
@@ -242,12 +251,16 @@ function signedManifest(): ManifestSnapshot {
       shard_id: 'demo/city/aaaa/r1', dataset: 'demo', dim_key: 'city', dim_value: '广州', dim_hash: 'aaaa',
       dim: { key: 'city', value: '广州' },
       schema_version: '1.0', revision: 1, rows: 3, bytes: shardBytes.length, sqlite_sha256: sha256Hex(shardBytes),
-      piece_size: PIECE, merkle_root: merkleRoot(pieces), pieces, parent_shard_id: '', replaced_by: [], status: 'active', created_at: 't',
+      piece_size: PIECE, merkle_root: merkleRoot(pieces), pieces, parent_shard_id: '', replaced_by: [], status: 'active' as const, created_at: 't',
     }],
     watermarks: [{ dataset: 'demo', delta_seq: 1, last_base_revision: 1 }],
+    removed_shards: [], owner_node: '', owner_endpoint: '',
   }
-  const signature = sign(null, Buffer.from(canonicalJson(body)), privatePem).toString('base64')
-  return { dataset: 'demo', ...body, signature, key_id: 'test', canonical: '', verified: true, fetched_at: new Date().toISOString() }
+  // 签名覆盖的是将进入 DHT 的完整载荷（含 dataset 字段），否则客户端按原始正文验签会失败
+  const payload = { dataset: 'demo', ...body }
+  const signature = sign(null, Buffer.from(canonicalJson(payload)), privatePem).toString('base64')
+  // 与母机一致：先按线上正文签名，再补 key_id（它本身不在签名覆盖范围内）
+  return { ...payload, signature, key_id: 'test', canonical: '', verified: true, fetched_at: new Date().toISOString(), raw: { ...payload, signature, key_id: 'test' } }
 }
 
 async function stack(overrides: Partial<BigdataSettings> = {}): Promise<Stack> {
@@ -257,7 +270,7 @@ async function stack(overrides: Partial<BigdataSettings> = {}): Promise<Stack> {
   const base = join(home, 'awbotdsh-insight', 'bigdata')
   const settings = {
     ...defaultBigdataSettings(),
-    enabled: true, originBase, originPubkey: PUBKEY,
+    enabled: true, originBase, originPubkey: PUBKEY, bootstrap: [dhtBase],
     diskBytes: 8 * 1024 * 1024, initialShards: 1, heartbeatMs: 0,
     queryQps: 5, queryConcurrency: 2, uploadBytesPerSec: 1024 * 1024,
     ...overrides,
@@ -271,7 +284,7 @@ async function stack(overrides: Partial<BigdataSettings> = {}): Promise<Stack> {
   await dht.bootstrap()
   // 目录记录发布在 dhtNodes[0] 的监听上；查询方节点镜像这些记录（发布者签名仍可验证）
   if (dhtNodes[0]) mirrorRecords(dhtNodes[0], dht)
-  const registry = new RegistryCache(dht, () => PUBKEY, { registry: join(base, 'registry.json'), manifests: join(base, 'manifest.json') })
+  const registry = new RegistryCache(dht, () => [PUBKEY], { registry: join(base, 'registry.json'), manifests: join(base, 'manifest.json') })
   await registry.load()
   const engine = new QueryEngine(state, store, registry)
   const resolve = (id: string): ManifestShard | null => {
@@ -287,7 +300,7 @@ async function stack(overrides: Partial<BigdataSettings> = {}): Promise<Stack> {
   const downloader = new Downloader({
     state, store, client, settings: () => settings, token: () => state.licenseValue('token'),
     resolveShard: resolve,
-    onReceived: bytes => state.bumpStats({ recv_bytes: bytes }),
+    onReceived: (bytes) =>{  state.bumpStats({ recv_bytes: bytes }) },
   })
   const sync = new SyncLoop({
     state, store, license, registry, downloader, client, dht, settings: () => settings,
@@ -313,13 +326,15 @@ describe('bigdata integration against a protocol-faithful origin', () => {
       const report = await s.sync.tick()
       expect(report.registered).toBe(true)
       expect(report.error).toBe('')
+
+
       expect(report.queued).toBeGreaterThanOrEqual(1)
       const held = s.store.list('demo', ['active'])
       expect(held).toHaveLength(1)
       expect(held[0]?.declared).toBe(1)
       expect(held[0]?.dim_value).toBe('广州')
       expect((await stat(held[0]?.path ?? '')).size).toBe(shardBytes.length)
-      const delta = s.state.get<{ path: string, status: string }>('SELECT path, status FROM deltas_seen WHERE dataset = ?', 'demo')
+      const delta = s.state.get<{ path: string; status: string }>('SELECT path, status FROM deltas_seen WHERE dataset = ?', 'demo')
       expect(delta?.status).toBe('held')
       expect((await stat(delta?.path ?? '')).size).toBe(deltaBytes.length)
 
@@ -337,7 +352,10 @@ describe('bigdata integration against a protocol-faithful origin', () => {
       await s.sync.tick()
       const token = PEER_TOKEN
       const self = PEER_ID
+      // 联机闸门要求做种在线 + 心跳新鲜；peer_id 必须与令牌 sub 一致（共享状态库会被上个用例改写）
+      s.state.setLicense('peer_id', PEER_ID)
       s.license.setListening(true)
+      s.license.markHeartbeat()
       const server = new PeerServer({
         state: s.state, store: s.store, license: s.license, engine: s.engine, watermark: s.watermark,
         settings: () => s.settings, originPubkey: () => PUBKEY,
@@ -376,7 +394,7 @@ describe('bigdata integration against a protocol-faithful origin', () => {
         body: JSON.stringify({ dataset: 'demo', filters: { city: '广州' }, limit: 2, scene: 'fanout' }),
       })
       expect(ok.status).toBe(200)
-      const body = await ok.json() as { data?: { rows?: unknown[], total?: number } }
+      const body = await ok.json() as { data?: { rows?: unknown[]; total?: number } }
       // Delta 里 id=1 是 tombstone：只剩 id=3 一条广州记录
       expect(body.data?.rows).toHaveLength(1)
       expect(body.data?.total).toBe(1)
@@ -416,7 +434,9 @@ describe('bigdata integration against a protocol-faithful origin', () => {
     const s = await stack({ peerBind: '127.0.0.1', peerPort: 0, queryQps: 1 })
     try {
       await s.sync.tick()
+      s.state.setLicense('peer_id', PEER_ID)
       s.license.setListening(true)
+      s.license.markHeartbeat()
       const server = new PeerServer({
         state: s.state, store: s.store, license: s.license, engine: s.engine, watermark: s.watermark,
         settings: () => s.settings, originPubkey: () => PUBKEY,
@@ -458,7 +478,7 @@ describe('bigdata integration against a protocol-faithful origin', () => {
       expect(summary.failed).toContain(corrupt.shard_id)
       expect(summary.skipped).toContain(missing.shard_id)
       const bad = s.state.get<{ fails: number }>('SELECT fails FROM bad_sources WHERE shard_id = ?', corrupt.shard_id)
-      expect(Number(bad?.fails ?? 0)).toBeGreaterThan(0)
+      expect(bad?.fails ?? 0).toBeGreaterThan(0)
     } finally {
       await teardown(s)
     }

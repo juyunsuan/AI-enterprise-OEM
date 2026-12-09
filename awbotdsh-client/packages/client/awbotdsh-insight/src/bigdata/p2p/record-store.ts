@@ -10,6 +10,8 @@ export type SignedRecord = {
   version: number
   payload: Record<string, unknown>
   publisher: string
+  /** 发布者的 Ed25519 公钥（base64 raw 32B）；publisher 必须是它的哈希。 */
+  publicKey?: string
   signature: string
   /** 过期时间（毫秒时间戳），过期即从 DHT 移除。 */
   expiresAt: number
@@ -35,13 +37,18 @@ export function signedBody(record: Omit<SignedRecord, 'signature'>): Record<stri
   }
 }
 
-export function signRecord(identity: NodeIdentity, input: Omit<SignedRecord, 'publisher' | 'signature'>): SignedRecord {
+export function signRecord(identity: NodeIdentity, input: Omit<SignedRecord, 'publisher' | 'signature' | 'publicKey'>): SignedRecord {
   const body = signedBody({ ...input, publisher: identity.peerId })
-  return { ...input, publisher: identity.peerId, signature: identity.sign(canonicalJson(body)) }
+  // 公钥随记录发出：接收方据此验签并核对 publisher = sha256(公钥)
+  return { ...input, publisher: identity.peerId, publicKey: identity.publicKeyBase64, signature: identity.sign(canonicalJson(body)) }
 }
 
 /** 结构校验 + 签名校验；任何一项不满足都拒收，绝不放行未验签记录。 */
-export function verifyRecord(record: unknown, verify: (message: string, signature: string, publicKey: string) => boolean, publicKey: string): record is SignedRecord {
+export function verifyRecord(
+  record: unknown,
+  verify: (message: string, signature: string, publicKey: string) => boolean,
+  publicKey: string,
+): record is SignedRecord {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return false
   const row = record as Record<string, unknown>
   if (typeof row.recordKey !== 'string' || typeof row.dataset !== 'string') return false
@@ -56,30 +63,45 @@ export function verifyRecord(record: unknown, verify: (message: string, signatur
   return verify(canonicalJson(body), row.signature, publicKey)
 }
 
-/** 内存记录表：只保存通过验签的最高版本，供 DHT 应答与本地查询使用。 */
+/** 内存记录表：每个发布者只保存其验签通过的最高版本，供 DHT 应答与本地查询使用。 */
 export class RecordStore {
   private readonly records = new Map<string, SignedRecord>()
 
-  get(recordKey: string): SignedRecord | null {
-    const record = this.records.get(recordKey)
-    if (!record) return null
-    if (record.expiresAt <= Date.now()) {
-      this.records.delete(recordKey)
-      return null
+  /** 不指定发布者时返回版本最高的一份；多母机下同一键可有多份。 */
+  get(recordKey: string, publisher = ''): SignedRecord | null {
+    const now = Date.now()
+    for (const [key, record] of this.records) {
+      if (record.expiresAt <= now) this.records.delete(key)
     }
-    return record
+    return [...this.records.values()]
+      .filter(record => record.recordKey === recordKey && (!publisher || record.publisher === publisher))
+      .sort((a, b) => b.version - a.version)[0] ?? null
   }
 
-  /** 同键只接受更高版本；重复版本忽略。返回是否被接受。 */
-  put(record: SignedRecord): boolean {
-    const existing = this.get(record.recordKey)
-    if (existing && existing.version >= record.version) return false
-    this.records.set(record.recordKey, structuredClone(record))
+  /** 同一键的全部记录（每个发布者一份）。 */
+  all(recordKey: string): SignedRecord[] {
+    this.get(recordKey)
+    return [...this.records.values()].filter(record => record.recordKey === recordKey)
+  }
+
+  /**
+   * 同一发布者的同键记录只接受更高版本；重复版本忽略。
+   * `fromNetwork` 时同版本也覆盖：发布者的版本号不一定随每次内容变化递增，
+   * 本地缓存若坚持旧版本就会永远落后于发布者。返回是否被接受。
+   */
+  put(record: SignedRecord, fromNetwork = false): boolean {
+    const existing = this.get(record.recordKey, record.publisher)
+    if (!fromNetwork && existing && existing.version >= record.version) return false
+    // 内部键含发布者：多母机各存各的，互不覆盖
+    this.records.set(`${record.recordKey}\u0000${record.publisher}`, structuredClone(record))
     return true
   }
 
   list(kind?: SignedRecord['kind']): SignedRecord[] {
-    for (const key of [...this.records.keys()]) this.get(key)
+    const now = Date.now()
+    for (const [key, record] of this.records) {
+      if (record.expiresAt <= now) this.records.delete(key)
+    }
     return [...this.records.values()].filter(record => !kind || record.kind === kind)
   }
 

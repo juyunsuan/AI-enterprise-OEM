@@ -11,6 +11,8 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { dshHome, existsFile } from './env-probe.js'
+import { strOf } from '../narrow.js'
+
 
 const exec = promisify(execFile)
 
@@ -89,7 +91,7 @@ const firstLine = (text: string): string => text.split(/\r?\n/).map(line => line
 
 async function defaultRun(command: string, args: string[], timeoutMs: number): Promise<string> {
   const result = await exec(command, args, { windowsHide: true, timeout: timeoutMs }).catch(() => ({ stdout: '', stderr: '' }))
-  return firstLine(String(result.stdout || result.stderr || ''))
+  return firstLine(strOf(result.stdout || result.stderr))
 }
 
 async function defaultFetchJson(url: string, timeoutMs: number): Promise<unknown> {
@@ -210,7 +212,7 @@ export async function startOllamaServer(deps: OllamaDeps = {}): Promise<OllamaSt
     })
     launch(found.path)
   }
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) }))
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) }))
   const fetchJson = deps.fetchJson ?? defaultFetchJson
   for (let attempt = 0; attempt < 30; attempt += 1) {
     if (await probeRunning(fetchJson)) break
@@ -229,12 +231,12 @@ export async function pullOllamaModel(model: string, deps: OllamaDeps = {}): Pro
     windowsHide: true,
     timeout: timeoutMs,
     maxBuffer: 4 * 1024 * 1024,
-  }).catch((error: { stdout?: string; stderr?: string; message?: string }) => ({
-    stdout: String(error.stdout || ''),
-    stderr: String(error.stderr || error.message || ''),
-  })))
+  }).catch((error: unknown) => {
+    const failure = error as { stdout?: unknown; stderr?: unknown; message?: unknown }
+    return { stdout: strOf(failure.stdout), stderr: strOf(failure.stderr || failure.message) }
+  }))
   const result = await pull(found.path, ['pull', name], 20 * 60_000)
-  const lines = `${String(result.stdout || '')}\n${String(result.stderr || '')}`
+  const lines = `${strOf(result.stdout)}\n${strOf(result.stderr)}`
     .split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   return (lines[lines.length - 1] || `已拉取 ${name}`).slice(0, 200)
 }

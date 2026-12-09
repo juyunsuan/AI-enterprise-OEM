@@ -17,7 +17,7 @@ describe('HistoricalImageCache', () => {
     })
     const reference = runtime.sessions.retain(sessionId)
     await reference.ready
-    const cache = new HistoricalImageCache(runtime.ctx, runtime.sessions)
+    const cache = new HistoricalImageCache(runtime.ctx, runtime.ctx.sessions)
     const attachment = {
       attachmentId: brandString<AttachmentId>('image-1'), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
     } as const
@@ -43,7 +43,7 @@ describe('HistoricalImageCache', () => {
       const sessionId = await runtime.sessions.add({ id: 's1', session: { readAttachment: () => read.promise } })
       const reference = runtime.sessions.retain(sessionId)
       await reference.ready
-      const cache = new HistoricalImageCache(runtime.ctx, runtime.sessions)
+      const cache = new HistoricalImageCache(runtime.ctx, runtime.ctx.sessions)
       const attachment = {
         attachmentId: brandString<AttachmentId>('image-seeded'), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
       } as const
@@ -52,8 +52,12 @@ describe('HistoricalImageCache', () => {
       expect(cache.peek(sessionId, attachment)).toBe('blob:seeded')
       expect(cache.seed(sessionId, attachment, 'blob:duplicate')).toBe(false)
       const canonical = cache.resolve(sessionId, attachment)
-      read.resolve({ ok: true, value: { attachment, data: Uint8Array.of(1) } })
+      read.resolve({ ok: true, value: { attachment, data: Uint8Array.of(9, 1, 2, 9).subarray(1, 3) } })
       await expect(canonical).resolves.toBe('blob:canonical')
+      const blob = created.mock.calls[0]?.[0]
+      if (!(blob instanceof Blob)) throw new Error('expected the canonical image Blob')
+      expect(blob.type).toBe('image/png')
+      expect(await blob.bytes()).toEqual(Uint8Array.of(1, 2))
       expect(cache.peek(sessionId, attachment)).toBe('blob:canonical')
       expect(revoked).toContain('blob:seeded')
 
@@ -82,7 +86,7 @@ describe('HistoricalImageCache', () => {
       })
       const reference = runtime.sessions.retain(sessionId)
       await reference.ready
-      const cache = new HistoricalImageCache(runtime.ctx, runtime.sessions)
+      const cache = new HistoricalImageCache(runtime.ctx, runtime.ctx.sessions)
       const attachment = {
         attachmentId: brandString<AttachmentId>('image-missing'), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
       } as const
@@ -100,7 +104,7 @@ describe('HistoricalImageCache', () => {
 
   it('refuses to seed for an unknown session', async () => {
     const runtime = await SlotTestRuntime.create()
-    const cache = new HistoricalImageCache(runtime.ctx, runtime.sessions)
+    const cache = new HistoricalImageCache(runtime.ctx, runtime.ctx.sessions)
     const attachment = {
       attachmentId: brandString<AttachmentId>('image-unknown'), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
     } as const

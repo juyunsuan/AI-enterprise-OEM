@@ -15,7 +15,7 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true })
 })
 
-function makeCtx(): { ctx: Context, tools: string[], skills: string[], routes: string[] } {
+function makeCtx(): { ctx: Context; tools: string[]; skills: string[]; routes: string[] } {
   const ctx = new Context()
   const tools: string[] = []
   const skills: string[] = []
@@ -61,8 +61,8 @@ describe('plugin entry', () => {
     const originalWarn = ctx.logger.warn.bind(ctx.logger)
     ctx.logger.warn = (message: unknown) => {
       warnings.push(String(message))
-      originalWarn(message as never)
-      return undefined as never
+      originalWarn(message)
+      return undefined
     }
     await apply(ctx)
     expect(tools).toEqual(expect.arrayContaining(['insight_overview']))

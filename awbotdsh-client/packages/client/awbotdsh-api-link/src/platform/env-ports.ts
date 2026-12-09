@@ -81,7 +81,10 @@ export function parseLsof(stdout: string): Array<{ port: number; address: string
   return rows
 }
 
-async function collect(run: CommandRunner, platform: NodeJS.Platform): Promise<Array<{ port: number; address: string; pid: number | null; process: string }>> {
+async function collect(
+  run: CommandRunner,
+  platform: NodeJS.Platform,
+): Promise<Array<{ port: number; address: string; pid: number | null; process: string }>> {
   if (platform === 'win32') {
     const [netstat, tasklist] = await Promise.all([
       run('netstat', ['-ano', '-p', 'tcp'], { timeoutMs: 8000 }),
@@ -112,7 +115,7 @@ export async function readRuntimePorts(dshHome: string): Promise<PortRuntimeStat
   const states: PortRuntimeState[] = []
   for (const kind of ['backend', 'renderer'] as const) {
     try {
-      const raw = JSON.parse(await readFile(join(dshHome, 'awbotdsh-drama', 'ports', `${kind}.json`), 'utf8')) as PortRuntimeState
+      const raw = JSON.parse(await readFile(join(dshHome, 'awbotdsh-media', 'ports', `${kind}.json`), 'utf8')) as PortRuntimeState | null
       if (raw && raw.kind === kind && Number.isInteger(raw.port) && raw.port > 0) states.push(raw)
     } catch {
       // 未启动过的插件没有端口状态文件

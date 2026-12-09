@@ -39,17 +39,27 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.0-rc.2/schedule-bundle-retired/guide.md)).
   '@deepseek-ai/dsh-experimental-schedule-bundle',
   '@deepseek-ai/dsh-experimental-agent-team-profile',
+  // The Web composition mounts personalized recommendations itself
+  // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.2-rc.5/personalized-recommendations-bundle-retired/guide.md)).
+  '@deepseek-ai/dsh-personalized-recommendations',
+  // AWBotDSH：以下条目已并入其它插件。不写进退役集合的话，老 profile 里的残留条目
+  // 会继续尝试加载并报「包不可用」。
   '@aipdd/dsh-awbotdsh-free-model',
   '@aipdd/dsh-our-free-model',
-  // 数字分身并入 @aipdd/dsh-awbotdsh-knowledge，欢迎页并入 @aipdd/dsh-awbotdsh-link。
+  // 数字分身与知识库现由 @aipdd/dsh-awbotdsh-insight 提供，欢迎页并入 @aipdd/dsh-awbotdsh-link。
   '@aipdd/dsh-awbotdsh-persona',
   '@aipdd/dsh-awbotdsh-welcome',
   // 2026-12-06：四个平台接入相关包合并为 @aipdd/dsh-awbotdsh-api-link。
-  // 不写进退役集合的话，老 profile 里的残留条目会继续尝试加载并报「包不可用」。
   '@aipdd/dsh-awbotdsh-link',
   '@aipdd/dsh-awbotdsh-aipdd',
   '@aipdd/dsh-awbotdsh-media-api',
   '@aipdd/dsh-awbotdsh-mcp',
+  // 2026-12-08：短剧包更名为 @aipdd/dsh-awbotdsh-media；不退役旧名，
+  // 老 profile 会残留 drama 条目并报「包不可用」。
+  '@aipdd/dsh-awbotdsh-drama',
+  // 2026-12-08 知识库与知识中心并入 @aipdd/dsh-awbotdsh-insight，2026-12-09 退役旧包。
+  // 旧包同时注册 /kb 与同名侧栏项，会和 insight 抢 webserver 路由（重复路径直接抛错）。
+  '@aipdd/dsh-awbotdsh-knowledge',
 ])
 
 /** The bundle list a `dsh plugin` init uses for a name with no shipped template. */
@@ -64,16 +74,17 @@ export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-bas
  * [admission](../../../../.agents/notes/implemented/architecture/2026-09-21-experimental-capabilities-as-optional-bundles.md)).
  */
 export const OPTIONAL_BUNDLES: readonly string[] = [
-  '@deepseek-ai/dsh-personalized-recommendations',
   '@deepseek-ai/dsh-cua-bundle',
   '@deepseek-ai/dsh-cua-mcp',
   '@deepseek-ai/dsh-timeline',
+  '@deepseek-ai/dsh-office-frame-forwarding-bundle',
   '@deepseek-ai/dsh-experimental-session-search',
   '@deepseek-ai/dsh-experimental-ralph-bundle',
   '@deepseek-ai/dsh-experimental-terminal-bundle',
   '@deepseek-ai/dsh-experimental-badge-skill-bundle',
   '@deepseek-ai/dsh-experimental-session-titles-bundle',
   '@deepseek-ai/dsh-experimental-voice-input-bundle',
+  '@deepseek-ai/dsh-read-aloud-bundle',
   '@deepseek-ai/dsh-experimental-cot-translation-bundle',
   '@deepseek-ai/dsh-experimental-auto-review',
   '@deepseek-ai/dsh-experimental-inspector-profile',
@@ -82,10 +93,28 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-experimental-forge-bundle',
   '@deepseek-ai/dsh-deepseek-chat-import',
+  '@deepseek-ai/dsh-session-auto-resume',
+  '@deepseek-ai/dsh-client-ui-connectors',
+  '@deepseek-ai/dsh-client-ui-environment',
 ]
 
 /** Public DSH release members available through the ordinary on-demand bundle installer. */
 export const ON_DEMAND_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-subagent-claude-code',
   '@deepseek-ai/dsh-subagent-codex',
+]
+
+/**
+ * The official connector bundles: public DSH release members published at the DSH version and installed separately.
+ * The installation does not ship them, and the plugin manager does not list one until a profile installs it.
+ * `OFFICIAL_CONNECTOR_CATALOG` embeds their metadata in this order.
+ */
+export const CONNECTOR_BUNDLES: readonly string[] = [
+  '@deepseek-ai/dsh-feishu',
+  '@deepseek-ai/dsh-wecom',
+  '@deepseek-ai/dsh-dingtalk',
+  '@deepseek-ai/dsh-tencent-meeting',
+  '@deepseek-ai/dsh-notion',
+  '@deepseek-ai/dsh-tencent-docs',
+  '@deepseek-ai/dsh-linear',
 ]

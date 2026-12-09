@@ -168,17 +168,31 @@ const RECIPES: Recipe[] = [
 
 export const DEFAULT_RECIPES: readonly Recipe[] = RECIPES
 
+/** 覆盖行的取值：id 必须是字符串，其余键原样并入 Recipe，与旧 any 版筛选一致。 */
+function overrideRow(value: unknown): (Recipe & Record<string, unknown>) | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null
+  const row = value as Record<string, unknown>
+  return typeof row.id === 'string' ? row as Recipe & Record<string, unknown> : null
+}
+
 export function loadRecipes(file: string): Recipe[] {
-  const base = RECIPES.map(item => ({ ...item, input: [...item.input], send: [...item.send], reply: [...item.reply], stop: [...item.stop] }))
+  const base = RECIPES.map(item => ({
+    ...item,
+    input: [...item.input],
+    send: [...item.send],
+    reply: [...item.reply],
+    stop: [...item.stop],
+  }))
   if (!existsSync(file)) return base
   try {
-    const override = JSON.parse(readFileSync(file, 'utf8'))
-    if (!Array.isArray(override)) return base
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    if (!Array.isArray(parsed)) return base
     const byId = new Map(base.map(item => [item.id, item]))
-    for (const raw of override) {
-      if (!raw || typeof raw.id !== 'string') continue
+    for (const item of parsed) {
+      const raw = overrideRow(item)
+      if (raw === null) continue
       const current = byId.get(raw.id)
-      const merged = current ? { ...current, ...raw } : raw
+      const merged = current === undefined ? raw : Object.assign({}, current, raw)
       if (current) byId.set(raw.id, merged)
       else base.push(merged)
     }

@@ -14,8 +14,11 @@ import type {
   PeerRegisterResponse,
   QueryRequest,
   QueryResult,
+  RegistryColumn,
   RegistryDataset,
+  RegistryFilterField,
   RegistrySnapshot,
+  P2PColumnKind,
 } from '../types.ts'
 import { canonicalJson, decodeRawPublicKey, verifyEd25519 } from './crypto.ts'
 
@@ -26,10 +29,20 @@ export interface ProtocolOptions {
   /** 平台 Key（官方业务 API 用）；与供需插件共用一个凭据名。 */
   platformKey?: () => string
   originPubkey: () => string
-  /** 用本机节点私钥签署自签令牌的签名函数；缺省时令牌无签名（仅本机判权使用）。 */
+  /** 用本机节点私钥签署自签令牌的签名函数。 */
   sign?: (message: string) => string
+  /** 本机节点公钥（base64 raw 32B）：写进令牌 header 的 pk，供接收方验签。 */
+  nodePublicKey?: () => string
   timeoutMs?: number
   fetchImpl?: typeof fetch
+}
+
+/** ingest 的母机回执（accepted/staging/rejected）原样返回给调用方写回执表。 */
+interface IngestReceipt {
+  accepted?: number
+  staging?: number
+  rejected?: Array<{ event_id?: string; reason?: string }>
+  note?: string | null
 }
 
 const SELF_TOKEN_SECONDS = 24 * 3600
@@ -52,7 +65,7 @@ function recordOf(value: unknown): Record<string, unknown> {
 }
 
 /** 分片 id 约定 `dataset/dim_key/dim_hash/r<rev>`；不合法返回空。 */
-export function parseShardId(shardId: string): { dataset: string, dimKey: string, dimHash: string, revision: number } | null {
+export function parseShardId(shardId: string): { dataset: string; dimKey: string; dimHash: string; revision: number } | null {
   const parts = shardId.split('/')
   if (parts.length !== 4) return null
   const [dataset, dimKey, dimHash, suffix] = parts
@@ -76,17 +89,17 @@ function normalizeDataset(key: string, value: unknown): RegistryDataset {
     label: str(row.label) || key,
     value_language: str(row.value_language) || 'zh',
     columns: Array.isArray(row.columns)
-      ? row.columns.map(column => {
+      ? row.columns.map((column): RegistryColumn => {
         const item = recordOf(column)
-        const type = str(item.type) === 'number' ? 'number' : str(item.type) === 'date' ? 'date' : 'text'
-        return { key: str(item.key), label: str(item.label) || str(item.key), type: type as 'text' | 'number' | 'date' }
+        const type: P2PColumnKind = str(item.type) === 'number' ? 'number' : str(item.type) === 'date' ? 'date' : 'text'
+        return { key: str(item.key), label: str(item.label) || str(item.key), type }
       }).filter(column => !!column.key)
       : [],
     filter_fields: Array.isArray(row.filter_fields)
-      ? row.filter_fields.map(field => {
+      ? row.filter_fields.map((field): RegistryFilterField => {
         const item = recordOf(field)
-        const type = str(item.value_type) === 'number' ? 'number' : str(item.value_type) === 'date' ? 'date' : 'text'
-        return { key: str(item.key), label: str(item.label) || str(item.key), value_type: type as 'text' | 'number' | 'date' }
+        const type: P2PColumnKind = str(item.value_type) === 'number' ? 'number' : str(item.value_type) === 'date' ? 'date' : 'text'
+        return { key: str(item.key), label: str(item.label) || str(item.key), value_type: type }
       }).filter(field => !!field.key)
       : [],
     shard_dimensions: stringArray(row.shard_dimensions),
@@ -102,7 +115,7 @@ export function normalizeRegistry(raw: unknown, fetchedAt = new Date().toISOStri
   // 兼容两种形态：{datasets: {key: row}}（网络）与 [{dataset, ...}]（本地快照回放）
   const datasets = Array.isArray(root.datasets) ? root.datasets : recordOf(root.datasets)
   const entries = Array.isArray(datasets)
-    ? datasets.map(item => {
+    ? datasets.map((item) => {
       const row = recordOf(item)
       return [str(row.dataset), row] as const
     }).filter(([key]) => !!key)
@@ -163,7 +176,7 @@ function normalizeDelta(raw: unknown): ManifestDelta | null {
 
 function normalizeWatermarks(raw: unknown): ManifestWatermark[] {
   const root = recordOf(raw)
-  return Object.keys(root).map(dataset => {
+  return Object.keys(root).map((dataset) => {
     const row = recordOf(root[dataset])
     return { dataset, delta_seq: num(row.delta_seq), last_base_revision: num(row.last_base_revision) }
   })
@@ -173,11 +186,19 @@ function normalizeWatermarks(raw: unknown): ManifestWatermark[] {
 export function normalizeManifest(raw: unknown, dataset: string, pubkey: string, fetchedAt = new Date().toISOString()): ManifestSnapshot {
   const root = recordOf(raw)
   const deltas = Array.isArray(root.deltas) ? root.deltas.map(normalizeDelta).filter((item): item is ManifestDelta => item !== null) : []
-  const shards = Array.isArray(root.shards) ? root.shards.map(item => normalizeShard(item, dataset)).filter((item): item is ManifestShard => item !== null) : []
+  const shardItems = Array.isArray(root.shards) ? root.shards : []
+  const shards = shardItems
+    .map(item => normalizeShard(item, dataset))
+    .filter((item): item is ManifestShard => item !== null)
   const watermarks = normalizeWatermarks(root.watermarks)
+  // 母机把 owner 放在 owners{dataset: {...}}；也兼容单数据集的扁平 owner 字段
+  const owner = recordOf(root.owner)
+  const owners = recordOf(root.owners)
+  const ownerRow = recordOf(owners[dataset])
   const signature = str(root.signature)
   const keyId = str(root.key_id)
-  // 验签覆盖 Origin 实际签名的原始正文（去掉 signature/key_id），不能拿归一化后的对象重算
+  // 验签覆盖发布者实际签名的原始正文（只去掉 signature/key_id），
+  // 不能拿归一化后的对象重算：watermarks 之类字段线上是对象、归一化后是数组
   const signedRoot: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(root)) {
     if (key !== 'signature' && key !== 'key_id') signedRoot[key] = value
@@ -191,6 +212,16 @@ export function normalizeManifest(raw: unknown, dataset: string, pubkey: string,
     shards,
     deltas,
     watermarks,
+    // 母机的 superseded 行也是下架信号：与 removed_shards 合并后统一处理
+    removed_shards: [...new Set([
+      ...stringArray(root.removed_shards),
+      ...(Array.isArray(root.superseded)
+        ? root.superseded.map(item => str(recordOf(item).shard_id)).filter(Boolean)
+        : []),
+    ])],
+    owner_node: str(root.owner_node) || str(ownerRow.owner_node) || str(owner.node),
+    owner_endpoint: str(root.owner_endpoint) || str(ownerRow.owner_endpoint) || str(owner.endpoint),
+    raw: root,
     signature,
     key_id: keyId,
     canonical,
@@ -255,7 +286,7 @@ export class ProtocolClient {
     return headers
   }
 
-  private async json<T>(method: 'GET' | 'POST', path: string, options: { body?: unknown, withAuth?: boolean, keySource?: 'license' | 'platform', timeoutMs?: number } = {}): Promise<T> {
+  private async json<T>(method: 'GET' | 'POST', path: string, options: { body?: unknown; withAuth?: boolean; keySource?: 'license' | 'platform'; timeoutMs?: number } = {}): Promise<T> {
     const timeout = options.timeoutMs ?? this.options.timeoutMs ?? BIGDATA_DEFAULTS.originTimeoutMs
     const init: RequestInit = {
       method,
@@ -284,11 +315,11 @@ export class ProtocolClient {
       const message = str(detail.error_message) || str(payload.error_message) || `HTTP ${response.status}`
       throw toP2PError(code, message, response.status >= 500)
     }
-    return (payload.data ?? ({} as T)) as T
+    return (payload.data ?? ({} as T))
   }
 
   async pubkey(): Promise<string> {
-    const data = await this.json<{ public_key?: string, key_id?: string }>('GET', ORIGIN_PATHS.pubkey)
+    const data = await this.json<{ public_key?: string; key_id?: string }>('GET', ORIGIN_PATHS.pubkey)
     return str(data.public_key)
   }
 
@@ -306,7 +337,7 @@ export class ProtocolClient {
    * 本地注册：身份来自自签 Ed25519（peer_id = sha256(公钥) 前 20 字节），
    * 不向任何服务器申请账号，也不需要中心签发令牌。
    */
-  registerLocal(input: { peerId: string, publicKey: string }): PeerRegisterResponse {
+  registerLocal(input: { peerId: string; publicKey: string }): PeerRegisterResponse {
     const now = Math.floor(Date.now() / 1000)
     return {
       peer_id: input.peerId,
@@ -346,9 +377,12 @@ export class ProtocolClient {
     this.watermarks = reader
   }
 
-  /** 自签令牌：与中心令牌同样的三段式结构，sub = 本机 peer_id，供 peer 面本地验签。 */
+  /**
+   * 自签令牌：header 带本机节点公钥（pk）与 alg，sub = 本机 peer_id，签名覆盖 header.payload。
+   * 接收方据此本地验签并核对 sub = sha256(pk)，无法只改 sub 冒充他人。
+   */
   private selfToken(peerId: string, iat: number, exp: number): string {
-    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' })).toString('base64url')
+    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', typ: 'JWT', pk: this.options.nodePublicKey?.() ?? '' })).toString('base64url')
     const payload = Buffer.from(JSON.stringify({
       sub: peerId,
       scope: ['query', 'download', 'ingest', 'seed'],
@@ -365,7 +399,11 @@ export class ProtocolClient {
    * 从某个对等节点（含数据母机）取分片 piece；服务端声明不参与校验，
    * 调用方仍以清单哈希为准。
    */
-  async pieceFrom(endpoint: string, shard: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number): Promise<{ body: Buffer, sha256: string }> {
+  async pieceFrom(
+    endpoint: string,
+    shard: { dataset: string; dim_key: string; dim_hash: string; revision: number },
+    index: number,
+  ): Promise<{ body: Buffer; sha256: string }> {
     const base = endpoint.replace(/\/+$/, '')
     const timeout = this.options.timeoutMs ?? BIGDATA_DEFAULTS.originTimeoutMs
     let response: Response
@@ -384,7 +422,7 @@ export class ProtocolClient {
   }
 
   /** Delta 二进制：从指定节点按数据集+序号取，摘要由清单核对（调用方负责）。 */
-  async deltaFrom(endpoint: string, dataset: string, seq: number): Promise<{ body: Buffer, sha256: string }> {
+  async deltaFrom(endpoint: string, dataset: string, seq: number): Promise<{ body: Buffer; sha256: string }> {
     const base = endpoint.replace(/\/+$/, '')
     const timeout = this.options.timeoutMs ?? BIGDATA_DEFAULTS.originTimeoutMs
     let response: Response
@@ -401,8 +439,9 @@ export class ProtocolClient {
     return { body: Buffer.from(await response.arrayBuffer()), sha256: (response.headers.get('x-delta-sha256') ?? '').toLowerCase() }
   }
 
-  async ingest(events: IngestEvent[]): Promise<void> {
-    await this.json('POST', ORIGIN_PATHS.ingest, { body: { events }, withAuth: true })
+  /** 提交增长事件；母机回执（accepted/staging/rejected）原样返回给调用方写回执表。 */
+  async ingest(events: IngestEvent[]): Promise<IngestReceipt> {
+    return this.json('POST', ORIGIN_PATHS.ingest, { body: { events }, withAuth: true }) as Promise<IngestReceipt>
   }
 
   /**

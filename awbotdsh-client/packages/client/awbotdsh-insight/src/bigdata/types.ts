@@ -107,11 +107,21 @@ export interface ManifestSnapshot {
   shards: ManifestShard[]
   deltas: ManifestDelta[]
   watermarks: ManifestWatermark[]
+  /** 自 since_version 起被母机下架的分片 id：本地持有者应停止声明做种。 */
+  removed_shards: string[]
+  /** 增量序列的维护节点（数据母机）；母机清单携带时用于决定上报地址。 */
+  owner_node: string
+  owner_endpoint: string
   signature: string
   key_id: string
   canonical: string
   verified: boolean
   fetched_at: string
+  /**
+   * 原始记录正文（含 signature/key_id）。再次发布清单时必须原样使用：
+   * 签名覆盖完整正文，任何字段裁剪或补充都会导致对端验签失败。
+   */
+  raw: Record<string, unknown>
 }
 
 /* ------------------------------------------------------------------- Token */
@@ -148,9 +158,9 @@ export interface PeerHeartbeatRequest {
   peer_id: string
   token: string
   endpoint: string
-  holds: Array<{ shard_id: string, revision: number }>
+  holds: Array<{ shard_id: string; revision: number }>
   watermark: Record<string, number>
-  stats: { uptime_s: number, served_q: number, sent_bytes: number, avg_latency_ms: number }
+  stats: { uptime_s: number; served_q: number; sent_bytes: number; avg_latency_ms: number }
   /** Origin 据此做增量吊销下发。 */
   revocation_seq: number
 }
@@ -213,6 +223,8 @@ export interface InboxRow {
   error: string
   created_at: string
   sent_at: string
+  /** 退避后的下次重试时间（ISO）；空串表示立即可发。 */
+  next_at: string
 }
 
 /* ----------------------------------------------------------------- 查询 DSL */
@@ -237,6 +249,8 @@ export interface QueryResult {
   served_by: ServedBy
   data_version: { delta_seq: number }
   dataset: string
+  /** 结果来自被取代的旧分片（新片尚未就绪）：数据可用但可能不是最新。 */
+  stale?: boolean
 }
 
 /* -------------------------------------------------------------- 本地状态行 */

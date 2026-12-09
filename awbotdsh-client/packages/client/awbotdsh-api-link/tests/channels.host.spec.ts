@@ -108,7 +108,7 @@ describe('channel resolution', () => {
     const error = await resolveChannel(ctx, { enabled: true, defaultChannel: 'points', plaza: new PlazaProbe(ctx) }, undefined)
       .then(() => null, (reason: unknown) => reason as Error)
     expect(error?.message).toMatch(/积分通道不可用/)
-    expect(error?.message).toMatch(/不会擅自改用 AWcoin/)
+    expect(error?.message).toMatch(/不会擅自改用 AIPDD 直连/)
     expect(error?.message).not.toContain(EK)
   })
 
@@ -131,7 +131,7 @@ describe('channel resolution', () => {
     const ctx = contextWith({ [API_PLAZA_KEY_REF]: EK })
     const error = await resolveChannel(ctx, { enabled: true, defaultChannel: 'awcoin', plaza: new PlazaProbe(ctx) }, undefined)
       .then(() => null, (reason: unknown) => reason as Error)
-    expect(error?.message).toMatch(/AWcoin 直连缺少 AIPDD API Key[\s\S]*API 聚合设置/)
+    expect(error?.message).toMatch(/AIPDD 直连需要 sk- 开头的 AIPDD API Key[\s\S]*API 聚合设置/)
     expect(error?.message).not.toContain(EK)
   })
 

@@ -13,7 +13,7 @@ function state(): BrowserState {
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>(res => { resolve = res })
+  const promise = new Promise<T>((res) => { resolve = res })
   return { promise, resolve }
 }
 
@@ -43,7 +43,7 @@ describe('browser settings controller', () => {
   it('serializes actions, reloads state, and reports localized success text', async () => {
     const calls: string[] = []
     const pending = deferred<{ ok: boolean }>()
-    const request: BrowserSettingsRequest = async action => {
+    const request: BrowserSettingsRequest = async (action) => {
       calls.push(action)
       if (action === 'profiles') return pending.promise
       return action === 'state' ? state() : { ok: true }

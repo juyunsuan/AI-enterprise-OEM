@@ -107,7 +107,7 @@ export function balancedObjectAfter(text: string, marker: string): string | unde
   let inString = false
   let escaped = false
   for (let index = start; index < text.length; index += 1) {
-    const ch = text[index]
+    const ch = text[index] ?? ''
     if (inString) {
       if (escaped) escaped = false
       else if (ch === BACKSLASH) escaped = true
@@ -290,7 +290,7 @@ export function repairJson(text: string): { readonly repaired: string; readonly 
   let out = ''
   let changed = false
   for (let index = 0; index < text.length; index += 1) {
-    const ch = text[index]
+    const ch = text[index] ?? ''
     if (ch !== BS) {
       out += ch
       continue

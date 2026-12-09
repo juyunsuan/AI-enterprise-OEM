@@ -66,7 +66,7 @@ it.skipIf(process.platform !== 'darwin').each([
       sessionId: brandString<SessionId>('cua-existing-ptc'),
       setup: async (ctx) => { await scaffold.ctx.agentPresets.mount(ctx, 'ptc') },
     })).agent
-    expect(scaffold.ctx.tools.schemas(ptcAgent).some(tool => tool.name === 'cua')).toBe(false)
+    expect(scaffold.ctx.tools.getAll(ptcAgent).some(tool => tool.name === 'cua')).toBe(false)
     const runtimeFiber = () => [...scaffold.ctx.loader.entries()].find(entry => entry.options.id === 'ptc-runtime')?.fiber
     const originalRuntimeFiber = runtimeFiber()
     expect(originalRuntimeFiber).toBeDefined()
@@ -127,23 +127,23 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.agents.get(originalAgent.id) === originalAgent).toBe(true)
     expect(scaffold.ctx.agents.get(ptcAgent.id) === ptcAgent).toBe(true)
     expect(scaffold.ctx.agentPresets.composedPreset(originalAgent.ctx)).toBe(initialDefault)
-    expect(scaffold.ctx.tools.schemas(originalAgent).some(tool => tool.name === 'cua')).toBe(false)
-    expect(scaffold.ctx.tools.schemas(originalAgent).some(tool => tool.name === 'cua_run_code')).toBe(true)
-    expect(scaffold.ctx.tools.schemas(ptcAgent).some(tool => tool.name === 'cua_run_code')).toBe(false)
-    expect(scaffold.ctx.tools.schemas(ptcAgent).some(tool => tool.name === 'cua')).toBe(true)
+    expect(scaffold.ctx.tools.getAll(originalAgent).some(tool => tool.name === 'cua')).toBe(false)
+    expect(scaffold.ctx.tools.getAll(originalAgent).some(tool => tool.name === 'cua_run_code')).toBe(true)
+    expect(scaffold.ctx.tools.getAll(ptcAgent).some(tool => tool.name === 'cua_run_code')).toBe(false)
+    expect(scaffold.ctx.tools.getAll(ptcAgent).some(tool => tool.name === 'cua')).toBe(true)
     expect((await scaffold.ctx.systemPrompt.assemble({ scope: ptcAgent })).tools.map(tool => tool.name)).toEqual(['run_code'])
     for (const preset of ['ptc', 'standard', 'ptc', initialDefault]) {
       await scaffold.ctx.agentPresets.select(originalAgent, preset)
-      expect(scaffold.ctx.tools.schemas(originalAgent).some(tool => tool.name === 'cua')).toBe(preset === 'ptc')
-      expect(scaffold.ctx.tools.schemas(originalAgent).some(tool => tool.name === 'cua_run_code')).toBe(preset !== 'ptc')
+      expect(scaffold.ctx.tools.getAll(originalAgent).some(tool => tool.name === 'cua')).toBe(preset === 'ptc')
+      expect(scaffold.ctx.tools.getAll(originalAgent).some(tool => tool.name === 'cua_run_code')).toBe(preset !== 'ptc')
     }
     const child = await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-child'),
       setup: (ctx) => { scaffold.ctx.agentPresets.composeFrom(ctx, ptcAgent.ctx) },
     })
-    expect(scaffold.ctx.tools.schemas(child.agent).some(tool => tool.name === 'cua')).toBe(true)
+    expect(scaffold.ctx.tools.getAll(child.agent).some(tool => tool.name === 'cua')).toBe(true)
     await child.dispose()
-    expect(scaffold.ctx.tools.schemas(child.agent).some(tool => tool.name === 'cua')).toBe(false)
+    expect(scaffold.ctx.tools.getAll(child.agent).some(tool => tool.name === 'cua')).toBe(false)
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
     expect(runtimeFiber() === originalRuntimeFiber).toBe(true)
     expect(scaffold.ctx.ptcRuntime.programFormat).toBe(script ? 'script' : 'function-body')
@@ -167,14 +167,14 @@ it.skipIf(process.platform !== 'darwin').each([
       setup: async (ctx) => { await scaffold.ctx.agentPresets.mount(ctx) },
     })).agent
     expect(scaffold.ctx.agentPresets.composedPreset(freshDefault.ctx)).toBe(initialDefault)
-    expect(scaffold.ctx.tools.schemas(freshDefault).some(tool => tool.name === 'cua')).toBe(false)
-    expect(scaffold.ctx.tools.schemas(freshDefault).some(tool => tool.name === 'cua_run_code')).toBe(true)
+    expect(scaffold.ctx.tools.getAll(freshDefault).some(tool => tool.name === 'cua')).toBe(false)
+    expect(scaffold.ctx.tools.getAll(freshDefault).some(tool => tool.name === 'cua_run_code')).toBe(true)
     const fresh = (await scaffold.ctx.agents.create({
       sessionId: brandString<SessionId>('cua-new-ptc'),
       setup: async (ctx) => { await scaffold.ctx.agentPresets.mount(ctx, 'ptc') },
     })).agent
     expect(scaffold.ctx.agentPresets.composedPreset(fresh.ctx)).toBe('ptc')
-    expect(scaffold.ctx.tools.schemas(fresh).some(tool => tool.name === 'cua')).toBe(true)
+    expect(scaffold.ctx.tools.getAll(fresh).some(tool => tool.name === 'cua')).toBe(true)
     await card.getByRole('button', { name: '查看 Computer Use', exact: true }).click()
     const detail = plugins.locator('[data-detail-document]')
     await detail.getByRole('img', { name: '将会议要点填入备忘录的指令和输入结果' }).waitFor()
@@ -227,10 +227,10 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
     expect(scaffold.ctx.agents.get(ptcAgent.id) === ptcAgent).toBe(true)
     for (const agent of [originalAgent, freshDefault, ptcAgent, fresh]) {
-      expect(scaffold.ctx.tools.schemas(agent).some(tool => tool.name === 'cua_run_code')).toBe(false)
+      expect(scaffold.ctx.tools.getAll(agent).some(tool => tool.name === 'cua_run_code')).toBe(false)
     }
     for (const agent of [ptcAgent, fresh]) {
-      expect(scaffold.ctx.tools.schemas(agent).some(tool => tool.name === 'cua')).toBe(false)
+      expect(scaffold.ctx.tools.getAll(agent).some(tool => tool.name === 'cua')).toBe(false)
       expect((await scaffold.ctx.systemPrompt.assemble({ scope: agent })).tools.map(tool => tool.name)).toEqual(['run_code'])
     }
     expect((await runtime.run(runtime.resolve({ program, bindings: [], stateOwner: owner }))).value).toBe(2)
@@ -264,9 +264,9 @@ it.skipIf(process.platform !== 'darwin').each([
       setup: async (ctx) => { await scaffold.ctx.agentPresets.mount(ctx) },
     })).agent
     expect(scaffold.ctx.agentPresets.composedPreset(confirmed.ctx)).toBe('ptc')
-    expect(scaffold.ctx.tools.schemas(confirmed).some(tool => tool.name === 'cua')).toBe(true)
+    expect(scaffold.ctx.tools.getAll(confirmed).some(tool => tool.name === 'cua')).toBe(true)
     expect(runtimeFiber() === persistentRuntimeFiber).toBe(true)
-    expect(scaffold.ctx.tools.schemas(ptcAgent).some(tool => tool.name === 'cua')).toBe(true)
+    expect(scaffold.ctx.tools.getAll(ptcAgent).some(tool => tool.name === 'cua')).toBe(true)
     expect((await runtime.run(runtime.resolve({ program, bindings: [], stateOwner: owner }))).value).toBe(3)
     const confirmedSettings = await readFile(settingsPath, 'utf8')
     expect(parseEntryYaml(confirmedSettings)).toEqual(expect.arrayContaining([

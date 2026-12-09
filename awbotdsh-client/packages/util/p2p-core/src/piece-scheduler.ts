@@ -78,10 +78,28 @@ export class PieceScheduler {
     }
     try {
       await sink.commit()
-      return { ok: true, completed: completed.value, total, failedPieces, bitmap, receivedBytes: receivedBytes.value, aborted: false, error: '' }
+      return {
+        ok: true,
+        completed: completed.value,
+        total,
+        failedPieces,
+        bitmap,
+        receivedBytes: receivedBytes.value,
+        aborted: false,
+        error: '',
+      }
     } catch (error) {
       await sink.abort().catch(() => undefined)
-      return { ok: false, completed: completed.value, total, failedPieces, bitmap, receivedBytes: receivedBytes.value, aborted: false, error: messageOf(error) }
+      return {
+        ok: false,
+        completed: completed.value,
+        total,
+        failedPieces,
+        bitmap,
+        receivedBytes: receivedBytes.value,
+        aborted: false,
+        error: messageOf(error),
+      }
     }
   }
 

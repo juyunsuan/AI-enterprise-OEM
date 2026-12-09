@@ -1,3 +1,4 @@
+import { abortReason } from '../narrow.js'
 const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504])
 const RESPONSE_ATTEMPTS = new WeakMap<Response, number>()
 
@@ -22,14 +23,14 @@ export class SelfHealError extends Error {
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolveSleep, rejectSleep) => {
-    if (signal.aborted) return rejectSleep(signal.reason)
+    if (signal.aborted) {  rejectSleep(abortReason(signal)); return }
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', abort)
       resolveSleep()
     }, ms)
     const abort = (): void => {
       clearTimeout(timer)
-      rejectSleep(signal.reason)
+      rejectSleep(abortReason(signal))
     }
     signal.addEventListener('abort', abort, { once: true })
   })
@@ -54,18 +55,34 @@ function retryableResponse(method: string, status: number): boolean {
   return method !== 'POST' || status === 429
 }
 
-/** @param url - Absolute endpoint URL. @param init - Fetch options reused across attempts. @param options - Cancellation, timeout and attempt limit. @returns The final HTTP response. */
+/**
+ * Read the live abort state of a signal.
+ * Awaiting a request can abort it, so the caller must not reuse a check made before the await;
+ * a call hides the earlier control-flow narrowing that would otherwise deem the read constant.
+ * @param signal - the signal the request is bound to.
+ * @returns whether the signal has aborted at call time.
+ */
+function liveAborted(signal: AbortSignal): boolean {
+  return signal.aborted
+}
+
+/**
+ * @param url - Absolute endpoint URL.
+ * @param init - Fetch options reused across attempts.
+ * @param options - Cancellation, timeout and attempt limit.
+ * @returns The final HTTP response.
+ */
 export async function fetchWithSelfHeal(
   url: string,
   init: RequestInit,
   options: SelfHealOptions,
 ): Promise<Response> {
   const attempts = Math.max(1, Math.min(5, Math.round(options.attempts ?? 3)))
-  const method = String(init.method || 'GET').toUpperCase()
+  const method = (init.method || 'GET').toUpperCase()
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    if (options.signal.aborted) throw options.signal.reason
+    if (liveAborted(options.signal)) throw options.signal.reason
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(new Error('timeout')), options.timeoutMs ?? 120_000)
+    const timeout = setTimeout(() =>{  controller.abort(new Error('timeout')) }, options.timeoutMs ?? 120_000)
     const signal = AbortSignal.any([options.signal, controller.signal])
     try {
       const response = await fetch(url, { ...init, signal })
@@ -77,7 +94,7 @@ export async function fetchWithSelfHeal(
       }
       return response
     } catch (error) {
-      if (options.signal.aborted) throw options.signal.reason ?? error
+      if (liveAborted(options.signal)) throw options.signal.reason ?? error
       const kind = controller.signal.aborted ? 'timeout' : 'network'
       if (attempt >= attempts || method === 'POST') throw new SelfHealError(kind, attempt, error)
       await sleep(delayFor(undefined, attempt), options.signal)

@@ -17,6 +17,7 @@
     { "path": "../../settings/settings" },
     { "path": "../../skill/skill" },
     { "path": "../../util/values" },
-    { "path": "../awbotdsh-host-kit" }
+    { "path": "../../util/p2p-core" },
+    { "path": "../../host/awbotdsh-host-kit" }
   ]
 }

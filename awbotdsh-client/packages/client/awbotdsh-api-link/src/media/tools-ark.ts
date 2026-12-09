@@ -11,13 +11,17 @@ import {
   pollArkVideo,
   queryArkVideoTask,
 } from './ark.js'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { array, json, output, tool, waitOf, object } from './tool-kit.js'
+import { strOf } from './tool-kit.js'
+
 
 const SEEDANCE_MODEL = 'doubao-seedance-2-5-260628'
 const SEEDREAM_MODEL = 'doubao-seedream-5-0-pro-260628'
 
 function arkReference(value: unknown, label: string): string {
-  const text = String(value || '').trim()
+  const text = strOf(value).trim()
   if (!text) return ''
   if (!/^(?:https?|asset):\/\//i.test(text)) {
     throw new Error(`${label}必须是公网 http(s) URL 或 asset:// 素材地址；方舟直连不接受本机路径`)
@@ -28,9 +32,9 @@ function arkReference(value: unknown, label: string): string {
 function contentOf(args: Record<string, unknown>): Array<Record<string, unknown>> {
   const content = array(args.content).map(entry => object(entry))
   if (content.length > 0) return content
-  const prompt = String(args.prompt || '').trim()
+  const prompt = strOf(args.prompt).trim()
   if (prompt) content.push({ type: 'text', text: prompt })
-  const imageRole = String(args.imageRole || '').trim()
+  const imageRole = strOf(args.imageRole).trim()
   const first = arkReference(args.imageUrl, '参考图')
   if (first) content.push({ type: 'image_url', image_url: { url: first }, ...(imageRole ? { role: imageRole } : {}) })
   for (const item of array(args.images).slice(0, 30)) {
@@ -53,17 +57,17 @@ function withCommon(params: Record<string, unknown>, args: Record<string, unknow
     ...object(args.options),
     ...params,
     ...(args.duration === undefined ? {} : { duration: args.duration }),
-    ...(args.ratio === undefined ? {} : { ratio: String(args.ratio) }),
-    ...(args.resolution === undefined ? {} : { resolution: String(args.resolution) }),
+    ...(args.ratio === undefined ? {} : { ratio: strOf(args.ratio) }),
+    ...(args.resolution === undefined ? {} : { resolution: strOf(args.resolution) }),
     ...(args.generateAudio === undefined ? {} : { generate_audio: args.generateAudio === true }),
     ...(args.seed === undefined ? {} : { seed: args.seed }),
     ...(args.watermark === undefined ? {} : { watermark: args.watermark === true }),
     ...(args.returnLastFrame === undefined ? {} : { return_last_frame: args.returnLastFrame === true }),
-    ...(args.taskType === undefined ? {} : { omni_reference_task_type: String(args.taskType) }),
+    ...(args.taskType === undefined ? {} : { omni_reference_task_type: strOf(args.taskType) }),
   }
 }
 
-export function arkTools(ctx: any): any[] {
+export function arkTools(ctx: Context): ToolDefinition[] {
   return [
     tool({
       name: 'volc_ark_capabilities',
@@ -110,16 +114,16 @@ export function arkTools(ctx: any): any[] {
         waitMs: { type: 'number', description: '轮询等待毫秒，默认 0 只提交' },
       },
       output,
-      async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        if (await hasArkKey(ctx) === false) throw new Error('尚未配置 ARK_API_KEY（或 VOLCENGINE_ARK_API_KEY）')
+      async execute(args, exec) {
+        if (!(await hasArkKey(ctx))) throw new Error('尚未配置 ARK_API_KEY（或 VOLCENGINE_ARK_API_KEY）')
         const content = contentOf(args)
         if (content.length === 0) throw new Error('请提供 prompt、参考素材或 content')
         const result = await arkJson(ctx, ARK_ENDPOINTS.videoTasks, {
-          json: withCommon({ model: String(args.model || SEEDANCE_MODEL), content }, args),
+          json: withCommon({ model: args.model || SEEDANCE_MODEL, content }, args),
           signal: exec.signal,
           timeoutMs: 120_000,
         })
-        const taskId = String(result.id || result.task_id || '').trim()
+        const taskId = strOf(result.id || result.task_id).trim()
         if (!taskId) return json({ response: result })
         const response: Record<string, unknown> = { taskId, status: arkTaskStatus(result) || 'queued' }
         const direct = arkVideoUrl(result)
@@ -148,25 +152,25 @@ export function arkTools(ctx: any): any[] {
         options: { type: 'object', additionalProperties: true, description: '方舟图片生成接口的其余字段' },
       },
       output,
-      async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        if (await hasArkKey(ctx) === false) throw new Error('尚未配置 ARK_API_KEY（或 VOLCENGINE_ARK_API_KEY）')
-        const prompt = String(args.prompt || '').trim()
+      async execute(args, exec) {
+        if (!(await hasArkKey(ctx))) throw new Error('尚未配置 ARK_API_KEY（或 VOLCENGINE_ARK_API_KEY）')
+        const prompt = strOf(args.prompt).trim()
         if (!prompt) throw new Error('请提供 prompt')
         const image = arkReference(args.image, '参考图')
         const result = await arkJson(ctx, ARK_ENDPOINTS.images, {
           json: {
             ...object(args.options),
-            model: String(args.model || SEEDREAM_MODEL),
+            model: args.model || SEEDREAM_MODEL,
             prompt,
             ...(image ? { image } : {}),
-            ...(args.size ? { size: String(args.size) } : {}),
-            ...(args.responseFormat ? { response_format: String(args.responseFormat) } : {}),
-            ...(args.watermark === undefined ? {} : { watermark: args.watermark === true }),
+            ...(args.size ? { size: args.size } : {}),
+            ...(args.responseFormat ? { response_format: args.responseFormat } : {}),
+            ...(args.watermark === undefined ? {} : { watermark: args.watermark }),
           },
           signal: exec.signal,
           timeoutMs: 180_000,
         })
-        return json({ model: String(args.model || SEEDREAM_MODEL), images: await arkImageResults(result), response: result })
+        return json({ model: args.model || SEEDREAM_MODEL, images: await arkImageResults(result), response: result })
       },
     }),
     tool({
@@ -176,8 +180,8 @@ export function arkTools(ctx: any): any[] {
         taskId: { type: 'string', required: true, description: '方舟视频任务 id，通常以 cgt- 开头' },
       },
       output,
-      async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const taskId = String(args.taskId || '').trim()
+      async execute(args, exec) {
+        const taskId = strOf(args.taskId).trim()
         if (!taskId) throw new Error('请提供 taskId')
         const response = await queryArkVideoTask(ctx, taskId, exec.signal)
         const videoUrl = arkVideoUrl(response)

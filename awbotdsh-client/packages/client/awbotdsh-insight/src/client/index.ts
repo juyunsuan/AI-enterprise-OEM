@@ -4,13 +4,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { createElement, useEffect, useRef } from 'react'
 import { en, NS, zh } from './locales.ts'
 import { apply as applyKnowledgeClient } from './knowledge/client.tsx'
 import styles from './index.module.css'
 
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'uiSession']
 
 const SLOT_ID = 'awbotdsh-insight'
 const LOCALE_MESSAGE = 'awbotdsh-insight:locale'

@@ -10,7 +10,18 @@
  * GitHub release. The upload is deliberately separate from the installer upload: an index
  * or a package can be republished without rebuilding the installer.
  *
- * Usage: `pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/publish-plugin-packages.ts win-x64 --release v1.8.1 [--check]`
+ * The private workspace packages the family requires at runtime (the closure
+ * `pack-private-workspace-packages.ts` packs because no registry can serve them) ride
+ * along in the same release: their tarballs plus `dependencies-index.json`. A plugin
+ * installed from GitHub therefore never needs a dependency that only exists locally.
+ *
+ * Everything lands in one rolling release (`--release`, default `plugins`) that the
+ * shipped plugins and the market already name as their update source. The channel
+ * mirrors one package set: assets uploaded earlier that the current set no longer
+ * contains are removed, and the release is created on first publish without taking the
+ * repository's `latest` slot.
+ *
+ * Usage: `pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/publish-plugin-packages.ts win-x64 [--release <tag>] [--check]`
  */
 
 import { createHash } from 'node:crypto'
@@ -19,6 +30,7 @@ import { execFileSync } from 'node:child_process'
 import { basename, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { desktopTargetBuildPaths } from './desktop-build-paths.mjs'
+import { selectPrivateWorkspaceClosure } from './private-workspace-closure.ts'
 import { DESKTOP_PACKAGES_DIR, DESKTOP_PACKAGE_SET_FILE } from '../src/core-package-set.ts'
 
 /** The Desktop targets a package set can be prepared for. */
@@ -35,8 +47,8 @@ interface PackageRecord {
   integrity: string
 }
 
-/** One published plugin release, as an `index` update source reads it. */
-interface PluginIndexEntry {
+/** One release asset an index reader consumes: a plugin or a private dependency. */
+interface ReleaseIndexEntry {
   name: string
   version: string
   tarball: string
@@ -47,6 +59,15 @@ interface PluginIndexEntry {
 }
 
 const INDEX_FILE = 'plugins-index.json'
+
+const DEPENDENCIES_INDEX_FILE = 'dependencies-index.json'
+
+/**
+ * The rolling release the plugins update from. Every plugin manifest and the market
+ * default point their `dsh.update` index source at this tag's `plugins-index.json`, so
+ * the channel never competes with the installer release line for the `latest` slot.
+ */
+const PLUGIN_RELEASE_TAG = 'plugins'
 
 /**
  * Read the packages that declare their own update sources. A package with no manifest, no
@@ -66,16 +87,16 @@ export function selectPublishable(records: readonly PackageRecord[], packagesRoo
 }
 
 /**
- * Build the index document for one release.
- * @param records - the publishable package records.
+ * Build a release index: one entry per record, naming its release asset URL and SHA-256.
+ * @param records - the records to index.
  * @param packagesRoot - directory the tarballs live in, used for SHA-256.
  * @param release - release tag the assets are published under.
  * @param repository - `owner/name` the release belongs to.
  * @returns the index entries, ordered by package name.
  */
-export function buildPluginIndex(
+function buildReleaseIndex(
   records: readonly PackageRecord[], packagesRoot: string, release: string, repository: string,
-): PluginIndexEntry[] {
+): ReleaseIndexEntry[] {
   return records.map(record => ({
     name: record.name,
     version: record.version,
@@ -84,6 +105,53 @@ export function buildPluginIndex(
     bytes: record.bytes,
     release,
   })).sort((left, right) => left.name.localeCompare(right.name))
+}
+
+/**
+ * Build the index document for the publishable plugins.
+ * @param records - the publishable package records.
+ * @param packagesRoot - directory the tarballs live in.
+ * @param release - release tag the assets are published under.
+ * @param repository - `owner/name` the release belongs to.
+ * @returns the index entries, ordered by package name.
+ */
+export function buildPluginIndex(
+  records: readonly PackageRecord[], packagesRoot: string, release: string, repository: string,
+): ReleaseIndexEntry[] {
+  return buildReleaseIndex(records, packagesRoot, release, repository)
+}
+
+/**
+ * Read the private dependency tarballs that must travel with the release. The closure is
+ * derived from the workspace, so this also proves the package set still carries it.
+ * @param packagesRoot - the `desktop-packages` directory holding the tarballs.
+ * @param records - the package-set manifest records.
+ * @returns the records of the workspace closure, ordered by package name.
+ */
+export function selectDependencyPackages(records: readonly PackageRecord[], packagesRoot: string): PackageRecord[] {
+  const closure = selectPrivateWorkspaceClosure()
+  const names = new Set(closure.map(entry => entry.name))
+  const selected = records.filter(record => names.has(record.name) && existsSync(join(packagesRoot, record.file)))
+  const missing = closure.filter(entry => !selected.some(record => record.name === entry.name))
+  if (missing.length > 0) {
+    const list = missing.map(entry => entry.name).join(', ')
+    throw new Error(`plugin publish: dependency closure not in the package set: ${list}; run prepare:packages first`)
+  }
+  return selected.sort((left, right) => left.name.localeCompare(right.name))
+}
+
+/**
+ * Build the dependency index document for one release.
+ * @param records - the published dependency records.
+ * @param packagesRoot - directory the tarballs live in, used for SHA-256.
+ * @param release - release tag the assets are published under.
+ * @param repository - `owner/name` the release belongs to.
+ * @returns the index entries, ordered by package name.
+ */
+export function buildDependencyIndex(
+  records: readonly PackageRecord[], packagesRoot: string, release: string, repository: string,
+): ReleaseIndexEntry[] {
+  return buildReleaseIndex(records, packagesRoot, release, repository)
 }
 
 function sha256File(path: string): string {
@@ -140,8 +208,7 @@ function main(): void {
   })
   const target = selectedTarget(positionals[0])
   if (positionals.length > 1) throw new Error('plugin publish: expected at most one target')
-  const release = values.release?.trim()
-  if (release === undefined || release === '') throw new Error('plugin publish: --release <tag> is required')
+  const release = values.release?.trim() || PLUGIN_RELEASE_TAG
   const packagesRoot = values.set === undefined ? packagesRootFor(target) : resolve(values.set)
   const manifestPath = join(packagesRoot, '..', DESKTOP_PACKAGE_SET_FILE)
   if (!existsSync(manifestPath)) {
@@ -150,21 +217,64 @@ function main(): void {
   const records = JSON.parse(readFileSync(manifestPath, 'utf8')).packages as PackageRecord[]
   const publishable = selectPublishable(records, packagesRoot)
   if (publishable.length === 0) throw new Error('plugin publish: no package in the set declares dsh.update sources')
+  const dependencies = selectDependencyPackages(records, packagesRoot)
   const repository = repositorySlug()
   const index = buildPluginIndex(publishable, packagesRoot, release, repository)
   const indexPath = join(packagesRoot, INDEX_FILE)
   writeFileSync(indexPath, `${JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), repository, release, plugins: index }, null, 2)}\n`)
   console.log(`plugin publish: ${index.length} plugin(s) indexed for ${release} from ${repository}`)
   for (const entry of index) console.log(`  ${entry.name} ${entry.version} sha256=${entry.sha256.slice(0, 16)}… ${entry.bytes}B`)
+  const dependencyIndex = buildDependencyIndex(dependencies, packagesRoot, release, repository)
+  const dependencyIndexPath = join(packagesRoot, DEPENDENCIES_INDEX_FILE)
+  writeFileSync(dependencyIndexPath, `${JSON.stringify({ schemaVersion: 1, generatedAt: new Date().toISOString(), repository, release, packages: dependencyIndex }, null, 2)}\n`)
+  console.log(`plugin publish: ${dependencyIndex.length} private dependenc(ies) staged with the release`)
+  for (const entry of dependencyIndex) console.log(`  ${entry.name} ${entry.version} sha256=${entry.sha256.slice(0, 16)}… ${entry.bytes}B`)
   if (values.check === true) {
-    console.log(`plugin publish: --check wrote ${indexPath}; nothing was uploaded`)
+    console.log(`plugin publish: --check wrote ${indexPath} and ${dependencyIndexPath}; nothing was uploaded`)
     return
   }
-  const files = [...publishable.map(record => join(packagesRoot, record.file)), indexPath]
+  const files = [
+    ...publishable.map(record => join(packagesRoot, record.file)),
+    ...dependencies.map(record => join(packagesRoot, record.file)),
+    indexPath,
+    dependencyIndexPath,
+  ]
   const missing = files.filter(file => !existsSync(file) || statSync(file).size === 0)
   if (missing.length > 0) throw new Error(`plugin publish: missing or empty asset(s): ${missing.map(file => basename(file)).join(', ')}`)
+  ensureRelease(release)
   execFileSync('gh', ['release', 'upload', release, ...files, '--clobber'], { stdio: 'inherit' })
   console.log(`plugin publish: uploaded ${files.length} asset(s) to ${release}`)
+  // The channel mirrors one package set: a tarball from an older set must not linger and
+  // keep answering update lookups after its plugin or version left the set.
+  const keep = new Set(files.map(file => basename(file)))
+  const stale = releaseAssets(release).filter(name => !keep.has(name))
+  for (const name of stale) {
+    execFileSync('gh', ['release', 'delete-asset', release, name, '--yes'], { stdio: 'inherit' })
+    console.log(`plugin publish: removed stale ${name}`)
+  }
+}
+
+/** Create the rolling channel release once, without taking the repository's latest slot. */
+function ensureRelease(tag: string): void {
+  try {
+    execFileSync('gh', ['release', 'view', tag], { stdio: 'ignore' })
+    return
+  } catch {
+    // The channel release does not exist yet; create it below.
+  }
+  execFileSync('gh', [
+    'release', 'create', tag,
+    '--title', 'AWBotDSH 插件更新通道',
+    '--notes', '插件、私有依赖与 plugins-index.json 的滚动更新通道；每次发布会整体替换为本批次资产。',
+    '--latest=false',
+  ], { stdio: 'inherit' })
+  console.log(`plugin publish: created release ${tag}`)
+}
+
+/** The asset names currently uploaded to one release. */
+function releaseAssets(tag: string): string[] {
+  const listing = execFileSync('gh', ['release', 'view', tag, '--json', 'assets', '--jq', '.assets[].name'], { encoding: 'utf8' })
+  return listing.split('\n').map(name => name.trim()).filter(name => name !== '')
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.filename) main()

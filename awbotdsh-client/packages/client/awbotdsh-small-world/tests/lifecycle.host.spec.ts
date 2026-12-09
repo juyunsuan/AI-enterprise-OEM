@@ -18,6 +18,8 @@ const control = vi.hoisted(() => ({
     preferredAddress: '2409:8a6c:20:94e1::4b7',
   } as { globalAddresses: string[]; preferredAddress: string | null },
   addressChanges: [] as string[],
+  obsHosts: [] as Array<string | undefined>,
+  whipStops: 0,
 }))
 
 vi.mock('../runtime/lib/runtime.js', () => {
@@ -35,6 +37,12 @@ vi.mock('../runtime/lib/runtime.js', () => {
     async network(): Promise<unknown> { return control.networkReport }
     address(): string | null { return control.ipv6 }
     status(): unknown { return { open: this.open } }
+    obsSetup(input?: { host?: string }): unknown {
+      control.obsHosts.push(input?.host)
+      return { whipUrl: `http://[${control.ipv6 ?? 'unset'}]:17630/api/live/whip?token=abc`, viewerUrl: `http://[${control.ipv6 ?? 'unset'}]:17630/`, host: control.ipv6 ?? '', active: { active: false, sessionId: null } }
+    }
+    whipState(): unknown { return { active: true, sessionId: 'whip-1' } }
+    whipStop(): unknown { control.whipStops++; return { stopped: true } }
   }
   Object.defineProperty(Runtime.prototype, 'open', {
     value: async function (this: Runtime) {
@@ -53,6 +61,8 @@ describe('small-world host lifecycle', () => {
     control.openCalls = 0
     control.ipv6 = null
     control.addressChanges = []
+    control.obsHosts = []
+    control.whipStops = 0
     control.networkReport = {
       globalAddresses: ['2409:8a6c:20:94e1::4b7', '2409:8a6c:20:94e1:4498:7e28:b72a:e13f'],
       preferredAddress: '2409:8a6c:20:94e1::4b7',
@@ -150,6 +160,21 @@ describe('small-world host lifecycle', () => {
       channels: [{ name: '摄影' }],
       live: { supported: false },
     })
+    await session.dispose()
+  })
+
+  it('routes the OBS setup and WHIP ingest actions to the runtime', async () => {
+    const session = new SmallWorldSession(new Context())
+    await session.initialization
+    control.ipv6 = '2409:8a6c:20:94e1::4b7'
+    await expect(session.invoke('small-world:live-obs', { host: 'obs.example.com' })).resolves.toMatchObject({
+      whipUrl: 'http://[2409:8a6c:20:94e1::4b7]:17630/api/live/whip?token=abc',
+      viewerUrl: 'http://[2409:8a6c:20:94e1::4b7]:17630/',
+    })
+    expect(control.obsHosts).toEqual(['obs.example.com'])
+    await expect(session.invoke('small-world:whip-state', {})).resolves.toMatchObject({ active: true, sessionId: 'whip-1' })
+    await expect(session.invoke('small-world:whip-stop', {})).resolves.toEqual({ stopped: true })
+    expect(control.whipStops).toBe(1)
     await session.dispose()
   })
 

@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,7 +41,7 @@ function definitionOf(bytes: Buffer, dataset = 'enterprise'): ManifestShard {
   }
 }
 
-async function propertyShard(): Promise<{ path: string, shard: ManifestShard }> {
+async function propertyShard(): Promise<{ path: string; shard: ManifestShard }> {
   const path = store.pathOf({ dataset: 'enterprise', dim_key: 'city', dim_hash: 'ab12', revision: 1 })
   await store.ensureParent(path)
   const bytes = Buffer.from('0123456789ab')
@@ -65,7 +65,7 @@ afterEach(async () => {
 
 describe('bigdata state database', () => {
   it('creates the schema once and reopens the same file', async () => {
-    expect(state.get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(1)
+    expect(state.get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(2)
     expect(state.get<{ application_id: number }>('PRAGMA application_id')?.application_id).toBe(0x42445348)
     const reopened = await BigdataState.open(join(root, 'bigdata', 'state.db'))
     expect(reopened.ready).toBe(true)
@@ -165,13 +165,6 @@ describe('bigdata license gate', () => {
   let settings: BigdataSettings
   let gate: LicenseGate
 
-  function signedToken(claims: Record<string, unknown>): string {
-    const header = Buffer.from(JSON.stringify({ alg: 'Ed25519' })).toString('base64url')
-    const payload = Buffer.from(JSON.stringify(claims)).toString('base64url')
-    const signature = sign(null, Buffer.from(`${header}.${payload}`), privateKey.export({ type: 'pkcs8', format: 'pem' })).toString('base64url')
-    return `${header}.${payload}.${signature}`
-  }
-
   beforeEach(() => {
     settings = { ...defaultBigdataSettings(), enabled: true, originPubkey: pubkey }
     gate = new LicenseGate(state, store, () => settings)
@@ -195,12 +188,14 @@ describe('bigdata license gate', () => {
 
     gate.setListening(true)
     gate.markHeartbeat()
-    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url')
-    const payload = Buffer.from(JSON.stringify({ sub: 'peer-1', scope: ['query', 'download'], verified: 'self', iat: Math.floor(Date.now() / 1000) - 5, exp: Math.floor(Date.now() / 1000) + 3600, jti: 'j' })).toString('base64url')
-    gate.setToken(`${header}.${payload}.`, new Date(Date.now() + 3600_000).toISOString(), ['query', 'download'])
+    // 自认证令牌：header 带公钥 pk 并真签名，sub 由公钥派生
+    const peerId = createHash('sha256').update(Buffer.from(pubkey, 'base64')).digest('hex').slice(0, 40)
+    const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', pk: pubkey })).toString('base64url')
+    const payload = Buffer.from(JSON.stringify({ sub: peerId, scope: ['query', 'download'], verified: 'self', iat: Math.floor(Date.now() / 1000) - 5, exp: Math.floor(Date.now() / 1000) + 3600, jti: 'j' })).toString('base64url')
+    gate.setToken(`${header}.${payload}.${sign(null, Buffer.from(`${header}.${payload}`), privateKey).toString('base64url')}`, new Date(Date.now() + 3600_000).toISOString(), ['query', 'download'])
     const network = gate.evaluate()
     expect(network.network_allowed).toBe(true)
-    expect(gate.requireNetwork('query').peer_id).toBe('peer-1')
+    expect(gate.requireNetwork('query').peer_id).toBe(state.licenseValue('peer_id'))
     expect(() => gate.requireNetwork('ingest')).toThrow(/缺少 ingest 权限/)
   })
 

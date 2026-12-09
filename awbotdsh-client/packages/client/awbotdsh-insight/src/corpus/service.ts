@@ -37,7 +37,7 @@ function normalizeStore (raw: unknown): CorpusStore {
     contributed: dict(input.contributed),
     sharedImported: numbers(input.sharedImported),
     lastSyncAt: typeof input.lastSyncAt === 'string' ? input.lastSyncAt : '',
-    lastContributeAt: typeof input.lastContributeAt === 'string' ? input.lastContributeAt : ''
+    lastContributeAt: typeof input.lastContributeAt === 'string' ? input.lastContributeAt : '',
   }
 }
 
@@ -79,7 +79,7 @@ export class CorpusService {
   private constructor (
     private readonly store: InsightStore,
     private readonly bigdata: BigDataService | null,
-    private readonly file: string = join(pluginRoot(), 'corpus.json')
+    private readonly file: string = join(pluginRoot(), 'corpus.json'),
   ) {}
 
   static async create (store: InsightStore, bigdata: BigDataService | null): Promise<CorpusService> {
@@ -111,7 +111,7 @@ export class CorpusService {
 
   status (): CorpusStatus {
     const db = this.store.snapshot()
-    const settings = this.bigdata ? this.bigdata.settings() as Record<string, unknown> : {}
+    const settings = this.bigdata ? this.bigdata.settings() : {}
     let inbox = null
     if (this.bigdata) {
       try {
@@ -126,18 +126,18 @@ export class CorpusService {
       local: { contents: db.contents.length, products: db.products.length },
       contributed: {
         contents: this.data.contributed[CORPUS_DATASETS.hotspot]?.length ?? 0,
-        products: this.data.contributed[CORPUS_DATASETS.trend]?.length ?? 0
+        products: this.data.contributed[CORPUS_DATASETS.trend]?.length ?? 0,
       },
       sharedImported: {
         contents: this.data.sharedImported[CORPUS_DATASETS.hotspot] ?? 0,
-        products: this.data.sharedImported[CORPUS_DATASETS.trend] ?? 0
+        products: this.data.sharedImported[CORPUS_DATASETS.trend] ?? 0,
       },
       lastSyncAt: this.data.lastSyncAt,
       lastContributeAt: this.data.lastContributeAt,
       inbox,
       message: this.bigdata
         ? '共享数据是可选来源：采集后可按需贡献；查询共享层前需先完成分片存储与做种义务。'
-        : '共享数据未启用（可选）：本机采集、导入与分析不受影响。'
+        : '共享数据未启用（可选）：本机采集、导入与分析不受影响。',
     }
   }
 
@@ -163,8 +163,8 @@ export class CorpusService {
           source_type: 'public_web',
           collection_method: 'AWBotDSH 智慧分析公开页面采集',
           source_urls: httpUrl(row.url) ? [row.url] : [],
-          legal_confirm: true
-        }
+          legal_confirm: true,
+        },
       })
       done.add(row.key)
       queued += 1
@@ -198,9 +198,9 @@ export class CorpusService {
         dataset,
         filters: {},
         limit: CORPUS_SYNC_LIMIT,
-        scene: '智慧分析共享数据同步'
+        scene: '智慧分析共享数据同步',
       })
-      result = { data: raw.data as Array<Record<string, unknown>>, total: raw.total }
+      result = { data: raw.data, total: raw.total }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       throw new Error(`共享层暂不可用：${message}。需先加入大数据网络并完成分片存储与做种义务。`)
@@ -220,7 +220,7 @@ export class CorpusService {
       message: imported.inserted
         ? `已从共享层导入 ${imported.inserted} 条，去重 ${imported.skipped} 条`
         : `共享层暂无新数据（返回 ${result.total} 条，均已存在）`,
-      status: this.status()
+      status: this.status(),
     }
   }
 }
@@ -239,7 +239,7 @@ function contentPayload (row: InsightContent): Record<string, unknown> {
     shares: row.shares,
     views: row.views,
     published_at: row.publishedAt,
-    collected_at: row.collectedAt
+    collected_at: row.collectedAt,
   }
 }
 
@@ -256,7 +256,7 @@ function productPayload (row: InsightProduct): Record<string, unknown> {
     element_tags: row.elementTags,
     colors: row.colors,
     listed_at: row.listedAt,
-    collected_at: row.collectedAt
+    collected_at: row.collectedAt,
   }
 }
 
@@ -283,7 +283,7 @@ function ensureSource (db: InsightDatabase, scope: CorpusScope, store: InsightSt
     status: 'active',
     note: '来自共享数据层同步，可在「大数据」页查看贡献与同步状态',
     createdAt: now,
-    updatedAt: now
+    updatedAt: now,
   }
   db.sources.push(source)
   return source
@@ -306,13 +306,17 @@ function startRun (db: InsightDatabase, scope: CorpusScope, sourceId: number, st
     skipped: 0,
     error: '',
     query: `P2P:${CORPUS_DATASETS[scope]}`,
-    url: ''
+    url: '',
   }
   db.runs.push(run)
   return run
 }
 
-function importContents (db: InsightDatabase, rows: Array<Record<string, unknown>>, store: InsightStore): { inserted: number; skipped: number } {
+function importContents (
+  db: InsightDatabase,
+  rows: Array<Record<string, unknown>>,
+  store: InsightStore,
+): { inserted: number; skipped: number } {
   const source = ensureSource(db, 'hotspot', store)
   const run = startRun(db, 'hotspot', source.id, store, rows.length)
   const seen = new Set(db.contents.map(row => row.url || `${row.platform}:${row.title}`).filter(Boolean))
@@ -349,7 +353,7 @@ function importContents (db: InsightDatabase, rows: Array<Record<string, unknown
       shares: numberValue(field(row, 'shares')),
       views: numberValue(field(row, 'views')),
       publishedAt: text(field(row, 'published_at') ?? field(row, 'publishedAt'), 60),
-      collectedAt: text(field(row, 'collected_at') ?? field(row, 'collectedAt'), 60) || now
+      collectedAt: text(field(row, 'collected_at') ?? field(row, 'collectedAt'), 60) || now,
     })
     inserted += 1
   }
@@ -358,7 +362,11 @@ function importContents (db: InsightDatabase, rows: Array<Record<string, unknown
   return { inserted, skipped }
 }
 
-function importProducts (db: InsightDatabase, rows: Array<Record<string, unknown>>, store: InsightStore): { inserted: number; skipped: number } {
+function importProducts (
+  db: InsightDatabase,
+  rows: Array<Record<string, unknown>>,
+  store: InsightStore,
+): { inserted: number; skipped: number } {
   const source = ensureSource(db, 'trend', store)
   const run = startRun(db, 'trend', source.id, store, rows.length)
   const seen = new Set(db.products.map(row => row.url || `${row.platform}:${row.title}`).filter(Boolean))
@@ -396,7 +404,7 @@ function importProducts (db: InsightDatabase, rows: Array<Record<string, unknown
       elementTags: listOf(field(row, 'element_tags') ?? field(row, 'elementTags')),
       colors: listOf(field(row, 'colors')),
       listedAt: text(field(row, 'listed_at') ?? field(row, 'listedAt'), 60),
-      collectedAt: text(field(row, 'collected_at') ?? field(row, 'collectedAt'), 60) || now
+      collectedAt: text(field(row, 'collected_at') ?? field(row, 'collectedAt'), 60) || now,
     })
     inserted += 1
   }

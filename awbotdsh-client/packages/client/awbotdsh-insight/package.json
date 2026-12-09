@@ -1,7 +1,7 @@
 {
   "name": "@aipdd/dsh-awbotdsh-insight",
-  "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、潜客数据挖掘、营销数据小工具",
-  "version": "0.3.2",
+  "description": "AWBotDSH 智慧分析：本机为主 + 共享大数据网络（P2P 分片）+ 官方数据通道；热点与趋势分析、潜客数据挖掘、营销数据小工具；含知识库面板与知识中心",
+  "version": "0.3.3",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -20,13 +20,14 @@
   "dsh": {
     "id": "awbotdsh-insight",
     "name": "智慧分析",
-    "version": "0.3.2",
-    "permissions": "在 $DSH_HOME/awbotdsh-insight 保存本地分析数据、报告与共享队列；通过宿主已配置的网页搜索/抓取与文本模型处理公开页面；可选经接口能力插件按次计费调用小红书/抖音/微信公众号媒体接口；加入共享大数据网络后从官方 Origin 与成员节点下载/做种分片（可退出）；需要新鲜度时经官方通道调用平台营销数据接口；电商情报只基于本机采集与共享层同步的数据，不访问第三方数据站；成员令牌、peer_key、配对密钥与 AIPDD API Key 只存宿主凭据服务，不保存任何密钥明文到状态库。",
+    "version": "0.3.3",
+    "permissions": "在 $DSH_HOME/awbotdsh-insight 保存本地分析数据、报告与共享队列；通过宿主已配置的网页搜索/抓取与文本模型处理公开页面；可选经接口能力插件按次计费调用小红书/抖音/微信公众号媒体接口；加入共享大数据网络后从官方 Origin 与成员节点下载/做种分片（可退出）；需要新鲜度时经官方通道调用平台营销数据接口；电商情报只基于本机采集与共享层同步的数据，不访问第三方数据站；知识库读写用户配置的本地知识目录，索引与导入缓存写在其中的 .awbotdsh-kb 子目录，按用户操作读取选定会话并调用宿主已配置模型整理知识与图谱，按用户点击打开本机知识目录；知识中心按用户点击连接平台账号、同步平台与内部共享知识库、从成员节点下载行业知识包；成员令牌、peer_key、配对密钥、平台账号与 AIPDD API Key 只存宿主凭据服务，不保存任何密钥明文到状态库。",
     "client": {
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-slots"
@@ -39,10 +40,8 @@
     "update": {
       "sources": [
         {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-dsh-awbotdsh-insight-*.tgz"
+          "kind": "index",
+          "url": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/plugins/plugins-index.json"
         }
       ]
     }
@@ -78,7 +77,7 @@
     "@deepseek-ai/dsh-web": "workspace:*",
     "@types/sql.js": "^1.4.9",
     "esbuild": "^0.25.0",
-    "react": "^18.2.0"
+    "react": "^19.3.1"
   },
   "files": [
     "cordis.patch.yml",

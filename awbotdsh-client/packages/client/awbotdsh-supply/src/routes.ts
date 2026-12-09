@@ -16,7 +16,9 @@ const host = createPanelHost({
   staticFiles: ['panel.css', 'locales.js', 'app.js', 'icon.svg'],
   csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
 })
-const { staticFiles: STATIC_FILES, sendJson: send } = host
+const { staticFiles: STATIC_FILES } = host
+// host.sendJson 是宿主对象上的箭头实现，这里包一层闭包转发，避免解构未绑定方法
+const send = (res: ServerResponse, status: number, body: unknown): void => host.sendJson(res, status, body)
 
 async function readBody (req: IncomingMessage): Promise<Record<string, unknown>> {
   return readJsonBody(req, MAX_BODY, reason => reason === 'overflow'

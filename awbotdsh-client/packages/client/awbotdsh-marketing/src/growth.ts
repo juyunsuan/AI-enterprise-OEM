@@ -56,7 +56,7 @@ export function buildScorePrompt(lead: GrowthLead): string {
     : '（无外部证据，只能依据录入信息判断）'
   return [
     '你是 B2B / 达人建联的线索分析师。请基于线索信息判断合作意向与触达优先级，只输出一个 JSON 对象。',
-    `线索类型：${lead.type === 'KOL' ? '达人/创作者' : lead.type === 'GOOGLE' ? '网页潜客' : '企业客户'}`,
+    `线索类型：${lead.type === 'KOL' ? '达人/创作者' : '企业客户'}`,
     `名称：${lead.name}`,
     lead.company ? `公司：${lead.company}` : '',
     lead.title ? `职位：${lead.title}` : '',

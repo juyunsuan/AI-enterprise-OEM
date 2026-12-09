@@ -1,0 +1,55 @@
+{
+  "extends": "../../../tsconfig.base.client.json",
+  "compilerOptions": {
+    // Vendored fork source keeps the fork's compiler shape (plain `strict`); our extra
+    // exactOptionalPropertyTypes / noUncheckedIndexedAccess flags would rewrite code that the next
+    // sync-remote-fork run restores byte-for-byte.
+    "exactOptionalPropertyTypes": false,
+    "noUncheckedIndexedAccess": false,
+    "moduleDetection": "legacy",
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "node_modules/.tmp/tsconfig.client.tsbuildinfo",
+    "types": ["node"]
+  },
+  "include": [
+    "src/client",
+    "src/client.ts",
+    "src/account-two-factor-required.ts",
+    "src/client-locale.ts",
+    "src/client-recovery.ts",
+    "src/config.ts",
+    "src/control-result.ts",
+    "src/types.ts",
+    "src/transport-upgrade.ts",
+    "src/logging.ts",
+    "src/control-route.ts",
+    "src/identity-store.ts",
+    "src/ids.ts",
+    "src/message-file-attachment.ts",
+    "src/pairing-contract.ts",
+    "src/plugin-route-client.ts",
+    "src/remote-upload-client.ts",
+    "src/safe-error.ts",
+    "src/server-api.ts",
+    "src/server-credentials.ts",
+    "src/status-stream.ts",
+    "src/version-compare.ts",
+    "src/version.ts"
+  ],
+  "references": [
+    { "path": "../../../vendor/cordis" },
+    { "path": "../../settings/settings" },
+    { "path": "../../remote/protocol" },
+    { "path": "../../remote/client-core" },
+    { "path": "../../remote/webrtc" },
+    { "path": "../../remote/crypto" },
+    { "path": "../ui-slots" },
+    { "path": "../ui-renderer" },
+    { "path": "../ui-settings/tsconfig.client.json" },
+    { "path": "../ui-sidebar" },
+    { "path": "../ui-primitives" }
+  ]
+}

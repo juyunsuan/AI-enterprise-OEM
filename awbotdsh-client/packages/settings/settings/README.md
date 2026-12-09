@@ -48,8 +48,6 @@ The [form projection](src/schema.ts) strips runtime references and ordinary fiel
 
 Secret roles are redacted from values, inherited values, profile overrides, and schema defaults; clients receive presence markers. Path edits preserve fields a client did not receive.
 
-`readDocument()` supplies a bounded, read-only YAML preview for the in-client configuration viewer. It removes comments and schema-declared secrets, replaces configuration blocks whose live schema is unavailable, rejects aliases and merge keys, and never returns the Host path.
-
 </details>
 
 <a id="further-exploration"></a>

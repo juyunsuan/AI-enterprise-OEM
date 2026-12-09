@@ -6,7 +6,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import {
-  captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode,
+  compareOrRefreshGolden, launchWebScaffold, webSnapshotMode,
 } from './scaffold.ts'
 import { openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
@@ -175,27 +175,14 @@ it('shares settings card materials and control sizes in both palettes', async ()
 
     await dialog.getByRole('button', { name: '账号与余额', exact: true }).click()
     const section = dialog.getByRole('region', { name: '账号与余额', exact: true })
-    const deepseek = section.locator('[data-account-card]')
-    const aipdd = section.locator('[data-aipdd-card]')
-    await expect.poll(() => deepseek.innerText()).toContain('¥128.50')
-    await expect.poll(() => aipdd.innerText()).toContain('1,536')
-    const card = await appearance(deepseek)
-    const material = { radius: card.radius, border: card.border, stroke: card.stroke, fill: card.fill }
-    expect(material.radius).toBe('20px')
-    expect(material.fill).not.toBe('rgba(0, 0, 0, 0)')
-    expect(await appearance(aipdd)).toMatchObject(material)
-    const usage = await appearance(deepseek.getByRole('link', { name: '查询用量', exact: true }))
-    const topUp = await appearance(deepseek.getByRole('link', { name: '充值', exact: true }))
-    expect(usage).toMatchObject({ radius: '12px', height: 36 })
-    expect(topUp).toMatchObject({ radius: '12px', height: 36 })
-    // DeepSeek keeps the Platform URLs; the AIPDD card leads to the financial page.
-    expect(await deepseek.getByRole('link', { name: '查询用量', exact: true }).getAttribute('href'))
-      .toBe('https://platform.deepseek.com/usage')
-    expect(await aipdd.getByRole('link', { name: '充值', exact: true }).getAttribute('href'))
-      .toBe('https://app.aipdd.work/#/cn/financial')
-    await compareOrRefreshGolden(join(EXPECTED, 'account.expected.md'),
-      await captureStableAria(page, 'section[aria-label="账号与余额"] [data-account-card]', scaffold.workspaceCwd),
-      webSnapshotMode())
+    await section.waitFor()
+    // The page keeps only the platform device-binding card; the DeepSeek identity
+    // card and the recharge/bonus balance rows are gone.
+    await expect.poll(() => section.innerText()).toContain('设备绑定')
+    const accountText = await section.innerText()
+    expect(accountText).not.toContain('已登录 DeepSeek')
+    expect(accountText).not.toContain('充值余额')
+    expect(accountText).not.toContain('查询用量')
 
     await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
     const preset = dialog.locator('li').first()
@@ -210,7 +197,7 @@ it('shares settings card materials and control sizes in both palettes', async ()
     const save = await appearance(dialog.getByRole('button', { name: '保存', exact: true }))
     expect(save).toMatchObject({ radius: '12px', height: 36 })
     await compareOrRefreshGolden(join(EXPECTED, `${palette}.expected.md`),
-      JSON.stringify({ card: material, selector, usage, topUp, save }, null, 2), webSnapshotMode())
+      JSON.stringify({ selector, save }, null, 2), webSnapshotMode())
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
   }
 })

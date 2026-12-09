@@ -158,13 +158,13 @@ describe('public market resilience', () => {
     requests = []
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const url = input
-      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       requests.push({ url, method: init?.method ?? 'GET', body })
       const payload = url.includes('/api/supply/status') ? STATUS_SET
         : url.includes('/api/supply/market') ? MARKET
           : url.includes('/api/supply/categories') ? {
-              categories: [{ id: 'cat-1', key: 'influencer_distribution', name: '找达人 / 找分销', nameEn: 'Influencer & Distribution', children: [{ id: 'cat-2', key: 'influencer_distribution.store_visits', name: '达人探店', nameEn: 'Store Visits', level: 2, children: [] }] }],
-            }
+            categories: [{ id: 'cat-1', key: 'influencer_distribution', name: '找达人 / 找分销', nameEn: 'Influencer & Distribution', children: [{ id: 'cat-2', key: 'influencer_distribution.store_visits', name: '达人探店', nameEn: 'Store Visits', level: 2, children: [] }] }],
+          }
             : {}
       return { ok: true, status: 200, json: async () => payload }
     })
@@ -224,7 +224,7 @@ describe('plugin appearance', () => {
     requests = []
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const url = input
-      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       requests.push({ url, method: init?.method ?? 'GET', body })
       const payload = url.includes('/api/supply/status') ? { ...STATUS_SET, appearance: 'light' }
         : url.includes('/api/supply/appearance') ? { appearance: 'dark' }

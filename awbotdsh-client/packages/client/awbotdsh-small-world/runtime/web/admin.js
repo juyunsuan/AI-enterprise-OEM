@@ -7,7 +7,7 @@ const ADMIN_PANELS = {
   members: ['成员与邀请', '成员、注册模式和一次性邀请码'],
   chat: ['聊天室', '创建、归档、关闭、移出成员和绑定直播'],
   mystery: ['秘境 / 小组 / 活动', '每个主人最多一个秘境'],
-  points: ['积分与支付', '规则、兑换、订单与支付宝当面付'],
+  points: ['灵晶与支付', '规则、兑换、订单与支付宝当面付'],
   rss: ['RSS 发布', '世界/博客/相册/秘境 Feed 与 Token'],
   reader: ['外部订阅', '客户端阅读器的外部 Feed，加密存储'],
   search: ['Bot 搜索', '公开、未启用密码且主人开启的内容才进入索引'],
@@ -209,12 +209,12 @@ async function loadPoints() {
   const box = document.getElementById('points-list'); clear('points-list')
   for (const row of accounts.list) box.append(line(h('span', {}, `${row.user.displayName || row.user.username} · 余额 ${row.account.balance} · ${row.account.status} · ${row.user.id}`)))
   const rewards = await request('/api/admin/points/rewards')
-  for (const reward of rewards.list) box.append(h('p', {}, `兑换项：${reward.name} · ${reward.cost} 积分 · 库存 ${reward.stock}`))
+  for (const reward of rewards.list) box.append(h('p', {}, `兑换项：${reward.name} · ${reward.cost} 灵晶 · 库存 ${reward.stock}`))
   const redemptions = await request('/api/admin/points/redemptions')
   for (const row of redemptions.list.slice(0, 20)) {
     const actions = row.status === 'REDEEMED' ? [
       h('button', { class: 'secondary', type: 'button', onclick: async () => { try { await request(`/api/admin/points/redemptions/${encodeURIComponent(row.id)}/fulfill`, 'POST', {}); await loadPoints() } catch (error) { show(error.message) } } }, '发放'),
-      h('button', { class: 'secondary', type: 'button', onclick: async () => { if (!confirm('取消并退回积分/库存？')) return; try { await request(`/api/admin/points/redemptions/${encodeURIComponent(row.id)}/cancel`, 'POST', {}); await loadPoints() } catch (error) { show(error.message) } } }, '取消')
+      h('button', { class: 'secondary', type: 'button', onclick: async () => { if (!confirm('取消并退回灵晶/库存？')) return; try { await request(`/api/admin/points/redemptions/${encodeURIComponent(row.id)}/cancel`, 'POST', {}); await loadPoints() } catch (error) { show(error.message) } } }, '取消')
     ] : []
     box.append(line(h('span', {}, `兑换：${row.rewardName || row.rewardId} · ${row.userName} · ${row.cost} · ${row.status}`), ...actions))
   }
@@ -223,6 +223,11 @@ async function loadPoints() {
     const actions = ['CREDITED', 'CLOSED'].includes(order.status) ? [] : [h('button', { class: 'secondary', type: 'button', onclick: async () => { if (!confirm('关闭订单？不会退款。')) return; try { await request(`/api/admin/points/orders/${encodeURIComponent(order.id)}/close`, 'POST', {}); await loadPoints() } catch (error) { show(error.message) } } }, '关闭订单')]
     box.append(line(h('span', {}, `订单：${order.outTradeNo} · ¥${order.amount} · ${order.status}`), ...actions))
   }
+  const paid = document.getElementById('paid-summary')
+  clear('paid-summary')
+  const { summary } = await request('/api/admin/points/paid-summary')
+  if (!summary.length) paid.append(h('p', { class: 'muted' }, '暂无付费阅读或付费下载收益'))
+  for (const row of summary) paid.append(h('p', {}, `${row.reason === 'PAID_READ' ? '付费阅读' : '付费下载'}：${row.count} 笔 · 共 ${row.total} 灵晶`))
 }
 async function loadTokens() {
   const { list } = await request('/api/admin/rss/tokens')
@@ -453,6 +458,8 @@ async function start() {
   install(document.getElementById('rule-form'), '/api/admin/points/rules', 'POST', loadPoints)
   install(document.getElementById('package-form'), '/api/admin/points/packages', 'POST', loadPoints)
   install(document.getElementById('adjust-form'), '/api/admin/points/adjust', 'POST', loadPoints)
+  install(document.getElementById('content-price-form'), '/api/admin/points/content-price', 'POST', loadPoints)
+  install(document.getElementById('file-price-form'), '/api/admin/points/file-price', 'POST', loadPoints)
   install(document.getElementById('payment-form'), '/api/admin/payment-config', 'POST')
   install(document.getElementById('rss-form'), '/api/admin/rss/settings', 'POST', loadSummary)
   install(document.getElementById('reader-form'), '/api/admin/reader/subscriptions', 'POST', loadReader)

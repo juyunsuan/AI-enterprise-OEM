@@ -23,8 +23,10 @@ The Skill teaches the model to use local absolute paths, probe media first, buil
 
 ## Local storage
 
-- Projects: `$DSH_HOME/awbotdsh-vectcut/projects/<id>/project.json`
-- Default drafts: `$DSH_HOME/awbotdsh-vectcut/drafts/<name>/`
+The storage root is configurable in 应用设置 → 目录设置 (the plugin's `root` Config field); it defaults to `$DSH_HOME/awbotdsh-vectcut` and applies immediately.
+
+- Projects: `<root>/projects/<id>/project.json`
+- Default drafts: `<root>/drafts/<name>/`
 
 ## Known Limitations and Deferred Work
 

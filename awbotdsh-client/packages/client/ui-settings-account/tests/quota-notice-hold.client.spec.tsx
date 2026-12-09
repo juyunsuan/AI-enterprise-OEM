@@ -14,7 +14,6 @@ import type { SessionLiveEventEntry, SessionReference } from '@deepseek-ai/dsh-a
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
-import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import {
   apply as applyConversation, inject as injectConversation,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -24,7 +23,7 @@ import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from '../src/clie
 import { AccountSection, type AccountSectionInjected, type AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { DesktopOnboardingEntry, type DesktopOnboardingInjected } from '../src/client/DesktopOnboardingEntry.tsx'
 import type { DesktopOnboardingState } from '../src/client/onboarding-contract.ts'
-import { createPlatformPages } from '../src/client/platform-pages.ts'
+import { createPlatformPages, type PlatformPages } from '../src/client/platform-pages.ts'
 import type { PlatformBridge } from '../src/client/PlatformOverlay.tsx'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -53,17 +52,14 @@ const storedView: AccountView = {
   status: 'credential-stored', attempt: null,
   links: { usageUrl: 'http://localhost:8081/usage', topUpUrl: 'http://localhost:8081/top_up' },
 }
-const theme: ThemeSnapshot = {
-  preference: 'light', fontSizes: { text: 14, code: 11, terminal: 13 }, fontFamilies: { text: '', code: '', terminal: '' }, active: { id: 'light', colorScheme: 'light', tokens: {} }, themes: [], revision: 0,
-}
 
 /** The account settings commands, trimmed to what this composition renders. */
-function sectionOperations(account: AccountSnapshot): AccountSectionInjected {
+function sectionOperations(account: AccountSnapshot, pages: PlatformPages): AccountSectionInjected {
   return {
     hooks: {
       account: { getSnapshot: () => account, subscribe: () => () => {} },
-      theme: { getSnapshot: () => theme, subscribe: () => () => {} },
     },
+    openPlatformPage: pages.open,
     refreshAccount: async () => {},
     avatarFailed: () => {},
 
@@ -107,7 +103,7 @@ async function bench() {
     openWorkspace: async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => { beforeOpen(SID) },
     openSession: () => {},
   } as never)
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath: async () => ({ ok: true, value: { opened: true } }) } })
+  runtime.remote.provideNamespaces({ session: {} })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
   runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) })
@@ -161,7 +157,7 @@ async function bench() {
   runtime.ctx.slots.inject('settings.section', () => runtime.ctx.slots.register({
     name: 'settings.section', id: 'account', locale: 'settings.account',
     children: { 'settings.account.top': { kind: 'single', scope: 'root' } },
-    inject: () => sectionOperations(accountSnapshot.getSnapshot()),
+    inject: () => sectionOperations(accountSnapshot.getSnapshot(), pages),
   }, AccountSection))
   runtime.ctx.slots.inject('shell.overlay', () => runtime.ctx.slots.register({
     name: 'shell.overlay', id: 'desktop-onboarding', locale: 'settings.account',
@@ -195,7 +191,63 @@ async function fail(runtime: SlotTestRuntime, seq: number, code: string): Promis
   await act(async () => { await runtime.sessions.appendEvent(SID, quotaEntry(seq, code)) })
 }
 
+/** The Settings page asking the shared channel for one Platform page, as the account feature's openers do. */
+function openSettingsPage(pages: PlatformPages, page: 'usage' | 'top-up') {
+  return pages.open(page, () => {})
+}
+
 describe('shared Platform page ownership', () => {
+  it('defers the notice while a settings page is open, then reveals it after Back', async () => {
+    const b = await bench()
+    await act(async () => { openSettingsPage(b.pages, 'usage') })
+    expect(b.platform.open).toHaveBeenLastCalledWith('usage', { x: 0, y: 0, width: 0, height: 0 })
+
+    // The opaque native view covers this document, so the arriving notice must
+    // not paint a Modal the user could neither see nor click.
+    await fail(b.runtime, 0, 'ACCOUNT_QUOTA')
+    expect(screen.queryByRole('dialog', { name: en.quotaTitle })).toBeNull()
+    expect(screen.queryByRole('button', { name: en.quotaTopUp })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    // Deferring the notice neither reloads the page nor tears it down.
+    expect(b.platform.open).toHaveBeenCalledOnce()
+    expect(b.platform.close).not.toHaveBeenCalled()
+
+    // Returning closes the page, and the still-live notice reveals itself.
+    await act(async () => { screen.getByRole('button', { name: en.backToHarness }).click() })
+    expect(b.platform.close).toHaveBeenCalledOnce()
+    expect(screen.getByRole('dialog', { name: en.quotaTitle })).toBeTruthy()
+    expect(b.pages.getSnapshot()).toBeNull()
+
+    // Top up then takes the shared page over, once.
+    await act(async () => { screen.getByRole('button', { name: en.quotaTopUp }).click() })
+    expect(b.platform.open.mock.calls.map(([page]) => page)).toEqual(['usage', 'top-up'])
+    expect(b.pages.getSnapshot()).toEqual({ page: 'top-up' })
+  })
+
+  it('hands focus to the revealed notice Modal when Back closes the settings page', async () => {
+    const b = await bench()
+    // The user is on the Settings page when they open the shared page, so the
+    // focused element is the return focus the page records for itself.
+    const opener = document.createElement('button')
+    document.body.append(opener)
+    act(() => { opener.focus() })
+    expect(document.activeElement).toBe(opener)
+    await act(async () => { openSettingsPage(b.pages, 'usage') })
+    expect(screen.getByRole('button', { name: en.backToHarness })).toBeTruthy()
+    // The deferred notice paints nothing while the opaque page covers Settings.
+    await fail(b.runtime, 0, 'ACCOUNT_QUOTA')
+    expect(screen.queryByRole('dialog', { name: en.quotaTitle })).toBeNull()
+
+    // Back mounts the Modal in the same commit that removes the page, so the
+    // page's focus restore must run before the Modal takes the focus it owns.
+    await act(async () => { screen.getByRole('button', { name: en.backToHarness }).click() })
+    const modal = screen.getByRole('dialog', { name: en.quotaTitle })
+    expect(document.activeElement).not.toBe(opener)
+    expect(modal.contains(document.activeElement)).toBe(true)
+    expect(b.pages.getSnapshot()).toBeNull()
+    opener.remove()
+  })
+
   it('defers the notice behind the onboarding recharge page and focuses it on return', async () => {
     const b = await bench()
     // Onboarding is the third caller of the shared channel, here on the credit
@@ -225,6 +277,48 @@ describe('shared Platform page ownership', () => {
     const modal = screen.getByRole('dialog', { name: en.quotaTitle })
     expect(document.activeElement).not.toBe(recharge)
     expect(modal.contains(document.activeElement)).toBe(true)
+  })
+
+  it('leaves an already-showing settings top-up page intact behind the deferred notice', async () => {
+    const b = await bench()
+    await act(async () => { openSettingsPage(b.pages, 'top-up') })
+    expect(b.platform.open).toHaveBeenLastCalledWith('top-up', { x: 0, y: 0, width: 0, height: 0 })
+
+    // The settings page remains mounted behind the shared overlay, and the
+    // notice adds neither a hidden Modal nor a second native page.
+    await fail(b.runtime, 0, 'ACCOUNT_QUOTA')
+    expect(screen.queryByRole('dialog', { name: en.quotaTitle })).toBeNull()
+    expect(screen.getByRole('region', { name: en.nav })).toBeTruthy()
+    expect(b.platform.open).toHaveBeenCalledOnce()
+    expect(b.platform.close).not.toHaveBeenCalled()
+
+    // Returning reveals the notice; Top up reopens the destination it names.
+    await act(async () => { screen.getByRole('button', { name: en.backToHarness }).click() })
+    expect(screen.getByRole('dialog', { name: en.quotaTitle })).toBeTruthy()
+    await act(async () => { screen.getByRole('button', { name: en.quotaTopUp }).click() })
+    expect(b.platform.open.mock.calls.map(([page]) => page)).toEqual(['top-up', 'top-up'])
+  })
+
+  it('replaces a deferred account notice with the newest failure behind a settings page', async () => {
+    const b = await bench()
+    await act(async () => { openSettingsPage(b.pages, 'usage') })
+    expect(b.platform.open).toHaveBeenLastCalledWith('usage', { x: 0, y: 0, width: 0, height: 0 })
+
+    // No hold exists yet, so the deferred account notice is not retained: a
+    // later generic quota failure replaces it as the live notice.
+    await fail(b.runtime, 0, 'ACCOUNT_QUOTA')
+    await fail(b.runtime, 1, 'QUOTA')
+    expect(screen.queryByRole('dialog', { name: en.quotaTitle })).toBeNull()
+    // The page itself is untouched by either failure.
+    expect(b.platform.open).toHaveBeenCalledOnce()
+    expect(b.platform.close).not.toHaveBeenCalled()
+
+    // Back never revives the replaced account Modal; the newest failure owns the
+    // notice, and here that is the host fallback Toast.
+    await act(async () => { screen.getByRole('button', { name: en.backToHarness }).click() })
+    expect(b.pages.getSnapshot()).toBeNull()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toBe(NOTICE)
   })
 
   it('keeps the open page across later account and generic quota failures', async () => {

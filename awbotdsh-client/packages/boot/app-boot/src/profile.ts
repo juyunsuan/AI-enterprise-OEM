@@ -24,7 +24,6 @@
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
-import semver from 'semver'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
@@ -35,6 +34,7 @@ import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugi
 import { readProfileVersionExemptions } from './profile-compatibility.ts'
 import { loadOverlayPatches } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
+import { barePackageName } from './profile-resolution/resolver.ts'
 
 /** Directory under the Harness home holding every profile. */
 export const PROFILES_DIR = 'profiles'
@@ -118,6 +118,17 @@ export function reportSkippedBundles(binName: string, profile: Pick<Profile, 'sk
   }
 }
 
+/**
+ * Print each bundle plugin warning once; computing a resolution never prints, so launchers call this once per start.
+ * @param binName - the diagnostic prefix.
+ * @param resolution - the computed resolution.
+ */
+export function reportBundlePluginWarnings(
+  binName: string, resolution: { readonly bundlePluginWarnings: readonly string[] },
+): void {
+  for (const warning of resolution.bundlePluginWarnings) process.stderr.write(`${binName}: warning: ${warning}\n`)
+}
+
 /** One package the runtime resolution supplies at the interception layer. */
 export interface RuntimeResolutionEntry {
   /** Bare package name. */
@@ -130,6 +141,17 @@ export interface RuntimeResolutionEntry {
   readonly declarer: string
   /** Whether every profile or only the active profile receives this entry. */
   readonly scope: 'installation' | 'profile'
+}
+
+/** The bundle that the rows of one plugin package name are bound to. */
+export interface BundlePlugin {
+  /** Bare package name of the rows. */
+  readonly name: string
+  /**
+   * Package directory, as its layer spells it, of the first bundle that inserts a row of that name and declares the
+   * package as its own dependency. The rows resolve again from this directory.
+   */
+  readonly bundleDir: string
 }
 
 /**
@@ -153,6 +175,12 @@ export interface RuntimeResolution {
   readonly localPackageNames: readonly string[]
   /** Installation-scope entries followed by profile-scope entries in precedence order. */
   readonly entries: readonly RuntimeResolutionEntry[]
+  /**
+   * The bundle each plugin package name is bound to; absent means none. The root config tree requests its rows from
+   * the active profile directory itself, and such a request for a bound name resolves again from the bundle's
+   * directory, as an import of that bundle does. No other importer uses this list.
+   */
+  readonly bundlePlugins?: readonly BundlePlugin[]
   /** Active profile links to external directories, sorted by name. */
   readonly linkedRoots: readonly LinkedRoot[]
 }
@@ -190,37 +218,33 @@ autoInstallPeers: false
 `
 
 /**
- * AWBotDSH 默认随运行时提供的插件：首次建 profile 即登记为依赖，
+ * AWBotDSH 默认随运行时提供的插件：首次建 Web/Desktop profile 即登记为依赖，
  * 解析走运行时（app.asar/dsh 的依赖树），不需要启动时联网安装。
- */
-/**
- * The plugin versions this client release ships. Each `@aipdd/*` package keeps its own semver
- * line and only moves when that plugin itself changed; only `@deepseek-ai/dsh-cua-bundle` tracks
- * the dsh release, because it is part of the in-box DSH surface.
+ * 版本口径：每个 `@aipdd/*` 包只在该插件自身有改动时升版；只有
+ * `@deepseek-ai/dsh-cua-bundle` 跟随 dsh 发版号。
  */
 export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
-  '@aipdd/dsh-awbotdsh-drama': '0.4.2',
-  '@aipdd/dsh-awbotdsh-insight': '0.3.2',
-  '@aipdd/dsh-awbotdsh-knowledge': '0.5.0',
-  '@aipdd/dsh-awbotdsh-market': '0.2.3',
-  '@aipdd/dsh-awbotdsh-marketing': '0.2.0',
-  '@aipdd/dsh-awbotdsh-vectcut': '0.1.0',
-  '@aipdd/dsh-awbotdsh-browser': '0.3.0',
-  '@aipdd/dsh-awbotdsh-api-link': '0.2.0',
-  '@aipdd/dsh-awbotdsh-small-world': '0.5.0',
-  '@aipdd/dsh-awbotdsh-supply': '0.2.0',
-  '@aipdd/aipdd-ds-harness-remote': '0.2.1',
-  // Computer Use is part of the default desktop automation surface; permissions stay per application.
-  '@deepseek-ai/dsh-cua-bundle': '1.8.1',
+  '@aipdd/dsh-awbotdsh-media': '0.4.3',
+  '@aipdd/dsh-awbotdsh-insight': '0.3.3',
+  '@aipdd/dsh-awbotdsh-market': '0.2.5',
+  '@aipdd/dsh-awbotdsh-marketing': '0.2.2',
+  '@aipdd/dsh-awbotdsh-vectcut': '0.1.2',
+  '@aipdd/dsh-awbotdsh-browser': '0.3.2',
+  '@aipdd/dsh-awbotdsh-api-link': '0.2.2',
+  '@aipdd/dsh-awbotdsh-small-world': '0.6.2',
+  '@aipdd/dsh-awbotdsh-supply': '0.2.2',
+  '@aipdd/aipdd-ds-harness-remote': '0.2.2',
+  // Computer Use 属于默认桌面自动化面；权限仍按应用单独授予。
+  '@deepseek-ai/dsh-cua-bundle': '1.8.2',
 }
 
+/** Default profile bundles, one per default plugin. */
 export const DEFAULT_PROFILE_BUNDLES: readonly string[] = Object.keys(DEFAULT_PROFILE_PLUGINS)
 
 /**
  * Initialize a profile directory: manifest, empty user patch layer, and the
- * pnpm settings out-of-tree plugins need. Existing patch files are never
- * touched; initialization adds missing defaults and removes retired bundle
- * dependencies and selections, then leaves the files byte-idempotent.
+ * pnpm settings out-of-tree plugins need. Existing files are never touched,
+ * so re-running is a no-op on an initialized profile.
  * @param dir - the profile directory from {@link resolveProfileDir}.
  * @param bundles - the initial `dsh.profile.bundles` layer list.
  */
@@ -231,16 +255,17 @@ export function initProfile(
   mkdirSync(dir, { recursive: true })
   // 默认插件只进 Web/Desktop profile；headless/sdk/acp 不需要客户端插件。
   const defaults = ['web', 'desktop'].includes(basename(dir)) ? DEFAULT_PROFILE_PLUGINS : {}
+  const hasDefaults = Object.keys(defaults).length > 0
   const manifestPath = join(dir, 'package.json')
   if (!existsSync(manifestPath)) {
     const manifest: ProfileManifest & { private: boolean } = {
       name: `dsh-profile-${basename(dir)}`,
       private: true,
       dependencies: { ...defaults },
-      dsh: { profile: { bundles: [...new Set([...bundles, ...(Object.keys(defaults).length ? DEFAULT_PROFILE_BUNDLES : [])])] } },
+      dsh: { profile: { bundles: [...new Set([...bundles, ...(hasDefaults ? DEFAULT_PROFILE_BUNDLES : [])])] } },
     }
     writeFileSync(manifestPath, JSON.stringify(manifest, undefined, 2) + '\n')
-  } else {
+  } else if (hasDefaults) {
     // 已存在的 profile 补齐新增默认插件；默认插件的锚点跟随安装包，用户自装项不动。
     try {
       const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as ProfileManifest
@@ -259,7 +284,7 @@ export function initProfile(
       const profile = manifest.dsh?.profile ?? {}
       const selected = [...(profile.bundles ?? [])].filter(name => !RETIRED_BUNDLES.has(name))
       if (selected.length !== (profile.bundles ?? []).length) changed = true
-      for (const name of Object.keys(defaults).length ? DEFAULT_PROFILE_BUNDLES : []) {
+      for (const name of DEFAULT_PROFILE_BUNDLES) {
         if (!selected.includes(name)) {
           selected.push(name)
           changed = true
@@ -463,6 +488,7 @@ export async function createRuntimeResolution(
     ? new Map<string, string>()
     : collectProfileScopePackages(profile, packageNames, profileDeclarers, profileVersions)
   const linkedRoots = profile === undefined ? [] : linkedProfileRoots(profile, profilesDir)
+  const bundlePlugins = profile === undefined ? { plugins: [], warnings: [] } : mergeBundlePlugins(profile)
   // The Promise return type is the pre-stable API; construction has no asynchronous step.
   return await Promise.resolve(new ProfileRuntimeResolution({ installAnchor, profileDir: profile?.dir, home }, {
     profilesDir,
@@ -479,7 +505,73 @@ export async function createRuntimeResolution(
         declarer: profileDeclarers.get(name) as string, scope: 'profile' as const,
       })),
     ]),
-  }))
+    bundlePlugins: Object.freeze(bundlePlugins.plugins),
+  }, Object.freeze(bundlePlugins.warnings)))
+}
+
+/**
+ * Bare package names of the rows a patch list inserts, each once, in the order the configuration first names them:
+ * the inserted rows, the rows of inserted groups, and the rows an inserted row lists under `config.plugins`, as an
+ * agent preset does.
+ */
+function insertedPackageNames(patches: readonly PatchOptions[]): Set<string> {
+  const names = new Set<string>()
+  // The patch parser accepts a row whose name is not a string, and a `plugins` list need not hold rows.
+  const visit = (entry: EntryOptions | null | undefined): void => {
+    const name = typeof entry?.name === 'string' ? barePackageName(entry.name) : undefined
+    if (name !== undefined) names.add(name)
+    const config: unknown = entry?.config
+    // The group plugin mounts its configuration as rows with or without the `group` marker.
+    const group = entry?.group || entry?.name === 'cordis:group' || entry?.name === '@deepseek-ai/cordis-plugin-group'
+    const rows = group ? config : (config as { plugins?: unknown } | null | undefined)?.plugins
+    if (Array.isArray(rows)) rows.forEach(visit)
+  }
+  for (const patch of patches) patch.insert?.forEach(visit)
+  return names
+}
+
+/**
+ * Bind each plugin package name that the bundle layers insert as rows to the first layer that inserts it and declares
+ * the package as its own dependency. A name the bundle does not declare, or declares only as a peer or a development
+ * dependency, is not bound by that bundle: its directory does not say which copy the row uses. No package is looked
+ * up, except to describe two layers that bind the same name and declare different ranges for it.
+ */
+function mergeBundlePlugins(profile: Profile): { plugins: BundlePlugin[]; warnings: string[] } {
+  const selected = new Map<string, { layer: ProfileLayer; range: string }>()
+  const warnings: string[] = []
+  for (const layer of profile.layers) {
+    const manifest = readPackageManifest(join(layer.packageDir, 'package.json'))
+    const declared = { ...manifest.optionalDependencies, ...manifest.dependencies }
+    for (const name of insertedPackageNames(layer.patches)) {
+      const range = Object.hasOwn(declared, name) ? declared[name] : undefined
+      if (range === undefined) continue
+      const first = selected.get(name)
+      if (first === undefined) selected.set(name, { layer, range })
+      // Bundles that declare the same range are taken to reach the same copy, without reading the disk.
+      else if (first.range !== range) warnings.push(...bundlePluginConflict(name, first.layer, layer))
+    }
+  }
+  return {
+    plugins: Array.from(selected, ([name, { layer }]) => Object.freeze({ name, bundleDir: layer.packageDir })),
+    warnings,
+  }
+}
+
+/** Describe two layers that bind one name and reach different copies of the package; none when they agree. */
+function bundlePluginConflict(name: string, first: ProfileLayer, later: ProfileLayer): string[] {
+  const copy = (layer: ProfileLayer): string | undefined => {
+    const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name)
+    return dir === undefined ? undefined : realModuleDirectory(dir)
+  }
+  const kept = copy(first)
+  const other = copy(later)
+  if (kept === undefined || other === undefined || kept === other) return []
+  const version = (dir: string): string => String(readPackageManifest(join(dir, 'package.json')).version)
+  return [
+    `bundle ${JSON.stringify(later.packageName)} resolves plugin ${JSON.stringify(name)} to ${other} (version ${version(other)}), `
+    + `but bundle ${JSON.stringify(first.packageName)} already resolved it to ${kept} (version ${version(kept)}); `
+    + `every ${JSON.stringify(name)} row loads ${kept}`,
+  ]
 }
 
 /** Inputs a {@link ProfileRuntimeResolution} reuses to compute its successor. */
@@ -498,20 +590,26 @@ export class ProfileRuntimeResolution implements RuntimeResolution {
   readonly profileDir: string | undefined
   readonly localPackageNames: readonly string[]
   readonly entries: readonly RuntimeResolutionEntry[]
+  readonly bundlePlugins: readonly BundlePlugin[]
   readonly linkedRoots: readonly LinkedRoot[]
+  /** One line per later bundle that binds a name another bundle holds, declares another range, and reaches another copy. */
+  readonly bundlePluginWarnings: readonly string[]
   readonly #source: ResolutionSource
 
   /**
    * @param source - inputs of {@link createRuntimeResolution}, reused by {@link computeLatestResolution}.
    * @param table - the computed package table.
+   * @param bundlePluginWarnings - the warnings recorded while `table.bundlePlugins` was bound.
    */
-  constructor(source: ResolutionSource, table: RuntimeResolution) {
+  constructor(source: ResolutionSource, table: RuntimeResolution, bundlePluginWarnings: readonly string[] = []) {
     this.#source = source
     this.profilesDir = table.profilesDir
     this.profileDir = table.profileDir
     this.localPackageNames = table.localPackageNames
     this.entries = table.entries
+    this.bundlePlugins = table.bundlePlugins ?? []
     this.linkedRoots = table.linkedRoots
+    this.bundlePluginWarnings = bundlePluginWarnings
     Object.freeze(this)
   }
 
@@ -701,34 +799,11 @@ function packageDirFromAnchor(anchor: string, packageName: string): string | und
 }
 
 /**
- * The two facts about one resolved copy that decide whether a profile copy may stand
- * in for the installation's: its version and whether its own manifest names independent
- * release sources under `dsh.update.sources`.
- */
-function readCopyFacts(dir: string): { version: string; declaresSources: boolean } | undefined {
-  try {
-    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
-      version?: unknown
-      dsh?: { update?: { sources?: unknown } }
-    }
-    if (typeof manifest.version !== 'string') return undefined
-    const sources = manifest.dsh?.update?.sources
-    return { version: manifest.version, declaresSources: Array.isArray(sources) && sources.length > 0 }
-  } catch {
-    /* 读不出清单的副本没有可比较的版本；解析继续走安装包那份。 */
-    return undefined
-  }
-}
-
-/**
  * Resolve one bundle package's directory: installation anchor first, then the
  * profile directory. The installation-first order is the contract that
  * `@deepseek-ai/dsh-base` (and every other in-box bundle) always comes from
- * the same installation as the running dsh, never from a profile-local copy. One
- * exception: a copy whose own manifest declares `dsh.update.sources` and carries a strictly
- * newer version than the installation's, because that declaration is the author promising
- * the package moves independently of the client. Resolution does not require the package to
- * export `./package.json`.
+ * the same installation as the running dsh, never from a profile-local copy.
+ * Resolution does not require the package to export `./package.json`.
  * @param binName - the diagnostic prefix on the thrown error.
  * @param packageName - the bundle's package name from `dsh.profile.bundles`.
  * @param installAnchor - absolute path of a file inside the dsh app package (its package.json).
@@ -738,22 +813,14 @@ function readCopyFacts(dir: string): { version: string; declaresSources: boolean
 export function resolveBundleDir(
   binName: string, packageName: string, installAnchor: string, profileDir: string,
 ): string {
-  const installation = packageDirFromAnchor(installAnchor, packageName)
-  const profile = packageDirFromAnchor(join(profileDir, 'package.json'), packageName)
-  if (installation === undefined) {
-    if (profile !== undefined) return profile
-    throw new Error(
-      `${binName}: cannot resolve profile bundle ${JSON.stringify(packageName)} from the dsh installation or ${profileDir}; `
-      + `run 'dsh plugin --profile ${basename(profileDir)} install' if its dependency is not installed`,
-    )
+  for (const anchor of [installAnchor, join(profileDir, 'package.json')]) {
+    const dir = packageDirFromAnchor(anchor, packageName)
+    if (dir !== undefined) return dir
   }
-  if (profile === undefined) return installation
-  const local = readCopyFacts(profile)
-  const shipped = readCopyFacts(installation)
-  const overrides = local?.declaresSources === true && shipped !== undefined
-    && semver.valid(local.version) !== null && semver.valid(shipped.version) !== null
-    && semver.gt(local.version, shipped.version)
-  return overrides ? profile : installation
+  throw new Error(
+    `${binName}: cannot resolve profile bundle ${JSON.stringify(packageName)} from the dsh installation or ${profileDir}; `
+    + `run 'dsh plugin --profile ${basename(profileDir)} install' if its dependency is not installed`,
+  )
 }
 
 /**

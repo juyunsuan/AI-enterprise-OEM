@@ -44,7 +44,7 @@ function editorDefinitions(): EditorDefinition[] {
 }
 
 export function editorTargets(): EditorTarget[] {
-  return editorDefinitions().flatMap(definition => {
+  return editorDefinitions().flatMap((definition) => {
     const draftDir = definition.paths.find(path => existsSync(path))
     return draftDir === undefined ? [] : [{
       id: definition.id,
@@ -80,7 +80,7 @@ export interface InstallOptions {
 }
 
 export async function installSavedDraft(sourceDraftDir: string, options: InstallOptions = {}): Promise<InstalledDraft> {
-  const raw = String(sourceDraftDir || '').trim()
+  const raw = (sourceDraftDir || '').trim()
   if (!raw) throw new Error('请提供已保存草稿的绝对路径')
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(raw)) throw new Error('草稿目录必须是本机绝对路径')
   if (!isAbsolute(raw)) throw new Error('草稿目录必须是绝对路径')

@@ -89,7 +89,8 @@ export class LicenseGate {
   }
 
   revocationSeq(): number {
-    return Number(this.state.licenseValue(LICENSE_KEYS.revocationSeq) ?? 0) || 0
+    // 空串/非法值经 Number 后由 || 0 归零，与旧 `?? 0` 兜底结果一致。
+    return Number(this.state.licenseValue(LICENSE_KEYS.revocationSeq)) || 0
   }
 
   applyRevocations(peerIds: string[], seq: number): void {
@@ -106,12 +107,16 @@ export class LicenseGate {
     })
   }
 
-  /** 入网事实核算；sync/面板/工具都只读这一份判定。 */
-  evaluate(): ContributionState {
+  /**
+   * 入网事实核算；sync/面板/工具都只读这一份判定。
+   * 应答对端请求时传入请求方已验签的令牌状态：请求方身份以请求头为准，
+   * 本机存储里的令牌只代表本机自己。
+   */
+  evaluate(requesterToken?: TokenState): ContributionState {
     const settings = this.settings()
     const peerId = this.peerId()
     const joined = !!peerId
-    const token = this.tokenState()
+    const token = requesterToken ?? this.tokenState()
     const revoked = peerId ? this.isRevoked(peerId) : false
     const shards = this.store.list('', ['active', 'holding'])
     const verified = shards.filter(shard => !this.store.verifyWindowStale(shard))
@@ -178,8 +183,8 @@ export class LicenseGate {
   }
 
   /** 联机闸门：对外查询/下载/上报/做种应答前调用，缺任一运营事实即拒。 */
-  requireNetwork(scope: TokenScope, detail = ''): ContributionState {
-    const state = this.evaluate()
+  requireNetwork(scope: TokenScope, detail = '', requesterToken?: TokenState): ContributionState {
+    const state = this.evaluate(requesterToken)
     if (!state.allowed) throw new P2PError(state.error_code as 'P2P_NO_LICENSE', detail || '未完成分片存储义务')
     if (!state.network_allowed) throw new P2PError(state.network_error_code as 'P2P_NO_LICENSE', detail || '联机运营义务未满足')
     if (!state.token_scopes.includes(scope)) throw new P2PError('P2P_NO_LICENSE', `令牌缺少 ${scope} 权限`)

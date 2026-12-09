@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 export const WECHAT_MP_SECRET_REF = 'WECHAT_MP_APPSECRET'
 export const WECHAT_MP_BASE = 'https://api.weixin.qq.com'
 
-export const WECHAT_ARTICLE_STATUSES: ReadonlyArray<{ value: 'DRAFT' | 'SENT' | 'PUBLISHED' | 'FAILED', label: string }> = [
+export const WECHAT_ARTICLE_STATUSES: ReadonlyArray<{ value: 'DRAFT' | 'SENT' | 'PUBLISHED' | 'FAILED'; label: string }> = [
   { value: 'DRAFT', label: '草稿' },
   { value: 'SENT', label: '已进草稿箱' },
   { value: 'PUBLISHED', label: '已发布' },
@@ -101,7 +101,7 @@ export class WechatMpClient {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeoutMs ?? 30_000),
+        signal: AbortSignal.timeout(this.timeoutMs),
       })
     } catch (error) {
       throw new WechatMpError('WECHAT_UNREACHABLE', `微信公众平台不可达：${error instanceof Error ? error.message : String(error)}`, '检查网络后重试。')
@@ -132,7 +132,10 @@ export class WechatMpClient {
     return token
   }
 
-  async addDraft (token: string, article: { title: string, author: string, digest: string, content: string, thumbMediaId: string }): Promise<string> {
+  async addDraft (
+    token: string,
+    article: { title: string; author: string; digest: string; content: string; thumbMediaId: string },
+  ): Promise<string> {
     const payload = await this.request<WechatEnvelope>(`/cgi-bin/draft/add?access_token=${encodeURIComponent(token)}`, {
       articles: [{
         title: article.title.slice(0, 64),

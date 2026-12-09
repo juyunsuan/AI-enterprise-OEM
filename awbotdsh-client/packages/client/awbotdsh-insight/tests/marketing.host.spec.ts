@@ -8,7 +8,7 @@ interface Captured {
   body: string
 }
 
-function stubFetch(payload: unknown, options: { status?: number, raw?: string, captured?: Captured[] } = {}): typeof fetch {
+function stubFetch(payload: unknown, options: { status?: number; raw?: string; captured?: Captured[] } = {}): typeof fetch {
   return (async (url: URL | string, init?: RequestInit) => {
     if (options.captured) {
       options.captured.push({
@@ -59,7 +59,7 @@ describe('platform data client', () => {
     await expect(business.get('/any')).rejects.toMatchObject({ code: 'PLATFORM_40021', message: '参数错误' })
 
     const denied = new PlatformDataClient({ baseUrl: () => 'https://x', resolveKey: async () => 'k', fetchImpl: stubFetch({ code: 403, message: 'forbidden' }, { status: 403 }) })
-    await expect(denied.get('/any')).rejects.toMatchObject({ guidance: expect.stringContaining('Key') })
+    await expect(denied.get('/any')).rejects.toMatchObject({ guidance: expect.stringContaining('Key') as string })
   })
 
   it('maps non-JSON and network failures to upstream errors', async () => {
@@ -68,7 +68,7 @@ describe('platform data client', () => {
     const offline = new PlatformDataClient({
       baseUrl: () => 'https://x',
       resolveKey: async () => 'k',
-      fetchImpl: (async () => { throw new Error('ECONNREFUSED') }) as typeof fetch,
+      fetchImpl: (async () => { throw new Error('ECONNREFUSED') }),
     })
     await expect(offline.get('/any')).rejects.toMatchObject({ code: 'PLATFORM_UNREACHABLE' })
   })
@@ -92,7 +92,7 @@ describe('marketing tools', () => {
     expect(tools.every(tool => tool.deferLoading === true)).toBe(true)
     const ask = tools.find(tool => tool.name === 'insight_bi_ask')
     if (!ask) throw new Error('missing tool')
-    const result = await ask.execute({ question: '本月线索数' } as never, {} as never) as { ok: boolean, error_code: string }
+    const result = await ask.execute({ question: '本月线索数' }, {} as never) as { ok: boolean; error_code: string }
     expect(result.ok).toBe(false)
     expect(result.error_code).toBe('AIPDD_KEY_REQUIRED')
   })
@@ -105,7 +105,7 @@ describe('marketing tools', () => {
     })
     const tool = marketingTools(client).find(item => item.name === 'insight_acquisition_leads')
     if (!tool) throw new Error('missing tool')
-    const result = await tool.execute({ page: 1 } as never, {} as never) as { list: Array<{ id: number }> }
+    const result = await tool.execute({ page: 1 }, {} as never) as { list: Array<{ id: number }> }
     expect(result.list[0]?.id).toBe(1)
   })
 })
@@ -114,14 +114,14 @@ describe('platform client wiring', () => {
   it('builds clients from host credentials and settings-derived base urls', async () => {
     const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
+    const nodePath = await import('node:path')
     const { Context } = await import('@deepseek-ai/cordis')
     const { createPlatformClient } = await import('../src/marketing/client.ts')
-    const home = await mkdtemp(join(tmpdir(), 'marketing-ctx-'))
+    const home = await mkdtemp(nodePath.join(tmpdir(), 'marketing-ctx-'))
     process.env.DSH_HOME = home
     try {
-      await mkdir(join(home, 'awbotdsh-insight', 'bigdata'), { recursive: true })
-      await writeFile(join(home, 'awbotdsh-insight', 'bigdata', 'settings.json'), JSON.stringify({ originBase: 'https://settings.example.com/' }))
+      await mkdir(nodePath.join(home, 'awbotdsh-insight', 'bigdata'), { recursive: true })
+      await writeFile(nodePath.join(home, 'awbotdsh-insight', 'bigdata', 'settings.json'), JSON.stringify({ originBase: 'https://settings.example.com/' }))
       const ctx = new Context()
       const secrets = new Map<string, string>([['AIPDD_API_KEY', 'sk-ctx']])
       ctx.provide('credentials', {
@@ -151,7 +151,7 @@ describe('platform client wiring', () => {
     const tools = marketingTools(client)
     expect(tools).toHaveLength(12)
     for (const tool of tools) {
-      const result = await tool.execute({ projectId: 1, trackerId: 1, domain: 'example.com', question: 'q' } as never, {} as never) as Record<string, unknown>
+      const result = await tool.execute({ projectId: 1, trackerId: 1, domain: 'example.com', question: 'q' }, {} as never) as Record<string, unknown>
       expect(result).toEqual({ list: [], total: 0 })
     }
   })
@@ -160,11 +160,11 @@ describe('platform client wiring', () => {
     const client = new PlatformDataClient({
       baseUrl: () => 'https://x',
       resolveKey: async () => 'k',
-      fetchImpl: (async () => { throw new TypeError('boom') }) as typeof fetch,
+      fetchImpl: (async () => { throw new TypeError('boom') }),
     })
     const tool = marketingTools(client).find(item => item.name === 'insight_mkt_context')
     if (!tool) throw new Error('missing tool')
-    const result = await tool.execute({} as never, {} as never) as { ok: boolean, error_code: string }
+    const result = await tool.execute({}, {} as never) as { ok: boolean; error_code: string }
     expect(result.ok).toBe(false)
     expect(result.error_code).toBe('PLATFORM_UNREACHABLE')
   })
@@ -175,10 +175,10 @@ describe('tool failure coverage', () => {
     const client = new PlatformDataClient({
       baseUrl: () => 'https://x',
       resolveKey: async () => 'k',
-      fetchImpl: (async () => new Response(JSON.stringify({ code: 50001, message: '平台拒绝' }), { status: 400 })) as typeof fetch,
+      fetchImpl: (async () => new Response(JSON.stringify({ code: 50001, message: '平台拒绝' }), { status: 400 })),
     })
     for (const tool of marketingTools(client)) {
-      const result = await tool.execute({ projectId: 1, trackerId: 1, domain: 'x.com', question: 'q' } as never, {} as never) as { ok: boolean, error_code: string }
+      const result = await tool.execute({ projectId: 1, trackerId: 1, domain: 'x.com', question: 'q' }, {} as never) as { ok: boolean; error_code: string }
       expect(result.ok).toBe(false)
       expect(result.error_code).toBe('PLATFORM_50001')
     }
@@ -217,7 +217,7 @@ describe('tool failure coverage', () => {
       insight_geo_report: { projectId: 1 },
     }
     for (const tool of marketingTools(client)) {
-      await tool.execute((required[tool.name] ?? {}) as never, {} as never)
+      await tool.execute((required[tool.name] ?? {}), {} as never)
     }
     expect(captured.length).toBeGreaterThan(0)
   })
@@ -225,8 +225,8 @@ describe('tool failure coverage', () => {
   it('defaults base url and key when options are absent', async () => {
     const { mkdtemp, rm } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')
-    const { join } = await import('node:path')
-    const home = await mkdtemp(join(tmpdir(), 'marketing-default-'))
+    const nodePath = await import('node:path')
+    const home = await mkdtemp(nodePath.join(tmpdir(), 'marketing-default-'))
     process.env.DSH_HOME = home
     try {
       const captured: string[] = []
@@ -234,9 +234,10 @@ describe('tool failure coverage', () => {
         captured.push(String(url))
         return new Response(JSON.stringify({ code: 0, data: {} }), { status: 200 })
       }))
-      const client = new PlatformDataClient({ resolveKey: async () => 'k' })
+      // 平台地址由部署方显式提供：不内置默认域名
+      const client = new PlatformDataClient({ baseUrl: () => 'https://platform.example.com', resolveKey: async () => 'k' })
       await client.get('/probe')
-      expect(captured[0]).toBe('https://api.aiworkin.com/probe')
+      expect(captured[0]).toBe('https://platform.example.com/probe')
     } finally {
       delete process.env.DSH_HOME
       await rm(home, { recursive: true, force: true })
@@ -248,13 +249,13 @@ describe('platform client edge telemetry', () => {
   it('describes non-Error throws and code-less failures', async () => {
     const nonError = new PlatformDataClient({
       baseUrl: () => 'https://x', resolveKey: async () => 'k',
-      fetchImpl: (async () => { throw 'offline' }) as typeof fetch,
+      fetchImpl: (async () => { throw 'offline' }),
     })
     await expect(nonError.get('/x')).rejects.toMatchObject({ code: 'PLATFORM_UNREACHABLE' })
 
     const noCode = new PlatformDataClient({
       baseUrl: () => 'https://x', resolveKey: async () => 'k',
-      fetchImpl: (async () => new Response(JSON.stringify({ message: '' }), { status: 500 })) as typeof fetch,
+      fetchImpl: (async () => new Response(JSON.stringify({ message: '' }), { status: 500 })),
     })
     await expect(noCode.get('/x')).rejects.toMatchObject({ code: 'PLATFORM_500' })
   })

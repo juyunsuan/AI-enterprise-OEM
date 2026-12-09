@@ -1,12 +1,13 @@
 {
   "name": "@aipdd/aipdd-ds-harness-remote",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "AIPDD 品牌化的 DSH Remote Host 插件（复用 ds-harness-remote）",
   "files": [
     "dist",
     "lib",
     "locale",
+    "src",
     "client.cjs",
     "icon.png",
     "index.js",
@@ -43,25 +44,39 @@
       ],
       "platform": "web"
     },
-    "version": "0.2.1",
+    "version": "0.2.2",
     "update": {
       "sources": [
         {
-          "kind": "github",
-          "repo": "liujh0729-jpg/AI-enterprise-OEM",
-          "release": "latest",
-          "asset": "aipdd-aipdd-ds-harness-remote-*.tgz"
+          "kind": "index",
+          "url": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/plugins/plugins-index.json"
         }
       ]
     }
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.5",
+    "@dsh-remote/client-core": "workspace:*",
+    "@dsh-remote/crypto": "workspace:*",
+    "@dsh-remote/protocol": "workspace:*",
+    "@dsh-remote/webrtc": "workspace:*",
     "qrcode": "^1.5.4",
-    "zod": "^4.6.7",
+    "zod": "4.6.6",
     "ws": "^8.21.3",
     "@xterm/headless": "6.0.0",
     "@xterm/addon-serialize": "0.14.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-settings": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "@types/ws": "^8.18.1",
+    "werift": "0.26.0"
+  },
+  "optionalDependencies": {
+    "@roamhq/wrtc": "0.10.0"
   },
   "license": "MIT"
 }

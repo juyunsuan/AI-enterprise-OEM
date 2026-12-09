@@ -4,6 +4,9 @@ import { Readable } from 'node:stream'
 import { isAbsolute, resolve } from 'node:path'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { fetchWithSelfHeal, retryNote, responseAttempts, SelfHealError } from './self-heal.js'
+import { abortReason, strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+
 
 export const VOLC_MEDIAKIT_DEFAULT_BASE_URL = 'https://mediakit.cn-beijing.volces.com/api/v1'
 export const VOLC_MEDIAKIT_KEY_REFS = ['VOLCENGINE_MEDIAKIT_API_KEY', 'VOLCENGINE_API_KEY'] as const
@@ -54,19 +57,19 @@ function array(value: unknown): unknown[] {
 }
 
 export function volcBaseUrl(): string {
-  return String(process.env.VOLCENGINE_MEDIAKIT_BASE_URL || VOLC_MEDIAKIT_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
+  return (process.env.VOLCENGINE_MEDIAKIT_BASE_URL || VOLC_MEDIAKIT_DEFAULT_BASE_URL).trim().replace(/\/+$/, '')
 }
 
-export async function resolveVolcKey(ctx: any): Promise<string> {
+export async function resolveVolcKey(ctx: Context): Promise<string> {
   for (const name of VOLC_MEDIAKIT_KEY_REFS) {
     const resolved = await ctx.credentials.resolve(credentialRef(name)).catch(() => undefined)
-    const value = String(resolved?.value || '').trim()
+    const value = strOf(resolved?.value).trim()
     if (value) return value
   }
   throw new Error('尚未配置火山 AI MediaKit API Key：请设置 VOLCENGINE_MEDIAKIT_API_KEY（或 VOLCENGINE_API_KEY）后重试')
 }
 
-export async function hasVolcKey(ctx: any): Promise<boolean> {
+export async function hasVolcKey(ctx: Context): Promise<boolean> {
   try {
     await resolveVolcKey(ctx)
     return true
@@ -85,12 +88,12 @@ export interface VolcRequest {
 function errorText(value: unknown): string {
   const body = object(value)
   const error = object(body.error)
-  const message = String(error.message || body.message || '').slice(0, 400)
-  const code = String(error.code || body.code || '').slice(0, 80)
+  const message = strOf(error.message || body.message).slice(0, 400)
+  const code = strOf(error.code || body.code).slice(0, 80)
   return `${code ? `code=${code}` : ''}${code && message ? '：' : ''}${message}`
 }
 
-async function request(ctx: any, path: string, options: VolcRequest): Promise<Response> {
+async function request(ctx: Context, path: string, options: VolcRequest): Promise<Response> {
   const key = await resolveVolcKey(ctx)
   const timeoutMs = options.timeoutMs ?? 120_000
   const init: RequestInit = {
@@ -122,7 +125,7 @@ export function unwrapVolc(value: unknown): JsonObject {
   return body
 }
 
-export async function volcJson(ctx: any, path: string, options: VolcRequest): Promise<JsonObject> {
+export async function volcJson(ctx: Context, path: string, options: VolcRequest): Promise<JsonObject> {
   const response = await request(ctx, path, options)
   const text = await response.text()
   let parsed: unknown
@@ -138,13 +141,13 @@ export async function volcJson(ctx: any, path: string, options: VolcRequest): Pr
 }
 
 export function taskIdOfVolc(value: unknown): string | undefined {
-  const id = String(object(value).task_id || '').trim()
+  const id = strOf(object(value).task_id).trim()
   return id || undefined
 }
 
 export function statusOfVolc(value: unknown): string {
   const body = object(value)
-  return String(body.status || object(body.result).status || '').trim().toLowerCase()
+  return strOf(body.status || object(body.result).status).trim().toLowerCase()
 }
 
 function mediaUrl(value: unknown, depth = 0): string | undefined {
@@ -193,25 +196,25 @@ export function volcTaskError(value: unknown): string | undefined {
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolveSleep, rejectSleep) => {
-    if (signal.aborted) return rejectSleep(signal.reason)
+    if (signal.aborted) {  rejectSleep(abortReason(signal)); return }
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', abort)
       resolveSleep()
     }, ms)
     const abort = (): void => {
       clearTimeout(timer)
-      rejectSleep(signal.reason)
+      rejectSleep(abortReason(signal))
     }
     signal.addEventListener('abort', abort, { once: true })
   })
 }
 
-export async function queryVolcTask(ctx: any, taskId: string, signal: AbortSignal): Promise<JsonObject> {
+export async function queryVolcTask(ctx: Context, taskId: string, signal: AbortSignal): Promise<JsonObject> {
   return volcJson(ctx, `${VOLC_ENDPOINTS.tasks}/${encodeURIComponent(taskId)}`, { method: 'GET', signal, timeoutMs: 45_000 })
 }
 
 export async function pollVolcTask(
-  ctx: any,
+  ctx: Context,
   taskId: string,
   signal: AbortSignal,
   waitMs: number,
@@ -244,8 +247,8 @@ export interface PreparedVideo {
 }
 
 /** Upload one local media file to MediaKit and return its mediakit:// reference. */
-export async function uploadVolcMedia(ctx: any, path: string, signal: AbortSignal): Promise<PreparedVideo> {
-  const raw = String(path || '').trim()
+export async function uploadVolcMedia(ctx: Context, path: string, signal: AbortSignal): Promise<PreparedVideo> {
+  const raw = strOf(path).trim()
   if (!raw) throw new Error('请提供视频路径或 URL')
   if (isRemoteMedia(raw)) return { videoUrl: raw, mediaUrl: raw, uploaded: false }
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(raw)) throw new Error('媒体只接受本机文件、http(s)、mediakit://、vod:// 或 tos:// 地址')
@@ -256,9 +259,9 @@ export async function uploadVolcMedia(ctx: any, path: string, signal: AbortSigna
 
   const requestJson = await volcJson(ctx, VOLC_ENDPOINTS.uploadRequest, { json: {}, signal, timeoutMs: 60_000 })
   const result = object(requestJson.result)
-  const fileIdRaw = String(result.file_id || '').trim()
-  const uploadUrl = String(result.upload_url || '').trim()
-  const method = String(result.method || 'PUT').toUpperCase()
+  const fileIdRaw = strOf(result.file_id).trim()
+  const uploadUrl = strOf(result.upload_url).trim()
+  const method = (strOf(result.method) || 'PUT').toUpperCase()
   if (!fileIdRaw || !uploadUrl || method !== 'PUT') throw new Error('MediaKit 没有返回有效的上传地址')
   let parsedUrl: URL
   try {
@@ -271,8 +274,8 @@ export async function uploadVolcMedia(ctx: any, path: string, signal: AbortSigna
   const headers: Record<string, string> = {}
   for (const entry of array(result.upload_headers)) {
     const item = object(entry)
-    const name = String(item.key || '').trim()
-    const value = String(item.value || '')
+    const name = strOf(item.key).trim()
+    const value = strOf(item.value)
     if (name) headers[name] = value
   }
   if (!Object.keys(headers).some(name => name.toLowerCase() === 'content-type')) headers['Content-Type'] = mimeForPath(localPath)
@@ -302,6 +305,6 @@ export async function uploadVolcMedia(ctx: any, path: string, signal: AbortSigna
 }
 
 /** Upload one local video to MediaKit; retained as the named video-specific entry point. */
-export function uploadVolcVideo(ctx: any, path: string, signal: AbortSignal): Promise<PreparedVideo> {
+export function uploadVolcVideo(ctx: Context, path: string, signal: AbortSignal): Promise<PreparedVideo> {
   return uploadVolcMedia(ctx, path, signal)
 }

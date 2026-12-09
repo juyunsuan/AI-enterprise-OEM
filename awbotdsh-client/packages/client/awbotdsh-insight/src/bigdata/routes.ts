@@ -40,7 +40,7 @@ function ownerOnly(peer: Peer): boolean {
   return peer?.principal.kind === 'owner'
 }
 
-function errorBody(error: unknown): { status: 'error', error_code: string, error_message: string, error: string, guidance: string } {
+function errorBody(error: unknown): { status: 'error'; error_code: string; error_message: string; error: string; guidance: string } {
   if (isP2PError(error)) {
     return { status: 'error', error_code: error.code, error_message: error.message, error: error.message, guidance: error.guidance('zh') }
   }
@@ -66,22 +66,23 @@ export function registerBigdataRoutes(ctx: Context, service: BigDataService): vo
       const action = url.pathname.slice('/api/insight/bigdata'.length).replace(/^\/+/, '')
       try {
         if (req.method === 'GET') {
-          if (action === '' || action === 'state') return send(res, 200, service.status())
-          if (action === 'datasets') return send(res, 200, service.datasets())
-          if (action === 'shards') return send(res, 200, service.shardStatus())
-          if (action === 'network') return send(res, 200, service.networkStats())
-          if (action === 'inbox') return send(res, 200, service.inbox(Number(url.searchParams.get('limit') ?? 50)))
-          if (action === 'settings') return send(res, 200, service.settings())
-          if (action === 'sync') return send(res, 200, service.syncNow())
-          if (action === 'sync/last') return send(res, 200, { report: service.status().last_sync })
+          if (action === '' || action === 'state') {  send(res, 200, service.status()); return }
+          if (action === 'datasets') {  send(res, 200, service.datasets()); return }
+          if (action === 'shards') {  send(res, 200, service.shardStatus()); return }
+          if (action === 'network') {  send(res, 200, service.networkStats()); return }
+          if (action === 'inbox') {  send(res, 200, service.inbox(Number(url.searchParams.get('limit') ?? 50))); return }
+          if (action === 'imports') {  send(res, 200, { rows: service.imports(Number(url.searchParams.get('limit') ?? 20)) }); return }
+          if (action === 'settings') {  send(res, 200, service.settings()); return }
+          if (action === 'sync') {  send(res, 200, service.syncNow()); return }
+          if (action === 'sync/last') {  send(res, 200, { report: service.status().last_sync }); return }
           if (action === 'traces') {
-            return send(res, 200, {
+            send(res, 200, {
               traces: await service.traces({
                 ...(url.searchParams.get('code') ? { code: url.searchParams.get('code') ?? '' } : {}),
                 ...(url.searchParams.get('requester') ? { requester: url.searchParams.get('requester') ?? '' } : {}),
                 limit: Number(url.searchParams.get('limit') ?? 20),
               }),
-            })
+            }); return
           }
           send(res, 404, { error: '接口不存在' })
           return
@@ -91,13 +92,14 @@ export function registerBigdataRoutes(ctx: Context, service: BigDataService): vo
           return
         }
         const body = await readBody(req)
-        if (action === 'settings') return send(res, 200, await service.updateSettings(body))
-        if (action === 'join') return send(res, 200, await service.join())
-        if (action === 'leave') return send(res, 200, await service.leave(body.mode === 'delete' ? 'delete' : 'keep'))
-        if (action === 'query') return send(res, 200, await service.query(body, 'owner'))
-        if (action === 'report') return send(res, 200, await service.report(body))
-        if (action === 'flush') return send(res, 200, await service.flushIngest())
-        if (action === 'sync') return send(res, 200, await service.syncNow())
+        if (action === 'settings') {  send(res, 200, await service.updateSettings(body)); return }
+        if (action === 'join') {  send(res, 200, await service.join()); return }
+        if (action === 'leave') {  send(res, 200, await service.leave(body.mode === 'delete' ? 'delete' : 'keep')); return }
+        if (action === 'query') {  send(res, 200, await service.query(body, 'owner')); return }
+        if (action === 'report') {  send(res, 200, await service.report(body)); return }
+        if (action === 'flush') {  send(res, 200, await service.flushIngest()); return }
+        if (action === 'import') {  send(res, 200, service.recordImport(body as Parameters<typeof service.recordImport>[0])); return }
+        if (action === 'sync') {  send(res, 200, await service.syncNow()); return }
         send(res, 404, { error: '接口不存在' })
       } catch (error) {
         send(res, isP2PError(error) ? 400 : 500, errorBody(error))

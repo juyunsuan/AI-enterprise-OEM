@@ -1,7 +1,6 @@
 /** Real bundle dependency closures activate their requested client plugins without extra roster rows. */
 import { FiberState } from '@deepseek-ai/cordis'
 import { describe, expect, vi } from 'vitest'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createClientTest, webApp } from '../src/assembly/index.ts'
 
 const HMR = '@deepseek-ai/dsh-client-hmr'
@@ -30,10 +29,8 @@ describe('bundle dependency closures', () => {
     const entry = [...client.ctx.loader.entries()].find(row => row.options.name === SESSIONS)
     expect(entry?.fiber?.state).toBe(FiberState.ACTIVE)
     expect(client.ctx.get('fileUpload')).toBeDefined()
-    // The client aggregate program types Context.sessions as the host SessionStore; read the provided ClientSessions off the untyped reflect store.
-    const sessions = client.ctx.reflect.get('sessions') as ISessions
     await vi.waitFor(() => {
-      expect(sessions.list.getSnapshot().phase).toBe('ready')
+      expect(client.ctx.sessions.list.getSnapshot().phase).toBe('ready')
       expect(mock.log.calls('session/list')).toHaveLength(1)
       expect(mock.log.streams('session/control')).toHaveLength(1)
     })

@@ -38,9 +38,12 @@ describe('marketing agent tools', () => {
 
   it('routes distribution refresh and KOL media discovery through the service', async () => {
     const service = stubService()
-    service.refreshDistributionPerformance = vi.fn(async () => ({ updated: { views: 1 } }))
-    service.discoverKolByMedia = vi.fn(async () => ({ accounts: [] }))
-    service.platformVoice = vi.fn(async () => ({ results: [] }))
+    const refresh = vi.fn(async () => ({ updated: { views: 1 } }))
+    const discover = vi.fn(async () => ({ accounts: [] }))
+    const voice = vi.fn(async () => ({ results: [] }))
+    service.refreshDistributionPerformance = refresh
+    service.discoverKolByMedia = discover
+    service.platformVoice = voice
     const tools = marketingTools(service)
     const distribute = tools.find(tool => tool.name === 'marketing_distribute')
     const leads = tools.find(tool => tool.name === 'marketing_leads')
@@ -48,12 +51,12 @@ describe('marketing agent tools', () => {
     if (!distribute || !leads || !geo) throw new Error('tools missing')
     const refreshed = await distribute.execute({ action: 'refresh', id: 3, platformCode: 'xiaohongshu' }, {} as never) as string
     expect(JSON.parse(refreshed)).toEqual({ updated: { views: 1 } })
-    expect(service.refreshDistributionPerformance).toHaveBeenCalledWith(3, 'xiaohongshu')
+    expect(refresh).toHaveBeenCalledWith(3, 'xiaohongshu')
     const discovered = await leads.execute({ action: 'kol_prospect', query: '美妆', maxResults: 5 }, {} as never) as string
     expect(JSON.parse(discovered)).toEqual({ accounts: [] })
-    expect(service.discoverKolByMedia).toHaveBeenCalledWith('美妆', 5, { verify: false, verifyLimit: 3 })
+    expect(discover).toHaveBeenCalledWith('美妆', 5, { verify: false, verifyLimit: 3 })
     await geo.execute({ action: 'platform_voice', brand: '品牌', voicePlatforms: 'xhs,dy', voiceLimit: 2 }, {} as never)
-    expect(service.platformVoice).toHaveBeenCalledWith('品牌', ['xhs', 'dy'], 2)
+    expect(voice).toHaveBeenCalledWith('品牌', ['xhs', 'dy'], 2)
   })
 
   it('routes nav listing and treats a missing parentId as a top-level category', async () => {

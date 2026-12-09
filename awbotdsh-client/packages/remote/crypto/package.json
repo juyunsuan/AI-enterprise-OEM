@@ -1,0 +1,34 @@
+{
+  "name": "@dsh-remote/crypto",
+  "description": "DSH Remote 配对噪声握手与密钥封装（ds-harness-remote fork 镜像）",
+  "version": "0.5.21",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "scripts": {
+    "check": "tsc -b tsconfig.json"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@lukeburns/clatterjs": "1.0.0",
+    "@noble/ciphers": "^1.1.3",
+    "@noble/curves": "^1.7.0",
+    "@noble/hashes": "^1.6.1"
+  }
+}

@@ -87,9 +87,18 @@ import type {
   OutreachRecord,
   NavItem,
   SkillInput,
+  TextSelection,
   WechatArticle,
   WechatMpConfig,
 } from './types.ts'
+
+/** Parse a `provider::model` picker value into an explicit text selection. */
+function selectionOf(value: unknown): TextSelection | null {
+  const raw = typeof value === 'string' ? value.trim() : ''
+  const index = raw.indexOf('::')
+  if (index <= 0 || index >= raw.length - 2) return null
+  return { provider: raw.slice(0, index), model: raw.slice(index + 2) }
+}
 
 const nowIso = (): string => new Date().toISOString()
 
@@ -181,7 +190,7 @@ export class MarketingService {
     }
   }
 
-  private async credentialStatus(ref: string): Promise<{ configured: boolean, masked: string }> {
+  private async credentialStatus(ref: string): Promise<{ configured: boolean; masked: string }> {
     const credentials = this.ctx.get('credentials')
     if (!credentials) return { configured: false, masked: '' }
     try {
@@ -194,11 +203,11 @@ export class MarketingService {
     }
   }
 
-  async platformKeyStatus(): Promise<{ configured: boolean, masked: string }> {
+  async platformKeyStatus(): Promise<{ configured: boolean; masked: string }> {
     return this.credentialStatus(AIPDD_KEY_REF)
   }
 
-  async serpKeyStatus(): Promise<{ configured: boolean, masked: string }> {
+  async serpKeyStatus(): Promise<{ configured: boolean; masked: string }> {
     return this.credentialStatus(SERPAPI_KEY_REF)
   }
 
@@ -338,7 +347,7 @@ export class MarketingService {
       }),
       maxTokens: 6000,
       signal: AbortSignal.timeout(180_000),
-    })
+    }, selectionOf(body.model))
     const article = normalizeWechatArticle(raw)
     return this.store.mutate((db) => {
       const row: WechatArticle = {
@@ -427,7 +436,7 @@ export class MarketingService {
         thumbMediaId,
       })
       const publishId = publish ? await this.wechat.submitPublish(token, mediaId) : ''
-      return this.store.mutate((next) => {
+      return await this.store.mutate((next) => {
         const row = next.wechatArticles.find(item => item.id === id)
         if (!row) throw new Error('公众号文章不存在')
         row.mediaId = mediaId
@@ -891,7 +900,7 @@ export class MarketingService {
     }
   }
 
-  async runSkill(skillKey: string, inputs: Record<string, unknown>): Promise<unknown> {
+  async runSkill(skillKey: string, inputs: Record<string, unknown>, model?: string): Promise<unknown> {
     const db = this.store.snapshot()
     const builtin = BUILTIN_SKILLS.find(item => item.skillKey === skillKey)
     const custom = db.skills.find(item => item.skillKey === skillKey)
@@ -931,7 +940,7 @@ export class MarketingService {
         user: prompt,
         maxTokens: 4000,
         signal: AbortSignal.timeout(120_000),
-      })
+      }, selectionOf(model))
       return await this.store.mutate((state) => {
         const target = state.skillRuns.find(item => item.id === run.id)
         if (!target) throw new Error('技能运行记录已丢失')
@@ -1438,7 +1447,7 @@ export class MarketingService {
     }
   }
 
-  async generateDistributionVariants(id: number, codes: string[]): Promise<unknown> {
+  async generateDistributionVariants(id: number, codes: string[], model?: string): Promise<unknown> {
     const db = this.store.snapshot()
     const content = this.requireDistribution(db, id)
     const targets = (codes.length ? codes : content.platformCodes)
@@ -1452,7 +1461,7 @@ export class MarketingService {
         user: buildVariantPrompt(content, chunk),
         maxTokens: 6000,
         signal: AbortSignal.timeout(180_000),
-      })
+      }, selectionOf(model))
       Object.assign(variants, normalizeVariants(raw, chunk))
     }
     return this.store.mutate((state) => {
@@ -1551,7 +1560,7 @@ export class MarketingService {
     })
   }
 
-  async scoreLead(id: number): Promise<unknown> {
+  async scoreLead(id: number, model?: string): Promise<unknown> {
     const db = this.store.snapshot()
     const lead = this.requireLead(db, id)
     const raw = await this.llm.json({
@@ -1559,7 +1568,7 @@ export class MarketingService {
       user: buildScorePrompt(lead),
       maxTokens: 2000,
       signal: AbortSignal.timeout(90_000),
-    })
+    }, selectionOf(model))
     const score = normalizeScore(raw)
     return this.store.mutate((state) => {
       const row = this.requireLead(state, id)
@@ -1573,7 +1582,7 @@ export class MarketingService {
     })
   }
 
-  async generateOutreach(leadId: number, channel: string, goal: string): Promise<unknown> {
+  async generateOutreach(leadId: number, channel: string, goal: string, model?: string): Promise<unknown> {
     const db = this.store.snapshot()
     const lead = this.requireLead(db, leadId)
     if (!OUTREACH_CHANNELS.some(item => item.value === channel)) throw new Error('不支持的触达渠道')
@@ -1582,7 +1591,7 @@ export class MarketingService {
       user: buildOutreachPrompt(lead, channel, goal),
       maxTokens: 800,
       signal: AbortSignal.timeout(60_000),
-    })
+    }, selectionOf(model))
     return this.store.mutate((state) => {
       const now = nowIso()
       const row: OutreachRecord = {
@@ -1694,7 +1703,7 @@ export class MarketingService {
     })
   }
 
-  async googleProspect(query: string, maxResults = 10): Promise<unknown> {
+  async googleProspect(query: string, maxResults = 10, model?: string): Promise<unknown> {
     const text = query.trim()
     if (!text) throw new Error('请填写搜索关键词或场景')
     const result = await this.serp.search(text, maxResults)
@@ -1708,7 +1717,7 @@ export class MarketingService {
           user: buildLeadExtractPrompt(text, sources),
           maxTokens: 4000,
           signal: AbortSignal.timeout(90_000),
-        })
+        }, selectionOf(model))
         candidates = normalizeExtractedLeads(raw)
       } catch (error) {
         warning = error instanceof Error ? error.message : String(error)

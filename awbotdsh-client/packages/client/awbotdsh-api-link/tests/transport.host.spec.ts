@@ -21,7 +21,7 @@ interface Captured {
   keyRefs: readonly string[]
 }
 
-function fakeMedia(capture: { source?: Captured, path?: string, init?: Record<string, unknown> }, status = 200, attempts = 1) {
+function fakeMedia(capture: { source?: Captured; path?: string; init?: Record<string, unknown> }, status = 200, attempts = 1) {
   const response = {
     status,
     headers: new Headers({ 'x-task-id': 'task-1' }),
@@ -47,7 +47,7 @@ function contextWith(media: unknown): Context {
 
 describe('media transport', () => {
   it('sends exactly one POST per billed call with the capped attempt budget', async () => {
-    const capture: { source?: Captured, path?: string, init?: Record<string, unknown> } = {}
+    const capture: { source?: Captured; path?: string; init?: Record<string, unknown> } = {}
     const { media, mock } = fakeMedia(capture)
     const transport = createTransport(contextWith(media))
     const response = await transport.post(source, '/media/xhs/search', { keyword: '夏日' }, new AbortController().signal, 'search')
@@ -61,7 +61,7 @@ describe('media transport', () => {
   })
 
   it('does not ask the shared kernel for an extra x-api-key header', async () => {
-    const capture: { source?: Captured, path?: string, init?: Record<string, unknown> } = {}
+    const capture: { source?: Captured; path?: string; init?: Record<string, unknown> } = {}
     const { media } = fakeMedia(capture)
     await createTransport(contextWith(media)).post(source, '/media/dy/comments', { aweme_id: '1' }, new AbortController().signal, 'comments')
     // ComputeSourceConfig.id 只决定是否额外注入 x-api-key；媒体两条通道都用 Bearer 单头。

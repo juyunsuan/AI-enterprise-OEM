@@ -237,7 +237,8 @@ export class SupplyMcp {
       if (!record) throw new SupplyPlatformError('AIworkin MCP 返回了无法识别的报文')
       return unwrapRpc(record)
     } catch (error) {
-      if (error instanceof SupplyKeyInvalidError || error instanceof SupplyPlatformError || error instanceof SupplyUnavailableError) throw error
+      if (error instanceof SupplyKeyInvalidError || error instanceof SupplyPlatformError
+        || error instanceof SupplyUnavailableError) throw error
       if (controller.signal.aborted) throw new SupplyUnavailableError('AIworkin MCP 请求超时')
       throw new SupplyUnavailableError(`AIworkin 平台不可达：${errorMessage(error)}`)
     } finally {

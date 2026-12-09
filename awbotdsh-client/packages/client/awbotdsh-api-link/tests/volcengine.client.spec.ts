@@ -2,22 +2,30 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { apply } from '../src/media/index.js'
+import { strOf } from '../src/narrow.js'
+
+/** Lossless JSON value, so tool results stay readable without `any`. */
+type Json = string | number | boolean | null | Json[] | JsonObject
+/** Plain JSON object with recursively typed members. */
+interface JsonObject { readonly [key: string]: Json }
 
 let server: ReturnType<typeof createServer>
 let baseUrl = ''
 let home = ''
-let definitions: any[] = []
+const definitions: ToolDefinition[] = []
 const requests: Array<{ method: string; path: string; authorization: string; apiKey: string; body: Buffer }> = []
 const failures = new Map<string, { status: number; remaining: number }>()
 const redirects = new Map<string, string>()
 
 function bodyOf(request: IncomingMessage): Promise<Buffer> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     const chunks: Buffer[] = []
-    request.on('data', chunk => chunks.push(Buffer.from(chunk)))
-    request.on('end', () => resolve(Buffer.concat(chunks)))
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () =>{  resolve(Buffer.concat(chunks)) })
   })
 }
 
@@ -26,106 +34,128 @@ function send(response: ServerResponse, status: number, body: unknown): void {
   response.end(JSON.stringify(body))
 }
 
-function context(): any {
-  return {
-    effect: (callback: () => unknown) => callback(),
-    provide: () => () => {},
-    tools: { register: (definition: any) => { definitions.push(definition); return () => {} } },
-    skills: { register: () => () => {} },
-    credentials: { resolve: async () => ({ value: 'test-key' }) },
-    logger: { info: () => {} },
-  }
+/** Tool registrations recorded from the context, with their declared names. */
+function context(): Context {
+  const ctx = new Context()
+  ctx.provide('tools', {
+    register: (definition: ToolDefinition) => { definitions.push(definition); return () => {} },
+  } as never)
+  ctx.provide('skills', { register: () => () => {} } as never)
+  ctx.provide('credentials', { resolve: async () => ({ value: 'test-key' }) } as never)
+  return ctx
 }
 
-async function run(name: string, args: Record<string, unknown>): Promise<any> {
+/** 按对象读取 Json 成员：非对象一律得到空对象。 */
+function obj(value: Json | undefined): JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}
+}
+
+/** 按数组读取 Json 成员：非数组一律得到空数组。 */
+function arr(value: Json | undefined): Json[] {
+  return Array.isArray(value) ? value : []
+}
+
+/** 解析被拦截请求体的 JSON 文本。 */
+function jsonOf(text: string): JsonObject {
+  return obj(JSON.parse(text) as Json)
+}
+
+/** Run one registered tool and parse its JSON result. */
+async function run(name: string, args: Record<string, unknown>): Promise<JsonObject> {
   const definition = definitions.find(item => item.name === name)
-  if (!definition) throw new Error(`missing tool ${name}`)
-  return JSON.parse(await definition.execute(args, { signal: new AbortController().signal }))
+  if (definition === undefined) throw new Error(`missing tool ${name}`)
+  const exec = { signal: new AbortController().signal } as ToolRunContext
+  return obj(JSON.parse(await definition.execute(args, exec) as string) as Json)
+}
+
+/** Serve the fixed upstream responses this suite's tools expect, after recording each request. */
+async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const path = new URL(request.url || '/', 'http://local').pathname
+  const body = await bodyOf(request)
+  requests.push({
+    method: request.method || '',
+    path,
+    authorization: request.headers.authorization || '',
+    apiKey: String(request.headers['x-api-key'] || ''),
+    body,
+  })
+  const redirect = redirects.get(path)
+  if (redirect) {
+    redirects.delete(path)
+    response.writeHead(302, { location: redirect })
+    response.end()
+    return
+  }
+  const failure = failures.get(path)
+  if (failure) {
+    if (failure.remaining <= 1) failures.delete(path)
+    else failure.remaining -= 1
+    send(response, failure.status, { success: false, error: { code: 'Temporary', message: 'temporary upstream failure' } }); return
+  }
+  if (path === '/ark/v3/contents/generations/tasks') {  send(response, 200, { id: 'cgt-1' }); return }
+  if (path === '/ark/v3/contents/generations/tasks/cgt-1') {
+    send(response, 200, { id: 'cgt-1', status: 'succeeded', content: { video_url: 'https://cdn.example/seedance.mp4' } }); return
+  }
+  if (path === '/ark/v3/images/generations') {  send(response, 200, { data: [{ url: 'https://cdn.example/seedream.png' }] }); return }
+  const normalized = path.replace(/^\/v1/, '')
+  if (normalized === '/tools-sync/request-media-upload-url') {
+    send(response, 200, {
+      success: true,
+      task_id: 'upload-task',
+      result: {
+        file_id: 'file-123',
+        method: 'PUT',
+        upload_headers: [{ key: 'Content-Type', value: 'video/mp4' }],
+        upload_url: `${baseUrl.replace(/\/v1$/, '')}/upload/file-123`,
+      },
+    }); return
+  }
+  if (normalized === '/upload/file-123') {  send(response, 200, { ok: true }); return }
+  if (normalized === '/newapi/v1/models' || normalized === '/plaza/v1/models') {
+    const plaza = normalized.startsWith('/plaza')
+    send(response, 200, {
+      object: 'list',
+      data: [
+        { id: 'gpt-test', object: 'model', owned_by: 'openai', ...(plaza ? { display_name: 'GPT Test', endpoints: ['/chat/completions'], billing_unit: 'token' } : {}) },
+        { id: 'flux-test', object: 'model', owned_by: 'flux', ...(plaza ? { display_name: 'Flux Test', endpoints: ['/images/generations'], billing_unit: 'image', discount_rate: 0.8 } : {}) },
+        { id: 'text-embedding-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/embeddings'], billing_unit: 'token' } : {}) },
+        { id: 'whisper-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/audio/transcriptions'], billing_unit: 'second' } : {}) },
+        { id: 'tts-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/audio/speech'], billing_unit: 'call' } : {}) },
+        { id: 'sora-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/videos'], billing_unit: 'second' } : {}) },
+      ],
+    }); return
+  }
+  if (normalized === '/newapi/v1/chat/completions') {  send(response, 200, { choices: [{ message: { content: 'NewAPI 回答' } }], usage: { total_tokens: 4 } }); return }
+  if (normalized === '/plaza/v1/chat/completions') {  send(response, 200, { choices: [{ message: { content: '算力广场回答' } }], usage: { total_tokens: 5 } }); return }
+  if (normalized === '/plaza/v1/images/generations') {  send(response, 200, { data: [{ url: 'https://cdn.example/plaza.png' }] }); return }
+  if (normalized === '/newapi/v1/embeddings') {  send(response, 200, { data: [{ embedding: [0.5, 0.6] }] }); return }
+  if (normalized === '/newapi/v1/rerank') {  send(response, 200, { results: [{ index: 0, relevance_score: 0.9 }] }); return }
+  if (normalized === '/newapi/v1/videos') {  send(response, 200, { task_id: 'newapi-video-1', status: 'queued' }); return }
+  if (normalized === '/newapi/v1/videos/newapi-video-1') {  send(response, 200, { task_id: 'newapi-video-1', status: 'completed', video_url: 'https://cdn.example/newapi.mp4' }); return }
+  if (normalized === '/newapi/v1/audio/speech') {
+    response.writeHead(200, { 'content-type': 'audio/mpeg' })
+    response.end(Buffer.from('newapi-mp3'))
+    return
+  }
+  if (normalized === '/newapi/v1/audio/transcriptions') {  send(response, 200, { text: 'NewAPI 识别结果' }); return }
+  if (normalized === '/tools/enhance-video' || normalized === '/tools/segment-scenes') {
+    send(response, 200, { success: true, task_id: 'enhance-1', request_id: 'request-1' }); return
+  }
+  if (normalized === '/tools/enhance-video-generative') {
+    send(response, 200, { success: true, task_id: 'gen-1', request_id: 'request-2' }); return
+  }
+  if (normalized === '/tasks/enhance-1') {
+    send(response, 200, { success: true, task_id: 'enhance-1', status: 'completed', result: { video_url: 'https://cdn.example/enhanced.mp4' } }); return
+  }
+  if (normalized === '/tasks/gen-1') {
+    send(response, 200, { success: true, task_id: 'gen-1', status: 'completed', result: { video_url: 'https://cdn.example/generative.mp4' } }); return
+  }
+  send(response, 404, { success: false, error: { code: 'NotFound', message: path } })
 }
 
 beforeAll(async () => {
-  server = createServer(async (request, response) => {
-    const path = new URL(request.url || '/', 'http://local').pathname
-    const body = await bodyOf(request)
-    requests.push({
-      method: request.method || '',
-      path,
-      authorization: String(request.headers.authorization || ''),
-      apiKey: String(request.headers['x-api-key'] || ''),
-      body,
-    })
-    const redirect = redirects.get(path)
-    if (redirect) {
-      redirects.delete(path)
-      response.writeHead(302, { location: redirect })
-      response.end()
-      return
-    }
-    const failure = failures.get(path)
-    if (failure) {
-      if (failure.remaining <= 1) failures.delete(path)
-      else failure.remaining -= 1
-      return send(response, failure.status, { success: false, error: { code: 'Temporary', message: 'temporary upstream failure' } })
-    }
-    if (path === '/ark/v3/contents/generations/tasks') return send(response, 200, { id: 'cgt-1' })
-    if (path === '/ark/v3/contents/generations/tasks/cgt-1') {
-      return send(response, 200, { id: 'cgt-1', status: 'succeeded', content: { video_url: 'https://cdn.example/seedance.mp4' } })
-    }
-    if (path === '/ark/v3/images/generations') return send(response, 200, { data: [{ url: 'https://cdn.example/seedream.png' }] })
-    const normalized = path.replace(/^\/v1/, '')
-    if (normalized === '/tools-sync/request-media-upload-url') {
-      return send(response, 200, {
-        success: true,
-        task_id: 'upload-task',
-        result: {
-          file_id: 'file-123',
-          method: 'PUT',
-          upload_headers: [{ key: 'Content-Type', value: 'video/mp4' }],
-          upload_url: `${baseUrl.replace(/\/v1$/, '')}/upload/file-123`,
-        },
-      })
-    }
-    if (normalized === '/upload/file-123') return send(response, 200, { ok: true })
-    if (normalized === '/newapi/v1/models' || normalized === '/plaza/v1/models') {
-      const plaza = normalized.startsWith('/plaza')
-      return send(response, 200, {
-        object: 'list',
-        data: [
-          { id: 'gpt-test', object: 'model', owned_by: 'openai', ...(plaza ? { display_name: 'GPT Test', endpoints: ['/chat/completions'], billing_unit: 'token' } : {}) },
-          { id: 'flux-test', object: 'model', owned_by: 'flux', ...(plaza ? { display_name: 'Flux Test', endpoints: ['/images/generations'], billing_unit: 'image', discount_rate: 0.8 } : {}) },
-          { id: 'text-embedding-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/embeddings'], billing_unit: 'token' } : {}) },
-          { id: 'whisper-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/audio/transcriptions'], billing_unit: 'second' } : {}) },
-          { id: 'tts-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/audio/speech'], billing_unit: 'call' } : {}) },
-          { id: 'sora-test', object: 'model', owned_by: 'openai', ...(plaza ? { endpoints: ['/videos'], billing_unit: 'second' } : {}) },
-        ],
-      })
-    }
-    if (normalized === '/newapi/v1/chat/completions') return send(response, 200, { choices: [{ message: { content: 'NewAPI 回答' } }], usage: { total_tokens: 4 } })
-    if (normalized === '/plaza/v1/chat/completions') return send(response, 200, { choices: [{ message: { content: '算力广场回答' } }], usage: { total_tokens: 5 } })
-    if (normalized === '/plaza/v1/images/generations') return send(response, 200, { data: [{ url: 'https://cdn.example/plaza.png' }] })
-    if (normalized === '/newapi/v1/embeddings') return send(response, 200, { data: [{ embedding: [0.5, 0.6] }] })
-    if (normalized === '/newapi/v1/rerank') return send(response, 200, { results: [{ index: 0, relevance_score: 0.9 }] })
-    if (normalized === '/newapi/v1/videos') return send(response, 200, { task_id: 'newapi-video-1', status: 'queued' })
-    if (normalized === '/newapi/v1/videos/newapi-video-1') return send(response, 200, { task_id: 'newapi-video-1', status: 'completed', video_url: 'https://cdn.example/newapi.mp4' })
-    if (normalized === '/newapi/v1/audio/speech') {
-      response.writeHead(200, { 'content-type': 'audio/mpeg' })
-      response.end(Buffer.from('newapi-mp3'))
-      return
-    }
-    if (normalized === '/newapi/v1/audio/transcriptions') return send(response, 200, { text: 'NewAPI 识别结果' })
-    if (normalized === '/tools/enhance-video' || normalized === '/tools/segment-scenes') {
-      return send(response, 200, { success: true, task_id: 'enhance-1', request_id: 'request-1' })
-    }
-    if (normalized === '/tools/enhance-video-generative') {
-      return send(response, 200, { success: true, task_id: 'gen-1', request_id: 'request-2' })
-    }
-    if (normalized === '/tasks/enhance-1') {
-      return send(response, 200, { success: true, task_id: 'enhance-1', status: 'completed', result: { video_url: 'https://cdn.example/enhanced.mp4' } })
-    }
-    if (normalized === '/tasks/gen-1') {
-      return send(response, 200, { success: true, task_id: 'gen-1', status: 'completed', result: { video_url: 'https://cdn.example/generative.mp4' } })
-    }
-    return send(response, 404, { success: false, error: { code: 'NotFound', message: path } })
+  server = createServer((request, response) => {
+    void handleRequest(request, response)
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
@@ -147,7 +177,7 @@ afterAll(async () => {
   delete process.env.PLATFORM_API_KEY
   delete process.env.NEWAPI_BASE_URL
   delete process.env.NEWAPI_API_KEY
-  await new Promise<void>(resolve => server.close(() => resolve()))
+  await new Promise<void>(resolve => server.close(() =>{  resolve() }))
 })
 
 beforeEach(async () => {
@@ -167,8 +197,8 @@ describe('Volcengine MediaKit enhancement tools', () => {
   it('reports configured capabilities', async () => {
     const result = await run('volc_mediakit_capabilities', {})
     expect(result.configured).toBe(true)
-    expect(result.versions.generative).toContain('1080p')
-    expect(result.endpoints.enhanceVideo).toContain('/tools/enhance-video')
+    expect(obj(result.versions).generative).toContain('1080p')
+    expect(obj(result.endpoints).enhanceVideo).toContain('/tools/enhance-video')
   })
 
   it('uploads local video and returns a mediakit reference', async () => {
@@ -195,7 +225,7 @@ describe('Volcengine MediaKit enhancement tools', () => {
     })
     expect(result).toMatchObject({ taskId: 'enhance-1', status: 'completed', outputUrl: 'https://cdn.example/enhanced.mp4' })
     const submit = requests.find(request => request.path === '/v1/tools/enhance-video')
-    const payload = JSON.parse(submit!.body.toString())
+    const payload = jsonOf(submit!.body.toString())
     expect(payload).toMatchObject({ video_url: 'mediakit://file-123', tool_version: 'professional', scene: 'short_series', resolution: '1080p', bit_depth: 10, codec: 'h265' })
   })
 
@@ -206,7 +236,7 @@ describe('Volcengine MediaKit enhancement tools', () => {
     })
     expect(result).toMatchObject({ taskId: 'gen-1', status: 'submitted', uploaded: false })
     const submit = requests.find(request => request.path === '/v1/tools/enhance-video-generative')
-    expect(JSON.parse(submit!.body.toString())).toMatchObject({ video_url: 'https://cdn.example/source.mp4', resolution: '1080p' })
+    expect(jsonOf(submit!.body.toString())).toMatchObject({ video_url: 'https://cdn.example/source.mp4', resolution: '1080p' })
   })
 
   it('queries an enhancement task', async () => {
@@ -216,20 +246,21 @@ describe('Volcengine MediaKit enhancement tools', () => {
 
   it('queries and calls the full MediaKit catalog', async () => {
     const capabilities = await run('volc_mediakit_capabilities', {})
-    expect(capabilities.catalog.total).toBe(98)
+    expect(obj(capabilities.catalog).total).toBe(98)
     const catalog = await run('volc_mediakit_catalog', { query: '语义切片' })
     expect(catalog.total).toBe(98)
     expect(catalog.categories).toEqual(expect.arrayContaining([{ id: 'understanding', label: '理解、识别与质检', count: 10 }]))
-    expect(catalog.endpoints.map((entry: any) => entry.slug)).toEqual(expect.arrayContaining(['semantic-segment', 'semantic-segment-pro']))
-    const semantic = catalog.endpoints.find((entry: any) => entry.slug === 'semantic-segment')
+    expect(arr(catalog.endpoints).map(entry => obj(entry).slug)).toEqual(expect.arrayContaining(['semantic-segment', 'semantic-segment-pro']))
+    const semantic = obj(arr(catalog.endpoints).find(entry => obj(entry).slug === 'semantic-segment'))
     expect(semantic.summary).toContain('语义')
     expect(semantic.categoryLabel).toBe('理解、识别与质检')
     expect(semantic.callWith).toBe('volc_semantic_segment')
     const subtitle = await run('volc_mediakit_catalog', { query: '字幕擦除', category: 'cleanup' })
-    expect(subtitle.endpoints.map((entry: any) => entry.slug)).toContain('erase-video-subtitle-pro')
-    expect(subtitle.endpoints.find((entry: any) => entry.slug === 'erase-video-subtitle-pro').namedTool).toBe('volc_erase_subtitle_pro')
+    expect(arr(subtitle.endpoints).map(entry => obj(entry).slug)).toContain('erase-video-subtitle-pro')
+    const erase = obj(arr(subtitle.endpoints).find(entry => obj(entry).slug === 'erase-video-subtitle-pro'))
+    expect(erase.namedTool).toBe('volc_erase_subtitle_pro')
     const generic = await run('volc_mediakit_catalog', { query: '图像压缩' })
-    expect(generic.endpoints.find((entry: any) => entry.slug === 'compress-image')).toMatchObject({
+    expect(obj(arr(generic.endpoints).find(entry => obj(entry).slug === 'compress-image'))).toMatchObject({
       category: 'image',
       mediaArg: 'image',
       namedTool: null,
@@ -251,9 +282,9 @@ describe('Volcengine MediaKit enhancement tools', () => {
     ]))
     expect(JSON.stringify(sources)).not.toContain('ek_test')
     const plaza = await run('compute_models', { source: 'plaza', query: 'flux' })
-    expect(plaza.models[0]).toMatchObject({ id: 'flux-test', kind: 'image', endpoints: ['/images/generations'], billingUnit: 'image', discountRate: 0.8 })
+    expect(arr(plaza.models)[0]).toMatchObject({ id: 'flux-test', kind: 'image', endpoints: ['/images/generations'], billingUnit: 'image', discountRate: 0.8 })
     const newapi = await run('compute_models', { source: 'newapi', query: 'whisper' })
-    expect(newapi.models[0]).toMatchObject({ id: 'whisper-test', kind: 'asr' })
+    expect(arr(newapi.models)[0]).toMatchObject({ id: 'whisper-test', kind: 'asr' })
   })
 
   it('follows same-origin compute redirects without dropping plaza credentials', async () => {
@@ -280,7 +311,7 @@ describe('Volcengine MediaKit enhancement tools', () => {
     const embed = await run('compute_embeddings', { source: 'newapi', text: '向量' })
     expect(embed.vectors).toEqual([[0.5, 0.6]])
     const speech = await run('compute_audio_speech', { source: 'newapi', input: '你好' })
-    expect((await readFile(speech.path)).toString()).toBe('newapi-mp3')
+    expect((await readFile(strOf(speech.path))).toString()).toBe('newapi-mp3')
     const audio = join(home, 'voice.mp3')
     await writeFile(audio, Buffer.from('audio'))
     const asr = await run('compute_transcribe', { source: 'newapi', path: audio })
@@ -302,7 +333,7 @@ describe('Volcengine MediaKit enhancement tools', () => {
     delete process.env.PLATFORM_API_BASE
     try {
       const sources = await run('compute_sources', {})
-      expect(sources.sources[0]).toMatchObject({
+      expect(arr(sources.sources)[0]).toMatchObject({
         id: 'plaza',
         configured: true,
         baseUrl: `${baseUrl.replace(/\/v1$/, '')}/plaza/v1`,
@@ -358,7 +389,7 @@ describe('Volcengine MediaKit enhancement tools', () => {
   it('uses ARK_API_KEY for Seedance and Seedream directly', async () => {
     const ark = await run('volc_ark_capabilities', {})
     expect(ark.configured).toBe(true)
-    expect(ark.models.seedance).toBe('doubao-seedance-2-5-260628')
+    expect(obj(ark.models).seedance).toBe('doubao-seedance-2-5-260628')
     const generated = await run('volc_seedance_generate', {
       prompt: '海边日落',
       imageUrl: 'https://cdn.example/frame.png',
@@ -370,7 +401,7 @@ describe('Volcengine MediaKit enhancement tools', () => {
     })
     expect(generated).toMatchObject({ taskId: 'cgt-1', status: 'succeeded', videoUrl: 'https://cdn.example/seedance.mp4' })
     const seedanceRequest = requests.find(request => request.path === '/ark/v3/contents/generations/tasks')
-    const payload = JSON.parse(seedanceRequest!.body.toString())
+    const payload = jsonOf(seedanceRequest!.body.toString())
     expect(payload.model).toBe('doubao-seedance-2-5-260628')
     expect(payload.generate_audio).toBe(true)
     expect(payload.return_last_frame).toBe(true)

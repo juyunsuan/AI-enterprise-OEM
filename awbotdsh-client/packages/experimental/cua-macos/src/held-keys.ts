@@ -1,9 +1,8 @@
 /** Directional input belongs to the enclosing program, including while its worker calls other tools. */
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
-import type { CuaBackend } from '@deepseek-ai/dsh-cua'
 import { NativeError, type NativeClient } from '@deepseek-ai/dsh-cua/native-client'
-import { RUN_CODE_NAME, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import { RUN_CODE_NAME, type ToolExecution, type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 
 interface HeldKeyRun {
   id: string
@@ -18,7 +17,11 @@ interface HeldKeyRun {
  * @param ctx - Provider scope owning the tool execution listener.
  * @returns Directional input handler; each native connection owns cleanup of the runs that use it.
  */
-export function installHeldKeys(ctx: Context): NonNullable<CuaBackend['sendKeyEvent']> {
+export function installHeldKeys(ctx: Context): (
+  client: NativeClient,
+  params: Record<string, unknown>,
+  execution: ToolExecution,
+) => Promise<unknown> {
   const runs = new Map<ToolExecutionToken, HeldKeyRun>()
   ctx.on('tools/execute', async (execution, next) => {
     if (execution.name !== RUN_CODE_NAME && execution.name !== 'cua_run_code') return next()
@@ -46,7 +49,7 @@ export function installHeldKeys(ctx: Context): NonNullable<CuaBackend['sendKeyEv
     }
   })
   return (client, params, execution) => {
-    const run = execution.parent && runs.get(execution.parent)
+    const run = execution.parent && runs.get(execution.parent.token)
     if (!run || run.released) throw new NativeError('INVALID_ARGUMENT', 'Use sendKeyEvent inside an active run_code or cua_run_code execution')
     if (run.client !== undefined && run.client !== client) {
       throw new NativeError('INVALID_ARGUMENT', 'The native connection changed; start a new program before holding keys')

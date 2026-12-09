@@ -1,9 +1,13 @@
 import { VOLC_MEDIA_CATALOG } from './volc-catalog.js'
 import { VOLC_ENDPOINTS, hasVolcKey, mediaUrlOfVolc, pollVolcTask, queryVolcTask, statusOfVolc, textOfVolc, uploadVolcVideo, volcBaseUrl, volcJson } from './volcengine.js'
 import { json, numberOr, object, output, tool, waitOf } from './tool-kit.js'
+import { strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+
 
 function optionalString(value: unknown): string | undefined {
-  const text = String(value ?? '').trim()
+  const text = strOf(value).trim()
   return text || undefined
 }
 
@@ -26,15 +30,15 @@ function bodyWithVideo(videoUrl: string, entries: ReadonlyArray<[string, unknown
 
 function submitSummary(result: Record<string, unknown>, prepared: { videoUrl: string; uploaded: boolean }): Record<string, unknown> {
   return {
-    taskId: String(result.task_id || ''),
-    requestId: String(result.request_id || ''),
+    taskId: strOf(result.task_id),
+    requestId: strOf(result.request_id),
     status: 'submitted',
     videoUrl: prepared.videoUrl,
     uploaded: prepared.uploaded,
   }
 }
 
-export function enhancementTools(ctx: any): any[] {
+export function enhancementTools(ctx: Context): ToolDefinition[] {
   return [
     tool({
       name: 'volc_mediakit_capabilities',
@@ -75,7 +79,7 @@ export function enhancementTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const prepared = await uploadVolcVideo(ctx, String(args.video || ''), exec.signal)
+        const prepared = await uploadVolcVideo(ctx, strOf(args.video), exec.signal)
         return json({ videoUrl: prepared.videoUrl, fileId: prepared.fileId, bytes: prepared.bytes })
       },
     }),
@@ -111,7 +115,7 @@ export function enhancementTools(ctx: any): any[] {
         if (resolution !== undefined && resolutionLimit !== undefined) throw new Error('resolution 与 resolutionLimit 不能同时设置')
         const clientToken = optionalString(args.clientToken)
         if (clientToken !== undefined && clientToken.length > 64) throw new Error('clientToken 不能超过 64 个 ASCII 字符')
-        const prepared = await uploadVolcVideo(ctx, String(args.video || ''), exec.signal)
+        const prepared = await uploadVolcVideo(ctx, strOf(args.video), exec.signal)
         const body = bodyWithVideo(prepared.videoUrl, [
           ['tool_version', optionalString(args.toolVersion)],
           ['scene', optionalString(args.scene)],
@@ -136,10 +140,15 @@ export function enhancementTools(ctx: any): any[] {
         const summary = submitSummary(result, prepared)
         const waitMs = waitOf(args.waitMs, 0)
         if (waitMs <= 0) return json(summary)
-        const taskId = String(result.task_id || '')
+        const taskId = strOf(result.task_id)
         if (!taskId) throw new Error('MediaKit 没有返回 task_id')
         const polled = await pollVolcTask(ctx, taskId, exec.signal, waitMs)
-        return json({ ...summary, status: polled.status, ...(polled.videoUrl === undefined ? {} : { outputUrl: polled.videoUrl }), response: polled.response })
+        return json({
+          ...summary,
+          status: polled.status,
+          ...(polled.videoUrl === undefined ? {} : { outputUrl: polled.videoUrl }),
+          response: polled.response,
+        })
       },
     }),
     tool({
@@ -159,7 +168,7 @@ export function enhancementTools(ctx: any): any[] {
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
         const clientToken = optionalString(args.clientToken)
         if (clientToken !== undefined && clientToken.length > 64) throw new Error('clientToken 不能超过 64 个 ASCII 字符')
-        const prepared = await uploadVolcVideo(ctx, String(args.video || ''), exec.signal)
+        const prepared = await uploadVolcVideo(ctx, strOf(args.video), exec.signal)
         const body = bodyWithVideo(prepared.videoUrl, [
           ['resolution', optionalString(args.resolution)],
           ['bitrate_level', optionalString(args.bitrateLevel)],
@@ -172,10 +181,15 @@ export function enhancementTools(ctx: any): any[] {
         const summary = submitSummary(result, prepared)
         const waitMs = waitOf(args.waitMs, 0)
         if (waitMs <= 0) return json(summary)
-        const taskId = String(result.task_id || '')
+        const taskId = strOf(result.task_id)
         if (!taskId) throw new Error('MediaKit 没有返回 task_id')
         const polled = await pollVolcTask(ctx, taskId, exec.signal, waitMs)
-        return json({ ...summary, status: polled.status, ...(polled.videoUrl === undefined ? {} : { outputUrl: polled.videoUrl }), response: polled.response })
+        return json({
+          ...summary,
+          status: polled.status,
+          ...(polled.videoUrl === undefined ? {} : { outputUrl: polled.videoUrl }),
+          response: polled.response,
+        })
       },
     }),
     tool({
@@ -186,7 +200,7 @@ export function enhancementTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const taskId = String(args.taskId || '').trim()
+        const taskId = strOf(args.taskId).trim()
         if (!taskId) throw new Error('请提供 taskId')
         const result = await volcJson(ctx, VOLC_ENDPOINTS.cancel, { json: { task_id: taskId }, signal: exec.signal, timeoutMs: 45_000 })
         return json({ taskId, response: result })
@@ -200,7 +214,7 @@ export function enhancementTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const taskId = String(args.taskId || '').trim()
+        const taskId = strOf(args.taskId).trim()
         if (!taskId) throw new Error('请提供 taskId')
         const response = await queryVolcTask(ctx, taskId, exec.signal)
         const status = statusOfVolc(response)

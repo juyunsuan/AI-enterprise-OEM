@@ -41,7 +41,14 @@ export class Watermarker {
     return sha256Hex(`${this.peerId}|${requester}|${dataset}|${filterHash}|${servedAt}`).slice(0, 12)
   }
 
-  async record(input: { dataset: string, requester: string, scene: string, filters: Record<string, unknown>, rows: QueryRow[], servedAt?: string }): Promise<string> {
+  async record(input: {
+    dataset: string
+    requester: string
+    scene: string
+    filters: Record<string, unknown>
+    rows: QueryRow[]
+    servedAt?: string
+  }): Promise<string> {
     const servedAt = input.servedAt ?? new Date().toISOString()
     const filterHash = sha256Hex(JSON.stringify(input.filters)).slice(0, 16)
     const code = this.codeFor(input.requester, input.dataset, filterHash, servedAt)
@@ -55,12 +62,12 @@ export class Watermarker {
   }
 
   /** 回溯：按水印码或请求方查询最近的应答记录。 */
-  async traces(input: { code?: string, requester?: string, limit?: number }): Promise<Array<Record<string, unknown>>> {
+  async traces(input: { code?: string; requester?: string; limit?: number }): Promise<Array<Record<string, unknown>>> {
     const db = await this.open()
     const limit = Math.min(200, Math.max(1, input.limit ?? 20))
-    if (input.code) return db.prepare('SELECT * FROM wm_served WHERE code = ? ORDER BY id DESC LIMIT ?').all(input.code, limit) as Array<Record<string, unknown>>
-    if (input.requester) return db.prepare('SELECT * FROM wm_served WHERE requester = ? ORDER BY id DESC LIMIT ?').all(input.requester, limit) as Array<Record<string, unknown>>
-    return db.prepare('SELECT * FROM wm_served ORDER BY id DESC LIMIT ?').all(limit) as Array<Record<string, unknown>>
+    if (input.code) return db.prepare('SELECT * FROM wm_served WHERE code = ? ORDER BY id DESC LIMIT ?').all(input.code, limit)
+    if (input.requester) return db.prepare('SELECT * FROM wm_served WHERE requester = ? ORDER BY id DESC LIMIT ?').all(input.requester, limit)
+    return db.prepare('SELECT * FROM wm_served ORDER BY id DESC LIMIT ?').all(limit)
   }
 
   /** 退出网络并选择"删除本地分片"时一并清除水印台账。 */

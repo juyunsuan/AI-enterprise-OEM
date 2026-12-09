@@ -15,7 +15,9 @@ export function sha256File(path: string): Promise<string> {
     const stream = createReadStream(path)
     stream.on('data', chunk => hash.update(chunk))
     stream.on('error', reject)
-    stream.on('end', () => resolve(hash.digest('hex')))
+    stream.on('end', () => {
+      resolve(hash.digest('hex'))
+    })
   })
 }
 
@@ -25,7 +27,11 @@ export function sha256File(path: string): Promise<string> {
  * fallback.
  */
 export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (value === null || typeof value !== 'object') {
+    // JSON.stringify 对 undefined / 函数 / symbol 返回 undefined，一律回落 'null'。
+    if (value === undefined || typeof value === 'function' || typeof value === 'symbol') return 'null'
+    return JSON.stringify(value)
+  }
   if (Array.isArray(value)) return `[${value.map(item => canonicalJson(item)).join(',')}]`
   const record = value as Record<string, unknown>
   const keys = Object.keys(record).filter(key => record[key] !== undefined).sort()

@@ -4,7 +4,7 @@ import {
   buildCreatorResult,
   buildDigest,
   buildFeed,
-  buildIntelStatus
+  buildIntelStatus,
 } from './analysis.ts'
 import type {
   IntelCreatorQuery,
@@ -12,7 +12,7 @@ import type {
   IntelDigest,
   IntelFeedQuery,
   IntelFeedResult,
-  IntelStatus
+  IntelStatus,
 } from './types.ts'
 
 /**
@@ -52,7 +52,8 @@ export class IntelService {
 
   async toggleFavorite (kind: 'content' | 'creator', id: string, favorite: boolean): Promise<InsightFavorite[]> {
     if (!id) throw new Error('缺少收藏对象 id')
-    return this.store.mutate(db => {
+    return this.store.mutate((db) => {
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- 旧库文件可能整段缺 favorites（见 legacy 用例）；?? 兜底是刻意的兼容行为
       db.favorites = (db.favorites ?? []).filter(item => !(item.kind === kind && item.id === id))
       if (favorite) db.favorites.push({ kind, id, createdAt: new Date().toISOString() })
       return db.favorites

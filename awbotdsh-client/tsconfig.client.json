@@ -7,6 +7,9 @@
       "node"
     ]
   },
+  "files": [
+    "scripts/client-context-augmentations.ts"
+  ],
   "include": [
     "apps/desktop/tests/keyboard.spec.ts",
     "apps/desktop/src/keyboard.ts",
@@ -36,7 +39,8 @@
     "scripts/experimental-package-policy.ts",
     "scripts/*.client.spec.ts",
     "scripts/client-bundle-css.spec.ts",
-    "scripts/client-bundle-purity.spec.ts"
+    "scripts/client-bundle-purity.spec.ts",
+    "scripts/test-css-identifier.ts"
   ],
   "exclude": [
     "packages/client/*/tests/**/*.host.spec.ts",
@@ -45,7 +49,7 @@
   ],
   "references": [
     {
-      "path": "./packages/client/awbotdsh-drama/tsconfig.client.json"
+      "path": "./packages/client/awbotdsh-media/tsconfig.client.json"
     },
     {
       "path": "./packages/client/awbotdsh-insight/tsconfig.client.json"
@@ -66,7 +70,7 @@
       "path": "./packages/client/awbotdsh-market/tsconfig.host.json"
     },
     {
-      "path": "./packages/client/awbotdsh-vectcut"
+      "path": "./packages/client/awbotdsh-vectcut/tsconfig.client.json"
     },
     {
       "path": "./packages/client/awbotdsh-browser/tsconfig.client.json"
@@ -75,13 +79,13 @@
       "path": "./packages/client/awbotdsh-browser/tsconfig.host.json"
     },
     {
-      "path": "./packages/experimental/client-ui-action-cards"
+      "path": "./packages/client/ui-action-cards"
     },
     {
-      "path": "./packages/experimental/client-ui-creation-recommendations"
+      "path": "./packages/client/ui-creation-recommendations"
     },
     {
-      "path": "./packages/experimental/client-ui-plugin-recommendations"
+      "path": "./packages/client/ui-plugin-recommendations"
     },
     {
       "path": "./packages/client/ui-file-drag"
@@ -116,12 +120,8 @@
     {
       "path": "./packages/ptc-runtime/ptc-runtime"
     },
-    {
-      "path": "./packages/core/tool-executor-native"
-    },
-    {
-      "path": "./packages/core/tool-executor-ptc"
-    },
+    
+    
     {
       "path": "./packages/client/ui-settings-account"
     },
@@ -249,9 +249,6 @@
       "path": "./packages/client/ui-conversation/tsconfig.client.json"
     },
     {
-      "path": "./packages/client/ui-tool"
-    },
-    {
       "path": "./packages/client/ui-deliverables/tsconfig.client.json"
     },
     {
@@ -360,9 +357,6 @@
       "path": "./packages/client/ui-settings-web-search"
     },
     {
-      "path": "./packages/client/ui-user-questions"
-    },
-    {
       "path": "./packages/client/ui-trajectory/tsconfig.client.json"
     },
     {
@@ -424,6 +418,27 @@
     },
     {
       "path": "./packages/client/awbotdsh-api-link/tsconfig.host.json"
-    }
+    },
+    { "path": "./packages/client/ui-action-cards" },
+    { "path": "./packages/client/ui-creation-recommendations" },
+    { "path": "./packages/experimental/client-ui-connectors/tsconfig.client.json" },
+    { "path": "./packages/experimental/client-ui-environment/tsconfig.client.json" },
+    { "path": "./packages/client/ui-plugin-recommendations" },
+    { "path": "./packages/shared-texture/shared-texture/tsconfig.client.json" },
+    { "path": "./packages/experimental/frame-forwarding/tsconfig.client.json" },
+    { "path": "./packages/experimental/client-ui-office-frame-forwarding/tsconfig.client.json" },
+    { "path": "./packages/experimental/client-ui-read-aloud" },
+    { "path": "./packages/core/tool-registry-native" },
+    { "path": "./packages/core/tool-registry-ptc" },
+    { "path": "./packages/client/ui-react" },
+    { "path": "./packages/experimental/client-ui-sidechat/tsconfig.client.json" },
+    { "path": "./packages/experimental/client-ui-im-connector/tsconfig.client.json" },
+    { "path": "./packages/client/remote-connection/tsconfig.client.json" },
+    { "path": "./packages/client/ui-responsive" },
+    { "path": "./packages/client/ui-tool/tsconfig.client.json" },
+    { "path": "./packages/host/directory-picker-auto/tsconfig.client.json" },
+    { "path": "./packages/client/ui-user-questions/tsconfig.client.json" },
+    { "path": "./packages/experimental/session-auto-resume/tsconfig.client.json" },
+    { "path": "./packages/client/aipdd-ds-harness-remote/tsconfig.client.json" }
   ]
 }

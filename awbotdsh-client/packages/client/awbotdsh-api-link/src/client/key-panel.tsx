@@ -1,6 +1,6 @@
 /** API 聚合设置：一处填写 AIPDD / AIworkin API Key，各消费方共享。 */
 import { useEffect, useState } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from './locales.js'
 
 interface KeyStatus {

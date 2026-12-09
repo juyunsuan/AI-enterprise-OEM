@@ -70,7 +70,7 @@ async function program(body: (send: (client: NativeClient) => Promise<void>) => 
     async execute(_args, execution) {
       await body(async (client) => {
         await sendKeyEvent(client, { key: 'w', direction: 'down' }, {
-          ...execution, name: 'cua', callId: brandString<ToolCallId>('held-key'), parent: execution.token,
+          ...execution, name: 'cua', callId: brandString<ToolCallId>('held-key'), parent: { token: execution.token, environment: execution.environment },
         })
       })
       return null

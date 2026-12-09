@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module'
 import { afterEach, describe, expect, it } from 'vitest'
+import { record, strOf } from '../src/narrow.ts'
+import type { VendorRpa } from '../src/vendor-loader.ts'
 
 const require = createRequire(import.meta.url)
 const extensionId = 'a'.repeat(32)
@@ -12,24 +14,41 @@ interface FakeClient {
   close(): void
 }
 
+/** require.cache 的写入面：Node 的 NodeModule 类型已废弃，这里只声明替身模块用到的成员。 */
+interface StubModule {
+  id: string
+  filename: string
+  loaded: boolean
+  exports: unknown
+  children: unknown[]
+  paths: string[]
+  parent: unknown
+}
+
+const moduleCache = require.cache as Record<string, StubModule | undefined>
+
 function loadRunner(options: { workTabIds?: number[]; failOutcome?: boolean } = {}) {
-  const calls: Array<{ method: string; params: any; expression?: string }> = []
+  const calls: Array<{ method: string; params: Record<string, unknown>; expression?: string }> = []
   const closed: string[] = []
+  let textCallback: ((text: string) => void) | undefined
+  let closeCallback: (() => void) | undefined
   const client: FakeClient = {
-    onText(callback) { (this as any).text = callback },
-    onClose(callback) { (this as any).closeCallback = callback },
-    close() { (this as any).closeCallback?.() },
+    onText(callback) { textCallback = callback },
+    onClose(callback) { closeCallback = callback },
+    close() { closeCallback?.() },
     sendText(raw) {
-      const message = JSON.parse(raw)
-      calls.push({ method: message.method, params: message.params })
-      let result: any = {}
-      if (message.method === 'Target.getTargets') result = { targetInfos: [{ targetId: 'sender', type: 'page', url: `chrome-extension://${extensionId}/newtab.html` }] }
-      else if (message.method === 'Target.createTarget') result = { targetId: 'created-work-tab' }
-      else if (message.method === 'Target.attachToTarget') result = { sessionId: 'attached-' + message.params.targetId }
-      else if (message.method === 'Target.closeTarget') closed.push(message.params.targetId)
-      else if (message.method === 'Runtime.evaluate') {
-        const expression = String(message.params.expression)
-        calls.push({ method: message.method, params: message.params, expression })
+      const message = record(JSON.parse(raw))
+      const method = strOf(message.method)
+      const params = record(message.params)
+      calls.push({ method, params })
+      let result: Record<string, unknown> = {}
+      if (method === 'Target.getTargets') result = { targetInfos: [{ targetId: 'sender', type: 'page', url: `chrome-extension://${extensionId}/newtab.html` }] }
+      else if (method === 'Target.createTarget') result = { targetId: 'created-work-tab' }
+      else if (method === 'Target.attachToTarget') result = { sessionId: 'attached-' + strOf(params.targetId) }
+      else if (method === 'Target.closeTarget') closed.push(strOf(params.targetId))
+      else if (method === 'Runtime.evaluate') {
+        const expression = strOf(params.expression)
+        calls.push({ method, params, expression })
         if (expression.includes('background--workflow:execute')) result = { result: { value: JSON.stringify({ sent: true }) } }
         else if (expression.includes('chrome.scripting.executeScript')) result = { result: { value: JSON.stringify({ ids: options.workTabIds ?? [42] }) } }
         else if (expression.includes('indexedDB.open')) {
@@ -37,7 +56,7 @@ function loadRunner(options: { workTabIds?: number[]; failOutcome?: boolean } = 
           else result = { result: { value: JSON.stringify({ running: false, item: { status: 'success', startedAt: Date.now(), endedAt: Date.now() } }) } }
         } else result = { result: { value: true } }
       }
-      queueMicrotask(() => (this as any).text?.(JSON.stringify({ id: message.id, result })))
+      queueMicrotask(() => { textCallback?.(JSON.stringify({ id: message.id, result })) })
     },
   }
   const modulePath = require.resolve('../src/vendor/rpa-runner.cjs')
@@ -47,15 +66,18 @@ function loadRunner(options: { workTabIds?: number[]; failOutcome?: boolean } = 
     [require.resolve('../src/vendor/profiles.cjs'), { agentProfile: () => ({ id: 'agent' }), list: () => [], get: () => ({ id: 'agent', name: 'Agent' }) }],
     [require.resolve('../src/vendor/chrome-extensions.cjs'), { runtimeId: () => extensionId }],
   ]
-  const previous = dependencies.map(([path]) => require.cache[path])
-  for (const [path, exports] of dependencies) require.cache[path] = { id: path, filename: path, loaded: true, exports } as any
-  delete require.cache[modulePath]
-  const runner = require(modulePath)
+  const previous: Array<StubModule | undefined> = dependencies.map(([path]) => moduleCache[path])
+  for (const [path, exports] of dependencies) {
+    moduleCache[path] = { id: path, filename: path, loaded: true, exports, children: [], paths: [], parent: null }
+  }
+  moduleCache[modulePath] = undefined
+  const runner = require(modulePath) as VendorRpa
   return { runner, calls, closed, restore() {
-    delete require.cache[modulePath]
+    moduleCache[modulePath] = undefined
     dependencies.forEach(([path], index) => {
-      if (previous[index]) require.cache[path] = previous[index]
-      else delete require.cache[path]
+      const saved = previous[index]
+      if (saved !== undefined) moduleCache[path] = saved
+      else moduleCache[path] = undefined
     })
   } }
 }

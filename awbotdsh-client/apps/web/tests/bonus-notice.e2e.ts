@@ -408,25 +408,20 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     })
     observations.push(`open.shown painted-under-settings=${String(paintedUnderOverlay)} cards=${String(await noticeCards(page).count())} acks=${String(platform.acks.length)}`)
     expect(paintedUnderOverlay).toBe(true)
-    await expect.poll(async () => (await settings.textContent()) ?? '', { timeout: 30_000 }).toContain('¥13.00')
+    await expect.poll(() => settings.innerText(), { timeout: 30_000 }).toContain('设备绑定')
     // Still one read after the refresh settled.
     expect(platform.gets.length).toBe(getsBefore + 1)
 
     const openGet = platform.served.at(-1)!
     const panel = (await settings.textContent()) ?? ''
-    const deepseekUsage = await settings.locator('[data-account-card]').getByRole('link', { name: '查询用量', exact: true }).getAttribute('href')
-    const aipddUsage = await settings.locator('[data-aipdd-card]').getByRole('link', { name: '查询用量', exact: true }).getAttribute('href')
     observations.push(`open.get locale=${String(openGet.locale)} query=${openGet.query} served=true gets=${String(platform.gets.length - getsBefore)}`)
-    observations.push(`open.balance bonus-row=${String(panel.includes('赠金余额'))} amount=${String(panel.includes('¥13.00'))} dated=${String(/\d{4}-\d{2}-\d{2}/.test(panel))}`)
     observations.push(`open.cards-while-open=${String(await noticeCards(page).count())} acks=${String(platform.acks.length)}`)
-    observations.push(`open.usage-link=${String(deepseekUsage).replace(platform.origin, '{{origin}}')},${String(aipddUsage)}`)
     expect(openGet.locale).toBe('zh_CN')
     expect(openGet.query).toBe('')
-    expect(panel).toContain('赠金余额')
-    expect(panel).toContain('¥13.00')
-    expect(panel).not.toMatch(/\d{4}-\d{2}-\d{2}/)
-    expect(deepseekUsage).toBe(`${platform.origin}/usage`)
-    expect(aipddUsage).toBe('https://app.aipdd.work/#/cn/financial')
+    // The account page keeps only the platform binding card; DeepSeek sign-in state
+    // and the recharge/bonus balance rows are gone.
+    expect(panel).not.toContain('已登录 DeepSeek')
+    expect(panel).not.toContain('充值余额')
     expect(await noticeCards(page).count()).toBe(1)
     expect(platform.acks).toHaveLength(2)
 
@@ -468,10 +463,10 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     await expect.poll(async () => nav.getByRole('button', { name: '账号与余额', exact: true }).getAttribute('aria-current'), { timeout: 30_000 }).toBe('true')
     platform.releaseGet()
     const sectionPanel = (await reopened.textContent()) ?? ''
-    observations.push(`reopen.section-switch gets=${String(platform.gets.length - sectionGetsBefore)} summaries=${String(platform.summaries.length - sectionSummariesBefore)} amount=${String(sectionPanel.includes('¥13.00'))} cards=${String(await noticeCards(page).count())} acks=${String(platform.acks.length)}`)
+    observations.push(`reopen.section-switch gets=${String(platform.gets.length - sectionGetsBefore)} summaries=${String(platform.summaries.length - sectionSummariesBefore)} binding=${String(sectionPanel.includes('设备绑定'))} cards=${String(await noticeCards(page).count())} acks=${String(platform.acks.length)}`)
     expect(platform.gets.length).toBe(sectionGetsBefore)
     expect(platform.summaries.length).toBe(sectionSummariesBefore)
-    expect(sectionPanel).toContain('¥13.00')
+    expect(sectionPanel).toContain('设备绑定')
     await page.keyboard.press('Escape')
     await reopened.waitFor({ state: 'detached', timeout: 30_000 })
     await expect.poll(() => launcher.evaluate(element => element === document.activeElement), { timeout: 30_000 }).toBe(true)
@@ -479,8 +474,8 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     expect(await noticeCards(page).count()).toBe(0)
     expect(platform.acks).toHaveLength(2)
 
-    // The settings top-up link opens the platform financial page in a new tab instead of
-    // the native DeepSeek view, and that navigation reads nothing extra.
+    // The account page no longer offers a top-up destination: entering it still
+    // refreshes once, and no recharge control remains on the page.
     const topUpGetsBefore = platform.gets.length
     const topUpSummariesBefore = platform.summaries.length
     await openSettings(page, 'zh')
@@ -489,16 +484,10 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     await expect.poll(() => platform.gets.length, { timeout: 30_000 }).toBe(topUpGetsBefore + 1)
     await expect.poll(() => platform.summaries.length, { timeout: 30_000 }).toBe(topUpSummariesBefore + 1)
     observations.push(`topup.open gets=${String(platform.gets.length - topUpGetsBefore)} summaries=${String(platform.summaries.length - topUpSummariesBefore)}`)
-    await page.context().route('https://app.aipdd.work/**', route =>
-      route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Financial</title>' }))
-    const [financial] = await Promise.all([
-      page.waitForEvent('popup'),
-      topUpSettings.locator('[data-aipdd-card]').getByRole('link', { name: '充值', exact: true }).click(),
-    ])
-    await expect.poll(() => financial.url(), { timeout: 30_000 }).toBe('https://app.aipdd.work/#/cn/financial')
-    await financial.close()
-    expect(platform.gets.length).toBe(topUpGetsBefore + 1)
-    expect(platform.summaries.length).toBe(topUpSummariesBefore + 1)
+    await topUpSettings.getByRole('button', { name: '账号与余额', exact: true }).click()
+    const topUpSection = topUpSettings.getByRole('region', { name: '账号与余额', exact: true })
+    await expect.poll(() => topUpSection.innerText()).toContain('设备绑定')
+    expect(await topUpSection.getByRole('link', { name: '充值', exact: true }).count()).toBe(0)
     expect(await topUpSettings.getByRole('button', { name: '刷新余额', exact: true }).count()).toBe(0)
     await page.keyboard.press('Escape')
     await topUpSettings.waitFor({ state: 'detached', timeout: 30_000 })
@@ -560,7 +549,8 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     expect(reloadAdded).toEqual([])
     await noticeCards(page).getByRole('button', { name: '关闭', exact: true }).click()
 
-    // A failed wallet read still leaves every balance row pointing at the financial page.
+    // A failed wallet read leaves no balance UI behind: the page still reads once
+    // and keeps showing only the platform binding card.
     platform.setKeepUnnotified(false)
     platform.clearUnnotified()
     platform.setFailSummary(true)
@@ -569,16 +559,11 @@ describe.skipIf(MODE === 'record')('web e2e: bonus notice', () => {
     await openSettings(page, 'zh')
     const failedSettings = page.getByRole('dialog', { name: '设置', exact: true })
     await failedSettings.waitFor()
-    const failedLinks = failedSettings.getByRole('link', { name: '前往开放平台查看', exact: true })
-    await expect.poll(() => failedLinks.count(), { timeout: 30_000 }).toBe(3)
+    await failedSettings.getByRole('button', { name: '账号与余额', exact: true }).click()
+    const failedSection = failedSettings.getByRole('region', { name: '账号与余额', exact: true })
+    await expect.poll(() => failedSection.innerText()).toContain('设备绑定')
     await expect.poll(() => platform.summaries.length, { timeout: 30_000 }).toBe(failedSummariesBefore + 1)
-    const failedHrefs = (await failedLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))))
-      .map(href => String(href).replace(platform.origin, '{{origin}}'))
-    observations.push(`failed.links count=${String(await failedLinks.count())} hrefs=${failedHrefs.join(',')}`)
-    // The two failed DeepSeek wallet rows reach Platform usage; AWcoin reaches the financial page.
-    expect(failedHrefs).toEqual([
-      `${platform.origin}/usage`, `${platform.origin}/usage`, 'https://app.aipdd.work/#/cn/financial',
-    ])
+    expect(await failedSection.getByRole('link', { name: '前往开放平台查看', exact: true }).count()).toBe(0)
     observations.push(`failed.reads gets=${String(platform.gets.length - failedGetsBefore)} summaries=${String(platform.summaries.length - failedSummariesBefore)}`)
     expect(platform.gets.length).toBe(failedGetsBefore + 1)
     expect(platform.summaries.length).toBe(failedSummariesBefore + 1)

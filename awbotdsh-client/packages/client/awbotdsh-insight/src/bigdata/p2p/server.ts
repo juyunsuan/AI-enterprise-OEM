@@ -1,6 +1,10 @@
+import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { QUERY_LIMITS } from '../constants.ts'
+import { deltasDir } from '../settings.ts'
 import { P2PError, failureMessage } from '../errors.ts'
 import type { LicenseGate } from '../license.ts'
 import type { QueryEngine } from '../engine.ts'
@@ -25,6 +29,7 @@ export interface PeerServerDeps {
 }
 
 const PIECE_ROUTE = /^\/p2p\/piece\/([^/]+)\/([^/]+)\/([^/]+)\/r(\d+)\/(\d+)$/
+const DELTA_ROUTE = /^\/p2p\/delta\/([^/]+)\/(\d+)$/
 const MAX_QUERY_BODY = 64 * 1024
 
 function sendJson(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {
@@ -57,7 +62,7 @@ function bearer(req: IncomingMessage): string {
   return match ? (match[1] ?? '').trim() : ''
 }
 
-function parseRange(header: string | string[] | undefined, size: number): { start: number, end: number } | null {
+function parseRange(header: string | string[] | undefined, size: number): { start: number; end: number } | null {
   if (typeof header !== 'string') return null
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
   if (!match) return null
@@ -94,7 +99,12 @@ export class PeerServer {
     server.keepAliveTimeout = 10_000
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
-      server.listen({ host: settings.peerBind, port: settings.peerPort }, () => {
+      server.listen({
+        host: settings.peerBind,
+        port: settings.peerPort,
+        // IPv6 绑定时显式双栈：同一端口同时接受 IPv4/IPv6
+        ...(settings.peerBind.includes(':') ? { ipv6Only: false } : {}),
+      }, () => {
         server.off('error', reject)
         resolve()
       })
@@ -109,8 +119,8 @@ export class PeerServer {
     this.server = null
     this.deps.license.setListening(false)
     if (!server) return
-    await new Promise<void>(resolve => {
-      server.close(() => resolve())
+    await new Promise<void>((resolve) => {
+      server.close(() =>{  resolve() })
       server.closeAllConnections()
     })
   }
@@ -132,6 +142,11 @@ export class PeerServer {
       const piece = PIECE_ROUTE.exec(url.pathname)
       if (req.method === 'GET' && piece) {
         await this.servePiece(req, res, piece)
+        return
+      }
+      const delta = DELTA_ROUTE.exec(url.pathname)
+      if (req.method === 'GET' && delta) {
+        await this.serveDelta(res, decodeURIComponent(delta[1] ?? ''), Number(delta[2] ?? 0))
         return
       }
       if (req.method === 'POST' && url.pathname === '/p2p/query') {
@@ -160,7 +175,8 @@ export class PeerServer {
     const peerId = verdict.claims.sub
     if (!/^[0-9a-f]{40}$/.test(peerId)) return null
     if (this.deps.state.get('SELECT peer_id FROM revocations WHERE peer_id = ?', peerId)) return null
-    const state = this.deps.license.evaluate()
+    // 请求方身份以请求头令牌为准；本机只核对自己是否在履行做种运营义务
+    const state = this.deps.license.evaluate(verdict)
     if (!state.network_allowed) return null
     if (!verdict.claims.scope.includes(scope)) return null
     return { peerId }
@@ -203,6 +219,29 @@ export class PeerServer {
     this.deps.onServed?.(0, piece.body.length)
   }
 
+  /**
+   * Delta 出口：只发送本机已持有且校验过的 Delta 文件，附带摘要供请求方核对。
+   * 与其他出口一样受上传限速约束；请求方仍以已验签清单中的 sha256 为准。
+   */
+  private async serveDelta(res: ServerResponse, dataset: string, seq: number): Promise<void> {
+    const row = this.deps.state.get<{ path: string; sha256: string }>(
+      'SELECT path, sha256 FROM deltas_seen WHERE dataset = ? AND seq = ? AND status = ?', dataset, seq, 'held',
+    )
+    const path = row?.path || join(deltasDir(), dataset, `d${seq}.sqlite`)
+    if (!row || !existsSync(path)) {
+      sendError(res, 404, 'P2P_DELTA_MISSING', `未持有 ${dataset} 的增量 d${seq}`)
+      return
+    }
+    const body = await readFile(path)
+    res.writeHead(200, {
+      'content-type': 'application/octet-stream',
+      'cache-control': 'no-store',
+      'x-delta-sha256': row.sha256,
+    })
+    await this.writeThrottled(res, body)
+    this.deps.onServed?.(0, body.length)
+  }
+
   private async serveQuery(req: IncomingMessage, res: ServerResponse, requester: string): Promise<void> {
     this.checkQps()
     if (this.activeQueries >= this.deps.settings().queryConcurrency) throw new P2PError('P2P_QUOTA_EXCEEDED', '查询并发已达上限')
@@ -220,12 +259,17 @@ export class PeerServer {
       const scene = typeof body.scene === 'string' ? body.scene.trim() : ''
       if (!scene) throw new P2PError('P2P_DECLARATION_MISSING', '联机查询必须声明 scene 用途')
       if (typeof body.dataset !== 'string' || !body.dataset) throw new P2PError('P2P_DECLARATION_MISSING', '缺少 dataset')
-      const limit = Number(body.limit ?? body.page_size ?? QUERY_LIMITS.default)
+      // 对端 JSON 未经校验，声明的 number 可能是字符串等标量：保留 Number 归一后再走整数范围检查。
+      const limitRaw: unknown = body.limit ?? body.page_size ?? QUERY_LIMITS.default
+      const limit = Number(limitRaw)
       if (!Number.isInteger(limit) || limit < QUERY_LIMITS.min || limit > QUERY_LIMITS.max) {
         throw new P2PError('P2P_QUOTA_EXCEEDED', `limit 必须在 ${QUERY_LIMITS.min}~${QUERY_LIMITS.max}`)
       }
       const filters = body.filters && typeof body.filters === 'object' && !Array.isArray(body.filters) ? body.filters : {}
-      const result = await this.deps.engine.query({ dataset: body.dataset, filters, limit, scene }, { shardFilter: shard => shard.declared === 1 })
+      const result = await this.deps.engine.query(
+        { dataset: body.dataset, filters, limit, scene },
+        { shardFilter: shard => shard.declared === 1 },
+      )
       const code = await this.deps.watermark.record({ dataset: result.dataset, requester, scene, filters, rows: result.data })
       // 与 Origin fanout 期望的形状一致：data 内嵌 rows/total，而不是扁平行数组
       sendJson(res, 200, {

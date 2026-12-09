@@ -1,4 +1,5 @@
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { strOf } from '../narrow.js'
 import type { EnvironmentMonitor } from './env-monitor.js'
 
 const output = {
@@ -10,7 +11,7 @@ function escaped(value: unknown): string {
   return JSON.stringify(value).replace(/[<>&]/g, character => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026' })[character] ?? character).slice(0, 24_000)
 }
 
-export function envCheckTools(monitor: EnvironmentMonitor): any[] {
+export function envCheckTools(monitor: EnvironmentMonitor): ToolDefinition[] {
   return [
     defineTool({
       name: 'awbotdsh_env_check',
@@ -32,7 +33,7 @@ export function envCheckTools(monitor: EnvironmentMonitor): any[] {
       output,
       timeoutMs: 240_000,
       execute: async (args: Record<string, unknown>) => {
-        const action = String(args.action || 'status')
+        const action = strOf(args.action) || 'status'
         if (action !== 'enable') {
           const ipv6 = await monitor.ipv6(action === 'scan')
           return escaped({ ipv6, gate: await monitor.ipv6Gate(false) })

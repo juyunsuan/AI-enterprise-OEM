@@ -27,7 +27,7 @@ function row (over: Partial<InsightContent>): InsightContent {
     views: 0,
     publishedAt: '2026-12-03T00:00:00.000Z',
     collectedAt: '2026-12-04T00:00:00.000Z',
-    ...over
+    ...over,
   }
 }
 
@@ -50,7 +50,7 @@ function sourceRow (over: Partial<InsightSource>): InsightSource {
     note: '',
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
-    ...over
+    ...over,
   }
 }
 
@@ -66,15 +66,15 @@ function emptyDb (over: Partial<InsightDatabase>): InsightDatabase {
     reports: [],
     favorites: [],
     prospects: [],
-    ...over
+    ...over,
   }
 }
 
 function fakeStore (data: InsightDatabase): InsightStore {
-  const store: InsightStore = Object.create(InsightStore.prototype)
+  const store: InsightStore = Object.create(InsightStore.prototype) as InsightStore
   Object.assign(store, {
     snapshot: () => structuredClone(data),
-    mutate: (work: (db: InsightDatabase) => unknown) => Promise.resolve(work(data))
+    mutate: (work: (db: InsightDatabase) => unknown) => Promise.resolve(work(data)),
   })
   return store
 }
@@ -91,7 +91,7 @@ describe('intel analysis', () => {
     const rows = [
       row({ id: 1, title: '穿搭A', platform: '抖音', likes: 100 }),
       row({ id: 2, title: '穿搭B', platform: '抖音', likes: 10000, tags: ['服饰内衣'] }),
-      row({ id: 3, title: '家居C', platform: '小红书', likes: 5000, tags: ['家居家纺'] })
+      row({ id: 3, title: '家居C', platform: '小红书', likes: 5000, tags: ['家居家纺'] }),
     ]
     const hot = buildFeed(rows, { sort: 'heat', limit: '10' }, [], now)
     expect(hot.items.map(item => item.id)).toEqual([2, 3, 1])
@@ -105,7 +105,7 @@ describe('intel analysis', () => {
     const rows = [
       row({ id: 1, author: '小王', likes: 5000 }),
       row({ id: 2, author: '小王', likes: 10 }),
-      row({ id: 3, author: '小李', likes: 1000 })
+      row({ id: 3, author: '小李', likes: 1000 }),
     ]
     const creators = buildCreators(rows, [{ kind: 'creator', id: '抖音:小李', createdAt: '' }])
     const wang = creators.find(item => item.author === '小王')
@@ -130,18 +130,18 @@ describe('intel analysis', () => {
       row({ id: 1, sourceId: 1 }),
       row({ id: 2, sourceId: 1 }),
       row({ id: 3, sourceId: 2 }),
-      row({ id: 4, sourceId: 99 })
+      row({ id: 4, sourceId: 99 }),
     ]
     const sources = [
       sourceRow({ id: 1, name: '本机采集源' }),
-      sourceRow({ id: 2, name: CORPUS_SOURCE_NAME })
+      sourceRow({ id: 2, name: CORPUS_SOURCE_NAME }),
     ]
     const status = buildIntelStatus(contents, sources, [], [])
     expect(status).toMatchObject({ contents: 4, localContents: 3, sharedContents: 1 })
     expect(status.sources).toEqual([
       { name: '本机采集源', count: 2 },
       { name: CORPUS_SOURCE_NAME, count: 1 },
-      { name: '手动导入', count: 1 }
+      { name: '手动导入', count: 1 },
     ])
   })
 
@@ -151,7 +151,7 @@ describe('intel analysis', () => {
       products: [],
       sources: [],
       runs: [],
-      favorites: []
+      favorites: [],
     })
     const intel = IntelService.create(fakeStore(db))
     expect(intel.feed({ limit: '10' }).items.map(item => item.title)).toEqual(['本机爆款'])

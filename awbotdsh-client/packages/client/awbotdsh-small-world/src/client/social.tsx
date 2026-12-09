@@ -1,6 +1,6 @@
-import { createElement as h, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, Input, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { createElement as h, useEffect, useRef, useState, type ChangeEvent, type ReactNode, type SyntheticEvent } from 'react'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, Input, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { NS, type SmallWorldKey } from './locales.js'
 import { BotGlyph, ChannelGlyph, ChatGlyph, ContactsGlyph, ProfileGlyph } from './nav-icons.js'
 import styles from './social.module.css'
@@ -186,14 +186,14 @@ export function SocialPanel({ request, t }: { request: SocialRequest; t: Transla
           className: section === item.key ? styles.navButtonActive : styles.navButton,
           'aria-current': section === item.key ? 'page' : undefined,
           onClick: () => { setSection(item.key) },
-        }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, item.glyph), h('span', null, item.label)))),
+        }, h('span', { className: styles.navMark, 'aria-hidden': 'true' }, item.glyph), h('span', null, item.label))))),
       h('div', { className: styles.workspace },
         h('div', { className: styles.workspaceHead }, h('h2', null, titles[section]), h('span', { className: styles.muted }, t('localMessages'))),
         section === 'chats' ? h(ChatPanel, { request, t, initialConversationId: chatTarget })
           : section === 'channels' ? h(ChannelHome, { request, t })
             : section === 'contacts' ? h(FollowingPanel, { request, t })
               : section === 'bots' ? h(BotPanel, { request, t, onChat: openChat })
-                : h(ProfilePanel, { request, t })))))
+                : h(ProfilePanel, { request, t }))))
 }
 
 function ChannelHome({ request, t }: { request: SocialRequest; t: Translator }) {
@@ -233,11 +233,11 @@ function ChannelHome({ request, t }: { request: SocialRequest; t: Translator }) 
   const openContent = async (id: string) => {
     try { setDetail(await call(request, 'content-get', { contentId: id, includeAll: true }) as ContentDetail); setComment('') } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
   }
-  const submitChannel = (event: FormEvent) => {
+  const submitChannel = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
     void run(async () => { await call(request, 'channel-create', channelForm); setChannelForm({ name: '', description: '', commentPolicy: 'OPEN' }); setChannelCreator(false) })
   }
-  const submitContent = (event: FormEvent) => {
+  const submitContent = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
     void run(async () => {
       if (editingId) await call(request, 'content-update', { ...contentForm, contentId: editingId })
@@ -257,7 +257,7 @@ function ChannelHome({ request, t }: { request: SocialRequest; t: Translator }) 
       visibility: content.visibility,
     })
   }
-  const submitComment = (event: FormEvent) => {
+  const submitComment = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!detail) return
     void run(async () => { await call(request, 'comment-create', { contentId: detail.id, body: comment }); setComment(''); await openContent(detail.id) })
@@ -275,48 +275,48 @@ function ChannelHome({ request, t }: { request: SocialRequest; t: Translator }) 
         h('div', { className: styles.channelStrip }, channels.map(channel => h('button', { key: channel.id, type: 'button', className: selectedChannel === channel.id ? styles.channelPillActive : styles.channelPill, onClick: () => { setSelectedChannel(channel.id); setDetail(null) } }, channel.name))),
         h('div', { className: styles.actions },
           !composer ? h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  setChannelCreator(value => !value) } }, t('newChannel')) : null,
-          !composer ? h(Button, { size: 'sm', disabled: !channels.length, onClick: () => { setComposer(true); setEditingId(null); setContentForm({ channelId: selectedChannel, kind: 'article', title: '', summary: '', body: '', visibility: 'PUBLIC' }) } }, t('publish')) : null))),
-    channelCreator ? h('section', { className: styles.card },
-      h('div', { className: styles.cardHead }, h('h2', null, t('newChannel')), h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  setChannelCreator(false) } }, t('cancel'))),
-      h('form', { className: styles.form, onSubmit: submitChannel },
-        h(Input, { value: channelForm.name, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setChannelForm({ ...channelForm, name: event.target.value }) }, placeholder: t('channelName'), 'aria-label': t('channelName'), required: true }),
-        h(Input, { value: channelForm.description, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setChannelForm({ ...channelForm, description: event.target.value }) }, placeholder: t('channelDescription'), 'aria-label': t('channelDescription') }),
-        h('select', { value: channelForm.commentPolicy, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setChannelForm({ ...channelForm, commentPolicy: event.target.value }) }, 'aria-label': t('commentPolicy'), className: styles.select }, ['OPEN', 'MODERATED', 'SUBSCRIBERS', 'CLOSED'].map(value => h('option', { key: value, value }, t(commentPolicyKeys[value] ?? 'commentPolicy_OPEN')))),
-        h(Button, { type: 'submit', disabled: busy }, t('createChannel')))) : null,
-    composer ? h('section', { className: styles.card },
-      h('div', { className: styles.cardHead }, h('h2', null, editingId ? t('editContent') : t('publishContent')), h(Button, { size: 'sm', variant: 'outline', onClick: () => { setComposer(false); setEditingId(null) } }, t('cancel'))),
-      h('form', { className: styles.form, onSubmit: submitContent },
-        h('div', { className: styles.formRow },
-          h('select', { value: contentForm.channelId, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, channelId: event.target.value }) }, className: styles.select, 'aria-label': t('channel'), required: true }, channels.map(channel => h('option', { key: channel.id, value: channel.id }, channel.name))),
-          h('select', { value: contentForm.kind, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, kind: event.target.value }) }, className: styles.select, 'aria-label': t('contentType') }, ['article', 'gallery', 'video', 'audio', 'file', 'live', 'event'].map(value => h('option', { key: value, value }, t(kindKeys[value] ?? 'kind_article')))),
-          h('select', { value: contentForm.visibility, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, visibility: event.target.value }) }, className: styles.select, 'aria-label': t('visibility') }, ['PUBLIC', 'FOLLOWERS', 'FRIENDS', 'PRIVATE'].map(value => h('option', { key: value, value }, t(visibilityKeys[value] ?? 'visibility_PRIVATE'))))),
-        h(Input, { value: contentForm.title, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, title: event.target.value }) }, placeholder: t('contentTitle'), 'aria-label': t('contentTitle'), required: true }),
-        h(Input, { value: contentForm.summary, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, summary: event.target.value }) }, placeholder: t('contentSummary'), 'aria-label': t('contentSummary') }),
-        h(RichEditor, { value: contentForm.body, onChange: (body) =>{  setContentForm({ ...contentForm, body }) }, placeholder: t('contentBody'), label: t('body'), imageLabel: t('insertImage'), videoLabel: t('insertVideo'), audioLabel: t('insertAudio'), fileLabel: t('insertFile'), textLabel: t('editorText'), imagePathLabel: t('editorImagePath') }),
-        h('p', { className: styles.hint }, t('mediaHint')),
-        h('div', { className: styles.actions }, h(Button, { type: 'submit', disabled: busy || !contentForm.channelId }, editingId ? t('saveRevision') : t('publish')), h('span', { className: styles.hint }, t('revisionHint'))))) : null,
-    !composer ? h('div', { className: styles.feedLayout },
-      h('section', { className: styles.feed },
-        h('div', { className: styles.feedHead }, h('h3', null, t('feedTitle')), h('span', { className: styles.muted }, selectedChannel ? channelName(selectedChannel) : t('allChannels'))),
-        feed.length ? feed.map(content => h('article', { key: content.id, className: styles.feedCard },
-          h('div', { className: styles.feedMeta }, h('span', { className: styles.feedAvatar }, channelName(content.channel_id).slice(0, 1)), h('div', null, h('strong', null, channelName(content.channel_id)), h('span', null, `${t(kindKeys[content.kind] ?? 'kind_article')} · ${formatTime(content.updated_at)}`))),
-          h('button', { type: 'button', className: styles.feedTitle, onClick: () => void openContent(content.id) }, content.title),
-          content.summary ? h('p', null, content.summary) : null,
-          h('div', { className: styles.actions }, h(Button, { size: 'sm', variant: 'outline', onClick: () => void openContent(content.id) }, t('readMore')), h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  editContent(content) } }, t('edit')))))
-          : h(Empty, null, channels.length ? t('channelEmpty') : t('emptyChannelsSocial'))),
-      detail ? h('article', { className: styles.card },
-        h('div', { className: styles.cardHead }, h('h2', null, detail.title), h(Tag, null, `v${detail.revision}`)),
-        h('div', { className: styles.meta }, channelName(detail.channel_id), ' · ', formatTime(detail.updated_at)),
-        h(RichBody, { body: detail.body }),
-        h('details', { className: styles.securityDetails }, h('summary', null, t('signedVersionChain')), h('div', { className: styles.signatureBox }, detail.revisions.map(revision => h('div', { key: revision.revision }, `v${revision.revision} · ${short(revision.event_hash)} · ${short(revision.signature)}`)))),
-        h('h3', { className: styles.subheading }, t('comments')),
-        detail.comments.length ? h('div', { className: styles.commentList }, detail.comments.map(item => h('article', { key: item.id, className: styles.comment },
-          h('div', { className: styles.meta }, short(item.identity_id), ' · ', formatTime(item.created_at), ' · ', item.status),
-          h(RichBody, { body: item.body }),
-          item.status === 'PENDING' ? h('div', { className: styles.actions }, h(Button, { size: 'sm', onClick: () => void run(async () => { await call(request, 'comment-moderate', { commentId: item.id, status: 'APPROVED' }); await openContent(detail.id) }) }, t('approve')), h(Button, { size: 'sm', variant: 'outline', onClick: () => void run(async () => { await call(request, 'comment-moderate', { commentId: item.id, status: 'REJECTED' }); await openContent(detail.id) }) }, t('reject'))) : null)))
-          : h(Empty, null, t('emptyComments')),
-        h('form', { className: styles.form, onSubmit: submitComment }, h(RichEditor, { value: comment, onChange: setComment, placeholder: t('writeComment'), label: t('newComment'), imageLabel: t('insertImage'), videoLabel: t('insertVideo'), audioLabel: t('insertAudio'), fileLabel: t('insertFile'), textLabel: t('editorText'), imagePathLabel: t('editorImagePath'), minRows: 3 }), h(Button, { type: 'submit', disabled: busy || !comment.trim() }, t('submitComment'))))
-        : h('div', { className: styles.card }, h(Empty, null, t('chooseChannel')))) : null)
+          !composer ? h(Button, { size: 'sm', disabled: !channels.length, onClick: () => { setComposer(true); setEditingId(null); setContentForm({ channelId: selectedChannel, kind: 'article', title: '', summary: '', body: '', visibility: 'PUBLIC' }) } }, t('publish')) : null)),
+      channelCreator ? h('section', { className: styles.card },
+        h('div', { className: styles.cardHead }, h('h2', null, t('newChannel')), h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  setChannelCreator(false) } }, t('cancel'))),
+        h('form', { className: styles.form, onSubmit: submitChannel },
+          h(Input, { value: channelForm.name, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setChannelForm({ ...channelForm, name: event.target.value }) }, placeholder: t('channelName'), 'aria-label': t('channelName'), required: true }),
+          h(Input, { value: channelForm.description, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setChannelForm({ ...channelForm, description: event.target.value }) }, placeholder: t('channelDescription'), 'aria-label': t('channelDescription') }),
+          h('select', { value: channelForm.commentPolicy, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setChannelForm({ ...channelForm, commentPolicy: event.target.value }) }, 'aria-label': t('commentPolicy'), className: styles.select }, ['OPEN', 'MODERATED', 'SUBSCRIBERS', 'CLOSED'].map(value => h('option', { key: value, value }, t(commentPolicyKeys[value] ?? 'commentPolicy_OPEN')))),
+          h(Button, { type: 'submit', disabled: busy }, t('createChannel')))) : null,
+      composer ? h('section', { className: styles.card },
+        h('div', { className: styles.cardHead }, h('h2', null, editingId ? t('editContent') : t('publishContent')), h(Button, { size: 'sm', variant: 'outline', onClick: () => { setComposer(false); setEditingId(null) } }, t('cancel'))),
+        h('form', { className: styles.form, onSubmit: submitContent },
+          h('div', { className: styles.formRow },
+            h('select', { value: contentForm.channelId, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, channelId: event.target.value }) }, className: styles.select, 'aria-label': t('channel'), required: true }, channels.map(channel => h('option', { key: channel.id, value: channel.id }, channel.name))),
+            h('select', { value: contentForm.kind, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, kind: event.target.value }) }, className: styles.select, 'aria-label': t('contentType') }, ['article', 'gallery', 'video', 'audio', 'file', 'live', 'event'].map(value => h('option', { key: value, value }, t(kindKeys[value] ?? 'kind_article')))),
+            h('select', { value: contentForm.visibility, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, visibility: event.target.value }) }, className: styles.select, 'aria-label': t('visibility') }, ['PUBLIC', 'FOLLOWERS', 'FRIENDS', 'PRIVATE'].map(value => h('option', { key: value, value }, t(visibilityKeys[value] ?? 'visibility_PRIVATE'))))),
+          h(Input, { value: contentForm.title, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, title: event.target.value }) }, placeholder: t('contentTitle'), 'aria-label': t('contentTitle'), required: true }),
+          h(Input, { value: contentForm.summary, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setContentForm({ ...contentForm, summary: event.target.value }) }, placeholder: t('contentSummary'), 'aria-label': t('contentSummary') }),
+          h(RichEditor, { value: contentForm.body, onChange: (body) =>{  setContentForm({ ...contentForm, body }) }, placeholder: t('contentBody'), label: t('body'), imageLabel: t('insertImage'), videoLabel: t('insertVideo'), audioLabel: t('insertAudio'), fileLabel: t('insertFile'), textLabel: t('editorText'), imagePathLabel: t('editorImagePath') }),
+          h('p', { className: styles.hint }, t('mediaHint')),
+          h('div', { className: styles.actions }, h(Button, { type: 'submit', disabled: busy || !contentForm.channelId }, editingId ? t('saveRevision') : t('publish')), h('span', { className: styles.hint }, t('revisionHint'))))) : null,
+      !composer ? h('div', { className: styles.feedLayout },
+        h('section', { className: styles.feed },
+          h('div', { className: styles.feedHead }, h('h3', null, t('feedTitle')), h('span', { className: styles.muted }, selectedChannel ? channelName(selectedChannel) : t('allChannels'))),
+          feed.length ? feed.map(content => h('article', { key: content.id, className: styles.feedCard },
+            h('div', { className: styles.feedMeta }, h('span', { className: styles.feedAvatar }, channelName(content.channel_id).slice(0, 1)), h('div', null, h('strong', null, channelName(content.channel_id)), h('span', null, `${t(kindKeys[content.kind] ?? 'kind_article')} · ${formatTime(content.updated_at)}`))),
+            h('button', { type: 'button', className: styles.feedTitle, onClick: () => void openContent(content.id) }, content.title),
+            content.summary ? h('p', null, content.summary) : null,
+            h('div', { className: styles.actions }, h(Button, { size: 'sm', variant: 'outline', onClick: () => void openContent(content.id) }, t('readMore')), h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  editContent(content) } }, t('edit')))))
+            : h(Empty, null, channels.length ? t('channelEmpty') : t('emptyChannelsSocial'))),
+        detail ? h('article', { className: styles.card },
+          h('div', { className: styles.cardHead }, h('h2', null, detail.title), h(Tag, null, `v${detail.revision}`)),
+          h('div', { className: styles.meta }, channelName(detail.channel_id), ' · ', formatTime(detail.updated_at)),
+          h(RichBody, { body: detail.body }),
+          h('details', { className: styles.securityDetails }, h('summary', null, t('signedVersionChain')), h('div', { className: styles.signatureBox }, detail.revisions.map(revision => h('div', { key: revision.revision }, `v${revision.revision} · ${short(revision.event_hash)} · ${short(revision.signature)}`)))),
+          h('h3', { className: styles.subheading }, t('comments')),
+          detail.comments.length ? h('div', { className: styles.commentList }, detail.comments.map(item => h('article', { key: item.id, className: styles.comment },
+            h('div', { className: styles.meta }, short(item.identity_id), ' · ', formatTime(item.created_at), ' · ', item.status),
+            h(RichBody, { body: item.body }),
+            item.status === 'PENDING' ? h('div', { className: styles.actions }, h(Button, { size: 'sm', onClick: () => void run(async () => { await call(request, 'comment-moderate', { commentId: item.id, status: 'APPROVED' }); await openContent(detail.id) }) }, t('approve')), h(Button, { size: 'sm', variant: 'outline', onClick: () => void run(async () => { await call(request, 'comment-moderate', { commentId: item.id, status: 'REJECTED' }); await openContent(detail.id) }) }, t('reject'))) : null)))
+            : h(Empty, null, t('emptyComments')),
+          h('form', { className: styles.form, onSubmit: submitComment }, h(RichEditor, { value: comment, onChange: setComment, placeholder: t('writeComment'), label: t('newComment'), imageLabel: t('insertImage'), videoLabel: t('insertVideo'), audioLabel: t('insertAudio'), fileLabel: t('insertFile'), textLabel: t('editorText'), imagePathLabel: t('editorImagePath'), minRows: 3 }), h(Button, { type: 'submit', disabled: busy || !comment.trim() }, t('submitComment'))))
+          : h('div', { className: styles.card }, h(Empty, null, t('chooseChannel')))) : null))
 }
 
 function ProfilePanel({ request, t }: { request: SocialRequest; t: Translator }) {
@@ -339,7 +339,7 @@ function ProfilePanel({ request, t }: { request: SocialRequest; t: Translator })
       } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
     })()
   }, [])
-  const submit = (event: FormEvent) => {
+  const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault(); setBusy(true); setError('')
     void (async () => { try { await call(request, 'profile-update', form); const status = await call(request, 'status') as { identity: Identity }; setIdentity(status.identity) } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) } finally { setBusy(false) } })()
   }
@@ -377,7 +377,7 @@ function FollowingPanel({ request, t }: { request: SocialRequest; t: Translator 
   useEffect(() => {
     void load().catch((cause: unknown) => { setError(cause instanceof Error ? cause.message : String(cause)) })
   }, [])
-  const submit = (event: FormEvent) => {
+  const submit = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault(); setBusy(true); setError('')
     void (async () => {
       try { await call(request, 'subscribe', form); setForm({ channelAddress: '', publicKey: '', name: '', folder: '' }); setAddOpen(false); await load() }
@@ -479,7 +479,7 @@ function ChatPanel({ request, t, initialConversationId }: {
     }
   }, [activeId])
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }) }, [messages.length])
-  const create = (event: FormEvent) => {
+  const create = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault(); setError('')
     void (async () => {
       try {
@@ -488,7 +488,7 @@ function ChatPanel({ request, t, initialConversationId }: {
       } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
     })()
   }
-  const send = (event: FormEvent) => {
+  const send = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault(); if (!activeId || !body.trim()) return
     const conversationId = activeId
     void (async () => {
@@ -555,7 +555,7 @@ function BotPanel({ request, t, onChat }: { request: SocialRequest; t: Translato
     setBusy(false)
   } }
   const capabilities = ['chat.draft', 'content.draft', 'comment.draft', 'chat.reply', 'content.publish', 'message.send', 'file.read', 'tool.execute']
-  const create = (event: FormEvent) => { event.preventDefault(); void run(async () => { await call(request, 'bot-create', form); setForm({ name: '', description: '', visibility: 'PRIVATE', capabilities: ['chat.draft'] }) }) }
+  const create = (event: SyntheticEvent<HTMLFormElement>) => { event.preventDefault(); void run(async () => { await call(request, 'bot-create', form); setForm({ name: '', description: '', visibility: 'PRIVATE', capabilities: ['chat.draft'] }) }) }
   const grant = (bot: Bot) => {
     const manifest = JSON.parse(bot.manifest_json) as { capabilities?: string[]; knowledgeScope?: string[]; tokenBudget?: number }
     void run(() => call(request, 'bot-grant', { botId: bot.id, capabilities: manifest.capabilities || [], knowledgeScope: manifest.knowledgeScope || [], tokenBudget: manifest.tokenBudget || 10000 }))
@@ -581,16 +581,16 @@ function BotPanel({ request, t, onChat }: { request: SocialRequest; t: Translato
       h('div', { className: styles.cardHead }, h('h2', null, t('myBots')), h('span', { className: styles.muted }, bots.length)),
       bots.map(bot => h('article', { key: bot.id, className: styles.botItem },
         h('div', null, h('strong', null, bot.name), h('p', { className: styles.muted }, bot.description || t('noDescription')), h('div', { className: styles.meta }, t(botVisibilityKeys[bot.visibility] ?? 'botVisibility_PRIVATE'), bot.installed ? ` · ${t('installed')}` : '')),
-        h('div', { className: styles.actions }, h(Button, { size: 'sm', onClick: () =>{  chat(bot) } }, t('botChat')), h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  grant(bot) } }, t('grant')), h(Button, { size: 'sm', variant: 'outline', onClick: () => void run(() => call(request, 'bot-revoke', { botId: bot.id })) }, t('revoke'))))),
-      h('section', { className: styles.card },
-        h('h2', null, t('installBot')),
-        h('form', { className: styles.form, onSubmit: (event: FormEvent) => { event.preventDefault(); void run(() => call(request, 'bot-install', install)) } },
-          h('textarea', { value: install.manifest, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setInstall({ ...install, manifest: event.target.value }) }, placeholder: t('manifestJson'), 'aria-label': t('manifestJson'), rows: 5, className: styles.textarea }),
-          h(Input, { value: install.publicKey, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setInstall({ ...install, publicKey: event.target.value }) }, placeholder: t('botPublicKey'), 'aria-label': t('botPublicKey') }),
-          h(Input, { value: install.signature, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setInstall({ ...install, signature: event.target.value }) }, placeholder: t('botSignature'), 'aria-label': t('botSignature') }),
-          h(Button, { type: 'submit', disabled: busy }, t('verifyAndInstall')))),
-      h('section', { className: styles.card },
-        h('div', { className: styles.cardHead }, h('h2', null, t('auditLog')), h(Tag, null, t('appendOnly'))),
-        actions.length ? h('div', { className: styles.actionList }, actions.map(action => h('div', { key: action.id, className: styles.actionItem }, h('strong', null, action.action), h('span', { className: styles.meta }, action.status, ' · ', action.target, ' · ', formatTime(action.created_at)), action.status === 'PENDING' ? h(Button, { size: 'sm', onClick: () => void run(() => call(request, 'bot-action-decide', { actionId: action.id, approve: true })) }, t('approve')) : null))) : h(Empty, null, t('emptyActions'))),
-      h(ErrorNotice, { message: error })))
+        h('div', { className: styles.actions }, h(Button, { size: 'sm', onClick: () =>{  chat(bot) } }, t('botChat')), h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  grant(bot) } }, t('grant')), h(Button, { size: 'sm', variant: 'outline', onClick: () => void run(() => call(request, 'bot-revoke', { botId: bot.id })) }, t('revoke')))))),
+    h('section', { className: styles.card },
+      h('h2', null, t('installBot')),
+      h('form', { className: styles.form, onSubmit: (event: SyntheticEvent<HTMLFormElement>) => { event.preventDefault(); void run(() => call(request, 'bot-install', install)) } },
+        h('textarea', { value: install.manifest, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setInstall({ ...install, manifest: event.target.value }) }, placeholder: t('manifestJson'), 'aria-label': t('manifestJson'), rows: 5, className: styles.textarea }),
+        h(Input, { value: install.publicKey, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setInstall({ ...install, publicKey: event.target.value }) }, placeholder: t('botPublicKey'), 'aria-label': t('botPublicKey') }),
+        h(Input, { value: install.signature, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setInstall({ ...install, signature: event.target.value }) }, placeholder: t('botSignature'), 'aria-label': t('botSignature') }),
+        h(Button, { type: 'submit', disabled: busy }, t('verifyAndInstall')))),
+    h('section', { className: styles.card },
+      h('div', { className: styles.cardHead }, h('h2', null, t('auditLog')), h(Tag, null, t('appendOnly'))),
+      actions.length ? h('div', { className: styles.actionList }, actions.map(action => h('div', { key: action.id, className: styles.actionItem }, h('strong', null, action.action), h('span', { className: styles.meta }, action.status, ' · ', action.target, ' · ', formatTime(action.created_at)), action.status === 'PENDING' ? h(Button, { size: 'sm', onClick: () => void run(() => call(request, 'bot-action-decide', { actionId: action.id, approve: true })) }, t('approve')) : null))) : h(Empty, null, t('emptyActions'))),
+    h(ErrorNotice, { message: error }))
 }

@@ -50,6 +50,8 @@
     },
     {
       "path": "../../packages/util/brand"
-    }
+    },
+    { "path": "../../packages/boot/remote-config" },
+    { "path": "../../packages/shared-texture/shared-texture/tsconfig.host.json" }
   ]
 }

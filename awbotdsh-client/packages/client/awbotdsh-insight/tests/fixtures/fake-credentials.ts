@@ -9,7 +9,7 @@ export default class FakeCredentials extends Service {
     super(ctx, 'credentials')
   }
 
-  async resolve(ref: string): Promise<{ value: string, source: string } | undefined> {
+  async resolve(ref: string): Promise<{ value: string; source: string } | undefined> {
     const value = this.values.get(ref)
     return value === undefined ? undefined : { value, source: 'test' }
   }

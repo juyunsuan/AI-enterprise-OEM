@@ -6,7 +6,7 @@
  * 用户在一个位置就该看完配对状态、Key 状态、付费通道与余额，不必跨两个设置页找。
  */
 import { createElement as h, type ReactNode } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { NS } from './locales.ts'
 import { KeyPanel } from './key-panel.tsx'
 import { MediaApiPanel } from './media-api-panel.tsx'

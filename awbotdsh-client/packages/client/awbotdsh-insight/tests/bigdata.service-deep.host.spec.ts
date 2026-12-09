@@ -32,7 +32,7 @@ beforeAll(async () => {
   originBase = `http://127.0.0.1:${(origin.address() as AddressInfo).port}`
 })
 afterAll(async () => {
-  await new Promise<void>(resolve => { origin.close(() => resolve()) })
+  await new Promise<void>((resolve) => { origin.close(() =>{  resolve() }) })
 })
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bigdata-service-deep-'))
@@ -60,7 +60,7 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true })
 })
 
-function ctx(credentials: { key?: string, throws?: boolean, env?: unknown } = {}): Context {
+function ctx(credentials: { key?: string; throws?: boolean; env?: unknown } = {}): Context {
   const c = new Context()
   c.provide('credentials', {
     resolve: async () => {
@@ -101,10 +101,20 @@ describe('service deep edges', () => {
     service.datasets()
     service.shardStatus()
     service.networkStats()
-    expect(service.settings()).toMatchObject({ peerPort: 47654 })
+    expect(service.settings()).toMatchObject({ enabled: true })
+    expect(Array.isArray(service.settings().bootstrap)).toBe(true)
     expect(service.status().bootstrap).toContain(originBase)
     expect(service.inbox(1).rows).toEqual([])
     expect(service.acceptsToken('bad')).toBe(false)
+  })
+
+  it('records knowledge-pack import deliveries durably', async () => {
+    service = await BigDataService.create(ctx())
+    expect(service.imports()).toEqual([])
+    const { id } = service.recordImport({ pack_id: 'kb-1', revision: 2, target_kb: 'awbotdsh-knowledge', entries: 5 })
+    expect(id).toBeGreaterThan(0)
+    expect(service.imports()[0]).toMatchObject({ pack_id: 'kb-1', revision: 2, entries: 5, status: 'done' })
+    expect(() => service?.recordImport({ pack_id: '' })).toThrow(/pack_id/)
   })
 
   it('clamps query limits and rejects malformed provenance shapes', async () => {

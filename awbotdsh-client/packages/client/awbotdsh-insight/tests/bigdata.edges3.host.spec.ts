@@ -12,7 +12,7 @@ import { SyncLoop } from '../src/bigdata/sync.ts'
 import { QueryEngine } from '../src/bigdata/engine.ts'
 import { RegistryCache } from '../src/bigdata/registry.ts'
 import type { ManifestShard } from '../src/bigdata/types.ts'
-import { makeDht, seedRecord } from './helpers/dht-harness.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.host.ts'
 
 let home = ''
 let state: BigdataState
@@ -81,7 +81,8 @@ describe('settings remaining branches', () => {
     expect(normalized.heartbeatMs).toBe(30_000)
     expect(normalized.initialShards).toBe(1)
     expect(normalized.queryLimit).toBe(1)
-    expect(normalized.bootstrap).toEqual(['https://api.aiworkin.com'])
+    // 不内置平台域名：全非法的种子被丢弃，结果为空（改用局域网发现）
+    expect(normalized.bootstrap).toEqual([])
     expect(normalized.peerPort).toBe(1024)
     expect(normalizeBigdataSettings(null).enabled).toBe(false)
   })
@@ -146,7 +147,12 @@ describe('sync remaining branches', () => {
         },
         manifestSnapshot: () => null,
       } as never,
-      downloader: { enqueue: () => true, runOnce: async () => ({ downloaded: [], failed: [], skipped: [] }), downloadDelta: async () => { deltas += 1; return false } } as never,
+      downloader: {
+        enqueue: () => true,
+        runOnce: async () => ({ downloaded: [], failed: [], skipped: [] }),
+        downloadDelta: async () => { deltas += 1; return false },
+        dueDeltaFailures: () => [],
+      } as never,
       dht: { bootstrap: async () => 0, routing: { size: () => 0 }, store: async () => 0 } as never,
       client: { heartbeatLocal: () => ({ registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], token: '', expires_at: '', revoked: false, challenge: null, challenge_required: false }) } as never,
       settings: () => settings,

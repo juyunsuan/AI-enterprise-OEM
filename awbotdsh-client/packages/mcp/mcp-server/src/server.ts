@@ -6,7 +6,8 @@ import type { ImageAttachmentRef, ImageRequestTarget } from '@deepseek-ai/dsh-at
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import type { ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Server, WebStandardStreamableHTTPServerTransport, specTypeSchemas, type CallToolResult, type Tool } from '@modelcontextprotocol/server'
 import { createConsentAnswerer, type ConsentMode, type ElicitationClient } from './consent.ts'
@@ -99,13 +100,13 @@ function withoutEscalation(parameters: Record<string, unknown>): Record<string, 
   return next
 }
 
-function projectSchema(schema: ToolSchema): Tool | undefined {
+function projectSchema(definition: ToolDefinition): Tool | undefined {
   const projection = specTypeSchemas.Tool['~standard'].validate({
-    name: schema.name,
-    description: schema.description,
+    name: definition.name,
+    description: definition.description,
     inputSchema: {
       type: 'object',
-      ...(schema.name === CUA_TOOL ? withoutEscalation(schema.parameters) : schema.parameters),
+      ...(definition.name === CUA_TOOL ? withoutEscalation(definition.parameters) : definition.parameters),
     },
   })
   return projection.issues === undefined ? projection.value : undefined
@@ -157,7 +158,7 @@ export async function createAgentMcpServer(ctx: Context, options: AgentMcpServer
     sessionId: brandString<SessionId>(`mcp-server-${randomUUID()}`),
     meta: {
       cwd: options.cwd,
-      ...(presets === undefined ? {} : { agentPreset: presets.defaultId }),
+      ...(presets?.defaultId === undefined ? {} : { agentPreset: presets.defaultId }),
     },
     setup: async (agentCtx) => {
       if (presets !== undefined) await presets.mount(agentCtx)
@@ -247,9 +248,9 @@ export async function createAgentMcpServer(ctx: Context, options: AgentMcpServer
   server.setRequestHandler('tools/list', () => {
     const programs = readCuaPrograms(ctx)
     const tools: Tool[] = []
-    for (const schema of ctx.tools.schemas(agent)) {
-      if (schema.name === CUA_REFERENCE || schema.name === CUA_RESET) continue
-      const tool = projectSchema(schema)
+    for (const definition of ctx.tools.getAll(agent)) {
+      if (definition.name === CUA_REFERENCE || definition.name === CUA_RESET) continue
+      const tool = projectSchema(definition)
       if (tool !== undefined) tools.push(tool)
     }
     if (programs !== undefined) tools.push(REFERENCE_TOOL, RESET_TOOL)

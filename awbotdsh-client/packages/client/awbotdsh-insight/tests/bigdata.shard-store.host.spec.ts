@@ -26,7 +26,7 @@ function definition(id: string, bytes: Buffer): ManifestShard {
   }
 }
 
-async function put(id: string, content = 'abcdef'): Promise<{ shard: ManifestShard, path: string, bytes: Buffer }> {
+async function put(id: string, content = 'abcdef'): Promise<{ shard: ManifestShard; path: string; bytes: Buffer }> {
   const shard = definition(id, Buffer.from(content))
   const path = store.pathOf(shard)
   await store.stage(path, Buffer.from(content))

@@ -18,7 +18,7 @@ try {
   const tools = ctx.get('tools')
   const skills = ctx.get('skills')
   const report = {
-    tools: tools === undefined ? [] : tools.definitions().map(definition => definition.name),
+    tools: tools === undefined ? [] : tools.getAll().map(definition => definition.name),
     skills: skills === undefined ? [] : (await skills.list()).map((skill: { name: string }) => skill.name),
     services: Object.fromEntries(['webServer', 'credentials', 'llm', 'web', 'agentDefaultModel', 'tools', 'skills'].map(name => [name, ctx.get(name) !== undefined])),
   }

@@ -12,7 +12,7 @@ export const en = {
   'workbench.title': 'Supply and demand workspace',
 } satisfies Record<SupplyKey, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'awbotdsh-supply': SupplyKey
   }

@@ -5,6 +5,8 @@ import { networkInterfaces as osNetworkInterfaces, type NetworkInterfaceInfo } f
 import { join } from 'node:path'
 import { dshHome } from './env-probe.js'
 import type { BilingualText, Ipv6Check, Ipv6EnableOutcome, Ipv6Gate, Ipv6InterfaceReport, Ipv6Step } from './env-types.js'
+import { strOf } from '../narrow.js'
+
 
 const DNS_PROBE_HOST = 'ipv6.icanhazip.com'
 const OUTBOUND_PROBE_URL = 'https://ipv6.icanhazip.com'
@@ -38,7 +40,7 @@ function execReply(command: string, args: string[], timeoutMs = 8000): Promise<C
       windowsHide: true,
       maxBuffer: 1024 * 1024,
     }, (error, stdout, stderr) => {
-      resolve({ ok: error === null, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+      resolve({ ok: error === null, stdout: strOf(stdout), stderr: strOf(stderr) })
     })
   })
 }
@@ -49,7 +51,7 @@ async function resolve6WithTimeout(host: string, timeoutMs = 3000): Promise<stri
     return await Promise.race([
       dns.resolve6(host),
       new Promise<string[]>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('AAAA 查询超时')), timeoutMs)
+        timer = setTimeout(() =>{  reject(new Error('AAAA 查询超时')) }, timeoutMs)
       }),
     ])
   } finally {
@@ -65,7 +67,7 @@ async function fetchText(url: string, timeoutMs = 4000): Promise<string> {
 
 /** Global unicast is 2000::/3; link-local, ULA, loopback, multicast and v4-mapped are not. */
 export function isGlobalIpv6(address: string): boolean {
-  const value = String(address || '').toLowerCase().split('%')[0] || ''
+  const value = strOf(address).toLowerCase().split('%')[0] || ''
   if (!value.includes(':')) return false
   if (value === '::1' || value === '::') return false
   if (/^fe[89ab][0-9a-f]:/.test(value)) return false
@@ -79,15 +81,16 @@ export function collectIpv6Interfaces(source: NodeJS.Dict<NetworkInterfaceInfo[]
   const rows: Ipv6InterfaceReport[] = []
   for (const [name, infos] of Object.entries(source)) {
     for (const info of infos ?? []) {
-      const family = String((info as { family?: unknown }).family ?? '')
+      const family = strOf((info as { family?: unknown }).family)
       if (family !== 'IPv6' && family !== '6') continue
-      const address = String(info.address || '')
+      const address = strOf(info.address)
+      const scopeid = (info as { scopeid?: unknown }).scopeid
       rows.push({
         name,
         address,
-        cidr: String((info as { cidr?: unknown }).cidr ?? ''),
-        ...(typeof (info as { scopeid?: unknown }).scopeid === 'number' ? { scopeid: Number((info as { scopeid: number }).scopeid) } : {}),
-        internal: info.internal === true,
+        cidr: strOf((info as { cidr?: unknown }).cidr),
+        ...(typeof scopeid === 'number' ? { scopeid } : {}),
+        internal: info.internal,
         global: isGlobalIpv6(address),
       })
     }
@@ -249,7 +252,7 @@ export async function scanIpv6(options: Ipv6ScanOptions = {}): Promise<Ipv6Check
   let overall: Ipv6Check['overall']
   if (stackEnabled === false) overall = 'warn'
   else if (!hasGlobal) overall = 'info'
-  else if (defaultRoute === false || outbound.ok === false) overall = 'warn'
+  else if (defaultRoute === false || ! outbound.ok) overall = 'warn'
   else overall = 'ok'
   const summary: BilingualText = overall === 'ok'
     ? text('IPv6 已就绪：可获取全局地址并通过 IPv6 出站。', 'IPv6 is ready: a global address is present and IPv6 egress works.')

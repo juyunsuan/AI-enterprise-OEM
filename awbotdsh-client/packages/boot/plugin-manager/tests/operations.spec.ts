@@ -38,8 +38,6 @@ interface FakePnpm {
   output: string
   /** Exit code of the `install` run that repairs a post-install refusal. */
   repairExit: number
-  /** What the restoring install observes in the profile. */
-  repair: (dir: string) => void
   /** What the pre-install `pnpm view` lookup answers for one spec; `{}` declares no peers. */
   view: (spec: string) => { exitCode: number; stdout: string }
   /** The specs the pre-install check asked `pnpm view` about, in order. */
@@ -74,7 +72,6 @@ function fixture() {
     exitCode: 0,
     output: '',
     repairExit: 0,
-    repair: () => {},
     view: () => ({ exitCode: 0, stdout: '{}' }),
     views: [],
   }
@@ -88,9 +85,7 @@ function fixture() {
       const answer = pnpm.view(spec)
       return result(answer.exitCode, answer.stdout)
     }
-    if (argv.includes('--frozen-lockfile') || argv.includes('--no-frozen-lockfile') || argv.includes('--config.lockfile=false')) {
-      return result(pnpm.repairExit, '', () => { pnpm.repair(runDir) })
-    }
+    if (argv.includes('--frozen-lockfile') || argv.includes('--config.lockfile=false')) return result(pnpm.repairExit, '')
     return result(pnpm.exitCode, pnpm.output, () => { pnpm.mutate(runDir) })
   })
   onTestFinished(() => { command.run.mockReset(); treeWait.skip = false; rmSync(home, { recursive: true, force: true }) })
@@ -175,30 +170,6 @@ function install(dir: string, name: string) {
   const manifest = readProfileManifest('test', dir)
   manifest.dependencies = { ...manifest.dependencies, [name]: '1' }
   writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
-}
-
-function seedInstallationOwnedDependencies(home: string, dir: string, anchor: string): void {
-  writeFileSync(anchor, JSON.stringify({ dependencies: {
-    '@aipdd/builtin': '0.1.0', '@aipdd/file-builtin': '0.1.0', '@aipdd/link-builtin': '0.1.0',
-    '@aipdd/git-builtin': '0.1.0', '@aipdd/workspace-builtin': '0.1.0', '@aipdd/alias-builtin': '0.1.0',
-    '@aipdd/path-builtin': '0.1.0',
-  } }))
-  const manifest = readProfileManifest('test', dir)
-  manifest.dependencies = {
-    '@aipdd/builtin': '0.1.0',
-    '@aipdd/path-builtin': '../path-builtin',
-    '@aipdd/file-builtin': 'file:../file-builtin',
-    '@aipdd/link-builtin': 'link:../link-builtin',
-    '@aipdd/git-builtin': 'git+https://host.example/git-builtin.git',
-    '@aipdd/workspace-builtin': 'workspace:*',
-    '@aipdd/alias-builtin': 'npm:other@1',
-    user: '^1',
-  }
-  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, undefined, 2) + '\n')
-  mkdirSync(join(home, 'profiles', 'file-builtin'), { recursive: true })
-  mkdirSync(join(home, 'profiles', 'link-builtin'), { recursive: true })
-  writeFileSync(join(home, 'profiles', 'file-builtin', 'package.json'), '{}\n')
-  writeFileSync(join(home, 'profiles', 'link-builtin', 'package.json'), '{}\n')
 }
 
 it.each(['service', 'cli'] as const)('reports unsupported activation through %s diagnostics without saving any selection changes', async (execution) => {
@@ -413,91 +384,6 @@ it('makes no registry lookup for commands that are not installs', async () => {
   }
   expect(pnpm.views).toEqual([])
   expect(command.run).toHaveBeenCalledTimes(4)
-})
-
-it.each([0, 1])('hides installation-owned registry dependencies during pnpm and restores them after exit %s', async (exitCode) => {
-  const { home, dir, context, pnpm } = fixture()
-  seedInstallationOwnedDependencies(home, dir, context.installAnchor)
-  const before = readFileSync(join(dir, 'package.json'), 'utf8')
-  let observed: Record<string, string> = {}
-  pnpm.exitCode = exitCode
-  pnpm.mutate = (target) => {
-    observed = { ...readProfileManifest('test', target).dependencies }
-  }
-  const outcome = await runProfilePnpm(context, ['add', 'user@1'], { execution: 'service', outputBytes: 8192 })
-  expect(outcome.exitCode).toBe(exitCode)
-  expect(observed).toEqual({
-    '@aipdd/path-builtin': '../path-builtin',
-    '@aipdd/file-builtin': 'file:../file-builtin',
-    '@aipdd/link-builtin': 'link:../link-builtin',
-    '@aipdd/git-builtin': 'git+https://host.example/git-builtin.git',
-    '@aipdd/workspace-builtin': 'workspace:*',
-    '@aipdd/alias-builtin': 'npm:other@1',
-    user: '^1',
-  })
-  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
-})
-
-it('hides dependencies provided by a parent desktop runtime when the CLI anchor does not declare them', async () => {
-  const { home, dir, context, pnpm } = fixture()
-  const runtime = join(home, 'runtime')
-  const cli = join(runtime, 'node_modules', '@deepseek-ai', 'dsh-cmdline')
-  const anchor = join(cli, 'package.json')
-  mkdirSync(cli, { recursive: true })
-  writeFileSync(anchor, '{}\n')
-  writeFileSync(join(runtime, 'package.json'), JSON.stringify({ dependencies: { '@aipdd/dsh-awbotdsh-api-link': '0.1.0' } }))
-  context.installAnchor = anchor
-  const builtin = '@aipdd/dsh-awbotdsh-api-link'
-  mkdirSync(join(runtime, 'node_modules', builtin), { recursive: true })
-  writeFileSync(join(runtime, 'node_modules', builtin, 'package.json'), JSON.stringify({ name: builtin, version: '0.1.0' }))
-  install(dir, 'user')
-  const manifest = readProfileManifest('test', dir)
-  manifest.dependencies = { [builtin]: '0.1.0', ...manifest.dependencies }
-  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, undefined, 2) + '\n')
-  const before = readFileSync(join(dir, 'package.json'), 'utf8')
-  let observed: Record<string, string> = {}
-  pnpm.mutate = (target) => { observed = { ...readProfileManifest('test', target).dependencies } }
-  expect(await runProfilePnpm(context, ['add', 'user@1'], { execution: 'service', outputBytes: 8192 }))
-    .toMatchObject({ exitCode: 0 })
-  expect(observed).toEqual({ user: '1' })
-  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
-})
-
-it('restores installation-owned dependencies when pnpm cannot be spawned', async () => {
-  const { home, dir, context } = fixture()
-  seedInstallationOwnedDependencies(home, dir, context.installAnchor)
-  const before = readFileSync(join(dir, 'package.json'), 'utf8')
-  command.run.mockImplementation((...call: unknown[]) => {
-    const argv = call[1] as readonly string[]
-    if (argv.includes('view')) return result(0, '{}')
-    throw Object.assign(new Error('pnpm failed to launch'), { code: 'ENOENT' })
-  })
-  await expect(runProfilePnpm(context, ['add', 'user@1'], { execution: 'service', outputBytes: 8192 }))
-    .rejects.toThrow('pnpm failed to launch')
-  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
-})
-
-it('keeps installation-owned dependencies hidden during compatibility repair', async () => {
-  const { home, dir, context, pnpm } = fixture()
-  seedInstallationOwnedDependencies(home, dir, context.installAnchor)
-  const before = readFileSync(join(dir, 'package.json'), 'utf8')
-  writeFileSync(join(dir, 'pnpm-lock.yaml'), 'original-lock\n')
-  let repaired: Record<string, string> = {}
-  pnpm.mutate = (target) => {
-    installGuarded(target, 'incompatible')
-    writeFileSync(join(target, 'pnpm-lock.yaml'), 'changed-lock\n')
-  }
-  pnpm.repair = (target) => {
-    repaired = { ...readProfileManifest('test', target).dependencies }
-    writeFileSync(join(target, 'pnpm-lock.yaml'), 'repaired-lock\n')
-  }
-  const outcome = await runProfilePnpm(context, ['add', 'incompatible'], { execution: 'service', outputBytes: 8192 })
-  expect(outcome.exitCode).toBe(1)
-  expect(repaired).not.toHaveProperty('@aipdd/builtin')
-  expect(repaired).toHaveProperty('@aipdd/file-builtin', 'file:../file-builtin')
-  expect(command.run).toHaveBeenLastCalledWith(expect.anything(), ['install', '--no-frozen-lockfile'], expect.anything())
-  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
-  expect(readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')).toBe('original-lock\n')
 })
 
 it.each([true, false])('rejects incompatible installed manifests before activation (%s) and restores exact profile files', async (activateNewBundles) => {

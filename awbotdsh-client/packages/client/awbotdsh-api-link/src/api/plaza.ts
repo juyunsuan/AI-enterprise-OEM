@@ -4,7 +4,7 @@
  * 与 `awbotdsh-link` 的既有分工一致：配对档案由 link 写在 `$DSH_HOME/awbotdsh-link/link.json`，
  * 本模块只读它，绝不改写，也不回显任何令牌。`GET /api/public/awbotdsh/model-config` 在
  * 既有的渠道清单之外追加 `apiPlaza` 段（`{ enabled, baseUrl, apiKey, reason }`）；
- * 旧版平台没有这一段时按「积分通道不可用」处理，不静默改用 AWcoin。
+ * 旧版平台没有这一段时按「积分通道不可用」处理，不静默改用 AIPDD 直连。
  * 明文 `ek_` 只写本机凭据库（`AWBOTDSH_API_PLAZA_KEY`），配置文件里只留引用与掩码。
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -13,6 +13,8 @@ import { dirname, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { PlazaState } from './types.ts'
+import { strOf } from '../narrow.js'
+
 
 /** 平台为 API 广场签发的 Key 的凭据名（与后端方案 §8.3 同一口径）。 */
 export const API_PLAZA_KEY_REF = 'AWBOTDSH_API_PLAZA_KEY'
@@ -20,7 +22,7 @@ export const API_PLAZA_KEY_REF = 'AWBOTDSH_API_PLAZA_KEY'
 export const AIPDD_KEY_REF = 'AIPDD_API_KEY'
 /** 配对后平台也会写这把站内 Key；`ek_` 缺失时作为积分通道的备用凭据来源。 */
 export const PLATFORM_KEY_REF = 'AWBOTDSH_PLATFORM_KEY'
-/** AWcoin 直连的上游网关根地址；私有部署可用环境变量覆盖，只接受 http(s)。 */
+/** AIPDD 直连的上游网关根地址；私有部署可用环境变量覆盖，只接受 http(s)。 */
 export const AWCOIN_MEDIA_DEFAULT_BASE = 'https://app.aipdd.work/v1'
 const AWCOIN_MEDIA_BASE_ENV = 'AWBOTDSH_MEDIA_AWCOIN_BASE_URL'
 const PLAZA_SYNC_MS = 5 * 60_000
@@ -53,7 +55,7 @@ function plazaFile(): string {
 
 /** 只接受 http(s) 的地址；非法值返回空串，由调用方按「未配置」处理。 */
 function cleanHttp(raw: unknown): string {
-  const value = String(raw || '').trim().replace(/\/+$/, '')
+  const value = strOf(raw).trim().replace(/\/+$/, '')
   if (!value) return ''
   let url: URL
   try {
@@ -90,21 +92,21 @@ export interface LinkProfile {
 export async function readLinkProfile(): Promise<LinkProfile> {
   const raw = await readJson(join(dshHome(), 'awbotdsh-link', 'link.json'))
   const baseUrl = cleanHttp(raw.baseUrl)
-  const token = String(raw.token || '').trim()
-  const userToken = String(raw.userToken || '').trim()
+  const token = strOf(raw.token).trim()
+  const userToken = strOf(raw.userToken).trim()
   return {
     baseUrl,
     token,
     userToken,
-    siteName: String(raw.siteName || ''),
+    siteName: strOf(raw.siteName),
     paired: Boolean(baseUrl && token),
     loggedIn: Boolean(baseUrl && userToken),
   }
 }
 
-/** AWcoin 直连通道的出站根地址：只来自环境变量或内置常量，不接受调用方传入的 URL。 */
+/** AIPDD 直连通道的出站根地址：只来自环境变量或内置常量，不接受调用方传入的 URL。 */
 export function awcoinMediaBase(): string {
-  const raw = String(process.env[AWCOIN_MEDIA_BASE_ENV] || AWCOIN_MEDIA_DEFAULT_BASE).trim()
+  const raw = (process.env[AWCOIN_MEDIA_BASE_ENV] || AWCOIN_MEDIA_DEFAULT_BASE).trim()
   const base = normalizeGatewayBase(raw)
   if (!base) throw new Error(`${AWCOIN_MEDIA_BASE_ENV} 不是合法的 http(s) 地址`)
   return base
@@ -147,7 +149,7 @@ async function botCall(base: string, token: string, path: string): Promise<Recor
   const data = object(await response.json().catch(() => null))
   if (response.status === 401) throw new Error('主机令牌已失效，请在「设置 → 账号与余额」重新配对')
   if (!response.ok || data.ok !== true) {
-    throw new Error(String(data.message || `平台返回 HTTP ${String(response.status)}`))
+    throw new Error(strOf(data.message) || `平台返回 HTTP ${response.status}`)
   }
   return data
 }
@@ -176,10 +178,10 @@ export class PlazaProbe {
         paired: Boolean(cleanHttp(stored.baseUrl) || stored.paired === true),
         enabled: stored.enabled === true,
         baseUrl: normalizeGatewayBase(stored.baseUrl),
-        reason: String(stored.reason || ''),
+        reason: strOf(stored.reason),
         keyConfigured: stored.keyConfigured === true,
-        masked: String(stored.masked || ''),
-        syncedAt: String(stored.syncedAt || ''),
+        masked: strOf(stored.masked),
+        syncedAt: strOf(stored.syncedAt),
       }
       this.cache = { state, fetchedAt: Date.now() }
       return state
@@ -209,7 +211,7 @@ export class PlazaProbe {
     if (!link.paired) {
       const state: PlazaState = {
         paired: false, enabled: false, baseUrl: '', keyConfigured: false, masked: '', syncedAt: '',
-        reason: '还没有配对平台账号：请到「设置 → 账号与余额」用服务器地址 + 绑定码完成配对',
+        reason: '还没有配对平台账号：请到「设置 → 账号与余额」用平台地址 + 绑定码完成配对',
       }
       await this.remember(state)
       return state
@@ -218,17 +220,17 @@ export class PlazaProbe {
       const data = await botCall(link.baseUrl, link.token, '/api/public/awbotdsh/model-config')
       const plaza = object(data.apiPlaza)
       const hasSection = Object.keys(plaza).length > 0
-      const apiKey = String(plaza.apiKey || '').trim()
+      const apiKey = strOf(plaza.apiKey).trim()
       if (apiKey) await this.storePlazaKey(apiKey)
       const state: PlazaState = {
         paired: true,
         enabled: hasSection && plaza.enabled === true,
         baseUrl: normalizeGatewayBase(plaza.baseUrl) || normalizeGatewayBase(link.baseUrl),
         reason: !hasSection
-          ? '平台未提供 API 广场配置（旧版平台或未上架接口）：请升级平台，或在「设置 → 接口能力」改用 AWcoin 直连通道'
+          ? '平台未提供 API 广场配置（旧版平台或未上架接口）：请升级平台，或在「设置 → 接口能力」改用 AIPDD 直连通道'
           : plaza.enabled === true
-            ? String(plaza.reason || '')
-            : String(plaza.reason || '平台已关闭 API 广场：请在平台后台「API 广场 → 策略」打开对接总开关'),
+            ? strOf(plaza.reason)
+            : strOf(plaza.reason) || '平台已关闭 API 广场：请在平台后台「API 广场 → 策略」打开对接总开关',
         keyConfigured: Boolean(apiKey) || await this.hasPlazaKey(),
         masked: apiKey ? maskSecret(apiKey) : await this.maskedPlazaKey(),
         syncedAt: new Date().toISOString(),
@@ -263,7 +265,7 @@ export class PlazaProbe {
     const key = await this.plazaKey()
     if (key) return maskSecret(key)
     const stored = await readJson(plazaFile())
-    return String(stored.masked || '')
+    return strOf(stored.masked)
   }
 
   /** 取用户平台的积分余额；未登录或平台不返回时给出 `null` 与原因。 */

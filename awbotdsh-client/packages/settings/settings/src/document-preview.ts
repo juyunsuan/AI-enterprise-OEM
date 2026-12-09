@@ -5,15 +5,19 @@ import { redactSecrets } from './redact.ts'
 
 const REDACTED = '[REDACTED]'
 
-function assertSafeYaml(document: Document): void {
-  let unsafe = false
+function hasAliasOrMergeKey(document: Document): boolean {
+  const found: { unsafe: boolean } = { unsafe: false }
   visit(document, {
-    Alias() { unsafe = true },
+    Alias() { found.unsafe = true },
     Map(_key, node) {
-      if (node.items.some(pair => isScalar(pair.key) && pair.key.value === '<<')) unsafe = true
+      if (node.items.some(pair => isScalar(pair.key) && pair.key.value === '<<')) found.unsafe = true
     },
   })
-  if (unsafe) throw new Error('Configuration preview does not support YAML aliases or merge keys')
+  return found.unsafe
+}
+
+function assertSafeYaml(document: Document): void {
+  if (hasAliasOrMergeKey(document)) throw new Error('Configuration preview does not support YAML aliases or merge keys')
   visit(document, (_key, node) => {
     if (!isNode(node)) return
     node.commentBefore = null

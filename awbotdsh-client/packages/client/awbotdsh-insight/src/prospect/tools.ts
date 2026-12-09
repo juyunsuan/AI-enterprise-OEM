@@ -94,7 +94,7 @@ export function prospectTools (service: ProspectService): ToolDefinition[] {
           if (action === 'save') {
             return jsonValue(await service.save({
               rows: Array.isArray(args.rows)
-                ? args.rows.map(row => {
+                ? args.rows.map((row) => {
                   const item = recordOf(row)
                   return {
                     dataset: text(item.dataset),

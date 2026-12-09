@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Downloader } from '../src/bigdata/p2p/downloader.ts'
+import { BIGDATA_DEFAULTS } from '../src/bigdata/constants.ts'
 import { merkleRoot, sha256Hex } from '../src/bigdata/p2p/crypto.ts'
 import { P2PError } from '../src/bigdata/errors.ts'
 import { ShardStore } from '../src/bigdata/shard-store.ts'
@@ -15,7 +16,7 @@ let state: BigdataState
 let store: ShardStore
 const settings = { ...defaultBigdataSettings(), enabled: true, pieceConcurrency: 2, pieceRetries: 3 }
 
-function shardOf(id: string, content: string, revision = 1): { shard: ManifestShard, bytes: Buffer } {
+function shardOf(id: string, content: string, revision = 1): { shard: ManifestShard; bytes: Buffer } {
   const bytes = Buffer.from(content)
   const pieces = [sha256Hex(bytes.subarray(0, 4)), sha256Hex(bytes.subarray(4))]
   const [dataset, dimKey, dimHash] = id.split('/')
@@ -58,7 +59,7 @@ describe('downloader branches', () => {
     state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", shard.shard_id)
     const received: number[] = []
     const client = {
-      pieceFrom: async (_e: string, _s: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number) => ({ body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
+      pieceFrom: async (_e: string, _s: { dataset: string; dim_key: string; dim_hash: string; revision: number }, index: number) => ({ body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
     }
     const dl = downloader(client, () => shard, received)
     expect(dl.enqueue(shard, 1)).toBe(true)
@@ -99,7 +100,7 @@ describe('downloader branches', () => {
     expect(first.failed).toContain(shard.shard_id)
     expect(calls).toBeGreaterThan(0)
     const bad = state.get<{ fails: number }>('SELECT fails FROM bad_sources WHERE shard_id = ?', shard.shard_id)
-    expect(Number(bad?.fails ?? 0)).toBeGreaterThan(0)
+    expect(bad?.fails ?? 0).toBeGreaterThan(0)
   })
 
   it('fails the shard when every peer source errors', async () => {
@@ -129,7 +130,7 @@ describe('downloader branches', () => {
     state.run("INSERT INTO peers_cache (peer_id, endpoint, health, last_seen, queryable, relay_only) VALUES ('p1', 'http://127.0.0.1:1', 10, '', 1, 0)")
     state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", shard.shard_id)
     let calls = 0
-    const client = { pieceFrom: async (_e: string, _s: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number) => { calls += 1; return { body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' } } }
+    const client = { pieceFrom: async (_e: string, _s: { dataset: string; dim_key: string; dim_hash: string; revision: number }, index: number) => { calls += 1; return { body: bytes.subarray(index * 4, index * 4 + 4), sha256: '' } } }
     const dl = downloader(client, () => shard)
     const summary = await dl.runOnce()
     expect(summary.downloaded).toEqual([shard.shard_id])
@@ -145,7 +146,7 @@ describe('downloader branches', () => {
     state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", broken.shard_id)
     state.run("INSERT INTO placements (shard_id, peer_id, health, updated_at) VALUES (?, 'p1', 10, '')", next.shard.shard_id)
     const dl = downloader({
-      pieceFrom: async (_e: string, _s: { dataset: string, dim_key: string, dim_hash: string, revision: number }, index: number) => ({ body: next.bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
+      pieceFrom: async (_e: string, _s: { dataset: string; dim_key: string; dim_hash: string; revision: number }, index: number) => ({ body: next.bytes.subarray(index * 4, index * 4 + 4), sha256: '' }),
     }, id => (id === broken.shard_id ? broken : next.shard))
     dl.enqueue(broken)
     expect((await dl.runOnce()).failed).toContain(broken.shard_id)
@@ -166,5 +167,14 @@ describe('downloader branches', () => {
     const down = downloader({ deltaFrom: async () => { throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', 'x') } }, () => null)
     expect(await down.downloadDelta('d3', { ...delta, seq: 3 })).toBe(false)
     expect(state.get<{ error: string }>('SELECT error FROM delta_failures WHERE dataset = ?', 'd3')?.error).toContain('UPSTREAM')
+  })
+
+  it('hard-stops downloads once the daily receive quota is exhausted', async () => {
+    state.bumpStats({ recv_bytes: BIGDATA_DEFAULTS.dailyReceiveBytes })
+    const delta: ManifestDelta = { delta_id: 'd/1', dataset: 'd', seq: 1, rows: 1, bytes: 1, sha256: sha256Hex('x'), created_at: '' }
+    const ok = downloader({ deltaFrom: async () => ({ body: Buffer.from('x'), sha256: '' }) }, () => null)
+    expect(ok.receiveQuotaExhausted()).toBe(true)
+    expect(await ok.downloadDelta('d', delta)).toBe(false)
+    expect((await ok.runOnce()).downloaded).toHaveLength(0)
   })
 })

@@ -23,7 +23,7 @@
       <button class="sw-nav-item" type="button" data-page="joint-events">联合活动</button>
       <button class="sw-nav-item" type="button" data-page="private-channels">私有频道</button>
       <button class="sw-nav-item" type="button" data-page="worlds">三千世界</button>
-      <button class="sw-nav-item" type="button" data-page="points">积分</button>
+      <button class="sw-nav-item" type="button" data-page="points">灵晶</button>
       <button class="sw-nav-item" type="button" data-page="rss">RSS</button>
       <button class="sw-nav-item" type="button" data-page="profile">资料卡</button>
       <button class="sw-nav-item" type="button" data-page="footprints">足迹</button>
@@ -96,7 +96,7 @@
         <section class="sw-page" id="gallery" data-page="gallery">
           <div class="sw-page-head"><div><h1>相册与直播</h1><p>相册、视频和只读直播观看。</p></div></div>
           <div id="gallery-list" class="sw-grid"></div>
-          <section class="sw-card"><div class="sw-card-head"><h2>直播只读观看</h2></div><p id="live-status" class="muted"></p><video id="live-video" controls playsinline hidden></video></section>
+          <section class="sw-card"><div class="sw-card-head"><h2>直播观看</h2></div><p id="live-status" class="muted"></p><video id="live-video" controls playsinline hidden></video></section>
           <section class="sw-card" id="call-card"><div class="sw-card-head"><h2>连麦（≤6 人）</h2><span id="call-status" class="muted"></span></div><div class="sw-row"><button id="call-start" type="button">开房 / 加入</button><button id="call-audio" class="secondary" type="button" hidden>静音</button><button id="call-leave" class="secondary" type="button" hidden>离开</button></div><div id="call-videos" class="sw-call-grid"></div><p class="muted">媒体在浏览器之间直连，平台不转码、不中继；中继上限由上行实测决定。</p></section>
         </section>
 
@@ -206,12 +206,13 @@
         </section>
 
         <section class="sw-page" id="points" data-page="points">
-          <div class="sw-page-head"><div><h1>我的积分</h1><p>本地社区积分，不进入平台、DHT、搜索或 RSS。</p></div></div>
-          <section class="sw-card"><div class="sw-card-head"><h2>账户</h2></div><p id="points-balance" class="muted"></p><div id="points-actions" class="sw-row"></div></section>
+          <div class="sw-page-head"><div><h1>我的灵晶</h1><p>本世界灵晶：只在本世界有效，不进入平台、DHT、搜索或 RSS。</p></div></div>
+          <section class="sw-card"><div class="sw-card-head"><h2>账户</h2></div><p class="muted">灵晶只在本世界有效：每个世界有自己的灵晶，购买与收益都在本世界结算。</p><p id="points-balance" class="muted"></p><div id="points-actions" class="sw-row"></div></section>
           <section class="sw-card" id="points-ledger"></section>
           <section class="sw-card" id="points-rewards"></section>
           <section class="sw-card" id="points-packages"></section>
           <section class="sw-card" id="points-leaderboard"></section>
+          <section class="sw-card" id="points-purchases"></section>
         </section>
 
         <section class="sw-page" id="rss" data-page="rss">
@@ -236,7 +237,7 @@
       </div>
       <aside class="sw-right">
         <section class="sw-card" id="rail-world"></section>
-        <section class="sw-card" id="rail-links"><h2>快捷入口</h2><div class="sw-link-list"><button class="link-button" type="button" data-goto="worlds">三千世界搜索</button><button class="link-button" type="button" data-goto="points">积分与签到</button><button class="link-button" type="button" data-goto="rss">RSS 订阅</button></div></section>
+        <section class="sw-card" id="rail-links"><h2>快捷入口</h2><div class="sw-link-list"><button class="link-button" type="button" data-goto="worlds">三千世界搜索</button><button class="link-button" type="button" data-goto="points">灵晶与签到</button><button class="link-button" type="button" data-goto="rss">RSS 订阅</button></div></section>
       </aside>
     </main>
   </div>

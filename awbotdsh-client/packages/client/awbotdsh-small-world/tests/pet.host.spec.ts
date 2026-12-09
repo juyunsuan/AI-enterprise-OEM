@@ -37,8 +37,8 @@ describe('pet host seams', () => {
     const pet = createPetAdapter(fakeContext({ llm }))
     const events: { type: string; text?: string; usage?: { input: number; output: number } }[] = []
     for await (const event of pet.chat({ persona: { id: 'p', name: '小灵', language: 'zh-CN' }, userText: '你好', context: '系统提示', signal: new AbortController().signal })) events.push(event)
-    expect(events.filter((event) => event.type === 'delta').map((event) => event.text).join('')).toBe('你好，主人')
-    expect(events.find((event) => event.type === 'usage')?.usage).toEqual({ input: 11, output: 4 })
+    expect(events.filter(event => event.type === 'delta').map(event => event.text).join('')).toBe('你好，主人')
+    expect(events.find(event => event.type === 'usage')?.usage).toEqual({ input: 11, output: 4 })
     expect(calls[0]).toMatchObject({ provider: 'deepseek', model: 'deepseek-chat', system: '系统提示' })
     const sent = calls[0] as { messages: { role: string; content: { type: string; text?: string }[] }[] }
     expect(sent.messages).toHaveLength(1)
@@ -68,14 +68,14 @@ describe('pet host seams', () => {
         { role: 'tool', toolCallId: 'call-0', text: '{"ok":true}' },
       ],
     })) events.push(event)
-    expect(events.find((event) => event.type === 'tool_call')).toMatchObject({ id: 'call-1', name: 'world.status' })
+    expect(events.find(event => event.type === 'tool_call')).toMatchObject({ id: 'call-1', name: 'world.status' })
     const firstCall = captured[0]
     if (firstCall === undefined) throw new Error('the adapter never called llm.stream')
     const messages = firstCall.messages as { role: string; content: { type: string }[] }[]
-    expect(messages.map((message) => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(messages.map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
     const assistant = messages[1]
     if (assistant === undefined) throw new Error('the assistant transcript row never reached the host messages')
-    expect(assistant.content.some((block) => block.type === 'tool-call')).toBe(true)
+    expect(assistant.content.some(block => block.type === 'tool-call')).toBe(true)
     expect(firstCall.tools).toHaveLength(1)
   })
 
@@ -120,7 +120,7 @@ describe('pet host seams', () => {
 describe('pet source discipline', () => {
   it('never imports experimental packages or embeds model endpoints or keys', async () => {
     const srcRoot = join(import.meta.dirname, '..', 'src')
-    const files = (await readdir(srcRoot, { recursive: true })).filter((name) => name.endsWith('.ts'))
+    const files = (await readdir(srcRoot, { recursive: true })).filter(name => name.endsWith('.ts'))
     for (const name of files) {
       const source = await readFile(join(srcRoot, name), 'utf8')
       expect(source).not.toMatch(/from ['"]@deepseek-ai\/dsh-(cua|speech-to-text)/)

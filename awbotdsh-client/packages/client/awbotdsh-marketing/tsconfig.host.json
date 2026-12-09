@@ -13,7 +13,7 @@
     { "path": "../../credentials/credentials" },
     { "path": "../../core/tools" },
     { "path": "../../host/webserver" },
-    { "path": "../awbotdsh-host-kit" },
+    { "path": "../../host/awbotdsh-host-kit" },
     { "path": "../../llm/llm" },
     { "path": "../../skill/skill" }
   ]

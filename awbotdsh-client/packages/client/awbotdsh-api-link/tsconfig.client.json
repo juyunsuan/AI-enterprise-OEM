@@ -6,7 +6,7 @@
     "tsBuildInfoFile": "node_modules/.tmp/tsconfig.client.tsbuildinfo",
     "types": ["node"]
   },
-  "include": ["src/client"],
+  "include": ["src/client", "src/narrow.ts", "src/css-modules.d.ts", "src/message-center-types.ts"],
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../locale/tsconfig.client.json" },
@@ -14,6 +14,8 @@
     { "path": "../ui-renderer" },
     { "path": "../ui-settings/tsconfig.client.json" },
     { "path": "../ui-settings-account" },
+    { "path": "../ui-sidebar" },
+    { "path": "../ui-conversation/tsconfig.client.json" },
     { "path": "../ui-primitives" }
   ]
 }

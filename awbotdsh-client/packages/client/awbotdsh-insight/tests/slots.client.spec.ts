@@ -35,6 +35,8 @@ describe('insight client entry', () => {
     expect(names).toContain('main')
     expect(names).toContain('sidebar.panellist')
     expect(names).toContain('settings.app.application')
+    // 数字分身只做通用设置里的卡片，不再占用设置左侧菜单。
+    expect(registrations.find(item => item.id === 'awbotdsh-persona')).toMatchObject({ name: 'settings.app.general', order: 3 })
     expect(registrations.find(item => item.name === 'main')?.key).toBe('awbotdsh-insight')
   })
 })

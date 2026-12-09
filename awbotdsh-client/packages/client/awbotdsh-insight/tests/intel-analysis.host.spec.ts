@@ -13,7 +13,7 @@ import {
   buildIntelStatus,
   freshnessOf,
   interactionOf,
-  scoreOf
+  scoreOf,
 } from '../src/intel/analysis.ts'
 import { IntelService } from '../src/intel/service.ts'
 
@@ -41,7 +41,7 @@ function content (over: Partial<InsightContent> = {}): InsightContent {
     views: 0,
     publishedAt: '2026-12-03T00:00:00.000Z',
     collectedAt: '2026-12-04T00:00:00.000Z',
-    ...over
+    ...over,
   }
 }
 
@@ -62,7 +62,7 @@ function source (over: Partial<InsightSource> = {}): InsightSource {
     note: '',
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
-    ...over
+    ...over,
   }
 }
 
@@ -83,7 +83,7 @@ function run (over: Partial<InsightRun> = {}): InsightRun {
     error: '',
     query: '',
     url: '',
-    ...over
+    ...over,
   }
 }
 
@@ -102,7 +102,7 @@ function sampleRows (): InsightContent[] {
       comments: 2,
       shares: 1,
       publishedAt: '2026-12-04T00:00:00.000Z',
-      collectedAt: '2026-12-04T00:00:00.000Z'
+      collectedAt: '2026-12-04T00:00:00.000Z',
     }),
     content({
       id: 2,
@@ -111,7 +111,7 @@ function sampleRows (): InsightContent[] {
       author: '乙',
       likes: 9000,
       publishedAt: '',
-      collectedAt: '不是时间'
+      collectedAt: '不是时间',
     }),
     content({
       id: 3,
@@ -120,8 +120,8 @@ function sampleRows (): InsightContent[] {
       author: '  ',
       likes: 5,
       publishedAt: '2026-01-01T00:00:00.000Z',
-      collectedAt: '2026-01-02T00:00:00.000Z'
-    })
+      collectedAt: '2026-01-02T00:00:00.000Z',
+    }),
   ]
 }
 
@@ -174,7 +174,7 @@ describe('buildFeed', () => {
     const rows = sampleRows()
     const favorites = [
       { kind: 'content' as const, id: '1', createdAt: '' },
-      { kind: 'creator' as const, id: '抖音:甲', createdAt: '' }
+      { kind: 'creator' as const, id: '抖音:甲', createdAt: '' },
     ]
     expect(buildFeed(rows, { favoritesOnly: '1' }, favorites, NOW).items.map(item => item.id)).toEqual([1])
     expect(buildFeed(rows, { favoritesOnly: 'true' }, favorites, NOW).items.map(item => item.id)).toEqual([1])
@@ -221,7 +221,7 @@ describe('buildFeed', () => {
       comments: 2,
       shares: 1,
       views: 0,
-      favorite: false
+      favorite: false,
     })
     expect(typeof item?.interaction).toBe('number')
     expect(typeof item?.score).toBe('number')
@@ -235,7 +235,7 @@ describe('buildCreators', () => {
       content({ id: 2, author: '小王', likes: 5000, tags: ['美食'], publishedAt: '2026-12-02T00:00:00.000Z' }),
       content({ id: 3, author: '小王', likes: 10, tags: ['美食', '探店'], publishedAt: 'bad-date' }),
       content({ id: 4, author: '小王', likes: 8000, tags: ['美食'], publishedAt: '2026-12-03T00:00:00.000Z', url: 'https://example.com/best', title: '最佳' }),
-      content({ id: 5, author: '小李', platform: '小红书', likes: 1000, publishedAt: '' })
+      content({ id: 5, author: '小李', platform: '小红书', likes: 1000, publishedAt: '' }),
     ]
     const creators = buildCreators(rows, [{ kind: 'creator', id: '小红书:小李', createdAt: '' }])
     const wang = creators.find(item => item.author === '小王')
@@ -250,7 +250,7 @@ describe('buildCreators', () => {
       latestPublishedAt: '2026-12-03T00:00:00.000Z',
       sampleUrl: 'https://example.com/best',
       sampleTitle: '最佳',
-      favorite: false
+      favorite: false,
     })
     expect(wang?.tags).toEqual(['美食', '探店'])
     expect(li).toMatchObject({
@@ -259,7 +259,7 @@ describe('buildCreators', () => {
       latestPublishedAt: '',
       sampleUrl: 'https://example.com/1',
       contentCount: 1,
-      maxLikes: 1000
+      maxLikes: 1000,
     })
     expect(li?.totalInteraction).toBeGreaterThan(0)
   })
@@ -285,7 +285,7 @@ describe('buildCreatorResult', () => {
     content({ id: 1, author: '头部', likes: 9000, tags: ['美食'], publishedAt: '2026-12-04T00:00:00.000Z' }),
     content({ id: 2, author: '头部', likes: 8000, tags: ['美食'], publishedAt: '2026-12-03T00:00:00.000Z' }),
     content({ id: 3, author: '中部', likes: 7000, tags: ['家居'], publishedAt: '2026-12-02T00:00:00.000Z' }),
-    content({ id: 4, author: '尾部', platform: '小红书', likes: 100, tags: ['探店'], publishedAt: '2026-12-01T00:00:00.000Z' })
+    content({ id: 4, author: '尾部', platform: '小红书', likes: 100, tags: ['探店'], publishedAt: '2026-12-01T00:00:00.000Z' }),
   ]
 
   it('defaults to quality ranking on the first page', () => {
@@ -313,19 +313,19 @@ describe('buildCreatorResult', () => {
     const undated = [
       content({ id: 1, author: '有日期', likes: 1000, publishedAt: '2026-12-04T00:00:00.000Z' }),
       content({ id: 2, author: '无日期', likes: 1000, publishedAt: '' }),
-      content({ id: 3, author: '坏日期', likes: 1000, publishedAt: 'not-a-date' })
+      content({ id: 3, author: '坏日期', likes: 1000, publishedAt: 'not-a-date' }),
     ]
     expect(buildCreatorResult(undated, { sort: 'recent' }, []).items.map(item => item.author)).toEqual(['有日期', '无日期', '坏日期'])
     const byCount = [
       content({ id: 1, author: '甲', likes: 9000 }),
       content({ id: 2, author: '乙', likes: 9000 }),
-      content({ id: 3, author: '乙', likes: 10 })
+      content({ id: 3, author: '乙', likes: 10 }),
     ]
     expect(buildCreatorResult(byCount, { sort: 'quality' }, []).items.map(item => item.author)).toEqual(['乙', '甲'])
     const byInteraction = [
       content({ id: 1, author: '甲', likes: 9000 }),
       content({ id: 2, author: '乙', likes: 8000 }),
-      content({ id: 3, author: '丙', likes: 10 })
+      content({ id: 3, author: '丙', likes: 10 }),
     ]
     expect(buildCreatorResult(byInteraction, { sort: 'quality' }, []).items.map(item => item.author)).toEqual(['甲', '乙', '丙'])
   })
@@ -359,14 +359,14 @@ describe('buildDigest', () => {
     const rows = [
       content({ id: 1, title: '爆款', author: '小王', likes: 9000, platform: '抖音' }),
       content({ id: 2, title: '次热', author: '小王', likes: 5000, platform: '' }),
-      content({ id: 3, title: '另一个', author: '小李', likes: 4000, platform: '小红书' })
+      content({ id: 3, title: '另一个', author: '小李', likes: 4000, platform: '小红书' }),
     ]
     const digest = buildDigest(rows, [{ kind: 'content', id: '1', createdAt: '' }], NOW)
     expect(digest.topContents[0]).toMatchObject({ title: '爆款', favorite: true })
     expect(digest.platforms).toEqual([
       { platform: '抖音', count: 1 },
       { platform: '未知', count: 1 },
-      { platform: '小红书', count: 1 }
+      { platform: '小红书', count: 1 },
     ])
     expect(digest.summary.join('')).toContain('高互动达人：小王')
     expect(digest.summary.join('')).toContain('热度最高：爆款')
@@ -376,7 +376,7 @@ describe('buildDigest', () => {
     const rows = [
       content({ id: 1, collectedAt: '2026-11-01T00:00:00.000Z' }),
       content({ id: 2, collectedAt: 'bad-date' }),
-      content({ id: 3, collectedAt: '', publishedAt: '2026-01-05T00:00:00.000Z' })
+      content({ id: 3, collectedAt: '', publishedAt: '2026-01-05T00:00:00.000Z' }),
     ]
     const digest = buildDigest(rows, [], NOW)
     expect(digest.fallback).toBe(true)
@@ -416,7 +416,7 @@ describe('buildDigest', () => {
       id: index + 1,
       author: `作者${index}`,
       likes: index,
-      collectedAt: new Date(NOW - (index + 40) * 3_600_000).toISOString()
+      collectedAt: new Date(NOW - (index + 40) * 3_600_000).toISOString(),
     }))
     const digest = buildDigest(rows, [], NOW)
     expect(digest.fallback).toBe(true)
@@ -433,13 +433,13 @@ describe('buildIntelStatus', () => {
       content({ id: 2, sourceId: 1 }),
       content({ id: 3, sourceId: 1 }),
       content({ id: 4, sourceId: 2 }),
-      content({ id: 5, sourceId: 99 })
+      content({ id: 5, sourceId: 99 }),
     ]
     const sources = [
       source({ id: 1, name: '本机采集源' }),
       source({ id: 2, name: CORPUS_SOURCE_NAME }),
       source({ id: 3, name: '停用源', status: 'paused' }),
-      source({ id: 4, name: '趋势源', scope: 'trend' })
+      source({ id: 4, name: '趋势源', scope: 'trend' }),
     ]
     const status = buildIntelStatus(contents, sources, [], [])
     expect(status).toMatchObject({
@@ -449,12 +449,12 @@ describe('buildIntelStatus', () => {
       lastRunAt: '',
       favorites: 0,
       localContents: 4,
-      sharedContents: 1
+      sharedContents: 1,
     })
     expect(status.sources).toEqual([
       { name: '本机采集源', count: 3 },
       { name: CORPUS_SOURCE_NAME, count: 1 },
-      { name: '手动导入', count: 1 }
+      { name: '手动导入', count: 1 },
     ])
   })
 
@@ -481,7 +481,7 @@ describe('IntelService over a real store', () => {
     process.env.DSH_HOME = home
     store = new InsightStore(join(home, 'store.json'))
     await store.init()
-    await store.mutate(db => {
+    await store.mutate((db) => {
       db.sources.push(source({ id: 1, name: CORPUS_SOURCE_NAME }))
       db.counters.sources = 1
       db.contents.push(content({ id: 1, sourceId: 1, title: '共享导入的爆款', likes: 2000 }))
@@ -543,16 +543,16 @@ describe('IntelService over a real store', () => {
       contents: [content({ id: 7, title: '旧库内容' })],
       products: [],
       sources: [],
-      runs: []
+      runs: [],
     }
     const legacy = Object.assign(Object.create(InsightStore.prototype), {
       snapshot: () => db as InsightDatabase,
-      mutate: async (work: (draft: InsightDatabase) => unknown) => work(db as InsightDatabase)
+      mutate: async (work: (draft: InsightDatabase) => unknown) => work(db as InsightDatabase),
     }) as InsightStore
     const intel = IntelService.create(legacy)
     expect(intel.favorites()).toBeUndefined()
     await expect(intel.toggleFavorite('creator', '抖音:作者', true)).resolves.toEqual([
-      { kind: 'creator', id: '抖音:作者', createdAt: expect.any(String) }
+      { kind: 'creator', id: '抖音:作者', createdAt: expect.any(String) as string },
     ])
     expect(intel.status()).toMatchObject({ contents: 1, sharedContents: 0, localContents: 1, favorites: 1 })
     expect(intel.creators({ favoritesOnly: '1' }).total).toBe(1)

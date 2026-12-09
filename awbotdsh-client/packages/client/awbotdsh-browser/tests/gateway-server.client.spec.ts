@@ -272,7 +272,7 @@ describe('网关 OpenAI 面', () => {
     const roundAt = (index: number): { pending: readonly { content: string }[]; full: readonly { content: string }[] } => {
       const entry = rounds[index]
       if (entry === undefined) throw new Error('缺少第 ' + String(index + 1) + ' 轮记录')
-      return entry as { pending: readonly { content: string }[]; full: readonly { content: string }[] }
+      return entry
     }
     expect(roundAt(0).pending.map(item => item.content)).toEqual(['甲'])
     expect(roundAt(1).pending.map(item => item.content)).toEqual(['乙'])

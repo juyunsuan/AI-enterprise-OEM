@@ -87,7 +87,7 @@ export function registerBigdataMcp(ctx: Context, service: BigDataService): void 
         send(res, 405, { error: '仅支持 POST' })
         return
       }
-      const bearer = /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization ?? ''))?.[1]?.trim() ?? ''
+      const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? '')?.[1]?.trim() ?? ''
       if (!service.acceptsToken(bearer)) {
         send(res, 401, { status: 'error', error_code: 'P2P_NO_LICENSE', error_message: '缺少或无效的节点令牌' })
         return
@@ -161,7 +161,13 @@ async function dispatch(service: BigDataService, name: string, args: Record<stri
     case 'bigdata_shard_status':
       return service.shardStatus()
     case 'bigdata_report':
-      return service.report({ dataset: args.dataset, payload: recordOf(args.payload), op: args.op, natural_key: args.natural_key, provenance: recordOf(args.provenance) })
+      return service.report({
+        dataset: args.dataset,
+        payload: recordOf(args.payload),
+        op: args.op,
+        natural_key: args.natural_key,
+        provenance: recordOf(args.provenance),
+      })
     case 'bigdata_network_stats':
       return service.networkStats()
     default:

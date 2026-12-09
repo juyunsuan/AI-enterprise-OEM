@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { stepExpression, type Step, type StepResult } from './webchat/step.ts'
+import { jsonText, num, record, strOf } from './narrow.ts'
 import { callExtension } from './extension-runtime.ts'
 
 export interface BrowserProfile {
@@ -59,8 +60,8 @@ export interface BrowserServiceDeps {
 export interface BrowserSession {
   readonly page: { targetId: string; url?: string; title?: string } | null
   readonly sessionId: string
-  call(method: string, params?: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<any>
-  browserCall(method: string, params?: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<any>
+  call(method: string, params?: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<Record<string, unknown>>
+  browserCall(method: string, params?: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal): Promise<Record<string, unknown>>
   close(): void
 }
 
@@ -80,7 +81,7 @@ const AIPDD_ACTIONS = [
 ] as const
 
 export function normalizeBrowserUrl(raw: unknown): string {
-  const text = String(raw ?? '').trim().slice(0, 4000)
+  const text = strOf(raw).trim().slice(0, 4000)
   if (!text) throw new BrowserServiceError('A URL is required.', 'BROWSER_URL_INVALID')
   const candidate = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`
   let url: URL
@@ -96,7 +97,7 @@ export function normalizeBrowserUrl(raw: unknown): string {
 }
 
 export function boundedJson(value: unknown, maxChars = MAX_JSON): string {
-  const text = JSON.stringify(value) ?? 'null'
+  const text = jsonText(value) ?? 'null'
   if (text.length <= maxChars) return text
   return JSON.stringify({ truncated: true, preview: text.slice(0, Math.max(0, maxChars - 40)) })
 }
@@ -151,23 +152,28 @@ function profileView(profile: BrowserProfile, open: boolean): Record<string, unk
     open,
     proxy: {
       mode: profile.proxy?.mode || 'direct',
-      host: profile.proxy?.mode === 'proxy' ? profile.proxy?.host || '' : '',
+      host: profile.proxy?.mode === 'proxy' ? profile.proxy.host || '' : '',
       hasPassword: profile.proxy?.hasPassword === true,
     },
   }
 }
 
 function targetIdOf(page: BrowserPage): string {
-  return String(page.targetId || page.id || '')
+  return page.targetId || page.id || ''
 }
 
 function pageView(page: BrowserPage): Record<string, unknown> {
   return {
     profileId: page.profileId || '',
     targetId: targetIdOf(page),
-    url: String(page.url || '').slice(0, 2000),
-    title: String(page.title || '').slice(0, 300),
+    url: (page.url || '').slice(0, 2000),
+    title: (page.title || '').slice(0, 300),
   }
+}
+
+/** 把 CDP 按值返回的内容当步骤结果用：非对象值退回空结果，与旧 `|| {}` 一致。 */
+function stepResultOf(value: unknown): StepResult {
+  return typeof value === 'object' && value !== null ? { ...value } : {}
 }
 
 export class BrowserAutomationService {
@@ -197,20 +203,20 @@ export class BrowserAutomationService {
     if (!signal) return operation
     let onAbort!: () => void
     const cancelled = new Promise<never>((_resolve, reject) => {
-      onAbort = (): void => reject(abortError())
+      onAbort = (): void =>{  reject(abortError()) }
       signal.addEventListener('abort', onAbort, { once: true })
       if (signal.aborted) onAbort()
     })
-    operation.then(() => signal.removeEventListener('abort', onAbort), () => signal.removeEventListener('abort', onAbort))
+    operation.then(() =>{  signal.removeEventListener('abort', onAbort) }, () =>{  signal.removeEventListener('abort', onAbort) })
     return Promise.race([operation, cancelled])
   }
 
   private defaultProfileId(): string {
-    return String(this.deps.profiles.agentProfile()?.id || '')
+    return this.deps.profiles.agentProfile()?.id || ''
   }
 
   private profileId(raw?: unknown): string {
-    const id = String(raw || '') || this.defaultProfileId()
+    const id = strOf(raw) || this.defaultProfileId()
     if (!id) throw new BrowserServiceError('No browser profile exists. Create one in Settings → Browser first.', 'BROWSER_PROFILE_MISSING')
     if (!this.deps.profiles.get(id)) throw new BrowserServiceError(`Browser profile "${id}" does not exist.`, 'BROWSER_PROFILE_MISSING')
     return id
@@ -224,7 +230,7 @@ export class BrowserAutomationService {
       if (!alreadyOpen) await this.deps.launch.close(profileId).catch(() => undefined)
       throw abortError()
     }
-    const cdpPort = Number(state?.cdpPort) || 0
+    const cdpPort = state.cdpPort || 0
     if (!cdpPort) throw new BrowserServiceError('The browser window has no CDP endpoint.', 'BROWSER_NOT_READY')
     this.deps.profiles.markOpened(profileId)
     return { profileId, cdpPort }
@@ -237,11 +243,15 @@ export class BrowserAutomationService {
     return (Array.isArray(list) ? list : []).map(page => ({ ...page, profileId }))
   }
 
-  private async resolveTarget(profile: unknown, requested?: unknown, signal?: AbortSignal): Promise<{ profileId: string; cdpPort: number; targetId: string; page: BrowserPage }> {
+  private async resolveTarget(
+    profile: unknown,
+    requested?: unknown,
+    signal?: AbortSignal,
+  ): Promise<{ profileId: string; cdpPort: number; targetId: string; page: BrowserPage }> {
     const profileId = this.profileId(profile)
     const state = await this.opened(profileId, signal)
     const pages = await this.pages(profileId, signal)
-    const wanted = String(requested || '') || this.lastTargets.get(profileId) || ''
+    const wanted = strOf(requested) || this.lastTargets.get(profileId) || ''
     const page = pages.find(item => targetIdOf(item) === wanted) || (!wanted ? pages[0] : undefined)
     if (!page || !targetIdOf(page)) {
       throw new BrowserServiceError(
@@ -296,11 +306,19 @@ export class BrowserAutomationService {
   }
 
   extensions(): Record<string, unknown> {
-    return { items: this.deps.extensions.list().map(item => ({ id: item.id, name: item.name, version: item.version, builtin: item.builtin === true, disabled: item.disabled === true })) }
+    return {
+      items: this.deps.extensions.list().map(item => ({
+        id: item.id,
+        name: item.name,
+        version: item.version,
+        builtin: item.builtin === true,
+        disabled: item.disabled === true,
+      })),
+    }
   }
 
   setExtension(id: unknown, enabled: unknown): Record<string, unknown> {
-    const key = String(id || '').trim()
+    const key = strOf(id).trim()
     if (!this.deps.extensions.list().some(item => item.id === key)) throw new BrowserServiceError('The browser extension was not found.', 'BROWSER_EXTENSION_MISSING')
     this.deps.extensions.setEnabled(key, enabled === true)
     return { ...this.extensions(), restartRequired: true }
@@ -318,7 +336,7 @@ export class BrowserAutomationService {
   manage(args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     signal = this.operationSignal(signal)
     return this.exclusive(signal, async () => {
-      const action = String(args.action || '')
+      const action = strOf(args.action)
       if (action === 'open') {
         const profileId = this.profileId(args.profileId)
         const state = await this.opened(profileId, signal)
@@ -345,7 +363,7 @@ export class BrowserAutomationService {
         const session = await this.deps.wsClient.browserSession(state.cdpPort, 10_000, '', signal)
         try {
           const created = await session.browserCall('Target.createTarget', { url }, 15_000, signal)
-          const targetId = String(created?.targetId || '')
+          const targetId = strOf(created.targetId)
           if (!targetId) throw new BrowserServiceError('The browser did not create a tab.', 'BROWSER_TAB_MISSING')
           this.lastTargets.set(profileId, targetId)
           return { action, profileId, targetId, url }
@@ -361,7 +379,7 @@ export class BrowserAutomationService {
           await session.call('Page.navigate', { url }, 20_000, signal)
           await abortableSleep(500, signal)
           const current = await session.call('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, 5000, signal)
-          const resolvedUrl = String(current?.result?.value || url)
+          const resolvedUrl = strOf(record(current.result).value) || url
           if (!/^https?:|^about:blank$/i.test(resolvedUrl)) throw new BrowserServiceError('Navigation reached a blocked URL scheme.', 'BROWSER_URL_BLOCKED')
           return { action, profileId, targetId: target.targetId, url: resolvedUrl }
         }
@@ -386,10 +404,10 @@ export class BrowserAutomationService {
   read(args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     signal = this.operationSignal(signal)
     return this.exclusive(signal, async () => {
-      const mode = String(args.mode || 'text')
+      const mode = strOf(args.mode) || 'text'
       if (!['text', 'all', 'html', 'attribute', 'count', 'snapshot'].includes(mode)) throw new BrowserServiceError(`Unsupported read mode "${mode}".`, 'BROWSER_ACTION_UNSUPPORTED')
-      const maxChars = Math.max(1000, Math.min(MAX_TEXT, Math.floor(Number(args.maxChars) || 12_000)))
-      const selector = String(args.selector || 'body').trim().slice(0, 2000)
+      const maxChars = Math.max(1000, Math.min(MAX_TEXT, Math.floor(num(args.maxChars) || 12_000)))
+      const selector = (strOf(args.selector) || 'body').trim().slice(0, 2000)
       if (!selector) throw new BrowserServiceError('A CSS selector is required.', 'BROWSER_SELECTOR_INVALID')
       const target = await this.resolveTarget(args.profileId, args.targetId, signal)
       const session = await this.sessionFor(target, signal)
@@ -397,19 +415,30 @@ export class BrowserAutomationService {
         if (mode === 'html') {
           const expression = `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? el.outerHTML : ""; })()`
           const result = await session.call('Runtime.evaluate', { expression, returnByValue: true }, 15_000, signal)
-          if (result?.exceptionDetails) throw new BrowserServiceError('The page rejected the HTML read.', 'BROWSER_PAGE_ERROR')
-          const html = String(result?.result?.value || '')
-          return { profileId: target.profileId, targetId: target.targetId, mode, html: html.slice(0, maxChars), truncated: html.length > maxChars }
+          if (result.exceptionDetails) throw new BrowserServiceError('The page rejected the HTML read.', 'BROWSER_PAGE_ERROR')
+          const html = strOf(record(result.result).value)
+          return {
+            profileId: target.profileId,
+            targetId: target.targetId,
+            mode,
+            html: html.slice(0, maxChars),
+            truncated: html.length > maxChars,
+          }
         }
         let step: Step
         if (mode === 'snapshot') step = { op: 'snapshot', selectors: [selector], maxElements: 100 }
-        else if (mode === 'attribute') step = { op: 'read', selectors: [selector], mode: 'attribute', attribute: String(args.attribute || 'value').slice(0, 100) }
+        else if (mode === 'attribute') step = { op: 'read', selectors: [selector], mode: 'attribute', attribute: strOf(args.attribute).slice(0, 100) || 'value' }
         else if (mode === 'count') step = { op: 'count', selectors: [selector] }
         else if (mode === 'all') step = { op: 'read', selectors: [selector], mode: 'all' }
         else step = { op: 'read', selectors: [selector], mode: 'text' }
-        const evaluated = await session.call('Runtime.evaluate', { expression: stepExpression(step), awaitPromise: true, returnByValue: true }, 25_000, signal)
-        if (evaluated?.exceptionDetails) throw new BrowserServiceError('The page rejected the read operation.', 'BROWSER_PAGE_ERROR')
-        const value = (evaluated?.result?.value || {}) as StepResult
+        const evaluated = await session.call(
+          'Runtime.evaluate',
+          { expression: stepExpression(step), awaitPromise: true, returnByValue: true },
+          25_000,
+          signal,
+        )
+        if (evaluated.exceptionDetails) throw new BrowserServiceError('The page rejected the read operation.', 'BROWSER_PAGE_ERROR')
+        const value = stepResultOf(record(evaluated.result).value)
         if (value.error) throw new BrowserServiceError(value.error, 'BROWSER_PAGE_ERROR')
         const out: Record<string, unknown> = { profileId: target.profileId, targetId: target.targetId, url: target.page.url, mode }
         if (typeof value.value === 'string') {
@@ -417,14 +446,16 @@ export class BrowserAutomationService {
           out.truncated = value.value.length > maxChars
         }
         if (Array.isArray(value.values)) {
-          out.values = value.values.slice(0, 100).map(item => String(item).slice(0, maxChars))
+          out.values = value.values.slice(0, 100).map(item => (item || '').slice(0, maxChars))
           out.truncated = value.values.length > 100 || value.values.some(item => item.length > maxChars)
         }
         if (typeof value.count === 'number') out.count = value.count
         const elements = value.elements
         if (Array.isArray(elements)) out.elements = elements.slice(0, 100)
         const page = value.page
-        if (page && typeof page === 'object') out.page = { url: String(page.url || '').slice(0, 2000), title: String(page.title || '').slice(0, 300), text: String(page.text || '').slice(0, maxChars) }
+        if (page && typeof page === 'object') {
+          out.page = { url: (page.url || '').slice(0, 2000), title: (page.title || '').slice(0, 300), text: (page.text || '').slice(0, maxChars) }
+        }
         return out
       } finally {
         session.close()
@@ -435,25 +466,30 @@ export class BrowserAutomationService {
   act(args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     signal = this.operationSignal(signal)
     return this.exclusive(signal, async () => {
-      const action = String(args.action || '')
+      const action = strOf(args.action)
       if (!['click', 'fill', 'press', 'scroll', 'wait', 'select', 'check', 'submit', 'focus'].includes(action)) throw new BrowserServiceError(`Unsupported browser action "${action}".`, 'BROWSER_ACTION_UNSUPPORTED')
-      const selector = String(args.selector || '').trim().slice(0, 2000)
+      const selector = strOf(args.selector).trim().slice(0, 2000)
       if (!['press', 'scroll'].includes(action) && !selector) throw new BrowserServiceError('A CSS selector is required for this action.', 'BROWSER_SELECTOR_INVALID')
       let step: Step
-      if (action === 'fill') step = { op: 'fill', selectors: [selector], value: String(args.value ?? '').slice(0, 20_000) }
-      else if (action === 'select') step = { op: 'select', selectors: [selector], value: String(args.value ?? '') }
+      if (action === 'fill') step = { op: 'fill', selectors: [selector], value: strOf(args.value).slice(0, 20_000) }
+      else if (action === 'select') step = { op: 'select', selectors: [selector], value: strOf(args.value) }
       else if (action === 'check') step = { op: 'check', selectors: [selector], checked: args.checked === undefined ? args.value === true : args.checked === true }
       else if (action === 'submit') step = { op: 'submit', selectors: [selector] }
-      else if (action === 'wait') step = { op: 'wait', selectors: [selector], gone: args.gone === true, visible: args.visible !== false, timeoutMs: Math.max(500, Math.min(20_000, Number(args.timeoutMs) || 10_000)) }
-      else if (action === 'press') step = { op: 'press', key: String(args.key || 'Enter').slice(0, 50), ...(selector ? { selectors: [selector] } : {}) }
+      else if (action === 'wait') step = { op: 'wait', selectors: [selector], gone: args.gone === true, visible: args.visible !== false, timeoutMs: Math.max(500, Math.min(20_000, num(args.timeoutMs) || 10_000)) }
+      else if (action === 'press') step = { op: 'press', key: (strOf(args.key) || 'Enter').slice(0, 50), ...(selector ? { selectors: [selector] } : {}) }
       else if (action === 'scroll') step = { op: 'scroll', direction: args.direction === 'up' ? 'up' : 'down' }
       else step = { op: action, selectors: [selector] } as Step
       const target = await this.resolveTarget(args.profileId, args.targetId, signal)
       const session = await this.sessionFor(target, signal)
       try {
-        const evaluated = await session.call('Runtime.evaluate', { expression: stepExpression(step), awaitPromise: true, returnByValue: true }, 25_000, signal)
-        if (evaluated?.exceptionDetails) throw new BrowserServiceError('The page rejected the browser action.', 'BROWSER_PAGE_ERROR')
-        const result = (evaluated?.result?.value || {}) as StepResult
+        const evaluated = await session.call(
+          'Runtime.evaluate',
+          { expression: stepExpression(step), awaitPromise: true, returnByValue: true },
+          25_000,
+          signal,
+        )
+        if (evaluated.exceptionDetails) throw new BrowserServiceError('The page rejected the browser action.', 'BROWSER_PAGE_ERROR')
+        const result = stepResultOf(record(evaluated.result).value)
         if (result.ok === false || result.error) throw new BrowserServiceError(result.error || 'The browser action did not take effect.', 'BROWSER_ACTION_FAILED')
         return { action, profileId: target.profileId, targetId: target.targetId, result }
       } finally {
@@ -470,7 +506,7 @@ export class BrowserAutomationService {
       let data = ''
       try {
         const result = await session.call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }, 20_000, signal)
-        data = String(result?.data || '')
+        data = strOf(result.data)
       } finally {
         session.close()
       }
@@ -488,31 +524,31 @@ export class BrowserAutomationService {
   automa(args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     signal = this.operationSignal(signal)
     return this.exclusive(signal, async () => {
-      const action = String(args.action || '')
+      const action = strOf(args.action)
       if (action === 'status') return { action, ...this.deps.rpa.status() }
       const profileId = this.profileId(args.profileId)
       if (action === 'list') return { action, profileId, items: (await this.deps.rpa.catalog(profileId, { signal })).slice(0, 100) }
       if (action === 'get') {
-        const workflowId = String(args.workflowId || '').trim().slice(0, 200)
+        const workflowId = strOf(args.workflowId).trim().slice(0, 200)
         if (!workflowId) throw new BrowserServiceError('workflowId is required.', 'BROWSER_WORKFLOW_MISSING')
         return { action, profileId, workflow: await this.deps.rpa.get(profileId, workflowId, { signal }) }
       }
       if (action === 'stop') {
-        const workflowId = String(args.workflowId || '').trim().slice(0, 200)
+        const workflowId = strOf(args.workflowId).trim().slice(0, 200)
         if (!workflowId) throw new BrowserServiceError('workflowId is required.', 'BROWSER_WORKFLOW_MISSING')
         return { action, profileId, ...(await this.deps.rpa.stop(profileId, workflowId, { signal })) }
       }
       if (action !== 'run') throw new BrowserServiceError(`Unsupported Automa action "${action}".`, 'BROWSER_ACTION_UNSUPPORTED')
       let workflow: Record<string, unknown>
       if (args.workflowId) {
-        workflow = await this.deps.rpa.get(profileId, String(args.workflowId).slice(0, 200), { signal })
+        workflow = await this.deps.rpa.get(profileId, strOf(args.workflowId).slice(0, 200), { signal })
       } else if (args.workflow && typeof args.workflow === 'object' && !Array.isArray(args.workflow)) {
         workflow = args.workflow as Record<string, unknown>
       } else throw new BrowserServiceError('Provide workflowId or a workflow object.', 'BROWSER_WORKFLOW_MISSING')
-      const serialized = JSON.stringify(workflow)
-      if (Buffer.byteLength(serialized, 'utf8') > MAX_WORKFLOW_BYTES) throw new BrowserServiceError('The workflow exceeds the 1 MiB limit.', 'BROWSER_WORKFLOW_TOO_LARGE')
+      const serialized = jsonText(workflow)
+      if (Buffer.byteLength(serialized ?? '', 'utf8') > MAX_WORKFLOW_BYTES) throw new BrowserServiceError('The workflow exceeds the 1 MiB limit.', 'BROWSER_WORKFLOW_TOO_LARGE')
       const startUrl = args.startUrl ? normalizeBrowserUrl(args.startUrl) : ''
-      const timeoutSeconds = Math.max(30, Math.min(3600, Math.floor(Number(args.timeoutSeconds) || 600)))
+      const timeoutSeconds = Math.max(30, Math.min(3600, Math.floor(num(args.timeoutSeconds) || 600)))
       const outcome = await this.deps.rpa.run({ workflow, profileId, startUrl, timeoutSeconds, params: args.params && typeof args.params === 'object' ? args.params : {} }, { signal })
       throwIfAborted(signal)
       return { action, profileId, ...outcome }
@@ -522,40 +558,51 @@ export class BrowserAutomationService {
   aipdd(args: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
     signal = this.operationSignal(signal)
     return this.exclusive(signal, async () => {
-      const action = String(args.action || '')
+      const action = strOf(args.action)
       const profileId = this.profileId(args.profileId)
       const extensionId = this.deps.extensions.runtimeId('aipdd-enterprise')
       if (!extensionId) throw new BrowserServiceError('The bundled AIPDD browser extension is not installed.', 'BROWSER_EXTENSION_MISSING')
       if (action === 'capabilities') {
         const result = await callExtension(this.deps, profileId, extensionId, 'sidepanel.html', { type: 'AIPDD_RPA_CAPABILITIES' }, signal)
-        return { action, ...(result as Record<string, unknown>) }
+        return { action, ...result }
       }
       if (action === 'status') {
-        const result = await callExtension(this.deps, profileId, extensionId, 'sidepanel.html', { type: 'AIPDD_RPA_STATUS' }, signal) as any
-        return { action, phase: result?.phase || '', hasToken: result?.hasToken === true, version: result?.version || '', pendingConfirmations: Array.isArray(result?.confirms) ? result.confirms.length : 0, limits: result?.limits || null }
+        const result = await callExtension(this.deps, profileId, extensionId, 'sidepanel.html', { type: 'AIPDD_RPA_STATUS' }, signal)
+        const confirms = result.confirms
+        return {
+          action,
+          phase: strOf(result.phase),
+          hasToken: result.hasToken === true,
+          version: strOf(result.version),
+          pendingConfirmations: Array.isArray(confirms) ? confirms.length : 0,
+          limits: result.limits || null,
+        }
       }
       if (action !== 'execute') throw new BrowserServiceError(`Unsupported AIPDD action "${action}".`, 'BROWSER_ACTION_UNSUPPORTED')
-      const primitive = String(args.primitive || '')
+      const primitive = strOf(args.primitive)
       if (!(AIPDD_ACTIONS as readonly string[]).includes(primitive)) throw new BrowserServiceError(`Unsupported AIPDD primitive "${primitive}".`, 'BROWSER_ACTION_UNSUPPORTED')
       const supplied = args.payload && typeof args.payload === 'object' && !Array.isArray(args.payload) ? args.payload as Record<string, unknown> : {}
       const payload: Record<string, unknown> = { ...supplied }
       if ((primitive === 'open_tab' || primitive === 'navigate') && payload.url) payload.url = normalizeBrowserUrl(payload.url)
       if (primitive === 'screenshot') {
-        const result = await callExtension(this.deps, profileId, extensionId, 'sidepanel.html', { type: 'AIPDD_RPA_LOCAL_EXEC', action: { ...payload, action: primitive } }, signal) as any
-        const dataUrl = String(result?.data?.screenshot || '')
-        if (result?.ok === true && /^data:image\/png;base64,/.test(dataUrl)) {
+        const execResult = await callExtension(this.deps, profileId, extensionId, 'sidepanel.html', { type: 'AIPDD_RPA_LOCAL_EXEC', action: { ...payload, action: primitive } }, signal)
+        const dataUrl = strOf(record(execResult.data).screenshot)
+        if (execResult.ok === true && /^data:image\/png;base64,/.test(dataUrl)) {
           const bytes = decodeScreenshotBase64(dataUrl.slice('data:image/png;base64,'.length))
           const dir = join(this.deps.dataDir, 'screenshots')
           await mkdir(dir, { recursive: true })
           const path = join(dir, `${Date.now()}-${randomUUID()}.png`)
           await writeFile(path, bytes)
           throwIfAborted(signal)
-          return { action, primitive, ok: true, path, bytes: bytes.length, mediaType: 'image/png', tabId: result?.data?.tabId || 0 }
+          return { action, primitive, ok: true, path, bytes: bytes.length, mediaType: 'image/png', tabId: record(execResult.data).tabId || 0 }
         }
-        return { action, primitive, result: boundedJson(result) }
+        return { action, primitive, result: boundedJson(execResult) }
       }
       const result = await callExtension(this.deps, profileId, extensionId, 'sidepanel.html', { type: 'AIPDD_RPA_LOCAL_EXEC', action: { ...payload, action: primitive } }, signal)
-      if ((result as any)?.ok === false) throw new BrowserServiceError(String((result as any)?.errorMessage || 'The AIPDD extension rejected the action.').slice(0, 500), String((result as any)?.code || 'BROWSER_AIPDD_FAILED'))
+      if (result.ok === false) {
+        const message = strOf(result.errorMessage) || 'The AIPDD extension rejected the action.'
+        throw new BrowserServiceError(message.slice(0, 500), strOf(result.code) || 'BROWSER_AIPDD_FAILED')
+      }
       return { action, primitive, result }
     })
   }

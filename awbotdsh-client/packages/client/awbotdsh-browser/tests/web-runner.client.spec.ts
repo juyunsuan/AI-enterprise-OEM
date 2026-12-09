@@ -217,7 +217,7 @@ describe('页内执行器', () => {
     const controller = new AbortController()
     const page = fakePage([drain(['T:好'], false, ['fetch https://x/api/test/conversation'])])
     let notify!: () => void
-    const draining = new Promise<void>(resolve => { notify = resolve })
+    const draining = new Promise<void>((resolve) => { notify = resolve })
     const channel: PageChannel = {
       evaluate: async (expression, _signal) => {
         const value = await page.channel.evaluate(expression)
@@ -331,7 +331,7 @@ describe('输入框渲染等待', () => {
       },
       release: async () => undefined,
     }
-    const runner = createWebRunner([site()], { open: async () => channel as never }, { pollMs: 1, inputWaitMs: 40 })
+    const runner = createWebRunner([site()], { open: async () => channel }, { pollMs: 1, inputWaitMs: 40 })
     await expect(collect(runner, round())).rejects.toThrow(/输入框没出现/u)
   })
 })
@@ -371,7 +371,7 @@ describe('站点截断输入', () => {
       },
       release: async () => undefined,
     }
-    const runner = createWebRunner([site({ maxInputChars: 60_000 })], { open: async () => channel as never }, fast)
+    const runner = createWebRunner([site({ maxInputChars: 60_000 })], { open: async () => channel }, fast)
     const big = Array.from({ length: 900 }, (_u, i) => '第' + String(i) + '行上下文内容，用于把单段撑到超过分段上限。').join(String.fromCharCode(10))
     await expect(collect(runner, { ...round(), pending: [{ role: 'user', content: big }], full: [{ role: 'user', content: big }] }))
       .rejects.toThrow(/截断/u)
@@ -403,7 +403,7 @@ describe('帧里没有正文时回读页面', () => {
     }
     const runner = createWebRunner(
       [site({ readReplyText: async page => String(await page.evaluate('(() => innerText)()')) })],
-      { open: async () => channel as never },
+      { open: async () => channel },
       fast,
     )
     const text = (await collect(runner, round())).join('')

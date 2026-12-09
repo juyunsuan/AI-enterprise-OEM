@@ -7,7 +7,6 @@
  * 给出通道与超时、把响应缩成服务层需要的最小事实（状态、尝试次数、正文读取器）。
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { AipddMediaService } from '../media/index.ts'
 import type { ChannelSource, MediaOperation, MediaTransport, MediaTransportResponse } from './types.ts'
 
 /** 出站请求在内核里的显示名；只出现在错误文案里，不含凭据。 */
@@ -30,7 +29,7 @@ const TIMEOUTS: Record<MediaOperation, number> = {
 export function createTransport(ctx: Context): MediaTransport {
   return {
     async post(source: ChannelSource, path: string, body: Record<string, unknown>, signal: AbortSignal, operation: MediaOperation) {
-      const media = ctx.get('aipddMedia') as AipddMediaService | undefined
+      const media = ctx.get('aipddMedia')
       if (media === undefined) {
         throw new Error('新媒体接口需要 awbotdsh-aipdd 插件提供请求内核：请在「设置 → 插件」启用后重试')
       }
@@ -43,7 +42,7 @@ export function createTransport(ctx: Context): MediaTransport {
           method: 'POST',
           json: body,
           signal,
-          timeoutMs: TIMEOUTS[operation] ?? 30_000,
+          timeoutMs: TIMEOUTS[operation],
           attempts: MAX_POST_ATTEMPTS,
           // 让平台用量台账把积分通道的调用与用户自己脚本的调用分列（后端按 x-client 判源）
           headers: { 'x-client': 'awbotdsh' },

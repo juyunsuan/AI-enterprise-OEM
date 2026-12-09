@@ -10,8 +10,17 @@ import type { RpaService } from '../../../client/awbotdsh-browser/src/rpa/servic
 
 const packageName = '@aipdd/dsh-awbotdsh-browser'
 const packageDir = fileURLToPath(new URL('../../../client/awbotdsh-browser/', import.meta.url))
-const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const browserManifest = JSON.parse(readFileSync(packageDir + 'package.json', 'utf8'))
+// JSON.parse 返回 any，是真正的无类型边界：按本测试实际读取的字段就地收窄成局部接口，避免 any 逃逸到断言。
+interface BundleManifest { dependencies: Record<string, string> }
+interface BrowserManifest {
+  version: string
+  dsh: {
+    bundle: { patch: string }
+  }
+}
+interface NamedTool { name: string }
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as BundleManifest
+const browserManifest = JSON.parse(readFileSync(packageDir + 'package.json', 'utf8')) as BrowserManifest
 
 describe('web app browser service composition', () => {
   it('ships the browser service as a runtime dependency and default profile plugin', () => {
@@ -26,12 +35,12 @@ describe('web app browser service composition', () => {
       .flatMap(patch => patch.insert ?? [])
       .filter(row => row.id === 'awbotdsh-browser')
     expect(rows).toHaveLength(1)
-    const configured = applyEntryPatches(rows, [], message => { throw new Error(message) }).data
+    const configured = applyEntryPatches(rows, [], (message) => { throw new Error(message) }).data
     expect(configured).toEqual([{ id: 'awbotdsh-browser', name: packageName }])
   })
 
   it('exposes all browser, Automa, and AIPDD tools from the shipped service factory', () => {
-    const tools = browserTools({} as BrowserAutomationService)
+    const tools: NamedTool[] = browserTools({} as BrowserAutomationService)
     expect(tools.map(tool => tool.name)).toEqual([
       'awbotdsh_browser_capabilities',
       'awbotdsh_browser_extensions',
@@ -45,7 +54,7 @@ describe('web app browser service composition', () => {
   })
 
   it('exposes the unified RPA router beside the legacy browser tools', () => {
-    const tools = browserTools({} as BrowserAutomationService, {} as RpaService)
+    const tools: NamedTool[] = browserTools({} as BrowserAutomationService, {} as RpaService)
     expect(tools.map(tool => tool.name)).toEqual([
       'awbotdsh_browser_capabilities',
       'awbotdsh_browser_extensions',

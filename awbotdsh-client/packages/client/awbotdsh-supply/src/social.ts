@@ -4,10 +4,13 @@
  * 不按名称自动匹配身份、不猜账号；只读、按次计费；结果是公开内容的参考数据。
  */
 
+import { strOf } from './narrow.ts'
+
 export type SocialPlatform = 'xhs' | 'dy' | 'wx'
 
 export interface MediaApiBridge {
-  call(tool: string, platform: unknown, operation: unknown, args: Record<string, unknown>, billing: unknown, signal: AbortSignal): Promise<unknown>
+  call(tool: string, platform: unknown, operation: unknown, args: Record<string, unknown>, billing: unknown,
+    signal: AbortSignal): Promise<unknown>
 }
 
 export interface MediaReply {
@@ -44,7 +47,7 @@ const METRIC_KEYS = {
 } as const
 
 export function socialPlatformOf(value: unknown): SocialPlatform | null {
-  return ALIASES[String(value ?? '').trim().toLowerCase()] ?? null
+  return ALIASES[strOf(value).trim().toLowerCase()] ?? null
 }
 
 function profileUrl(code: SocialPlatform, accountId: string): string {
@@ -112,7 +115,7 @@ function itemsOf(reply: MediaReply): Record<string, unknown>[] {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return []
   for (const key of ['items', 'notes', 'aweme_list', 'articles', 'list']) {
     if (Array.isArray((data as Record<string, unknown>)[key])) {
-      return ((data as Record<string, unknown>)[key] as unknown[]).filter((row) => row && typeof row === 'object') as Record<string, unknown>[]
+      return ((data as Record<string, unknown>)[key] as unknown[]).filter(row => row && typeof row === 'object') as Record<string, unknown>[]
     }
   }
   return []
@@ -145,7 +148,7 @@ export async function socialProfile(bridge: MediaApiBridge | undefined, input: {
 }): Promise<SocialProfile> {
   const code = socialPlatformOf(input.platform)
   if (!code) throw new Error('platform 只接受 xhs / dy / wx')
-  const accountId = String(input.accountId ?? '').trim()
+  const accountId = strOf(input.accountId).trim()
   if (!accountId) throw new Error('请提供平台账号 ID（小红书 user_id / 抖音 sec_user_id / 公众号 gh_ username）；本工具不按名称猜账号')
   if (!bridge) {
     throw new Error('媒体接口不可用：请安装并启用「接口能力」插件（awbotdsh-api-link），'

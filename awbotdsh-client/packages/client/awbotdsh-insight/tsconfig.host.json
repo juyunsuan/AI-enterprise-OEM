@@ -30,7 +30,7 @@
       "path": "../../host/webserver"
     },
     {
-      "path": "../awbotdsh-host-kit"
+      "path": "../../host/awbotdsh-host-kit"
     },
     {
       "path": "../../llm/llm"

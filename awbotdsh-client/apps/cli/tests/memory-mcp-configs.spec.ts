@@ -74,7 +74,7 @@ function insertedRow(patches: PatchOptions[]): InsertedRow {
 
 async function waitForTool(ctx: Context, name: string): Promise<void> {
   const deadline = Date.now() + 10_000
-  while (!ctx.tools.schemas().some(schema => schema.name === name)) {
+  while (!ctx.tools.getAll().some(schema => schema.name === name)) {
     if (Date.now() >= deadline) throw new Error(`timed out waiting for ${name}`)
     await new Promise(resolveWait => setTimeout(resolveWait, 25))
   }

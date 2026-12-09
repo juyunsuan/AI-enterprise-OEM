@@ -75,8 +75,8 @@ function luminance(color: string): number {
 }
 
 function contrast(a: string, b: string): number {
-  const [light, dark] = [luminance(a), luminance(b)].sort((left, right) => right - left)
-  return (light! + 0.05) / (dark! + 0.05)
+  const [light = 0, dark = 0] = [luminance(a), luminance(b)].sort((left, right) => right - left)
+  return (light + 0.05) / (dark + 0.05)
 }
 
 export function projectPalette(theme: ThemePackage | undefined): ThemePalette {

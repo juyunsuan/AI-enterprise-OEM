@@ -33,7 +33,11 @@ export function manifestRecord(node: DhtNode, manifest: ManifestSnapshot): Signe
     kind: 'manifest',
     dataset: manifest.dataset,
     version: Math.max(1, manifest.manifest_version),
-    payload: {
+    // 原样转发数据母机签名的正文：签名覆盖全部字段，重排或裁剪都会使对端验签失败。
+    // 旧缓存没有 raw 时按旧字段重建（与旧客户端发布口径一致）。
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- 声明为必填，但旧持久化快照可能缺 raw；?? 重建分支是刻意的兼容行为
+    payload: manifest.raw ?? {
+      dataset: manifest.dataset,
       manifest_version: manifest.manifest_version,
       shards: manifest.shards,
       deltas: manifest.deltas,
@@ -60,7 +64,7 @@ export interface DhtPublisherDeps {
 export class DhtPublisher {
   constructor(private readonly deps: DhtPublisherDeps) {}
 
-  async publishOnce(): Promise<{ registry: boolean, manifests: number, replicated: number }> {
+  async publishOnce(): Promise<{ registry: boolean; manifests: number; replicated: number }> {
     const registry = this.deps.registry()
     let registryDone = false
     let replicated = 0

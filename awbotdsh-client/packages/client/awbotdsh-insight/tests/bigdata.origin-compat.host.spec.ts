@@ -9,7 +9,7 @@ import { canonicalJson } from '../src/bigdata/p2p/crypto.ts'
 import { RegistryCache } from '../src/bigdata/registry.ts'
 import type { ManifestSnapshot } from '../src/bigdata/types.ts'
 import { recordKeyOf, signRecord } from '../src/bigdata/p2p/record-store.ts'
-import { makeDht, makeIdentity, seedRecord } from './helpers/dht-harness.ts'
+import { makeDht, makeIdentity, seedRecord } from './helpers/dht-harness.host.ts'
 
 interface Captured {
   url: string
@@ -18,11 +18,11 @@ interface Captured {
   body: string
 }
 
-function capture(payload: unknown, options: { status?: number, captured: Captured[] }): typeof fetch {
+function capture(payload: unknown, options: { status?: number; captured: Captured[] }): typeof fetch {
   return (async (url: URL | string, init?: RequestInit) => {
     options.captured.push({
       url: String(url),
-      method: String(init?.method ?? 'GET'),
+      method: init?.method ?? 'GET',
       headers: { ...(init?.headers as Record<string, string>) },
       body: typeof init?.body === 'string' ? init.body : '',
     })
@@ -72,7 +72,7 @@ describe('origin protocol compatibility', () => {
       baseUrl: () => 'http://origin.test',
       token: () => '',
       originPubkey: () => '',
-      fetchImpl: (async () => { calls += 1; return new Response('{}') }) as typeof fetch,
+      fetchImpl: (async () => { calls += 1; return new Response('{}') }),
     })
     const result = client.registerLocal({ peerId: 'a'.repeat(40), publicKey: 'k' })
     expect(result.peer_id).toBe('a'.repeat(40))
@@ -87,7 +87,7 @@ describe('origin protocol compatibility', () => {
       originPubkey: () => '',
       fetchImpl: (async () => new Response(JSON.stringify({
         detail: { status: 'error', error_code: 'P2P_SHARD_UNKNOWN', error_message: '未知分片' },
-      }), { status: 404 })) as typeof fetch,
+      }), { status: 404 })),
     })
     await expect(client.pieceFrom('http://peer.test', { dataset: 'kol', dim_key: 'channel', dim_hash: 'a', revision: 1 }, 0)).rejects.toMatchObject({ code: 'P2P_SHARD_UNKNOWN' })
   })
@@ -102,7 +102,7 @@ describe('origin protocol compatibility', () => {
       fetchImpl: capture({ status: 'ok', data: [{ id: 1 }], total: 1, total_capped: false, served_by: 'origin', data_version: { delta_seq: 2 } }, { captured }),
     })
     const result = await client.queryOfficial({ dataset: 'kol', filters: { channel: 'MCN' }, limit: 3, scene: 'x' }, '')
-    const body = JSON.parse(captured[0]?.body ?? '{}')
+    const body: unknown = JSON.parse(captured[0]?.body ?? '{}')
     expect(body).toEqual({ channel: 'MCN', page: 1, page_size: 3, limit: 3 })
     expect(captured[0]?.headers.authorization).toBe('Bearer K')
     expect(captured[0]?.url).toContain('/api/kol/query')
@@ -131,7 +131,8 @@ describe('origin protocol compatibility', () => {
         pieces: [], parent_shard_id: '', replaced_by: [], status: 'active', created_at: '',
       }],
       deltas: [], watermarks: [{ dataset: 'kol', delta_seq: 1, last_base_revision: 1 }],
-      signature: 's', key_id: 'k', canonical: '', verified, fetched_at: new Date().toISOString(),
+      removed_shards: [], owner_node: '', owner_endpoint: '',
+      signature: 's', key_id: 'k', canonical: '', verified, fetched_at: new Date().toISOString(), raw: {},
     })
     let now = Date.now()
     const dht = makeDht()
@@ -199,5 +200,28 @@ describe('origin protocol compatibility', () => {
     expect(manifest.verified).toBe(true)
     expect(manifest.shards[0]?.dim_value).toBe('MCN')
     expect(() => new P2PError('P2P_QUOTA_EXCEEDED')).not.toThrow()
+  })
+
+  it('falls back to the configured origin only when its registry is publisher-signed', async () => {
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    const der = Buffer.from(publicKey.export({ type: 'spki', format: 'pem' }).toString().replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')
+    const pubkey = der.subarray(der.length - 32).toString('base64')
+    const body = { registry_version: 7, datasets: { demo: { label: '演示', p2p_status: 'active' } }, removed: [] }
+    const signed = { ...body, signature: sign(null, Buffer.from(canonicalJson(body)), privateKey.export({ type: 'pkcs8', format: 'pem' })).toString('base64'), key_id: 'k' }
+    const fetchImpl = (async () => new Response(JSON.stringify({ status: 'ok', data: signed }))) as typeof fetch
+    const dir = await tempRoot()
+    const original = globalThis.fetch
+    globalThis.fetch = fetchImpl
+    try {
+      // DHT 无任何记录，才会触发源头回退
+      const trusted = new RegistryCache(makeDht(), () => pubkey, { registry: join(dir, 'registry.json'), manifests: join(dir, 'manifest.json') }, Date.now, () => 'http://origin.test')
+      const snapshot = await trusted.refresh(true)
+      expect(snapshot.datasets.map(dataset => dataset.dataset)).toEqual(['demo'])
+
+      const untrusted = new RegistryCache(makeDht(), () => makeIdentity().publicKeyBase64, { registry: join(dir, 'registry2.json'), manifests: join(dir, 'manifest2.json') }, Date.now, () => 'http://origin.test')
+      expect((await untrusted.refresh(true)).datasets).toEqual([])
+    } finally {
+      globalThis.fetch = original
+    }
   })
 })

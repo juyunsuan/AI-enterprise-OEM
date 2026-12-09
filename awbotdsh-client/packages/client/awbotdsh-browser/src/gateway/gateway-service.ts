@@ -69,7 +69,13 @@ export function createGatewayService(deps: GatewayServiceDeps): {
     readonly catalog: readonly GatewayModel[]
     readonly unwired: { readonly id: string; readonly name: string; readonly reason: string }[]
     readonly pending: { readonly id: string; readonly reason: string }[]
-    readonly lastRound: { readonly at: string; readonly model: string; readonly chars: number; readonly sawRound: boolean; readonly error: string } | null
+    readonly lastRound: {
+      readonly at: string
+      readonly model: string
+      readonly chars: number
+      readonly sawRound: boolean
+      readonly error: string
+    } | null
   }
   readonly token: () => string
 } {

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BigDataService } from '../src/bigdata/service.ts'
+import { canonicalJson } from '../src/bigdata/p2p/crypto.ts'
 
 const keyPair = generateKeyPairSync('ed25519')
 const privatePem = keyPair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
@@ -26,7 +27,6 @@ function token(): string {
 }
 
 function signBody(body: Record<string, unknown>): Record<string, unknown> {
-  const { canonicalJson } = require('../src/bigdata/p2p/crypto.ts') as typeof import('../src/bigdata/p2p/crypto.ts')
   return { ...body, signature: edSign(null, Buffer.from(canonicalJson(body)), privatePem).toString('base64'), key_id: 'k' }
 }
 
@@ -37,15 +37,15 @@ beforeAll(async () => {
       res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(body))
     }
-    if (url.pathname === '/p2p/pubkey') return send(200, { status: 'ok', data: { public_key: PUBKEY } })
+    if (url.pathname === '/p2p/pubkey') {  send(200, { status: 'ok', data: { public_key: PUBKEY } }); return }
     if (url.pathname === '/p2p/registry') {
-      return send(200, { status: 'ok', data: signBody({ registry_version: 1, datasets: {}, removed: [] }) })
+      send(200, { status: 'ok', data: signBody({ registry_version: 1, datasets: {}, removed: [] }) }); return
     }
-    if (url.pathname === '/p2p/manifest') return send(200, { status: 'ok', data: signBody({ manifest_version: 1, deltas: [], shards: [], watermarks: {} }) })
-    if (url.pathname === '/p2p/peer/register') return send(200, { status: 'ok', data: { peer_id: 'p2p_self', peer_key: 'k', token: token(), expires_at: 9_999_999_999 } })
+    if (url.pathname === '/p2p/manifest') {  send(200, { status: 'ok', data: signBody({ manifest_version: 1, deltas: [], shards: [], watermarks: {} }) }); return }
+    if (url.pathname === '/p2p/peer/register') {  send(200, { status: 'ok', data: { peer_id: 'p2p_self', peer_key: 'k', token: token(), expires_at: 9_999_999_999 } }); return }
     if (url.pathname === '/p2p/peer/heartbeat') {
       req.resume()
-      req.on('end', () => send(200, { status: 'ok', data: { registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], revoked: false } }))
+      req.on('end', () =>{  send(200, { status: 'ok', data: { registry_version: 1, watermarks: {}, revocations: [], revocation_seq: 0, assign: [], revoked: false } }) })
       return
     }
     if (url.pathname === '/p2p/overlay') {
@@ -53,7 +53,7 @@ beforeAll(async () => {
       res.end(SQLITE)
       return
     }
-    if (url.pathname === '/p2p/ingest/events') return send(202, { status: 'ok', data: {} })
+    if (url.pathname === '/p2p/ingest/events') {  send(202, { status: 'ok', data: {} }); return }
     send(200, { status: 'ok', data: [] })
   })
   await new Promise<void>(resolve => origin.listen(0, '127.0.0.1', resolve))
@@ -61,7 +61,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  await new Promise<void>(resolve => { origin.close(() => resolve()) })
+  await new Promise<void>((resolve) => { origin.close(() =>{  resolve() }) })
 })
 
 beforeEach(async () => {
@@ -164,7 +164,7 @@ describe('bigdata service edges', () => {
     await service.updateSettings({ peerPort: 47992, queryLimit: 50 })
     await service.updateSettings({ enabled: false })
     const joined = await service.join()
-    expect((joined.settings as { peerPort: number, enabled: boolean }).peerPort).toBe(47992)
+    expect((joined.settings as { peerPort: number; enabled: boolean }).peerPort).toBe(47992)
     expect((joined.settings as { enabled: boolean }).enabled).toBe(true)
     const report = await service.syncNow()
     expect(report.at).toMatch(/T/)

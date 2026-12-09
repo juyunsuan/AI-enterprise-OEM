@@ -1,11 +1,11 @@
-import { createElement as h, useCallback, useEffect, useRef, useState, type CSSProperties, type ChangeEvent, type FocusEvent, type FormEvent, type ReactNode } from 'react'
+import { createElement as h, useCallback, useEffect, useState, type CSSProperties, type ChangeEvent, type FocusEvent, type ReactNode, type SyntheticEvent } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconLoadingOutlineMedium, Input, SegmentedControl, SegmentedTabs, Tag, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { Button, IconLoadingOutlineMedium, Input, SegmentedControl, SegmentedTabs, Tag, type SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { en, NS, zh } from './locales.js'
 import { projectPalette, themeStyle, useDarkMode, type ThemePackage, type ThemeState } from './themes.js'
 import styles from './index.module.css'
@@ -39,7 +39,6 @@ type Ipv6Gate = {
   preferredAddress?: string | null
 }
 
-type LiveInfo = { active?: boolean; sessionId?: string | null; title?: string; viewers?: number; topology?: string; message?: string }
 type ActionResult = { result?: unknown }
 type MainTab = 'social' | 'world' | 'mailbox' | 'drive' | 'live'
 
@@ -118,7 +117,7 @@ function WorldView({ home, status, t, onOpenVisitor }: {
     </section>
     <section className={styles.overview} aria-label={t('contentOverview')}>
       {sections.map((section, index) => h('div', { key: section.key, className: styles.stat },
-        h('span', null, section.label), h('strong', null, String(counts[index] ?? 0).padStart(2, '0'))))}
+        h('span', null, section.label), h('strong', null, String(counts[index] ?? 0))))}
     </section>
     <div className={styles.worldGrid}>
       {sections.map(section => h('section', { key: section.key, className: styles.worldCard },
@@ -159,187 +158,116 @@ function WorldView({ home, status, t, onOpenVisitor }: {
   </div>
 }
 
-type LiveCapture = { stream: MediaStream; notice: 'audio-only' | 'video-only' | null }
-
-// Camera start failures are frequently transient (device still held by the
-// previous capture) or constraint-specific, so walk down to the simplest
-// feasible capture before reporting an error.
-async function captureLiveMedia(): Promise<LiveCapture> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error('MEDIA_UNSUPPORTED')
-  const attempts: MediaStreamConstraints[] = [
-    { audio: true, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 25 } } },
-    { audio: true, video: true },
-    { video: true },
-    { audio: true },
-  ]
-  let firstError: unknown
-  for (let index = 0; index < attempts.length; index += 1) {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia(attempts[index])
-      const hasVideo = stream.getVideoTracks().length > 0
-      const hasAudio = stream.getAudioTracks().length > 0
-      return { stream, notice: hasVideo ? (hasAudio ? null : 'video-only') : 'audio-only' }
-    } catch (cause) {
-      firstError ??= cause
-      if (index < attempts.length - 1) await new Promise((resolve) => setTimeout(resolve, 250))
-    }
-  }
-  throw firstError
+type ObsSetup = {
+  whipUrl?: string
+  sdpUrl?: string
+  signalUrl?: string
+  viewerUrl?: string
+  token?: string
+  host?: string
+  port?: number
+  active?: { active: boolean; sessionId: string | null }
+  hint?: string
 }
 
-function liveFailureText(cause: unknown, t: Translator): string {
-  if (cause instanceof Error && cause.message === 'MEDIA_UNSUPPORTED') return t('liveMediaUnsupported')
-  const name = typeof DOMException !== 'undefined' && cause instanceof DOMException ? cause.name : ''
-  const message = cause instanceof Error ? cause.message : String(cause)
-  if (name === 'NotAllowedError' || name === 'SecurityError' || /permission denied|permission dismissed/i.test(message)) return t('livePermissionDenied')
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || /requested device not found/i.test(message)) return t('liveDeviceNotFound')
-  if (name === 'NotReadableError' || /could not start (video|audio) source|notreadableerror|device in use/i.test(message)) return t('liveSourceBusy')
-  if (name === 'OverconstrainedError' || /overconstrainederror/i.test(message)) return t('liveConstraints')
-  return `${t('failed')}：${message}`
+function copyText(value: string) {
+  // 非安全上下文里 navigator.clipboard 可能不存在，按可空处理再写入
+  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard as Clipboard | undefined
+  if (!clipboard?.writeText) return
+  void clipboard.writeText(value).catch(() => {})
 }
 
 function LivePanel({ t, onChanged }: { t: Translator; onChanged: () => Promise<void> }) {
-  const [title, setTitle] = useState('')
-  const [active, setActive] = useState(false)
+  const [setup, setSetup] = useState<ObsSetup | null>(null)
+  const [host, setHost] = useState('')
+  const [ingest, setIngest] = useState<{ active: boolean; sessionId: string | null }>({ active: false, sessionId: null })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [state, setState] = useState('')
-  const [mediaNotice, setMediaNotice] = useState('')
-  const video = useRef<HTMLVideoElement>(null)
-  const stream = useRef<MediaStream | null>(null)
-  const peers = useRef(new Map<string, RTCPeerConnection>())
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null)
-  const access = useRef<{ token: string; port: number } | null>(null)
-  const session = useRef('')
-  const pendingIce = useRef(new Map<string, RTCIceCandidateInit[]>())
-  const polling = useRef(false)
+  const [notice, setNotice] = useState('')
+  const [copied, setCopied] = useState('')
 
-  const release = useCallback(() => {
-    if (timer.current) clearInterval(timer.current)
-    timer.current = null
-    stream.current?.getTracks().forEach((track) => { track.stop() })
-    stream.current = null
-    for (const connection of peers.current.values()) connection.close()
-    peers.current.clear()
-    pendingIce.current.clear()
-    if (video.current) video.current.srcObject = null
-    setMediaNotice('')
-    setActive(false)
+  const loadIngest = useCallback(async () => {
+    try {
+      const ingestState = await request('small-world:whip-state') as { result?: { active: boolean; sessionId: string | null } }
+      if (ingestState.result) setIngest(ingestState.result)
+    } catch {}
   }, [])
 
-  useEffect(() => () => {
-    if (timer.current) clearInterval(timer.current)
-    stream.current?.getTracks().forEach((track) => { track.stop() })
-    for (const connection of peers.current.values()) connection.close()
-    const id = session.current
-    if (id) void request('small-world:live-stop', { sessionId: id }).catch(() => {})
-  }, [])
+  useEffect(() => { void loadIngest() }, [loadIngest])
+
+  const prepare = useCallback(async () => {
+    setError(''); setBusy(true); setNotice('')
+    try {
+      const data = await request('small-world:live-obs', { host }) as { result?: ObsSetup }
+      if (!data.result?.whipUrl) throw new Error(t('obsPrepareFailed'))
+      setSetup(data.result)
+      setIngest(data.result.active || { active: false, sessionId: null })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }, [host, t])
 
   const stop = useCallback(async () => {
-    const id = session.current
-    release()
-    setBusy(true)
-    try { if (id) await request('small-world:live-stop', { sessionId: id }) }
-    catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-    finally { session.current = ''; setBusy(false); await onChanged() }
-  }, [onChanged, release])
-
-  const start = useCallback(async () => {
     setError(''); setBusy(true)
-    let captured: MediaStream | null = null
     try {
-      const capture = await captureLiveMedia()
-      const media = capture.stream
-      captured = media
-      stream.current = media
-      setMediaNotice(capture.notice === 'audio-only' ? t('liveAudioOnly') : capture.notice === 'video-only' ? t('liveVideoOnly') : '')
-      if (video.current) video.current.srcObject = media
-      const started = await request('small-world:live-start', { title })
-      session.current = (started.result as LiveInfo | undefined)?.sessionId || ''
-      const accessResult = await request('small-world:live-access')
-      access.current = (accessResult.result as { token: string; port: number } | undefined) || null
-      const credentials = access.current
-      if (!credentials || !session.current) throw new Error('直播控制连接失败')
-      const send = async (peerId: string, kind: string, payload: Record<string, unknown> = {}) => {
-        const response = await fetch(`http://127.0.0.1:${credentials.port}/api/control/live/signal`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-awbot-session-token': credentials.token },
-          body: JSON.stringify({ sessionId: session.current, peerId, kind, ...payload }),
-        })
-        if (!response.ok) throw new Error('直播信令发送失败')
-      }
-      setActive(true)
-      setState(t('liveConnecting'))
-      timer.current = setInterval(async () => {
-        if (polling.current || !session.current || !access.current) return
-        polling.current = true
-        try {
-          const current = access.current
-          const response = await fetch(
-            `http://127.0.0.1:${current.port}/api/control/live/signals?sessionId=${encodeURIComponent(session.current)}`,
-            { headers: { 'x-awbot-session-token': current.token }, cache: 'no-store' },
-          )
-          if (!response.ok) throw new Error('直播连接已中断')
-          const data = await response.json() as {
-            messages: Array<{
-              sender: string
-              kind: string
-              description?: RTCSessionDescriptionInit
-              candidate?: RTCIceCandidateInit
-            }>
-          }
-          for (const message of data.messages) {
-            let pc = peers.current.get(message.sender)
-            if (message.kind === 'offer' && message.description) {
-              if (!pc) {
-                pc = new RTCPeerConnection({ iceServers: [] })
-                peers.current.set(message.sender, pc)
-                pendingIce.current.set(message.sender, [])
-                for (const track of media.getTracks()) pc.addTrack(track, media)
-                pc.onicecandidate = ({ candidate }) => {
-                  if (candidate) void send(message.sender, 'ice', { candidate }).catch(() => {})
-                }
-                pc.onconnectionstatechange = () => {
-                  if (pc?.connectionState === 'connected') setState(t('liveConnected'))
-                  if (pc?.connectionState === 'failed') { pc.close(); peers.current.delete(message.sender); pendingIce.current.delete(message.sender) }
-                }
-              }
-              await pc.setRemoteDescription(message.description)
-              for (const candidate of pendingIce.current.get(message.sender)?.splice(0) || []) await pc.addIceCandidate(candidate)
-              await pc.setLocalDescription(await pc.createAnswer())
-              await send(message.sender, 'answer', { description: pc.localDescription })
-            } else if (message.kind === 'ice' && message.candidate && pc) {
-              if (pc.remoteDescription) await pc.addIceCandidate(message.candidate)
-              else pendingIce.current.get(message.sender)?.push(message.candidate)
-            } else if (message.kind === 'leave' && pc) {
-              pc.close(); peers.current.delete(message.sender); pendingIce.current.delete(message.sender)
-            }
-          }
-        } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
-        finally { polling.current = false }
-      }, 1200)
+      await request('small-world:whip-stop')
+      setSetup(null); setNotice(t('obsStopped'))
+      await loadIngest(); await onChanged()
     } catch (cause) {
-      const id = session.current
-      if (id) void request('small-world:live-stop', { sessionId: id }).catch(() => {})
-      session.current = ''
-      captured?.getTracks().forEach((track) => { track.stop() })
-      release()
-      setError(liveFailureText(cause, t))
+      setError(cause instanceof Error ? cause.message : String(cause))
     } finally { setBusy(false) }
-  }, [title, release, t])
+  }, [loadIngest, onChanged, t])
+
+  const copy = (key: string, value: string | undefined) => {
+    if (!value) return
+    copyText(value)
+    setCopied(key)
+    window.setTimeout(() => { setCopied(current => current === key ? '' : current) }, 1500)
+  }
+
+  const step = (index: number, title: string, ...body: ReactNode[]) => h('li', { className: styles.obsStep },
+    h('span', { className: styles.obsStepIndex }, String(index)),
+    h('div', null, h('strong', null, title), body))
 
   return h('section', { className: styles.card },
-    h('div', { className: styles.cardHead }, h('div', null, h('h2', null, t('live')), h('p', null, t('liveHint'))),
-      h('button', { type: 'button', className: styles.readMore, onClick: active ? stop : start, disabled: busy }, busy ? t('loading') : active ? t('stopLive') : t('startLive'))),
-    h('div', { className: styles.liveStudio },
-      h('video', { ref: video, muted: true, autoPlay: true, playsInline: true, 'aria-label': t('livePreview') }),
+    h('div', { className: styles.cardHead },
+      h('div', null, h('h2', null, t('live')), h('p', null, t('obsIntro'))),
+      h('div', { className: styles.actions },
+        setup || ingest.active
+          ? h(Button, { size: 'sm', variant: 'outline', disabled: busy, onClick: () => void stop() }, busy ? t('loading') : t('stopLive'))
+          : h(Button, { size: 'sm', disabled: busy, onClick: () => void prepare() }, busy ? t('loading') : t('obsPrepare')))),
+    h('div', { className: styles.obsStudio },
+      h('ol', { className: styles.obsSteps },
+        step(1, t('obsStep1'), h('p', null, t('obsStep1Body'))),
+        step(2, t('obsStep2'),
+          h('div', { className: styles.obsField },
+            h('span', { className: styles.muted }, t('obsHostLabel')),
+            h('div', { className: styles.actions },
+              h(Input, { value: host, onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>{  setHost(event.target.value) }, placeholder: t('obsHostPlaceholder'), 'aria-label': t('obsHostLabel') }),
+              h(Button, { size: 'sm', variant: 'outline', disabled: busy || !setup, onClick: () => void prepare() }, t('obsRegenerate')))),
+          setup
+            ? h('div', { className: styles.obsField },
+              h('span', { className: styles.muted }, t('obsServer')),
+              h('div', { className: styles.obsValue }, h('code', null, setup.whipUrl || ''),
+                h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  copy('server', setup.whipUrl) } }, copied === 'server' ? t('copied') : t('copy'))),
+              h('span', { className: styles.muted }, t('obsStreamKey')),
+              h('div', { className: styles.obsValue }, h('code', null, t('obsStreamKeyEmpty'))))
+            : h('p', { className: styles.hint }, t('obsPrepareFirst'))),
+        step(3, t('obsStep3'), h('p', null, t('obsStep3Body'))),
+        setup
+          ? step(4, t('obsStep4'), h('div', { className: styles.obsField },
+            h('span', { className: styles.muted }, t('obsViewerUrl')),
+            h('div', { className: styles.obsValue }, h('code', null, setup.viewerUrl || ''),
+              h(Button, { size: 'sm', variant: 'outline', onClick: () =>{  copy('viewer', setup.viewerUrl) } }, copied === 'viewer' ? t('copied') : t('copy')))))
+          : null),
       h('div', { className: styles.form },
-        h(Field, { label: t('liveTitle'), children: h(Input, { value: title, onChange: (event: ChangeEvent<HTMLInputElement>) => { setTitle(event.target.value) }, disabled: active, placeholder: t('liveTitlePlaceholder') }) }),
-        h('p', { className: styles.hint }, t('p2pHint')),
-        mediaNotice && h('p', { className: styles.hint, role: 'status' }, mediaNotice),
-        state && h('p', { className: styles.hint, role: 'status' }, state),
-        error && h('p', { className: styles.error, role: 'alert' }, error))),
-  )
+        h('div', { className: styles.obsStatus, 'data-active': ingest.active ? 'true' : 'false' },
+          h('span', { className: styles.liveDot, 'data-active': ingest.active ? 'true' : 'false' }),
+          h('span', null, ingest.active ? t('obsLiveActive') : t('obsLiveIdle'))),
+        h('p', { className: styles.hint }, t('obsEncoderHint')),
+        h('p', { className: styles.hint }, t('obsNetworkHint')),
+        notice && h('p', { className: styles.hint, role: 'status' }, notice),
+        error && h('p', { className: styles.error, role: 'alert' }, error))))
 }
 
 type MailAccount = {
@@ -486,7 +414,7 @@ function MailboxPanel({ t }: { t: Translator }) {
         h(Button, { size: 'sm', variant: 'primary', onClick: () => { setShowCreate(value => !value) } }, showCreate ? t('cancel') : t('addMailAccount')))),
     error && h('p', { className: styles.error, role: 'alert' }, error),
     notice && h('p', { className: styles.hint, role: 'status' }, notice),
-    showCreate && h('form', { className: styles.card, onSubmit: (event: FormEvent) => { event.preventDefault(); void run(async () => { await mail('create-account', form); setShowCreate(false); setForm({ name: '', email: '', secret: '', imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465', encryption: 'SSL', protocol: 'IMAP' }) }) } },
+    showCreate && h('form', { className: styles.card, onSubmit: (event: SyntheticEvent<HTMLFormElement>) => { event.preventDefault(); void run(async () => { await mail('create-account', form); setShowCreate(false); setForm({ name: '', email: '', secret: '', imapHost: '', imapPort: '993', smtpHost: '', smtpPort: '465', encryption: 'SSL', protocol: 'IMAP' }) }) } },
       h('div', { className: styles.mailForm },
         ...([['name', 'mailName'], ['email', 'mailEmail'], ['secret', 'mailSecret'], ['imapHost', 'imapHost'], ['imapPort', 'imapPort'], ['smtpHost', 'smtpHost'], ['smtpPort', 'smtpPort']] as const).map(([key, label]) =>
           h(Field, { key, label: t(label as Parameters<Translator>[0]), children: h(Input, { type: key === 'secret' ? 'password' : key.endsWith('Port') ? 'number' : 'text', value: form[key], onChange: (event: ChangeEvent<HTMLInputElement>) => { set(key, event.target.value) }, required: ['name', 'email', 'secret'].includes(key) }) })),
@@ -704,6 +632,25 @@ function SmallWorldSettings(props: PropsLocale<typeof NS>) {
   const action = (label: string, id: string, variant: 'primary' | 'outline' | 'ghost' = 'outline') =>
     h(Button, { variant, size: 'sm', disabled: busy, onClick: () => void run(id) }, label)
 
+  // 交互回调在渲染函数体内建好，JSX 属性只引用已有标识符（react-perf 禁止就地新建函数）。
+  const onEnableIpv6 = useCallback(() => { void enableIpv6() }, [enableIpv6])
+  const onRecheckIpv6 = useCallback(() => { void loadIpv6() }, [loadIpv6])
+  const onDownloadTemplate = useCallback(() => { void downloadTemplate() }, [downloadTemplate])
+  const onResetTheme = useCallback(() => { void runTheme('small-world:theme-set', { id: 'indigo' }) }, [runTheme])
+  const onCodeChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setCode(event.target.value) }, [])
+  const onNameChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setName(event.target.value) }, [])
+  const onPair = useCallback(() => { void run('small-world:pair', { code, name }) }, [run, code, name])
+  const onBackupPathChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setBackupPath(event.target.value) }, [])
+  const onBackupPasswordChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setBackupPassword(event.target.value) }, [])
+  const onBackup = useCallback(() => { void run('small-world:backup', { destination: backupPath, password: backupPassword }) }, [run, backupPath, backupPassword])
+  const onRestorePathChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setRestorePath(event.target.value) }, [])
+  const onRestorePasswordChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setRestorePassword(event.target.value) }, [])
+  const onConfirmationChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setConfirmation(event.target.value) }, [])
+  const onRestoreInspect = useCallback(() => { void run('small-world:restore-inspect', { filename: restorePath, password: restorePassword }) }, [run, restorePath, restorePassword])
+  const onRestore = useCallback(() => { void run('small-world:restore', { filename: restorePath, password: restorePassword, confirmation }) }, [run, restorePath, restorePassword, confirmation])
+  const onExportPathChange = useCallback((event: ChangeEvent<HTMLInputElement>) => { setExportPath(event.target.value) }, [])
+  const onExportSource = useCallback(() => { void run('small-world:source-export', { destination: exportPath }) }, [run, exportPath])
+
   const ipv6Steps = (ipv6Gate?.steps ?? [])
     .map(step => english ? step.title?.en : step.title?.zh)
     .filter((value): value is string => Boolean(value))
@@ -723,8 +670,8 @@ function SmallWorldSettings(props: PropsLocale<typeof NS>) {
       ) : null}
       {!ipv6Gate.ready ? (
         <div className={styles.actions}>
-          <Button variant="primary" size="sm" disabled={busy || repairing} onClick={() => void enableIpv6()}>{repairing ? t('ipv6Enabling') : t('ipv6Enable')}</Button>
-          <Button variant="outline" size="sm" disabled={busy || repairing} onClick={() => void loadIpv6()}>{t('ipv6Recheck')}</Button>
+          <Button variant="primary" size="sm" disabled={busy || repairing} onClick={onEnableIpv6}>{repairing ? t('ipv6Enabling') : t('ipv6Enable')}</Button>
+          <Button variant="outline" size="sm" disabled={busy || repairing} onClick={onRecheckIpv6}>{t('ipv6Recheck')}</Button>
         </div>
       ) : null}
     </section>
@@ -782,8 +729,8 @@ function SmallWorldSettings(props: PropsLocale<typeof NS>) {
               />
             </Field>
             <div className={styles.actions}>
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => void downloadTemplate()}>{t('downloadTemplate')}</Button>
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void runTheme('small-world:theme-set', { id: 'indigo' })}>{t('resetTheme')}</Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={onDownloadTemplate}>{t('downloadTemplate')}</Button>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={onResetTheme}>{t('resetTheme')}</Button>
             </div>
           </div>
           <p className={styles.hint}>{t('templateHint')}</p>
@@ -822,9 +769,9 @@ function SmallWorldSettings(props: PropsLocale<typeof NS>) {
           </div>
           <p className={styles.hint}>{t('pairHint')}</p>
           <div className={styles.form}>
-            <Field label={t('code')}><Input value={code} inputMode="numeric" maxLength={6} placeholder="000000" onChange={(event) => { setCode(event.target.value) }} /></Field>
-            <Field label={t('name')}><Input value={name} maxLength={80} onChange={(event) => { setName(event.target.value) }} /></Field>
-            <Button variant="primary" size="sm" disabled={busy || !/^\d{6}$/.test(code)} onClick={() => void run('small-world:pair', { code, name })}>{t('submitPair')}</Button>
+            <Field label={t('code')}><Input value={code} inputMode="numeric" maxLength={6} placeholder="000000" onChange={onCodeChange} /></Field>
+            <Field label={t('name')}><Input value={name} maxLength={80} onChange={onNameChange} /></Field>
+            <Button variant="primary" size="sm" disabled={busy || !/^\d{6}$/.test(code)} onClick={onPair}>{t('submitPair')}</Button>
           </div>
           <div className={styles.formRow}>
             <Field label={t('visibilityLabel')}>
@@ -844,30 +791,30 @@ function SmallWorldSettings(props: PropsLocale<typeof NS>) {
         <section className={styles.card}>
           <h2>{t('backup')}</h2><p className={styles.hint}>{t('backupHint')}</p>
           <div className={styles.form}>
-            <Field label={t('destination')}><Input value={backupPath} onChange={(event) => { setBackupPath(event.target.value) }} placeholder={t('backupPlaceholder')} /></Field>
-            <Field label={t('backupPassword')}><Input type="password" value={backupPassword} autoComplete="new-password" onChange={(event) => { setBackupPassword(event.target.value) }} /></Field>
-            <Button variant="primary" size="sm" disabled={busy || !backupPath || backupPassword.length < 10} onClick={() => void run('small-world:backup', { destination: backupPath, password: backupPassword })}>{t('createBackup')}</Button>
+            <Field label={t('destination')}><Input value={backupPath} onChange={onBackupPathChange} placeholder={t('backupPlaceholder')} /></Field>
+            <Field label={t('backupPassword')}><Input type="password" value={backupPassword} autoComplete="new-password" onChange={onBackupPasswordChange} /></Field>
+            <Button variant="primary" size="sm" disabled={busy || !backupPath || backupPassword.length < 10} onClick={onBackup}>{t('createBackup')}</Button>
           </div>
         </section>
         <section className={styles.card}>
           <h2>{t('restore')}</h2><p className={styles.hint}>{t('restoreHint')}</p>
           <div className={styles.form}>
-            <Field label={t('filename')}><Input value={restorePath} onChange={(event) => { setRestorePath(event.target.value) }} /></Field>
-            <Field label={t('restorePassword')}><Input type="password" value={restorePassword} autoComplete="current-password" onChange={(event) => { setRestorePassword(event.target.value) }} /></Field>
-            <Field label={t('confirmation')}><Input value={confirmation} onChange={(event) => { setConfirmation(event.target.value) }} placeholder={t('restorePlaceholder')} /></Field>
+            <Field label={t('filename')}><Input value={restorePath} onChange={onRestorePathChange} /></Field>
+            <Field label={t('restorePassword')}><Input type="password" value={restorePassword} autoComplete="current-password" onChange={onRestorePasswordChange} /></Field>
+            <Field label={t('confirmation')}><Input value={confirmation} onChange={onConfirmationChange} placeholder={t('restorePlaceholder')} /></Field>
             <div className={styles.actions}>
-              <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10} onClick={() => void run('small-world:restore-inspect', { filename: restorePath, password: restorePassword })}>{t('inspectRestore')}</Button>
-              <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10 || !confirmation} onClick={() => void run('small-world:restore', { filename: restorePath, password: restorePassword, confirmation })}>{t('restore')}</Button>
+              <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10} onClick={onRestoreInspect}>{t('inspectRestore')}</Button>
+              <Button variant="outline" size="sm" disabled={busy || !restorePath || restorePassword.length < 10 || !confirmation} onClick={onRestore}>{t('restore')}</Button>
             </div>
           </div>
         </section>
         <section className={styles.card}>
           <h2>{t('source')}</h2>
           <div className={styles.form}>
-            <Field label={t('exportPath')}><Input value={exportPath} onChange={(event) => { setExportPath(event.target.value) }} /></Field>
+            <Field label={t('exportPath')}><Input value={exportPath} onChange={onExportPathChange} /></Field>
             <div className={styles.actions}>
               {action(t('sourceState'), 'small-world:source-state')}
-              <Button variant="outline" size="sm" disabled={busy || !exportPath} onClick={() => void run('small-world:source-export', { destination: exportPath })}>{t('exportSource')}</Button>
+              <Button variant="outline" size="sm" disabled={busy || !exportPath} onClick={onExportSource}>{t('exportSource')}</Button>
             </div>
           </div>
         </section>
@@ -924,7 +871,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
     } finally { setBusy(false) }
   }
 
-  const openVisitor = () => {
+  const openVisitor = useCallback(() => {
     if (!status?.open || !status.baseUrl) return
     try {
       const url = new URL(status.baseUrl)
@@ -933,7 +880,9 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     }
-  }
+  }, [status])
+  const onRefresh = useCallback(() => { void refresh() }, [refresh])
+  const onLiveChanged = useCallback(async () => { await Promise.all([loadStatus(), loadHome()]) }, [loadStatus, loadHome])
 
   const tabItems: readonly [SegmentedTab<MainTab>, ...SegmentedTab<MainTab>[]] = [
     { value: 'social', id: 'small-world-tab-social', panelId: 'small-world-tab-social-panel', label: <span className={styles.tabLabel}><SocialGlyph /><span className={styles.tabText}>{t('socialTitle')}</span></span> },
@@ -951,7 +900,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
       </div>
       <div className={styles.actions}>
         {status && <Tag tone={status.open ? 'success' : 'neutral'}>{status.open ? t('opened') : t('closed')}</Tag>}
-        <Button size="sm" disabled={busy} onClick={() => void refresh()}>{t('refresh')}</Button>
+        <Button size="sm" disabled={busy} onClick={onRefresh}>{t('refresh')}</Button>
         {status?.open
           ? h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => void run('small-world:close') }, t('close'))
           : h(Button, { variant: 'primary', size: 'sm', disabled: busy, onClick: () => void run('small-world:open') }, t('open'))}
@@ -977,7 +926,7 @@ function SmallWorld(props: PropsLocale<typeof NS>) {
           ? <section role="tabpanel" id="small-world-tab-mailbox-panel" aria-labelledby="small-world-tab-mailbox" aria-busy={busy}><MailboxPanel t={t} /></section>
           : tab === 'drive'
             ? <section role="tabpanel" id="small-world-tab-drive-panel" aria-labelledby="small-world-tab-drive" aria-busy={busy}><DrivePanel t={t as unknown as (key: string) => string} status={status} /></section>
-            : <section role="tabpanel" id="small-world-tab-live-panel" aria-labelledby="small-world-tab-live" aria-busy={busy}><LivePanel t={t} onChanged={async () => { await Promise.all([loadStatus(), loadHome()]) }} /></section>}
+            : <section role="tabpanel" id="small-world-tab-live-panel" aria-labelledby="small-world-tab-live" aria-busy={busy}><LivePanel t={t} onChanged={onLiveChanged} /></section>}
   </div>
 }
 
@@ -988,6 +937,5 @@ export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
   ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'small-world', locale: NS }, SmallWorld))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: 'small-world', order: 43, locale: NS, label: () => t('title') }, Icon))
-  ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'small-world', order: 37, locale: NS, label: () => t('title') }, SmallWorldSettings))
-  ctx.slots.inject('settings.section.icon', () => ctx.slots.register({ name: 'settings.section.icon', id: 'small-world' }, Icon))
+  ctx.slots.inject('settings.app.application', () => ctx.slots.register({ name: 'settings.app.application', id: 'small-world', order: 5, locale: NS, label: () => t('title') }, SmallWorldSettings))
 }

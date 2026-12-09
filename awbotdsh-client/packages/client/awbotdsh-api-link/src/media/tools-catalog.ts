@@ -1,6 +1,10 @@
 import { VOLC_MEDIA_CATALOG, type VolcMediaEndpoint } from './volc-catalog.js'
 import { mediaUrlOfVolc, pollVolcTask, statusOfVolc, uploadVolcMedia, volcJson } from './volcengine.js'
 import { json, numberOr, object, output, tool, waitOf } from './tool-kit.js'
+import { strOf } from './tool-kit.js'
+import type { Context } from '@deepseek-ai/cordis'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+
 
 interface NamedEndpoint {
   readonly tool: string
@@ -62,7 +66,7 @@ function mediaArgOf(entry: VolcMediaEndpoint): string {
 }
 
 async function callEndpoint(
-  ctx: any,
+  ctx: Context,
   entry: VolcMediaEndpoint,
   args: Record<string, unknown>,
   signal: AbortSignal,
@@ -74,17 +78,17 @@ async function callEndpoint(
     ['image', 'image_url'],
   ] as const
   for (const [arg, field] of mediaFields) {
-    const value = String(args[arg] || '').trim()
+    const value = strOf(args[arg]).trim()
     if (!value || Object.hasOwn(body, field)) continue
     const prepared = await uploadVolcMedia(ctx, value, signal)
     body[field] = prepared.mediaUrl
   }
   const result = await volcJson(ctx, entry.path, { json: body, signal, timeoutMs: 180_000 })
-  const taskId = String(result.task_id || '').trim()
+  const taskId = strOf(result.task_id).trim()
   const response: Record<string, unknown> = {
     endpoint: entry.slug,
     title: entry.title,
-    requestId: String(result.request_id || ''),
+    requestId: strOf(result.request_id),
     ...(taskId ? { taskId, status: statusOfVolc(result) || 'submitted' } : { response: result }),
   }
   const direct = mediaUrlOfVolc(result)
@@ -101,8 +105,8 @@ async function callEndpoint(
   }
 }
 
-export function catalogTools(ctx: any): any[] {
-  const tools: any[] = [
+export function catalogTools(ctx: Context): ToolDefinition[] {
+  const tools: ToolDefinition[] = [
     tool({
       name: 'volc_mediakit_catalog',
       description: 'AI MediaKit 全量 98 个媒体处理端点目录，供 Agent 先检索再调用。每个条目含中文功能摘要、分类、请求路径、官方文档、推荐媒体参数和可直接调用的命名工具。先用关键词搜“字幕/擦除/抠图/切片/高光/转码/图像/音频/理解”，不要凭猜测拼端点。',
@@ -112,9 +116,9 @@ export function catalogTools(ctx: any): any[] {
         limit: { type: 'number', description: '最多返回条数，默认 30，最大 98' },
       },
       output,
-      async execute(args: Record<string, unknown>) {
-        const query = String(args.query || '').trim().toLowerCase()
-        const category = String(args.category || '').trim().toLowerCase()
+      execute(args: Record<string, unknown>): Promise<string> {
+        const query = strOf(args.query).trim().toLowerCase()
+        const category = strOf(args.category).trim().toLowerCase()
         const limit = Math.max(1, Math.min(98, Math.round(numberOr(args.limit, 30))))
         const counts = VOLC_MEDIA_CATALOG.reduce<Record<string, number>>((result, entry) => {
           result[entry.category] = (result[entry.category] ?? 0) + 1
@@ -123,7 +127,7 @@ export function catalogTools(ctx: any): any[] {
         const categories = Object.entries(counts).map(([id, count]) => ({ id, label: CATEGORY_LABELS[id] ?? id, count }))
         const matched = VOLC_MEDIA_CATALOG
           .filter(entry => !category || entry.category === category)
-          .filter(entry => {
+          .filter((entry) => {
             if (!query) return true
             const haystack = `${entry.slug} ${entry.title} ${entry.summary} ${entry.path} ${entry.category} ${CATEGORY_LABELS[entry.category] ?? ''}`.toLowerCase()
             return haystack.includes(query)
@@ -136,13 +140,13 @@ export function catalogTools(ctx: any): any[] {
             namedTool: NAMED_BY_SLUG.get(entry.slug) ?? null,
             callWith: NAMED_BY_SLUG.get(entry.slug) ?? 'volc_mediakit_call',
           }))
-        return json({
+        return Promise.resolve(json({
           total: VOLC_MEDIA_CATALOG.length,
           returned: matched.length,
           categories,
           guide: '命名工具直接传 video/audio/image；其余端点用 volc_mediakit_call 并传 endpoint=slug。端点特有的业务字段放 options，字段名与官方文档一致。',
           endpoints: matched,
-        })
+        }))
       },
     }),
     tool({
@@ -158,7 +162,7 @@ export function catalogTools(ctx: any): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const entry = endpointOf(String(args.endpoint || '').trim())
+        const entry = endpointOf(strOf(args.endpoint).trim())
         return json(await callEndpoint(ctx, entry, args, exec.signal))
       },
     }),

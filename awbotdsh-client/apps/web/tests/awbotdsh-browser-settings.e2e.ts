@@ -65,11 +65,23 @@ describe('web e2e: AWBotDSH browser settings', () => {
   })
 
   it('exposes all browser automation tools to the real Agent registry', () => {
-    const entry = [...scaffold.ctx.loader.entries()].find(candidate => candidate.options.id === 'awbotdsh-browser')
-    expect(entry, [...scaffold.ctx.loader.entries()].map(candidate => candidate.options.id).join(', ')).toBeDefined()
+    // ctx.loader / ctx.tools 的类型增强只在 tsconfig.host.json 的宿主程序里加载，本文件不在该程序内，
+    // tsgolint 解析不到这些宿主服务：这是真正的无类型边界，就地收窄，不改断言语义与时序。
+    interface LoaderEntry {
+      options: { id?: string }
+      fiber?: { state: number }
+    }
+    interface NamedTool { name: string }
+    const ctx = scaffold.ctx as unknown as {
+      loader: { entries(): Iterable<LoaderEntry> }
+      agents: { list(): unknown[] }
+      tools: { getAll(agent: unknown): NamedTool[] }
+    }
+    const entry = [...ctx.loader.entries()].find(candidate => candidate.options.id === 'awbotdsh-browser')
+    expect(entry, [...ctx.loader.entries()].map(candidate => candidate.options.id).join(', ')).toBeDefined()
     expect(entry?.fiber?.state).toBe(FiberState.ACTIVE)
-    const agent = scaffold.ctx.agents.list()[0]!
-    expect(scaffold.ctx.tools.schemas(agent).map(tool => tool.name)).toEqual(expect.arrayContaining([
+    const agent = ctx.agents.list()[0]
+    expect(ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(expect.arrayContaining([
       'awbotdsh_browser_capabilities',
       'awbotdsh_browser_extensions',
       'awbotdsh_browser_manage',
@@ -82,9 +94,9 @@ describe('web e2e: AWBotDSH browser settings', () => {
   })
 
   it.each([
-    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, colorScheme: 'dark', settings: '设置', title: '浏览器设置', tabs: ['指纹窗口', 'Chrome 插件', '网页模型', 'RPA 任务', '内核与运行'] },
-    { locale: 'en', browserLocale: 'en-US', colorScheme: 'light', settings: 'Settings', title: 'Browser settings', tabs: ['Fingerprint windows', 'Chrome extensions', 'Web models', 'RPA tasks', 'Kernel & runtime'] },
-  ] as const)('renders every browser settings tab in $locale', async ({ locale, browserLocale, colorScheme, settings, title, tabs }) => {
+    { locale: 'zh', browserLocale: ZH_BROWSER_LOCALE, colorScheme: 'dark', settings: '设置', appSettings: '应用设置', title: '浏览器设置', tabs: ['指纹窗口', 'Chrome 插件', '网页模型', 'RPA 任务', '内核与运行'] },
+    { locale: 'en', browserLocale: 'en-US', colorScheme: 'light', settings: 'Settings', appSettings: 'App settings', title: 'Browser settings', tabs: ['Fingerprint windows', 'Chrome extensions', 'Web models', 'RPA tasks', 'Kernel & runtime'] },
+  ] as const)('renders every browser settings tab in $locale', async ({ locale, browserLocale, colorScheme, settings, appSettings, title, tabs }) => {
     const page = await browser.newPage({ viewport: { width: 640, height: 900 }, locale: browserLocale, colorScheme })
     const tripwire = watchConsole(page)
     try {
@@ -93,7 +105,8 @@ describe('web e2e: AWBotDSH browser settings', () => {
       await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
       await openSettings(page, locale)
       const dialog = page.getByRole('dialog', { name: settings, exact: true })
-      await dialog.getByRole('button', { name: title, exact: true }).click()
+      await dialog.getByRole('button', { name: appSettings, exact: true }).click()
+      await dialog.getByRole('button', { name: title }).click()
       const root = page.locator('[data-awbotdsh-settings]')
       await root.getByRole('heading', { name: title, exact: true }).waitFor({ timeout: 10_000 })
       for (const tab of tabs) await root.getByRole('tab', { name: tab, exact: true }).waitFor()

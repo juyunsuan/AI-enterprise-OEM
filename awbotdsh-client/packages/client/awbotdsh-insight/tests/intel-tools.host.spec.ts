@@ -25,14 +25,14 @@ const feedResult: IntelFeedResult = {
     collectedAt: '2026-12-04T00:00:00.000Z',
     interaction: index,
     score: index,
-    favorite: false
+    favorite: false,
   })),
   total: 25,
   offset: 0,
   limit: 50,
   hasMore: false,
   method: 'smart',
-  generatedAt: '2026-12-04T00:00:00.000Z'
+  generatedAt: '2026-12-04T00:00:00.000Z',
 }
 
 const creatorResult: IntelCreatorResult = {
@@ -48,12 +48,12 @@ const creatorResult: IntelCreatorResult = {
     tags: ['美食'],
     sampleUrl: 'https://example.com/1',
     sampleTitle: '样本',
-    favorite: true
+    favorite: true,
   }],
   total: 1,
   page: 1,
   pageSize: 20,
-  hasMore: false
+  hasMore: false,
 }
 
 const digestResult: IntelDigest = {
@@ -67,7 +67,7 @@ const digestResult: IntelDigest = {
   topContents: feedResult.items.slice(0, 1),
   topCreators: creatorResult.items,
   summary: ['日报摘要'],
-  note: '互动量不等于销量'
+  note: '互动量不等于销量',
 }
 
 /** 用原型挂载假方法，保持 IntelService 的类型契约。 */
@@ -76,7 +76,7 @@ function stubIntel (over: Partial<Record<'feed' | 'creators' | 'digest', unknown
     feed: vi.fn(() => feedResult),
     creators: vi.fn(() => creatorResult),
     digest: vi.fn(() => digestResult),
-    ...over
+    ...over,
   }) as IntelService
 }
 
@@ -115,7 +115,7 @@ describe('intel agent tools', () => {
     expect(tools.map(tool => tool.name)).toEqual([
       'insight_intel_feed',
       'insight_intel_digest',
-      'insight_intel_creators'
+      'insight_intel_creators',
     ])
     for (const tool of tools) expect(tool.deferLoading).toBe(true)
   })
@@ -136,7 +136,7 @@ describe('intel agent tools', () => {
       days: undefined,
       minLikes: undefined,
       sort: 'heat',
-      limit: '50'
+      limit: '50',
     })
     expect(value).toMatchObject({ ok: true, total: 25, method: 'smart', items: { total: 25 } })
   })
@@ -152,7 +152,7 @@ describe('intel agent tools', () => {
       days: '7',
       minLikes: '3',
       sort: 'smart',
-      limit: '20'
+      limit: '20',
     })
     await toolNamed(intel, 'insight_intel_feed').execute({ limit: -4 }, exec)
     // oxlint-disable-next-line typescript/unbound-method -- vi mock property, not a class method
@@ -161,7 +161,7 @@ describe('intel agent tools', () => {
 
   it('escapes angle brackets and ampersands in feed payloads', async () => {
     const intel = stubIntel()
-    const raw = await toolNamed(intel, 'insight_intel_feed').output.render({}, { q: '<&>' })
+    const raw = toolNamed(intel, 'insight_intel_feed').output.render({}, { q: '<&>' })
     expect(raw).toEqual([{ type: 'text', text: '{"q":"\\u003c\\u0026\\u003e"}' }])
   })
 
@@ -181,7 +181,7 @@ describe('intel agent tools', () => {
       q: '小王',
       platform: '小红书',
       sort: 'quality',
-      page: '3'
+      page: '3',
     })
     expect(value).toMatchObject({ ok: true, total: 1, page: 1, pageSize: 20 })
   })
@@ -194,7 +194,7 @@ describe('intel agent tools', () => {
       q: undefined,
       platform: undefined,
       sort: 'recent',
-      page: '1'
+      page: '1',
     })
   })
 

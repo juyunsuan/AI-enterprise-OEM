@@ -1,22 +1,11 @@
 {
-  "extends": "../../../tsconfig.base.client.json",
-  "compilerOptions": {
-    "tsBuildInfoFile": "node_modules/.tmp/tsconfig.tsbuildinfo",
-    "rootDir": "src",
-    "outDir": "lib/types",
-    "types": [
-      "node"
-    ]
-  },
-  "include": [
-    "src"
-  ],
+  "files": [],
   "references": [
     {
-      "path": "../../../vendor/cordis"
+      "path": "./tsconfig.host.json"
     },
     {
-      "path": "../../core/tools"
+      "path": "./tsconfig.client.json"
     }
   ]
 }

@@ -17,8 +17,9 @@ export type Home = {
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
+/** 把宿主返回的未知值当作数组读出，非数组按空数组处理。 */
 function list<T>(value: unknown): T[] {
-  return Array.isArray(value) ? value : []
+  return Array.isArray(value) ? value as T[] : []
 }
 
 /**
@@ -40,6 +41,6 @@ export function normalizeHome(value: unknown): Home {
     driveTotal,
     channels: list<Channel>(source.channels),
     chats: list<ChatThread>(source.chats),
-    live: record(source.live) ? source.live as Home['live'] : { active: false, supported: false },
+    live: record(source.live) ? source.live : { active: false, supported: false },
   }
 }

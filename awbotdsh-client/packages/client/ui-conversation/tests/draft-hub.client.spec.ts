@@ -95,7 +95,6 @@ function controller(lexicon: () => InputTriggerController['lexicon']): InputTrig
     track: () => {},
     arbitrate: () => 'pass',
     onSpace: () => false,
-    toggleAll: () => {},
     serializeReference: (_source, ref) => Promise.resolve(ref),
     adjudicate: () => Promise.resolve(undefined),
     resolveClaim: () => Promise.resolve(undefined),

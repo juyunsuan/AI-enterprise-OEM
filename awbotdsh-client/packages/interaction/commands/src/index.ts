@@ -29,8 +29,7 @@ export type * from './types.ts'
 
 export const name = 'commands'
 
-/** 命令名大小写敏感；允许首字母大写，便于插件提供 /AWBot 这类品牌命令。 */
-const COMMAND_NAME = /^[A-Za-z][A-Za-z0-9_-]*$/u
+const COMMAND_NAME = /^[a-z][a-z0-9_-]*$/u
 
 /** Shared frozen attachments value for attachment-free invocations. */
 const NO_ATTACHMENTS: readonly (ImageBlock | FileBlock)[] = Object.freeze([])
@@ -124,7 +123,7 @@ declare module '@deepseek-ai/cordis' {
  * @returns The parsed command, or `undefined` when the line is not a command.
  */
 export function parseCommand(line: string): ParsedCommand | undefined {
-  const match = /^\/([A-Za-z][A-Za-z0-9_-]*)(?=$|[\t\n\r ])/u.exec(line)
+  const match = /^\/([a-z][a-z0-9_-]*)(?=$|[\t\n\r ])/u.exec(line)
   if (match === null) return undefined
   const name = match[1]
   /* v8 ignore next -- the first capture is required whenever the regular expression matches */
@@ -474,9 +473,9 @@ export class CommandRuntime extends TypertRemoteService {
 
   /** Notify every registry observer without making UI refresh load-bearing. */
   private notifyChange(): void {
-    // Cordis emit uses Array.map: one synchronous throw starves later listeners,
-    // and returned promises are discarded. Registry notifications are
-    // non-vetoing, so contain each callback independently.
+    // `emit()` runs every listener but throws an AggregateError for any that
+    // fails, and logs rejected promises through the listener's logger. Registry
+    // notifications are non-vetoing, so contain each callback independently.
     for (const callback of this.ctx.events.dispatch('emit', ['commands/change'])) {
       try {
         const returned: unknown = callback()

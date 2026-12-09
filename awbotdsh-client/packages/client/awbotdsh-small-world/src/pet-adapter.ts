@@ -1,6 +1,55 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
 
+/** 宿主工具声明在本适配层读取的字段。 */
+interface PetToolSchema {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+/** 宿主工具回执里的内容块。 */
+interface PetToolContentBlock {
+  type: string
+  text?: string
+}
+
+/** 宿主工具单条执行结果。 */
+interface PetToolOutcome {
+  isError?: boolean
+  content?: PetToolContentBlock[]
+}
+
+/** 宿主批量执行回执里的一行。 */
+interface PetToolExecutionRow {
+  result?: PetToolOutcome
+}
+
+/** 宿主 tools.execute() 的返回值。 */
+interface PetToolExecution {
+  results?: PetToolExecutionRow[]
+}
+
+/** 宿主工具服务在本适配层读取的声明与执行面。 */
+interface PetToolsSeam {
+  getAll?(): PetToolSchema[]
+  execute?(input: Record<string, unknown>): Promise<PetToolExecution>
+}
+
+/** Sky 轮询返回的任务状态。 */
+interface PetSkyPollResult {
+  state: string
+  progress?: number | undefined
+  data?: unknown
+  error?: string | undefined
+}
+
+/** MCP JSON-RPC 响应体里本客户端读取的字段。 */
+interface McpReply {
+  error?: { message?: string } | string
+  result?: { content?: PetToolContentBlock[]; [key: string]: unknown }
+}
+
 /** Host services the pet lane may reach. Each is optional: a missing service is a missing limb, not a permission. */
 export interface PetHostSeams {
   llm?: {
@@ -19,7 +68,7 @@ export interface PetHostSeams {
   cuaAccess?: { systemStatus?(): unknown } | undefined
   userQuestions?: { ask?(request: Record<string, unknown>): Promise<unknown> } | undefined
   tokenMeter?: { measure?(session: unknown): unknown } | undefined
-  tools?: { schemas?(): { name: string; description: string; parameters: Record<string, unknown> }[]; execute?(input: Record<string, unknown>): Promise<{ results?: { result?: { isError?: boolean; content?: { type: string; text?: string }[] } }[] }> } | undefined
+  tools?: PetToolsSeam | undefined
   skills?: Record<string, unknown> | undefined
   schedule?: Record<string, unknown> | undefined
   workspaceFiles?: Record<string, unknown> | undefined
@@ -49,13 +98,13 @@ export interface PetChatRequest {
   context: string
   signal: AbortSignal
   language?: string
-  tools?: { name: string; description: string; parameters: Record<string, unknown> }[]
+  tools?: PetToolSchema[]
   history?: PetTranscriptEntry[]
 }
 
 export interface PetSkyClient {
   call(op: string, args: Record<string, unknown>): Promise<{ ok: boolean; data?: unknown; error?: string }>
-  poll(op: string, remoteId: string | null, params: Record<string, unknown>): Promise<{ state: string; progress?: number | undefined; data?: unknown; error?: string | undefined } | null>
+  poll(op: string, remoteId: string | null, params: Record<string, unknown>): Promise<PetSkyPollResult | null>
 }
 
 export interface PetAdapterOptions {
@@ -90,11 +139,11 @@ function createSkyClient(config: NonNullable<PetAdapterOptions['sky']>): PetSkyC
         signal: AbortSignal.timeout(20_000),
       })
       if (!response.ok) return { ok: false, error: response.status === 401 || response.status === 403 ? '平台拒绝了当前凭据：需要配置 sk- Key 或允许设备令牌（P-01）' : `HTTP ${response.status}` }
-      const body = await response.json() as { error?: { message?: string } | string; result?: { content?: { type: string; text?: string }[]; [key: string]: unknown } }
+      const body = await response.json() as McpReply
       if (body.error) return { ok: false, error: typeof body.error === 'string' ? body.error : body.error.message || '平台返回错误' }
       const content = body.result?.content
       if (Array.isArray(content)) {
-        const text = content.filter((block) => block.type === 'text').map((block) => block.text || '').join('\n').trim()
+        const text = content.filter(block => block.type === 'text').map(block => block.text || '').join('\n').trim()
         if (text) { try { return { ok: true, data: JSON.parse(text) } } catch { return { ok: true, data: text } } }
       }
       return { ok: true, data: body.result }
@@ -108,7 +157,7 @@ function createSkyClient(config: NonNullable<PetAdapterOptions['sky']>): PetSkyC
       const reply = await mcp(SKY_TOOL_BY_OP[op] || op, { ...params, matchRunId: remoteId })
       if (!reply.ok) return null
       const data = reply.data as { status?: string; state?: string; progress?: number } | null
-      const status = String(data?.status || data?.state || '').toUpperCase()
+      const status = (data?.status || data?.state || '').toUpperCase()
       return {
         state: ['DONE', 'SUCCEEDED', 'COMPLETED'].includes(status) ? 'DONE' : ['FAILED', 'ERROR'].includes(status) ? 'FAILED' : 'RUNNING',
         ...(typeof data?.progress === 'number' ? { progress: data.progress } : {}),
@@ -120,7 +169,7 @@ function createSkyClient(config: NonNullable<PetAdapterOptions['sky']>): PetSkyC
 
 export interface PetAdapter {
   chat(request: PetChatRequest): AsyncIterable<PetChatEvent>
-  listTools(): { name: string; description: string; parameters: Record<string, unknown> }[]
+  listTools(): PetToolSchema[]
   runHostTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ ok: boolean; text: string }>
   askApproval(): Promise<never>
   computerUse: boolean
@@ -129,21 +178,27 @@ export interface PetAdapter {
   seams: Record<'llm' | 'cuaAccess' | 'userQuestions' | 'tokenMeter' | 'tools' | 'skills' | 'schedule' | 'workspaceFiles' | 'agents', boolean>
 }
 
-function seam<T>(ctx: Context, name: string): T | undefined {
-  try { return ctx.get(name, false) as T | undefined } catch { return undefined }
+/**
+ * 读取宿主上可能缺席的服务：读取失败与服务不存在都按没有这条能力处理。
+ * @param ctx - 宿主上下文。
+ * @param name - PetHostSeams 中的服务键。
+ * @returns 宿主服务对象，缺席时为 undefined。
+ */
+function seam<K extends keyof PetHostSeams>(ctx: Context, name: K): PetHostSeams[K] | undefined {
+  try { return ctx.get(name, false) as PetHostSeams[K] } catch { return undefined }
 }
 
 export function detectPetHost(ctx: Context): PetHostSeams {
   return {
-    llm: seam<PetHostSeams['llm']>(ctx, 'llm'),
-    cuaAccess: seam<PetHostSeams['cuaAccess']>(ctx, 'cuaAccess'),
-    userQuestions: seam<PetHostSeams['userQuestions']>(ctx, 'userQuestions'),
-    tokenMeter: seam<PetHostSeams['tokenMeter']>(ctx, 'tokenMeter'),
-    tools: seam<PetHostSeams['tools']>(ctx, 'tools'),
-    skills: seam<PetHostSeams['skills']>(ctx, 'skills'),
-    schedule: seam<PetHostSeams['schedule']>(ctx, 'schedule'),
-    workspaceFiles: seam<PetHostSeams['workspaceFiles']>(ctx, 'workspaceFiles'),
-    agents: seam<PetHostSeams['agents']>(ctx, 'agents'),
+    llm: seam(ctx, 'llm'),
+    cuaAccess: seam(ctx, 'cuaAccess'),
+    userQuestions: seam(ctx, 'userQuestions'),
+    tokenMeter: seam(ctx, 'tokenMeter'),
+    tools: seam(ctx, 'tools'),
+    skills: seam(ctx, 'skills'),
+    schedule: seam(ctx, 'schedule'),
+    workspaceFiles: seam(ctx, 'workspaceFiles'),
+    agents: seam(ctx, 'agents'),
   }
 }
 
@@ -199,31 +254,33 @@ export function createPetAdapter(ctx: Context, options: PetAdapterOptions = {}):
     seams: flags,
     listTools() {
       const tools = seams.tools
-      if (typeof tools?.schemas !== 'function') return []
+      if (typeof tools?.getAll !== 'function') return []
       try {
-        return tools.schemas().map((schema) => ({ name: schema.name, description: schema.description, parameters: schema.parameters }))
+        return tools.getAll().map(schema => ({ name: schema.name, description: schema.description, parameters: schema.parameters }))
       } catch { return [] }
     },
     async runHostTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ ok: boolean; text: string }> {
       const tools = seams.tools
       if (typeof tools?.execute !== 'function') return { ok: false, text: '宿主工具执行器未接入' }
       try {
+        // runtime/pet-agent.js 是未类型化调用方，args 可能缺失，保留空对象兜底
+        const received: unknown = args
         const batch = await tools.execute({
-          calls: [{ type: 'tool-call', id: randomUUID(), name, arguments: JSON.stringify(args || {}) }],
+          calls: [{ type: 'tool-call', id: randomUUID(), name, arguments: JSON.stringify(received || {}) }],
           signal: signal ?? new AbortController().signal,
         })
-        const result = batch?.results?.[0]?.result
+        const result = batch.results?.[0]?.result
         if (!result) return { ok: false, text: '宿主没有返回结果' }
-        const text = (result.content ?? []).map((block) => block.type === 'text' ? block.text ?? '' : '').join('\n').trim()
+        const text = (result.content ?? []).map(block => block.type === 'text' ? block.text ?? '' : '').join('\n').trim()
         return { ok: !result.isError, text: text || (result.isError ? '工具执行失败' : '完成') }
       } catch (error) {
         return { ok: false, text: error instanceof Error ? error.message : '工具执行失败' }
       }
     },
-    async askApproval(): Promise<never> {
+    askApproval(): Promise<never> {
       const error = new Error('宿主审批通道不可用，请在灵宠页面手动确认')
       Object.assign(error, { code: 'PET_APPROVAL_UNAVAILABLE' })
-      throw error
+      return Promise.reject(error)
     },
     async *chat(request: PetChatRequest): AsyncIterable<PetChatEvent> {
       const llm = seams.llm
@@ -247,7 +304,7 @@ export function createPetAdapter(ctx: Context, options: PetAdapterOptions = {}):
             id: randomUUID(), role: 'assistant', source: { kind: 'model', provider: target.provider, model: target.model },
             content: [
               ...(entry.text ? [{ type: 'text', text: entry.text }] : []),
-              ...(entry.toolCalls || []).map((call) => ({ type: 'tool-call', id: call.id, name: call.name, arguments: call.arguments || '{}' })),
+              ...(entry.toolCalls || []).map(call => ({ type: 'tool-call', id: call.id, name: call.name, arguments: call.arguments || '{}' })),
             ],
           }
         }
@@ -273,7 +330,8 @@ export function createPetAdapter(ctx: Context, options: PetAdapterOptions = {}):
           } else if (chunk.type === 'usage') {
             input += Math.max(0, Math.floor(chunk.usage?.inputTokens ?? 0))
             output += Math.max(0, Math.floor(chunk.usage?.outputTokens ?? 0))
-          } else if (chunk.type === 'finish') {
+          } else {
+            // PetStreamChunk 是闭集，前面分支已排除其余类型，这里只剩 'finish'
             const kind = chunk.reason?.kind
             if (kind && kind !== 'stop' && kind !== 'length' && kind !== 'tool-calls' && kind !== 'stop-sequence' && kind !== 'max-tokens') {
               failure = { code: kind === 'aborted' ? 'PET_CANCELLED' : 'PET_MODEL_FAILED', message: chunk.reason?.failure?.message || '模型返回失败' }

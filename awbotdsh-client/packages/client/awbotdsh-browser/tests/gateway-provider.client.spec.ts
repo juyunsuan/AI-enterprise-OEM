@@ -74,8 +74,8 @@ describe('请求体映射', () => {
 describe('帧到流式块', () => {
   it('正文首帧补 block-start，后续只补增量', () => {
     const state = emptyState()
-    const first = pumpFrame(frame('{"choices":[{"delta":{"content":"你好"}}]}') as never, state as never)
-    const second = pumpFrame(frame('{"choices":[{"delta":{"content":"，同学"}}]}') as never, state as never)
+    const first = pumpFrame(frame('{"choices":[{"delta":{"content":"你好"}}]}') as never, state)
+    const second = pumpFrame(frame('{"choices":[{"delta":{"content":"，同学"}}]}') as never, state)
     expect(first.map(chunk => (chunk as { type: string }).type)).toEqual(['block-start', 'text-delta'])
     expect(second.map(chunk => (chunk as { type: string }).type)).toEqual(['text-delta'])
     expect(state.text).toBe('你好，同学')
@@ -83,9 +83,9 @@ describe('帧到流式块', () => {
 
   it('工具参数分帧到达也要拼成一次完整调用', () => {
     const state = emptyState()
-    pumpFrame(frame('{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"write_file","arguments":"{\\"path\\""}}]}}]}') as never, state as never)
-    pumpFrame(frame('{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":\\"a.ts\\"}"}}]}}]}') as never, state as never)
-    pumpFrame(frame('{"choices":[{"finish_reason":"tool_calls"}]}') as never, state as never)
+    pumpFrame(frame('{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"write_file","arguments":"{\\"path\\""}}]}}]}') as never, state)
+    pumpFrame(frame('{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":":\\"a.ts\\"}"}}]}}]}') as never, state)
+    pumpFrame(frame('{"choices":[{"finish_reason":"tool_calls"}]}') as never, state)
     expect(state.toolCalls).toEqual([{ index: 0, id: 'call_1', name: 'write_file', args: '{"path":"a.ts"}' }])
     expect(state.toolDone).toBe(true)
   })
@@ -103,7 +103,8 @@ describe('流式一轮', () => {
     const adapter = new GatewayLlmAdapter({
       status: () => status(),
       fetchImpl: async (_url, init) => {
-        expect(JSON.parse(String(init.body)).stream).toBe(true)
+        const body = typeof init?.body === 'string' ? init.body : ''
+        expect((JSON.parse(body) as { stream?: boolean }).stream).toBe(true)
         return sseResponse([
           'data: {"choices":[{"delta":{"content":"答案"}}]}\n\n',
           'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":3}}\n\n',

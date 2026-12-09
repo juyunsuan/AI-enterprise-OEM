@@ -9,7 +9,7 @@ export type SqlRow = Record<string, unknown>
 
 /** sqlite 绑定不接受 undefined/boolean，这里统一收口；对象序列化为 JSON 文本。 */
 function bind(values: unknown[]): SqlValue[] {
-  return values.map(value => {
+  return values.map((value) => {
     if (value === undefined || value === null) return null
     if (typeof value === 'boolean') return value ? 1 : 0
     if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'string') return value
@@ -128,7 +128,33 @@ CREATE TABLE IF NOT EXISTS inbox (
   status TEXT NOT NULL DEFAULT 'queued',
   error TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
-  sent_at TEXT NOT NULL DEFAULT ''
+  sent_at TEXT NOT NULL DEFAULT '',
+  next_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS ingest_receipts (
+  event_id TEXT PRIMARY KEY,
+  accepted INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT '',
+  reason TEXT NOT NULL DEFAULT '',
+  received_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dataset_owner (
+  dataset TEXT PRIMARY KEY,
+  owner_node TEXT NOT NULL DEFAULT '',
+  owner_endpoint TEXT NOT NULL DEFAULT '',
+  epoch INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+-- 知识包导入记录：客户端发起的导入交付（pack/revision/目标库/条目数/结果）
+CREATE TABLE IF NOT EXISTS import_records (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pack_id TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  target_kb TEXT NOT NULL DEFAULT '',
+  entries INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS stats (
   day TEXT PRIMARY KEY,
@@ -163,7 +189,17 @@ export interface DailyStatsRow {
 }
 
 function emptyStats(day: string): DailyStatsRow {
-  return { day, served_q: 0, sent_bytes: 0, recv_bytes: 0, challenges_ok: 0, challenges_fail: 0, online_s: 0, denials_no_license: 0, denials_quota: 0 }
+  return {
+    day,
+    served_q: 0,
+    sent_bytes: 0,
+    recv_bytes: 0,
+    challenges_ok: 0,
+    challenges_fail: 0,
+    online_s: 0,
+    denials_no_license: 0,
+    denials_quota: 0,
+  }
 }
 
 const STAT_COLUMNS = [
@@ -207,8 +243,8 @@ export class BigdataState {
 
   /** PRAGMA + 迁移；应用标识不匹配直接拒绝，避免误写他人库。 */
   init(): void {
-    const app = Number(this.get<{ application_id: number }>('PRAGMA application_id')?.application_id ?? 0)
-    const version = Number(this.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0)
+    const app = this.get<{ application_id: number }>('PRAGMA application_id')?.application_id ?? 0
+    const version = this.get<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0
     if (app !== 0 && app !== BIGDATA_APPLICATION_ID) throw new Error('状态库不属于智慧分析大数据模块，已拒绝打开')
     if (version > BIGDATA_SCHEMA_VERSION) throw new Error(`状态库版本 ${version} 高于当前插件支持的 ${BIGDATA_SCHEMA_VERSION}`)
     this.exec('PRAGMA journal_mode = WAL')
@@ -217,8 +253,25 @@ export class BigdataState {
     this.exec('PRAGMA busy_timeout = 3000')
     this.exec('PRAGMA cache_size = -8192')
     this.exec(SCHEMA_SQL)
+    this.migrateColumns()
     this.exec(`PRAGMA application_id = ${BIGDATA_APPLICATION_ID}`)
     this.exec(`PRAGMA user_version = ${BIGDATA_SCHEMA_VERSION}`)
+  }
+
+  /**
+   * 既有库按需补列：`CREATE TABLE IF NOT EXISTS` 不会给旧表加列。
+   * 只做加列（旧代码可忽略新列），不删不改，保证回滚旧版本仍能打开。
+   */
+  private migrateColumns(): void {
+    const ensure = (table: string, column: string, definition: string): void => {
+      const columns = this.all<{ name: string }>(`PRAGMA table_info(${table})`).map(row => row.name)
+      if (!columns.includes(column)) this.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+    }
+    ensure('deltas_seen', 'applied_at', "TEXT NOT NULL DEFAULT ''")
+    ensure('delta_failures', 'attempt', 'INTEGER NOT NULL DEFAULT 0')
+    ensure('delta_failures', 'next_at', "TEXT NOT NULL DEFAULT ''")
+    ensure('dataset_watermark', 'applied_seq', 'INTEGER NOT NULL DEFAULT 0')
+    ensure('inbox', 'next_at', "TEXT NOT NULL DEFAULT ''")
   }
 
   exec(sql: string): void {
@@ -229,6 +282,8 @@ export class BigdataState {
     this.statement(sql).run(...bind(values))
   }
 
+  // 磁盘行的列类型由调用方按建表语句声明，泛型只出现在返回值上，无法在不改所有调用点的前提下消掉
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- SQLite 磁盘行的列布局只有调用方知道，泛型是唯一的类型来源
   get<T extends object>(sql: string, ...values: unknown[]): T | null {
     const row = this.statement(sql).get(...bind(values))
     return row ? row as T : null
@@ -268,7 +323,7 @@ export class BigdataState {
 
   licenseValues(): Record<string, string> {
     const out: Record<string, string> = {}
-    for (const row of this.all<{ key: string, value: string }>('SELECT key, value FROM license')) out[row.key] = row.value
+    for (const row of this.all<{ key: string; value: string }>('SELECT key, value FROM license')) out[row.key] = row.value
     return out
   }
 
@@ -311,7 +366,7 @@ export class BigdataState {
       for (const column of STAT_COLUMNS) {
         const delta = patch[column]
         if (typeof delta !== 'number' || !Number.isFinite(delta)) continue
-        row[column] = Math.max(0, Math.floor(Number(row[column] || 0) + delta))
+        row[column] = Math.max(0, Math.floor((row[column] || 0) + delta))
       }
       this.run(
         `INSERT INTO stats (day, served_q, sent_bytes, recv_bytes, challenges_ok, challenges_fail, online_s, denials_no_license, denials_quota)
@@ -319,7 +374,15 @@ export class BigdataState {
          ON CONFLICT(day) DO UPDATE SET served_q = excluded.served_q, sent_bytes = excluded.sent_bytes, recv_bytes = excluded.recv_bytes,
            challenges_ok = excluded.challenges_ok, challenges_fail = excluded.challenges_fail, online_s = excluded.online_s,
            denials_no_license = excluded.denials_no_license, denials_quota = excluded.denials_quota`,
-        day, row.served_q, row.sent_bytes, row.recv_bytes, row.challenges_ok, row.challenges_fail, row.online_s, row.denials_no_license, row.denials_quota,
+        day,
+        row.served_q,
+        row.sent_bytes,
+        row.recv_bytes,
+        row.challenges_ok,
+        row.challenges_fail,
+        row.online_s,
+        row.denials_no_license,
+        row.denials_quota,
       )
     })
   }
@@ -333,7 +396,7 @@ export class BigdataState {
     const cutoff = new Date(Date.now() - Math.max(1, keepDays) * 86400_000).toISOString().slice(0, 10)
     const before = this.all<{ n: number }>('SELECT COUNT(*) AS n FROM stats WHERE day < ?', cutoff)[0]?.n ?? 0
     this.run('DELETE FROM stats WHERE day < ?', cutoff)
-    return Number(before)
+    return before
   }
 
   checkpoint(): void {

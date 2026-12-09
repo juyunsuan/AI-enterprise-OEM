@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { editorTargets, installSavedDraft } from './install.js'
 import { renderIndexFor, totalDurationUs } from './project.js'
+import { rootDir } from './paths.js'
 import { isClipItem, isTextItem, type ClipItem, type InstalledDraft, type Project, type ProjectItem, type SaveDraftResult, type TextItem, type VectCutProfile } from './types.js'
 
 type JsonObject = Record<string, unknown>
@@ -68,10 +68,6 @@ function object(value: unknown): JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as JsonObject : {}
 }
 
-function dshHome(): string {
-  return process.env.DSH_HOME || join(homedir(), '.dsh')
-}
-
 function templateRoot(profile: VectCutProfile): string {
   return fileURLToPath(new URL(`../assets/templates/${PROFILE_INFO[profile].templateDir}/`, import.meta.url))
 }
@@ -94,18 +90,18 @@ function nowMicros(): number {
 }
 
 function safeDraftName(raw: string | undefined, fallback: string): string {
-  const text = String(raw ?? fallback).trim().replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').replace(/\s+/g, ' ').replace(/[. ]+$/g, '').slice(0, 80)
+  const text = (raw ?? fallback).trim().replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').replace(/\s+/g, ' ').replace(/[. ]+$/g, '').slice(0, 80)
   if (!text || text === '.' || text === '..') throw new Error('草稿名称无效')
   return text
 }
 
 function safeFileName(name: string): string {
-  return String(name || 'asset').replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').trim().slice(0, 120) || 'asset'
+  return (name || 'asset').replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').trim().slice(0, 120) || 'asset'
 }
 
 function outputRoot(raw?: string): string {
-  if (raw === undefined || String(raw).trim() === '') return join(dshHome(), 'awbotdsh-vectcut', 'drafts')
-  const text = String(raw).trim()
+  if (raw === undefined || raw.trim() === '') return join(rootDir(), 'drafts')
+  const text = raw.trim()
   if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text)) throw new Error('输出目录只能是本机绝对路径')
   if (!isAbsolute(text)) throw new Error('输出目录必须是绝对路径')
   return resolve(text)
@@ -114,10 +110,11 @@ function outputRoot(raw?: string): string {
 function color(hex: string, fallback: readonly [number, number, number]): readonly [number, number, number] {
   const match = /^#([0-9A-Fa-f]{6})$/.exec(hex)
   if (match === null) return fallback
+  const digits = match[1] ?? ''
   return [
-    Number.parseInt(match[1]!.slice(0, 2), 16) / 255,
-    Number.parseInt(match[1]!.slice(2, 4), 16) / 255,
-    Number.parseInt(match[1]!.slice(4, 6), 16) / 255,
+    Number.parseInt(digits.slice(0, 2), 16) / 255,
+    Number.parseInt(digits.slice(2, 4), 16) / 255,
+    Number.parseInt(digits.slice(4, 6), 16) / 255,
   ]
 }
 
@@ -308,7 +305,11 @@ interface TrackGroup {
   readonly segments: JsonObject[]
 }
 
-function buildInto(content: JsonObject, project: Project, assetPaths: ReadonlyMap<string, string>): { content: JsonObject; durationUs: number } {
+function buildInto(
+  content: JsonObject,
+  project: Project,
+  assetPaths: ReadonlyMap<string, string>,
+): { content: JsonObject; durationUs: number } {
   const tracks = new Map<string, TrackGroup>()
   const videos: JsonObject[] = []
   const audios: JsonObject[] = []
@@ -424,7 +425,11 @@ function buildInto(content: JsonObject, project: Project, assetPaths: ReadonlyMa
   return { content, durationUs }
 }
 
-async function copyAssets(project: Project, draftDir: string, signal?: AbortSignal): Promise<{ paths: Map<string, string>; count: number }> {
+async function copyAssets(
+  project: Project,
+  draftDir: string,
+  signal?: AbortSignal,
+): Promise<{ paths: Map<string, string>; count: number }> {
   const paths = new Map<string, string>()
   const cache = new Map<string, string>()
   const clips = project.items.filter(isClipItem)

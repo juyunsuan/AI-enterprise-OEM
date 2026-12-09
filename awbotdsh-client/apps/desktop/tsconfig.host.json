@@ -46,7 +46,10 @@
     },
     {
       "path": "../../packages/client/ui-file-actions"
-    }
+    },
+    { "path": "../desktop-host" },
+    { "path": "../../packages/shared-texture/shared-texture/tsconfig.host.json" },
+    { "path": "../../packages/util/values" }
   ],
   "exclude": [
     "src/client"

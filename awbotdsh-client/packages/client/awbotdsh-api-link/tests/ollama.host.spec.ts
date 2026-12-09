@@ -53,7 +53,9 @@ describe('Ollama 模型名与 provider 配置', () => {
   it('接入记录可写、可读、可清', async () => {
     expect(await readOllamaManifest(root)).toBeNull()
     await writeOllamaManifest(['qwen2.5:7b', 'bad name'], root)
-    expect(await readOllamaManifest(root)).toEqual({ connectedAt: expect.any(String), models: ['qwen2.5:7b'] })
+    const manifest = await readOllamaManifest(root)
+    expect(typeof manifest?.connectedAt).toBe('string')
+    expect(manifest?.models).toEqual(['qwen2.5:7b'])
     await writeOllamaManifest([], root)
     expect(await readOllamaManifest(root)).toBeNull()
   })

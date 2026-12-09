@@ -69,6 +69,10 @@ it('renders and operates the local-first social panel in the assembled web host'
   await page.getByText('v1 ·', { exact: false }).waitFor()
 
   await page.getByRole('button', { name: '聊天', exact: true }).click()
+  const navBox = await page.getByRole('navigation', { name: '社交世界', exact: true }).boundingBox()
+  const conversationBox = await page.getByRole('textbox', { name: '搜索会话', exact: true }).boundingBox()
+  expect(navBox?.width).toBeLessThan(260)
+  expect(conversationBox?.x).toBeGreaterThan((navBox?.x ?? 0) + (navBox?.width ?? 0))
   await page.getByRole('button', { name: '发起聊天', exact: true }).click()
   await page.getByRole('textbox', { name: '对方身份公钥或地址', exact: true }).fill('peer-test-public-key')
   await page.getByRole('textbox', { name: '对方显示名称', exact: true }).fill('测试联系人')
@@ -76,6 +80,16 @@ it('renders and operates the local-first social panel in the assembled web host'
   await page.getByRole('textbox', { name: '消息仅保存在双方本地…', exact: true }).fill('这是一条本地签名消息')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.getByText('这是一条本地签名消息', { exact: true }).waitFor()
+
+  await page.getByRole('button', { name: 'Bot', exact: true }).click()
+  const myBotsBox = await page.getByRole('heading', { level: 2, name: '我的 Bot', exact: true }).boundingBox()
+  const installBox = await page.getByRole('heading', { level: 2, name: '安装签名 Bot', exact: true }).boundingBox()
+  expect(installBox?.x).toBeLessThan(myBotsBox?.x ?? 0)
+
+  await page.getByRole('button', { name: '频道', exact: true }).click()
+  await page.getByRole('tab', { name: '我看别人', exact: true }).click()
+  await page.getByRole('heading', { level: 2, name: '我的订阅', exact: true }).waitFor()
+  await expect.poll(() => page.getByRole('heading', { name: '频道动态' }).count()).toBe(0)
 
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(() => page.locator('body').evaluate(element => element.hasAttribute('data-ds-dark-theme'))).toBe(true)
@@ -194,5 +208,58 @@ it('keeps the world tab alive when an older host omits home fields', async () =>
   await drivePanel.getByRole('tab', { name: '搜索', exact: true }).click()
   await page.getByRole('tab', { name: '管理', exact: true }).click()
   await page.getByRole('heading', { name: '摄像头与麦克风', exact: true }).waitFor()
+  expect(browserConsole.pageErrors).toEqual([])
+}, 120_000)
+
+async function openLivePanel(page: Page, url: string) {
+  await page.goto(url, { waitUntil: 'load' })
+  await page.getByRole('button', { name: '小世界', exact: true }).click()
+  await page.locator('#small-world-tab-live').click()
+  await page.getByRole('button', { name: '生成推流地址', exact: true }).waitFor()
+}
+
+it('builds a reachable OBS ingest URL from the panel', async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), 'small-world-live-host-'))
+  const initialStore = new Store(directory)
+  initialStore.setSetting('control_port', '0')
+  initialStore.setSetting('port', '17651')
+  initialStore.close()
+  const previousDataDir = process.env.AWBOT_SMALL_WORLD_DATA_DIR
+  process.env.AWBOT_SMALL_WORLD_DATA_DIR = directory
+  const scaffold = await launchWebScaffold({ extraInstallAnchors: [PACKAGE] })
+  onTestFinished(async () => {
+    await scaffold.close()
+    if (previousDataDir === undefined) delete process.env.AWBOT_SMALL_WORLD_DATA_DIR
+    else process.env.AWBOT_SMALL_WORLD_DATA_DIR = previousDataDir
+    rmSync(directory, { recursive: true, force: true })
+  })
+  await scaffold.ctx.loader.create({ name: '@aipdd/dsh-awbotdsh-small-world' })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+  const browserConsole = watchConsole(page)
+  onTestFailed(async () => {
+    await saveFailureShot(page, 'small-world-live')
+  })
+
+  await openLivePanel(page, scaffold.authenticatedUrl)
+  await page.getByRole('button', { name: '生成推流地址', exact: true }).click()
+  await expect.poll(() => page.getByRole('alert').first().textContent()).toContain('还没有可用的对外地址')
+
+  await page.getByRole('textbox', { name: '推流主机（域名 / IP）', exact: true }).fill('live.example.com')
+  await page.getByRole('button', { name: '生成推流地址', exact: true }).click()
+  const codes = page.locator('[class*="obsValue"] code')
+  await expect.poll(() => codes.first().textContent()).toMatch(/^http:\/\/live\.example\.com:17651\/api\/live\/whip\?token=[0-9a-f]{48}$/)
+  await expect.poll(() => codes.nth(2).textContent()).toBe('http://live.example.com:17651/')
+
+  const before = await codes.first().textContent()
+  await page.getByRole('button', { name: '按此地址重新生成', exact: true }).click()
+  await expect.poll(() => codes.first().textContent()).not.toBe(before)
+  await expect.poll(() => codes.first().textContent()).toMatch(/^http:\/\/live\.example\.com:17651\/api\/live\/whip\?token=[0-9a-f]{48}$/)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const hostField = page.getByRole('textbox', { name: '推流主机（域名 / IP）', exact: true })
+  await expect.poll(() => hostField.boundingBox().then(box => box ? box.x + box.width : 0)).toBeLessThanOrEqual(390)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   expect(browserConsole.pageErrors).toEqual([])
 }, 120_000)

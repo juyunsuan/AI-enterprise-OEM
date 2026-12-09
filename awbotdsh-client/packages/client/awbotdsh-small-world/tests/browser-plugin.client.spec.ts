@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { describe, expect, it } from 'vitest'
 import { apply, inject } from '../src/client/index.tsx'
 import { en, NS, zh } from '../src/client/locales.ts'
@@ -41,10 +41,8 @@ describe('small-world browser composition', () => {
   it('offers management and appearance in global settings instead of the main tabs', async () => {
     const { ctx, entries } = activate()
     await ctx.plugin({ inject: [...inject], apply }).await()
-    const section = entries.find(entry => entry.options.name === 'settings.section')
-    const icon = entries.find(entry => entry.options.name === 'settings.section.icon')
+    const section = entries.find(entry => entry.options.name === 'settings.app.application')
     expect(section?.options.id).toBe('small-world')
-    expect(icon?.options.id).toBe('small-world')
     ctx.locale.setLocale('zh')
     expect(resolveSlotLabel(section?.options.label)).toBe(zh.title)
   })

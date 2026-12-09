@@ -1,11 +1,9 @@
-import React, { useEffect, useSyncExternalStore, useState } from 'react'
-import { IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import React, { useCallback, useEffect, useSyncExternalStore, useState } from 'react'
+import type { Context } from '@deepseek-ai/cordis'
+import { IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { de, en, es, fr, ja, pt, ru, zh, type KnowledgeKey } from './locales.js'
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import { applyPersonaClient } from './persona-client.js'
-
-export const name = '@aipdd/dsh-awbotdsh-knowledge'
-export const inject = ['slots', 'locale', 'layout', 'uiSession']
 
 type Translate = (key: KnowledgeKey) => string
 interface CommandNotice {
@@ -16,16 +14,71 @@ interface CommandNotice {
   at: number
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+/** 宿主命令的一次执行结果。 */
+interface CommandResult {
+  kind: 'success' | 'error'
+  text: string
+}
+
+/** 主区当前会话的 React 绑定；只声明本面板读取的成员。 */
+interface SessionBinding {
+  key?: string | null
+  props?: { sessionId?: string }
+}
+
+/** 线上知识库状态（宿主 /api/kb-online 返回的 JSON）。 */
+interface OnlineState {
+  enabled?: boolean
+  baseUrl?: string
+  username?: string
+  connected?: boolean
+  spaceId?: number
+  spaceName?: string
+  syncedAt?: string
+  syncStats?: { pages?: number; memories?: number; entities?: number; written?: number }
+  serviceSyncedAt?: string
+  serviceDir?: string
+  serviceStats?: { topics?: number; systems?: number; items?: number; bytes?: number }
+  spaces?: Array<{ id: string | number; name?: string }>
+  error?: string
+}
+
+/** 宿主 ui-session 插件注入的上下文面；本包类型面未引用该插件，只声明用到的成员。 */
+interface InsightContext extends Context {
+  uiSession: { current: {
+    subscribe: (listener: () => void) => () => void
+    getSnapshot: () => SessionBinding | undefined
+  } }
+}
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     awbotdshKnowledge: KnowledgeKey
   }
 }
 
-export function apply(ctx: any) {
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * 浏览器侧执行完一条宿主命令（声明方为 ui-commands 插件，本包类型面未引用它，故在此合并所需重载）。
+     * @param sessionId - 提交命令的会话标识。
+     * @param name - 不含前导斜杠的命令名。
+     * @param result - 宿主返回的命令结果。
+     * @mode emit
+     */
+    'command/executed'(sessionId: string, name: string, result: CommandResult): void
+  }
+}
+
+/** 把未知异常转成可展示的文案，兜底用当前语言的请求失败提示。 */
+function errorText (error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : typeof error === 'string' ? error : fallback
+}
+
+export function apply(ctx: Context): void {
   let commandNotice: CommandNotice | null = null
   const commandListeners = new Set<() => void>()
-  ctx.on('command/executed', (sessionId: string, name: string, result: { kind: 'success' | 'error'; text: string }) => {
+  ctx.on('command/executed', (sessionId: string, name: string, result: CommandResult) => {
     if (!['kb', 'kb-study'].includes(name)) return
     commandNotice = { sessionId, command: name, ...result, at: Date.now() }
     for (const listener of commandListeners) listener()
@@ -61,7 +114,8 @@ export function apply(ctx: any) {
     Object.entries(params).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, value), t(key))
 
   function Frame({ t, compact = false, close }: { t: Translate; compact?: boolean; close?: () => void }) {
-    const binding: any = useSyncExternalStore(ctx.uiSession.current.subscribe, ctx.uiSession.current.getSnapshot)
+    const session = (ctx as InsightContext).uiSession.current
+    const binding = useSyncExternalStore(session.subscribe, session.getSnapshot)
     const sessionId = binding?.props?.sessionId || binding?.key || ''
     return <div style={{ height: compact ? 'min(780px,85vh)' : '100%', width: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {compact && <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', background: 'var(--dsw-alias-bg-layer-2,#fff)' }}>
@@ -79,35 +133,36 @@ export function apply(ctx: any) {
 
   function Quick({ t }: { t: Translate }) {
     const [open, setOpen] = useState(false)
+    const closeStudy = useCallback(() => { setOpen(false) }, [])
     const notice = useSyncExternalStore(subscribeCommand, () => commandNotice)
     useEffect(() => { if (notice?.command === 'kb-study' && notice.kind === 'success') setOpen(true) }, [notice])
     return <>
       {notice && <div role="status" style={{ position: 'absolute', right: 20, top: 45, zIndex: 79, maxWidth: 460, padding: 14, borderRadius: 'var(--dsw-radius-md)', background: notice.kind === 'error' ? 'var(--dsw-alias-state-error-tertiary,#fff1f0)' : 'var(--dsw-alias-bg-layer-2,#eff6ff)', border: '1px solid var(--dsw-alias-border-l2,#b8c9e9)', color: 'var(--dsw-alias-label-primary,#172554)' }}>
         {notice.text}
-        <button type="button" onClick={() => setOpen(true)}>{t('quick.progress')}</button>
+        <button type="button" onClick={() =>{  setOpen(true) }}>{t('quick.progress')}</button>
         <button type="button" aria-label={t('quick.dismiss')} onClick={() => {
           commandNotice = null
           for (const listener of commandListeners) listener()
         }}>×</button>
       </div>}
-      {open && <div onClick={() => setOpen(false)} style={{ position: 'absolute', inset: 0, zIndex: 80, background: 'var(--dsw-alias-bg-mask-3,rgba(15,23,42,.48))', display: 'grid', placeItems: 'center', padding: 25 }}>
-        <div onClick={event => event.stopPropagation()} style={{ width: 'min(1080px,95%)', borderRadius: 'var(--dsw-radius-md)', overflow: 'hidden', boxShadow: 'var(--dsw-shadow-lv3,0 15px 60px rgba(15,23,42,.25))' }}>
-          <Frame t={t} compact close={() => setOpen(false)} />
+      {open && <div onClick={() =>{  setOpen(false) }} style={{ position: 'absolute', inset: 0, zIndex: 80, background: 'var(--dsw-alias-bg-mask-3,rgba(15,23,42,.48))', display: 'grid', placeItems: 'center', padding: 25 }}>
+        <div onClick={(event) =>{  event.stopPropagation() }} style={{ width: 'min(1080px,95%)', borderRadius: 'var(--dsw-radius-md)', overflow: 'hidden', boxShadow: 'var(--dsw-shadow-lv3,0 15px 60px rgba(15,23,42,.25))' }}>
+          <Frame t={t} compact close={closeStudy} />
         </div>
       </div>}
     </>
   }
 
   function OnlineSettings({ t }: { t: Translate }) {
-    const [state, setState] = useState<any>(null)
+    const [state, setState] = useState<OnlineState | null>(null)
     const [busy, setBusy] = useState('')
     const [message, setMessage] = useState<{ text: string; good: boolean } | null>(null)
     const [baseUrl, setBaseUrl] = useState('')
     const [username, setUsername] = useState('')
     const [password, setPassword] = useState('')
-    const call = async (action: string, payload: any = {}) => {
+    const call = async (action: string, payload: Record<string, unknown> = {}): Promise<OnlineState> => {
       const response = await fetch('/api/kb-online/' + action, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
-      const data = await response.json().catch(() => null)
+      const data = (await response.json().catch(() => null)) as OnlineState | null
       if (!data || data.error) throw new Error(data?.error || t('error.request'))
       return data
     }
@@ -117,12 +172,12 @@ export function apply(ctx: any) {
         setState(data)
         setBaseUrl(data.baseUrl || '')
         setUsername(data.username || '')
-      } catch (error: any) {
-        setMessage({ text: error.message, good: false })
+      } catch (error) {
+        setMessage({ text: errorText(error, t('error.request')), good: false })
       }
     }
     useEffect(() => { void load() }, [])
-    const run = async (action: string, payload: any, success: string) => {
+    const run = async (action: string, payload: Record<string, unknown>, success: string) => {
       setBusy(action)
       setMessage(null)
       try {
@@ -130,8 +185,8 @@ export function apply(ctx: any) {
         setState(data)
         setPassword('')
         setMessage({ text: success, good: true })
-      } catch (error: any) {
-        setMessage({ text: error.message, good: false })
+      } catch (error) {
+        setMessage({ text: errorText(error, t('error.request')), good: false })
       } finally {
         setBusy('')
       }
@@ -147,9 +202,10 @@ export function apply(ctx: any) {
     const toggleRow = { ...row, justifyContent: 'space-between', border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', borderRadius: 'var(--dsw-radius-md)', padding: '12px 14px', background: 'var(--dsw-alias-bg-layer-3,#fff)' }
     const pill = (good: boolean) => ({ fontSize: 11, padding: '2px 8px', borderRadius: 999, background: good ? 'var(--dsw-alias-state-success-tertiary,#ecfdf5)' : 'var(--dsw-alias-bg-module-platform,#f3f4f6)', color: good ? 'var(--dsw-alias-state-success-primary,#047857)' : 'var(--dsw-alias-label-tertiary,#6b7280)' })
     const connected = !!state?.connected
-    const synced = !!state?.syncedAt
-    const stats = state?.syncStats || {}
-    const serviceStats = state?.serviceStats || {}
+    const syncedAt = state?.syncedAt
+    const synced = !!syncedAt
+    const stats = state?.syncStats
+    const serviceStats = state?.serviceStats
     const serviceSynced = !!state?.serviceSyncedAt
     const spaceName = state?.spaceName || interpolate(t, 'online.spaceNamed', { id: String(state?.spaceId ?? '') })
     return <div style={box}>
@@ -168,10 +224,10 @@ export function apply(ctx: any) {
         <input type="checkbox" aria-label={t('online.enable')} checked={!!state?.enabled} disabled={!!busy} onChange={event => void run('save', { enabled: event.target.checked }, t('online.saved'))} />
       </div>
       {!connected ? <>
-        <label style={field}>{t('online.platformUrl')}<input style={input} value={baseUrl} placeholder={t('online.platformUrlPlaceholder')} onChange={event => setBaseUrl(event.target.value)} /></label>
+        <label style={field}>{t('online.platformUrl')}<input style={input} value={baseUrl} placeholder={t('online.platformUrlPlaceholder')} onChange={(event) =>{  setBaseUrl(event.target.value) }} /></label>
         <div style={grid}>
-          <label style={field}>{t('online.account')}<input style={input} value={username} autoComplete="username" onChange={event => setUsername(event.target.value)} /></label>
-          <label style={field}>{t('online.password')}<input style={input} type="password" value={password} autoComplete="current-password" onChange={event => setPassword(event.target.value)} /></label>
+          <label style={field}>{t('online.account')}<input style={input} value={username} autoComplete="username" onChange={(event) =>{  setUsername(event.target.value) }} /></label>
+          <label style={field}>{t('online.password')}<input style={input} type="password" value={password} autoComplete="current-password" onChange={(event) =>{  setPassword(event.target.value) }} /></label>
         </div>
         <div style={row}>
           <button type="button" style={primary} disabled={!!busy || !baseUrl || !username || !password} onClick={() => void run('login', { baseUrl, username, password }, t('online.connectSuccess'))}>{t('online.connect')}</button>
@@ -179,19 +235,19 @@ export function apply(ctx: any) {
       </> : <>
         <div style={{ ...row, justifyContent: 'space-between', border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', borderRadius: 'var(--dsw-radius-md)', padding: '12px 14px', background: 'var(--dsw-alias-bg-layer-3,#fff)' }}>
           <div>
-            <strong style={{ fontSize: 13 }}>{state?.username || t('online.platformAccount')}</strong>
-            <div style={{ ...caption, marginTop: 3 }}>{state?.spaceName || t('online.noSpace')} · {synced ? interpolate(t, 'online.synced', { date: String(state.syncedAt).slice(0, 10) }) : t('online.notSynced')}</div>
+            <strong style={{ fontSize: 13 }}>{state.username || t('online.platformAccount')}</strong>
+            <div style={{ ...caption, marginTop: 3 }}>{state.spaceName || t('online.noSpace')} · {syncedAt ? interpolate(t, 'online.synced', { date: syncedAt.slice(0, 10) }) : t('online.notSynced')}</div>
           </div>
           <div style={row}>
-            <button type="button" style={primary} disabled={!!busy} onClick={() => void run('sync', {}, interpolate(t, 'online.syncComplete', { pages: String(stats.pages || 0), memories: String(stats.memories || 0) }))}>{t(busy === 'sync' ? 'online.syncing' : 'online.sync')}</button>
+            <button type="button" style={primary} disabled={!!busy} onClick={() => void run('sync', {}, interpolate(t, 'online.syncComplete', { pages: String(stats?.pages || 0), memories: String(stats?.memories || 0) }))}>{t(busy === 'sync' ? 'online.syncing' : 'online.sync')}</button>
             <button type="button" style={button} disabled={!!busy} onClick={() => void run('logout', {}, t('online.disconnectSuccess'))}>{t('online.disconnect')}</button>
           </div>
         </div>
-        {synced ? <div style={caption}>{interpolate(t, 'online.spaceSummary', { name: spaceName, pages: String(stats.pages || 0), memories: String(stats.memories || 0), written: String(stats.written || 0) })}</div> : null}
-        {Array.isArray(state?.spaces) && state.spaces.length ? <div style={row}>
+        {synced ? <div style={caption}>{interpolate(t, 'online.spaceSummary', { name: spaceName, pages: String(stats?.pages || 0), memories: String(stats?.memories || 0), written: String(stats?.written || 0) })}</div> : null}
+        {Array.isArray(state.spaces) && state.spaces.length ? <div style={row}>
           <span style={{ ...caption, minWidth: 52 }}>{t('online.space')}</span>
           <select style={input} value={state.spaceId || ''} onChange={event => void run('save', { spaceId: Number(event.target.value) }, t('online.spaceChanged'))}>
-            {state.spaces.map((space: any) => <option key={space.id} value={space.id}>{space.name || interpolate(t, 'online.spaceNamed', { id: String(space.id) })}</option>)}
+            {state.spaces.map(space => <option key={space.id} value={space.id}>{space.name || interpolate(t, 'online.spaceNamed', { id: String(space.id) })}</option>)}
           </select>
         </div> : null}
         <div style={{ ...row, justifyContent: 'space-between', border: '1px solid var(--dsw-alias-border-l2,#e5e7eb)', borderRadius: 'var(--dsw-radius-md)', padding: '12px 14px', background: 'var(--dsw-alias-bg-layer-3,#fff)' }}>
@@ -200,11 +256,11 @@ export function apply(ctx: any) {
             <div style={{ ...caption, marginTop: 3 }}>
               {serviceSynced
                 ? interpolate(t, 'online.serviceSummary', {
-                    topics: String(serviceStats.topics || 0),
-                    systems: String(serviceStats.systems || 0),
-                    items: String(serviceStats.items || 0),
-                    dir: String(state?.serviceDir || ''),
-                  })
+                  topics: String(serviceStats?.topics || 0),
+                  systems: String(serviceStats?.systems || 0),
+                  items: String(serviceStats?.items || 0),
+                  dir: state.serviceDir || '',
+                })
                 : t('online.serviceHint')}
             </div>
           </div>

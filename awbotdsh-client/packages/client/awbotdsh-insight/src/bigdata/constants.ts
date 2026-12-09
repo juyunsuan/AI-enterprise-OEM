@@ -4,12 +4,18 @@ import type { ProvenanceSourceType, TokenScope } from './types.ts'
 export const PROTOCOL_VERSION = 'v1'
 
 /**
- * 默认 Bootstrap 种子：Origin 已降级为普通 DHT 种子，不再承担注册/签名/分配。
- * 用户可换成任意已知节点地址（逗号分隔），旧 originBase 设置同样并入种子列表。
+ * 不内置任何平台域名：Bootstrap 种子必须由部署方配置，或由局域网发现自动补充。
+ * Origin 即便存在也只是普通 DHT 种子，不再承担注册/签名/分配。
  */
-export const DEFAULT_ORIGIN_BASE = 'https://api.aiworkin.com'
+export const DEFAULT_ORIGIN_BASE = ''
 
-export const DEFAULT_BOOTSTRAP = [DEFAULT_ORIGIN_BASE] as const
+export const DEFAULT_BOOTSTRAP: readonly string[] = []
+
+/** 局域网发现：节点在局域网内用 UDP 广播自签宣告，无需任何中心服务器。 */
+export const LAN_DISCOVERY_PORT = 47660
+export const LAN_ANNOUNCE_MS = 60_000
+/** 宣告时效：超过该偏差的包直接丢弃，防止重放。 */
+export const LAN_ANNOUNCE_TTL_MS = 5 * 60_000
 
 export const ORIGIN_PATHS = {
   pubkey: '/p2p/pubkey',
@@ -29,7 +35,7 @@ export function piecePath(dataset: string, dimKey: string, dimHash: string, revi
   return `/p2p/piece/${encodeURIComponent(dataset)}/${encodeURIComponent(dimKey)}/${encodeURIComponent(dimHash)}/r${revision}/${piece}`
 }
 
-/** Delta 文件按数据集与序号取；端点与 Origin 侧约定，落地前缺省返回上游不可用。 */
+/** Delta 文件按数据集与序号取的相对路径（由持有该文件的节点提供）。 */
 export function deltaPath(dataset: string, seq: number): string {
   return `${ORIGIN_PATHS.delta}/${encodeURIComponent(dataset)}/${seq}`
 }
@@ -49,6 +55,8 @@ export const BIGDATA_DEFAULTS = {
   queryConcurrency: 2,
   queryQps: 5,
   uploadBytesPerSec: 512 * 1024,
+  /** 每日接收上限（字节）：下载分片与 Delta 共用，超限硬拒绝到次日。 */
+  dailyReceiveBytes: 10 * 1024 * 1024 * 1024,
   heartbeatMs: 60_000,
   initialShards: 3,
   initialShardsMax: 8,
@@ -60,6 +68,15 @@ export const BIGDATA_DEFAULTS = {
   originTimeoutMs: 15_000,
   supersedeGraceDays: 30,
   releaseGraceDays: 7,
+  /** 单轮最多追赶的 Delta 数：剩余下一轮继续，避免一次拉爆。 */
+  deltaBatch: 50,
+  /** 单个 Delta 的重试上限；超过后面板展示可行动错误并允许手动重试。 */
+  deltaRetryMax: 5,
+  /** Delta 重试的指数退避：基数与上限。 */
+  deltaRetryBaseMs: 30_000,
+  deltaRetryMaxMs: 10 * 60_000,
+  /** 单次上报事件数，与母机的单批上限（500）留出余量。 */
+  outboxBatch: 200,
 } as const
 
 /**
@@ -85,7 +102,8 @@ export const QUERY_LIMITS = {
   maxScannedRows: 5000,
 } as const
 
-export const BIGDATA_SCHEMA_VERSION = 1
+/** 状态库结构版本：2 增加 Delta 重试退避、应用水位与上报回执列；旧客户端会拒绝打开更高版本。 */
+export const BIGDATA_SCHEMA_VERSION = 2
 /** 'BDSH' —— 拒绝非本插件创建的状态库。 */
 export const BIGDATA_APPLICATION_ID = 0x42445348
 
@@ -188,6 +206,21 @@ export const ERROR_CODES = {
     code: 'P2P_DELTA_HASH',
     zh: '增量文件哈希不一致，已拒收；稍后重试。',
     en: 'Delta hash mismatch; rejected. Retry later.',
+  },
+  P2P_DELTA_GAP: {
+    code: 'P2P_DELTA_GAP',
+    zh: '增量序列缺少中间段：已暂停应用后续增量，正在自动补下载缺口；补齐前查询结果可能较旧。',
+    en: 'A Delta is missing from the sequence: later Deltas are not applied, and the gap is being re-downloaded. Results may be stale until it is filled.',
+  },
+  P2P_SHARD_CORRUPT: {
+    code: 'P2P_SHARD_CORRUPT',
+    zh: '本地分片或增量文件校验失败：已隔离损坏文件并换源重下，做种声明同时撤销。',
+    en: 'A local shard or Delta failed verification: the corrupt file was quarantined and will be re-downloaded from another source; its seeding declaration is withdrawn.',
+  },
+  P2P_NOT_DELTA_OWNER: {
+    code: 'P2P_NOT_DELTA_OWNER',
+    zh: '该数据集的增量序列由另一台母机维护：数据会保留在本机，直到连接上 owner 母机再提交。',
+    en: 'Another master maintains this dataset Delta sequence: data stays local until the owner master is reachable.',
   },
   P2P_PEER_UNREACHABLE: {
     code: 'P2P_PEER_UNREACHABLE',

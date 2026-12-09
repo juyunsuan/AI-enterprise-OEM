@@ -17,16 +17,16 @@ import { CuaToolDesktopBackend, RpaService } from './rpa/service.ts'
 import { AdaptiveDesktopBackend, CuaProgramDesktopBackend, type CuaProgramInvoker } from './rpa/desktop-program.ts'
 import { RpaError, RPA_ERROR_CODES } from './rpa/contracts.ts'
 import type { CuaToolInvoker, RpaExecutionContext } from './rpa/desktop.ts'
-import { vendorRequire } from './vendor-loader.ts'
+import { vendorRequire, type VendorLaunch, type VendorProfiles, type VendorWsClient } from './vendor-loader.ts'
 import { appendInitReport, stepSummary } from './gateway/init-steps.ts'
 
 const config = vendorRequire<Vendor>('config.cjs')
-const profiles = vendorRequire<Vendor>('profiles.cjs')
+const profiles = vendorRequire<VendorProfiles>('profiles.cjs')
 const extensions = vendorRequire<Vendor>('chrome-extensions.cjs')
-const launch = vendorRequire<Vendor>('launch.cjs')
+const launch = vendorRequire<VendorLaunch>('launch.cjs')
 const kernels = vendorRequire<Vendor>('kernels.cjs')
 const rpa = vendorRequire<Vendor>('rpa-runner.cjs')
-const wsClient = vendorRequire<Vendor>('ws-client.cjs')
+const wsClient = vendorRequire<VendorWsClient>('ws-client.cjs')
 
 export const name = 'awbotdsh-browser'
 export const inject = ['webServer', 'tools', 'llm']
@@ -131,9 +131,29 @@ function browserServiceDeps(kernelReady: () => boolean): BrowserServiceDeps {
       shutdown: async () => { await launch.shutdown() },
     },
     wsClient: {
-      listPages: async (port: number, signal?: AbortSignal) => wsClient.listPages(port, signal),
-      browserSession: async (port: number, timeoutMs?: number, targetId?: string, signal?: AbortSignal) =>
-        wsClient.browserSession(port, timeoutMs, targetId, signal),
+      listPages: async (port: number, signal?: AbortSignal) => (await wsClient.listPages(port, signal)).map((page: any) => ({
+        id: String(page?.id || ''),
+        ...(page?.targetId === undefined ? {} : { targetId: String(page.targetId) }),
+        url: String(page?.url || ''),
+        ...(page?.title === undefined ? {} : { title: String(page.title) }),
+        ...(page?.profileId === undefined ? {} : { profileId: String(page.profileId) }),
+        ...(page?.profileName === undefined ? {} : { profileName: String(page.profileName) }),
+      })),
+      browserSession: async (port: number, timeoutMs?: number, targetId?: string, signal?: AbortSignal) => {
+        const session = await wsClient.browserSession(port, timeoutMs, targetId, signal)
+        return {
+          page: session.page === null ? null : {
+            targetId: String(session.page.targetId ?? ''),
+            ...(session.page.url === undefined ? {} : { url: String(session.page.url) }),
+            ...(session.page.title === undefined ? {} : { title: String(session.page.title) }),
+          },
+          sessionId: session.sessionId,
+          call: (method: string, params?: Record<string, unknown>, ms?: number, sig?: AbortSignal) => session.call(method, params, ms, sig),
+          browserCall: (method: string, params?: Record<string, unknown>, ms?: number, sig?: AbortSignal) => session.browserCall(method, params, ms, sig),
+          onEvent: (handler: (message: Record<string, unknown>) => void) => session.onEvent(handler),
+          close: () => session.close(),
+        }
+      },
     },
     rpa: {
       run: async (task: Record<string, unknown>, options?: { signal?: AbortSignal }) =>

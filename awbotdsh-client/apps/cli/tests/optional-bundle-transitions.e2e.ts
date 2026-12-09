@@ -164,7 +164,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect(result, JSON.stringify(result)).toMatchObject({ changed: true, application: 'applied' })
   }
 
-  const names = (owner?: Agent) => ctx.tools.schemas(owner).map(tool => tool.name).sort()
+  const names = (owner?: Agent) => ctx.tools.getAll(owner).map(tool => tool.name).sort()
   const toolResult = (owner: Agent, callId: string) => owner.session.deriveMessages()
     .flatMap(message => message.role === 'tool' && message.toolCallId === callId ? message.content : [])
     .flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')

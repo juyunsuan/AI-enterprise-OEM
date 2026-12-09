@@ -21,7 +21,11 @@ const host = createPanelHost({
   staticFiles: ['panel.css', 'locales.js', 'app.js', 'icon.svg'],
   csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
 })
-const { staticFiles: STATIC_FILES, sendJson: send, sendFile } = host
+const { staticFiles: STATIC_FILES } = host
+// 面板宿主方法按对象成员声明，解构会丢失 this 归属；包一层箭头函数保持原调用行为。
+const send = (res: ServerResponse, status: number, body: unknown): void => host.sendJson(res, status, body)
+const sendFile = (res: ServerResponse, status: number, type: string, body: string | Buffer, disposition?: string): void =>
+  host.sendFile(res, status, type, body, disposition)
 
 function readBody (req: IncomingMessage): Promise<Record<string, unknown>> {
   return readJsonBody(req, MAX_BODY)
@@ -41,7 +45,13 @@ function numeric (value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-export function registerRoutes (ctx: Context, service: InsightService, intel?: IntelService, corpus?: CorpusService, prospect?: ProspectService): void {
+export function registerRoutes (
+  ctx: Context,
+  service: InsightService,
+  intel?: IntelService,
+  corpus?: CorpusService,
+  prospect?: ProspectService,
+): void {
   const guard = (res: ServerResponse, peer: Peer): boolean => {
     if (host.isOwner(peer)) return true
     send(res, 403, { error: '仅宿主所有者可访问「智慧分析」' })
@@ -122,7 +132,7 @@ export function registerRoutes (ctx: Context, service: InsightService, intel?: I
                 sort: url.searchParams.get('sort') ?? undefined,
                 favoritesOnly: url.searchParams.get('favoritesOnly') ?? undefined,
                 offset: url.searchParams.get('offset') ?? undefined,
-                limit: url.searchParams.get('limit') ?? undefined
+                limit: url.searchParams.get('limit') ?? undefined,
               }))
             }
             if (action === 'intel/creators') {
@@ -132,7 +142,7 @@ export function registerRoutes (ctx: Context, service: InsightService, intel?: I
                 sort: url.searchParams.get('sort') ?? undefined,
                 favoritesOnly: url.searchParams.get('favoritesOnly') ?? undefined,
                 page: url.searchParams.get('page') ?? undefined,
-                pageSize: url.searchParams.get('pageSize') ?? undefined
+                pageSize: url.searchParams.get('pageSize') ?? undefined,
               }))
             }
           }

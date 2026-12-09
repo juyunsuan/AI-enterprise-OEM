@@ -19,7 +19,7 @@
       <button class="ad-nav-item" type="button" data-panel="chat">聊天室</button>
       <button class="ad-nav-item" type="button" data-panel="mystery">秘境 / 小组 / 活动</button>
       <div class="ad-nav-group">运营</div>
-      <button class="ad-nav-item" type="button" data-panel="points">积分与支付</button>
+      <button class="ad-nav-item" type="button" data-panel="points">灵晶与支付</button>
       <button class="ad-nav-item" type="button" data-panel="rss">RSS 发布</button>
       <button class="ad-nav-item" type="button" data-panel="reader">外部订阅</button>
       <button class="ad-nav-item" type="button" data-panel="search">Bot 搜索</button>
@@ -61,8 +61,8 @@
           <label>注册模式 <select name="registrationMode"><option>INVITE</option><option>OPEN</option><option>CLOSED</option></select></label>
           <label>默认语言 <select name="defaultLanguage"><option value="zh-CN">简体中文</option><option value="en">English</option><option value="vi">Tiếng Việt</option><option value="ja">日本語</option><option value="ar">العربية</option><option value="fr">Français</option><option value="es">Español</option><option value="ru">Русский</option></select></label>
           <label><input type="checkbox" name="requireLoginForRead"> 阅读需登录</label>
-          <label><input type="checkbox" name="pointsEnabled"> 开启积分</label>
-          <label><input type="checkbox" name="purchaseEnabled"> 开启积分购买</label>
+          <label><input type="checkbox" name="pointsEnabled"> 开启灵晶</label>
+          <label><input type="checkbox" name="purchaseEnabled"> 开启灵晶购买</label>
           <label><input type="checkbox" name="leaderboardEnabled"> 排行榜</label>
           <label><input type="checkbox" name="rssEnabled"> 开启 RSS</label>
           <label><input type="checkbox" name="rssPublicEnabled"> 公开 Feed</label>
@@ -123,11 +123,14 @@
       </section>
 
       <section class="ad-panel" data-panel="points">
-        <div class="ad-panel-head"><div><h2>积分与支付</h2><p>规则、兑换、订单与支付宝当面付。</p></div></div>
+        <div class="ad-panel-head"><div><h2>灵晶与支付</h2><p>规则、兑换、订单与支付宝当面付。</p></div></div>
         <div class="ad-grid">
           <div class="ad-card"><form id="rule-form"><label>事件 <input name="eventType" value="DAILY_CHECKIN"></label><label>分值 <input name="points" type="number" value="1"></label><label>每日上限 <input name="dailyLimit" type="number"></label><button type="submit">保存规则</button></form></div>
-          <div class="ad-card"><form id="package-form"><label>名称 <input name="name" value="积分包"></label><label>价格（分） <input name="priceCents" type="number" value="100"></label><label>积分 <input name="points" type="number" value="10"></label><button type="submit">创建积分包</button></form></div>
-          <div class="ad-card"><form id="adjust-form"><label>成员 ID <input name="userId" required></label><label>变动 <input name="delta" type="number" required></label><label>原因 <input name="note" required></label><button type="submit">调整积分</button></form></div>
+          <div class="ad-card"><form id="package-form"><label>名称 <input name="name" value="灵晶包"></label><label>价格（分） <input name="priceCents" type="number" value="100"></label><label>灵晶 <input name="points" type="number" value="10"></label><button type="submit">创建灵晶包</button></form></div>
+          <div class="ad-card"><form id="adjust-form"><label>成员 ID <input name="userId" required></label><label>变动 <input name="delta" type="number" required></label><label>原因 <input name="note" required></label><button type="submit">调整灵晶</button></form></div>
+          <div class="ad-card"><form id="content-price-form"><label>内容 ID <input name="contentId" required></label><label>阅读价（灵晶） <input name="price" type="number" min="0" value="0"></label><button type="submit">设置阅读价</button></form></div>
+          <div class="ad-card"><form id="file-price-form"><label>附件 ID <input name="fileId" required></label><label>下载价（灵晶） <input name="price" type="number" min="0" value="0"></label><button type="submit">设置下载价</button></form></div>
+          <div class="ad-card"><h2>付费收益</h2><div id="paid-summary" class="ad-list"></div></div>
           <div class="ad-card"><form id="payment-form"><label>App ID <input name="appId"></label><label>支付宝公钥 <textarea name="alipayPublicKey" rows="2"></textarea></label><label>应用私钥 <textarea name="privateKey" rows="2" placeholder="只写不读"></textarea></label><label>网关 <input name="gateway" value="https://openapi.alipay.com/gateway.do"></label><label><input type="checkbox" name="enabled"> 启用当面付</label><button type="submit">保存支付配置</button></form></div>
         </div>
         <div class="ad-card"><h2>账户、兑换与订单</h2><div id="points-list" class="ad-list"></div></div>
@@ -203,7 +206,7 @@
           <label>单回合步数 <input name="defaultSteps" type="number" min="1" max="40"></label>
           <label>待审分钟 <input name="askTtlMinutes" type="number" min="1" max="60"></label>
           <label>每日口粮 token（0 不限） <input name="dailyTokenBudget" type="number" min="0"></label>
-          <label>每千 token 积分 <input name="pointsPer1k" type="number" min="0"></label>
+          <label>每千 token 灵晶 <input name="pointsPer1k" type="number" min="0"></label>
           <button type="submit">保存</button></form></div>
         <div class="ad-card"><h2>新增灵宠</h2><form id="pet-persona-form">
           <label>名字 <input name="name" maxlength="32" required></label>

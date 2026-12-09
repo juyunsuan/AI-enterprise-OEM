@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { callExtension } from '../src/extension-runtime.ts'
+import { record, strOf } from '../src/narrow.ts'
 import type { BrowserServiceDeps } from '../src/browser-service.ts'
 
 const extensionId = 'a'.repeat(32)
@@ -22,14 +23,14 @@ function runtime(targets: unknown[], onMessage?: (message: Record<string, unknow
             page: { targetId: '' },
             sessionId: 'discovery',
             call: async () => ({}),
-            browserCall: async (method: string, params: any) => {
+            browserCall: async (method: string, params: Record<string, unknown>) => {
               if (method === 'Target.getTargets') return { targetInfos: targets }
               if (method === 'Target.createTarget') {
                 events.push('createTarget')
                 return { targetId: 'temporary-extension-page' }
               }
               if (method === 'Target.closeTarget') {
-                closed.push(params.targetId)
+                closed.push(strOf(params.targetId))
                 return { success: true }
               }
               return {}
@@ -40,10 +41,10 @@ function runtime(targets: unknown[], onMessage?: (message: Record<string, unknow
         return {
           page: { targetId },
           sessionId: 'sender',
-          call: async (_method: string, params: any) => {
-            const match = String(params.expression).match(/chrome\.runtime\.sendMessage\((.*), \(response\)/)
-            const message = JSON.parse(match?.[1] || '{}')
-            events.push('message:' + message.type)
+          call: async (_method: string, params: Record<string, unknown>) => {
+            const match = strOf(params.expression).match(/chrome\.runtime\.sendMessage\((.*), \(response\)/)
+            const message = record(JSON.parse(strOf(match?.[1]) || '{}'))
+            events.push('message:' + strOf(message.type))
             return { result: { value: JSON.stringify({ response: onMessage?.(message) || { ok: true } }) } }
           },
           browserCall: async () => ({}),

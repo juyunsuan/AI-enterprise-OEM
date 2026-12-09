@@ -14,7 +14,7 @@ export const en = {
   'settings.title': 'Marketing settings',
 } satisfies Record<MarketingKey, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'awbotdsh-marketing': MarketingKey
   }

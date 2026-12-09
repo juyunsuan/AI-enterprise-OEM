@@ -48,8 +48,6 @@ Settings 启动后、Loader 完成所有条目的加载时，早期版本留在 
 
 秘密角色从实际值、继承值、profile 覆盖值和 schema 默认值中隐藏；客户端接收存在性标记。路径编辑保留客户端未收到的字段。
 
-`readDocument()` 为客户端内的配置查看器提供有大小限制的只读 YAML 预览。它会移除注释和 schema 声明的秘密字段，将没有可用实时 schema 的配置块整体替换为脱敏标记，拒绝别名与合并键，并且不返回 Host 路径。
-
 </details>
 
 <a id="further-exploration"></a>

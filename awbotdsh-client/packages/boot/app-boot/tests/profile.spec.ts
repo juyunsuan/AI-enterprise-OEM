@@ -14,9 +14,8 @@ import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   composeEntries,
-  DEFAULT_PROFILE_BUNDLES,
-  DEFAULT_PROFILE_PLUGINS,
   createRuntimeResolution,
+  DEFAULT_PROFILE_BUNDLES,
   getDshRuntimeVersion,
   initProfile,
   loadProfile,
@@ -245,59 +244,6 @@ describe('initProfile', () => {
     expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(['@deepseek-ai/dsh-base'])
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toContain('- id: x')
   })
-
-  it('removes retired bundle dependencies while retaining user and shipped optional plugins', () => {
-    const dir = resolveProfileDir('desktop', tmp())
-    mkdirSync(dir, { recursive: true })
-    writeProfileManifest(dir, {
-      dependencies: {
-        '@aipdd/dsh-awbotdsh-free-model': '0.1.0',
-        '@aipdd/dsh-awbotdsh-persona': '0.1.0',
-        '@aipdd/dsh-awbotdsh-welcome': '0.1.0',
-        '@aipdd/dsh-awbotdsh-browser': '0.1.0',
-        custom: '^1',
-      },
-      dsh: { profile: { bundles: [
-        '@aipdd/dsh-awbotdsh-free-model', '@aipdd/dsh-awbotdsh-persona', '@aipdd/dsh-awbotdsh-welcome',
-        '@aipdd/dsh-awbotdsh-browser', 'custom',
-      ] } },
-    })
-    initProfile(dir, [])
-    const manifest = readProfileManifest('t', dir)
-    expect(manifest.dependencies).toMatchObject({
-      // A default plugin's anchor follows the shipped version; a user-installed name keeps its own range.
-      '@aipdd/dsh-awbotdsh-browser': '0.3.0',
-      '@aipdd/dsh-awbotdsh-api-link': '0.2.0',
-      custom: '^1',
-    })
-    expect(DEFAULT_PROFILE_PLUGINS['@aipdd/dsh-awbotdsh-api-link']).toBe('0.2.0')
-    expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-free-model')
-    expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-our-free-model')
-    expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-persona')
-    expect(manifest.dependencies).not.toHaveProperty('@aipdd/dsh-awbotdsh-welcome')
-    expect(manifest.dsh?.profile?.bundles).toEqual([
-      '@aipdd/dsh-awbotdsh-browser', 'custom',
-      ...DEFAULT_PROFILE_BUNDLES.filter(name => name !== '@aipdd/dsh-awbotdsh-browser'),
-    ])
-    const saved = readFileSync(join(dir, 'package.json'), 'utf8')
-    initProfile(dir, [])
-    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(saved)
-  })
-
-  it('pins each product plugin to that package\u2019s own version, not the client release', () => {
-    const packagesRoot = join(import.meta.dirname, '../../../..', 'packages', 'client')
-    const pinned = Object.entries(DEFAULT_PROFILE_PLUGINS).filter(([name]) => name.startsWith('@aipdd/'))
-    expect(pinned.length).toBeGreaterThan(0)
-    for (const [name, version] of pinned) {
-      const dir = name.startsWith('@aipdd/dsh-') ? name.slice('@aipdd/dsh-'.length) : name.slice('@aipdd/'.length)
-      const manifest = JSON.parse(readFileSync(join(packagesRoot, dir, 'package.json'), 'utf8')) as {
-        version?: string
-        dsh?: { version?: string }
-      }
-      expect(manifest.version, name).toBe(version)
-      expect(manifest.dsh?.version, `${name} dsh.version`).toBe(version)
-    }
-  })
 })
 
 describe('manifest round-trip', () => {
@@ -321,39 +267,6 @@ describe('resolveBundleDir', () => {
     expect(resolveBundleDir('t', 'in-box', anchor, profileDir)).toContain('in-box')
     expect(resolveBundleDir('t', 'local-only', anchor, profileDir)).toContain('local-only')
     expect(() => resolveBundleDir('t', 'absent', anchor, profileDir)).toThrow('cannot resolve profile bundle')
-  })
-
-  it('loads a profile copy only when its own manifest declares newer release sources', () => {
-    const anchor = stageInstallation({ 'declared-bundle': { patch: '[]\n' } })
-    const profileDir = tmp()
-    writeFileSync(join(profileDir, 'package.json'), '{}')
-    const shippedDir = join(dirname(anchor), 'node_modules', 'declared-bundle')
-    const localDir = join(profileDir, 'node_modules', 'declared-bundle')
-    mkdirSync(localDir, { recursive: true })
-    const writeCopy = (dir: string, manifest: object): void => {
-      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'declared-bundle', type: 'module', ...manifest }))
-    }
-    const declares = { bundle: { patch: './cordis.patch.yml' }, update: { sources: [{ kind: 'github', repo: 'acme/oem' }] } }
-    writeCopy(shippedDir, { version: '1.8.1', dsh: { bundle: { patch: './cordis.patch.yml' } } })
-    writeCopy(localDir, { version: '1.8.2', dsh: declares })
-    expect(resolveBundleDir('t', 'declared-bundle', anchor, profileDir)).toBe(localDir)
-    // 声明了源却没有更新、更新却没声明源、清单读不出、没有版本、不可比较的版本号、空的源列表、
-    // 以及安装包那份读不出清单：这些都保持安装包优先。
-    for (const [version, dsh, label] of [
-      ['1.8.1', declares, 'same version'],
-      ['2.0.0', { bundle: { patch: './cordis.patch.yml' } }, 'undeclared newer'],
-      ['2.0.0', undefined, 'unreadable manifest'],
-      [undefined, declares, 'no version'],
-      ['not-a-version', declares, 'uncomparable version'],
-      ['2.0.0', { ...declares, update: { sources: [] } }, 'no declared source'],
-    ] as const) {
-      if (label === 'unreadable manifest') writeFileSync(join(localDir, 'package.json'), '{')
-      else writeCopy(localDir, { ...version === undefined ? {} : { version }, ...dsh === undefined ? {} : { dsh } })
-      expect(resolveBundleDir('t', 'declared-bundle', anchor, profileDir), label).toBe(shippedDir)
-    }
-    writeCopy(localDir, { version: '2.0.0', dsh: declares })
-    writeFileSync(join(shippedDir, 'package.json'), '{')
-    expect(resolveBundleDir('t', 'declared-bundle', anchor, profileDir)).toBe(shippedDir)
   })
 
   it('resolves a package whose exports map omits ./package.json', () => {
@@ -380,10 +293,7 @@ describe('resolveBundleDir', () => {
 
 describe('loadProfile', () => {
   it('loads an explicitly owned profile directory outside CLI discovery', () => {
-    const anchor = stageInstallation({
-      'bundle-a': { patch: '[]\n' },
-      ...Object.fromEntries(DEFAULT_PROFILE_BUNDLES.map(name => [name, { patch: '[]\n' }])),
-    })
+    const anchor = stageInstallation({ 'bundle-a': { patch: '[]\n' } })
     const dir = join(tmp(), 'managed', 'desktop')
     initProfile(dir, ['bundle-a'])
     const profile = loadProfileDirectory('managed app', dir, anchor)
@@ -455,7 +365,7 @@ describe('loadProfile', () => {
       .toThrow('profile "custom" does not exist')
     loadProfile('t', 'web', anchor, home)
     expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.bundles)
-      .toEqual([...(PROFILE_TEMPLATES.web?.bundles ?? []), ...Object.keys(DEFAULT_PROFILE_PLUGINS)])
+      .toEqual([...(PROFILE_TEMPLATES.web?.bundles ?? []), ...DEFAULT_PROFILE_BUNDLES])
   })
 
   it('normalizes only the exact installation-owned headless bundle tuple', () => {

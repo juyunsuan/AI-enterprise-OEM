@@ -103,7 +103,7 @@ export function Welcome ({ complete, openSection, t }: WelcomeProps) {
           <button
             type="button"
             style={{ border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', background: 'var(--dsw-alias-bg-layer-3,#fff)', color: 'inherit', borderRadius: 8, padding: '8px 14px', font: 'inherit', cursor: 'pointer' }}
-            onClick={() => { go('awbotdsh-api') }}
+            onClick={() => { go('app-settings') }}
           >{t('welcome.addKey')}</button>
           <button
             type="button"

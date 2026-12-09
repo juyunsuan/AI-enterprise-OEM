@@ -31,7 +31,7 @@ function uriLike(path: string): boolean {
 }
 
 export async function resolveLocalFile(raw: string): Promise<{ path: string; name: string; size: number }> {
-  const text = String(raw || '').trim()
+  const text = (raw || '').trim()
   if (!text) throw new Error('请提供本地文件路径')
   if (uriLike(text)) throw new Error('只支持本机文件路径，不接受网址或网络地址')
   if (!isAbsolute(text)) throw new Error('请使用绝对路径；相对路径会随会话工作目录变化')
@@ -313,7 +313,7 @@ export function parseSubtitleText(raw: string): SubtitleCue[] {
     const lines = block.split('\n').filter(line => line.trim() !== '')
     const timingIndex = lines.findIndex(line => line.includes('-->'))
     if (timingIndex < 0) continue
-    const [startText, endText] = lines[timingIndex]!.split('-->').map(part => part.trim().split(/\s+/)[0] ?? '')
+    const [startText, endText] = (lines[timingIndex] ?? '').split('-->').map(part => part.trim().split(/\s+/)[0] ?? '')
     if (!startText || !endText) continue
     const startUs = subtitleTimestamp(startText)
     const endUs = subtitleTimestamp(endText)

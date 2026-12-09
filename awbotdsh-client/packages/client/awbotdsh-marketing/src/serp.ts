@@ -105,8 +105,8 @@ export class SerpApiClient {
       // 网关错误页不是 JSON：按上游失败处理
     }
     if (!response.ok) {
-      const message = typeof (payload as { error?: unknown })?.error === 'string'
-        ? String((payload as { error: string }).error)
+      const message = typeof (payload as { error?: unknown }).error === 'string'
+        ? (payload as { error: string }).error
         : `HTTP ${response.status}`
       const guidance = response.status === 401 || response.status === 403
         ? 'SerpAPI Key 无效或无权限：请到「营销工具 · 设置」更新 Key。'

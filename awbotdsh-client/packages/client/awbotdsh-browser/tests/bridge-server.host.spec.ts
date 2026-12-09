@@ -17,7 +17,7 @@ async function boot(): Promise<{ token: string; base: string }> {
     bundledExtensionsDir: join(root, 'no-bundled-extensions'),
     port: 0,
   })
-  stopBridge = () => bridge.stop()
+  stopBridge = () =>{  bridge.stop() }
   const started = await bridge.start()
   if (!started.ok || !started.port) throw new Error('桥未起来：' + (started.error ?? 'no port'))
   return { token: bridge.status().token, base: `http://127.0.0.1:${started.port}` }

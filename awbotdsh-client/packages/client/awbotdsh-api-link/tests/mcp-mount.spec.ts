@@ -19,7 +19,7 @@ const { mountMcp } = await import('../src/mcp/mount.ts')
 
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
   name: string
-  dsh?: { id?: string; bundle?: { patch?: string }; update?: { sources?: Array<{ asset?: string }> } }
+  dsh?: { id?: string; bundle?: { patch?: string }; update?: { sources?: Array<{ kind?: string; url?: string; asset?: string }> } }
 }
 
 type Mounted = { name?: string; inject?: readonly string[]; apply?: unknown }
@@ -54,7 +54,10 @@ describe('MCP 网关组合点', () => {
     assert.equal(manifest.name, '@aipdd/dsh-awbotdsh-api-link')
     assert.equal(manifest.dsh?.id, 'awbotdsh-api-link')
     assert.equal(manifest.dsh?.bundle?.patch, './cordis.patch.yml')
-    assert.match(manifest.dsh?.update?.sources?.[0]?.asset ?? '', /^aipdd-dsh-awbotdsh-api-link-\*\.tgz$/u)
+    // 更新源走滚动 plugins 索引（与其它 AWBotDSH 包同一通道），不再按包名挑 GitHub 资产。
+    const source = manifest.dsh?.update?.sources?.[0]
+    assert.equal(source?.kind, 'index')
+    assert.match(source?.url ?? '', /\/releases\/download\/plugins\/plugins-index\.json$/u)
   })
 
   it('cordis 行仍带 path 与 consent，且不再有独立的 awbotdsh-mcp 入口', () => {

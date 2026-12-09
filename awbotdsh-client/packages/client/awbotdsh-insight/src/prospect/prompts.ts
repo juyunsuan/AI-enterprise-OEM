@@ -1,6 +1,6 @@
 import type { InsightProspect, ProspectLevel, ProspectStatus } from '../types.ts'
 
-export const PROSPECT_STATUSES: readonly { value: ProspectStatus, label: string }[] = [
+export const PROSPECT_STATUSES: readonly { value: ProspectStatus; label: string }[] = [
   { value: 'NEW', label: '新潜客' },
   { value: 'CONTACTED', label: '已触达' },
   { value: 'REPLIED', label: '已回复' },
@@ -8,13 +8,13 @@ export const PROSPECT_STATUSES: readonly { value: ProspectStatus, label: string 
   { value: 'IGNORED', label: '已忽略' },
 ]
 
-export const PROSPECT_LEVELS: readonly { value: ProspectLevel, label: string }[] = [
+export const PROSPECT_LEVELS: readonly { value: ProspectLevel; label: string }[] = [
   { value: 'HOT', label: '高意向' },
   { value: 'WARM', label: '中意向' },
   { value: 'COLD', label: '低意向' },
 ]
 
-export const PROSPECT_OUTREACH_CHANNELS: readonly { value: string, label: string }[] = [
+export const PROSPECT_OUTREACH_CHANNELS: readonly { value: string; label: string }[] = [
   { value: 'EMAIL', label: '邮件' },
   { value: 'PHONE', label: '电话' },
   { value: 'WECHAT', label: '微信' },
@@ -102,7 +102,7 @@ export function buildProspectScorePrompt (prospect: InsightProspect, scene: stri
   ].filter(Boolean).join('\n')
 }
 
-export function normalizeProspectScore (raw: unknown): { score: number, reason: string, opening: string, risk: string } {
+export function normalizeProspectScore (raw: unknown): { score: number; reason: string; opening: string; risk: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('评分结果不是 JSON 对象')
   const row = raw as Record<string, unknown>
   const score = Math.max(0, Math.min(100, Math.floor(Number(row.score) || 0)))

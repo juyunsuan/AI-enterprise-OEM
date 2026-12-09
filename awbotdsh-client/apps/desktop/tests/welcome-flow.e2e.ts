@@ -103,8 +103,8 @@ describe.skipIf(!existsSync(builtHost))('built Desktop welcome flow', () => {
       let hostCookie = ''
       const restart = async (): Promise<void> => {
         await host?.stop()
-        host = new DesktopHostProcess(process.execPath, project, paths.profile, undefined,
-          process.env, undefined, join(root, 'runtime', 'primary-runtime'))
+        host = new DesktopHostProcess(process.execPath, project, paths.profile,
+          { environment: process.env, primaryRuntime: join(root, 'runtime', 'primary-runtime') })
         const { url, authenticationCookie } = await host.start()
         hostOrigin = new URL(url).origin
         hostCookie = authenticationCookie

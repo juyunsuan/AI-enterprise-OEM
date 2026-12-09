@@ -78,7 +78,8 @@ describe('insight panel', () => {
     const locales = await readFile(join(panelDir, 'locales.js'), 'utf8')
     const app = await readFile(join(panelDir, 'app.js'), 'utf8')
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
+      // 面板只会用字符串或 URL 调 fetch；显式分支，避免 Request 一类对象走默认 toString。
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : ''
       if (url.includes('/api/insight/intel/status')) {
         return json({ contents: 1, creators: 1, activeSources: 1, lastRunAt: '2026-12-04T03:00:00.000Z', favorites: 0, localContents: 1, sharedContents: 0, sources: [{ name: '本机采集源', count: 1 }] })
       }
@@ -104,14 +105,14 @@ describe('insight panel', () => {
             collectedAt: '2026-12-04T03:00:00.000Z',
             interaction: 22.1,
             score: 20.1,
-            favorite: false
+            favorite: false,
           }],
           total: 1,
           offset: 0,
           limit: 50,
           hasMore: false,
           method: 'smart',
-          generatedAt: '2026-12-04T03:20:00.000Z'
+          generatedAt: '2026-12-04T03:20:00.000Z',
         })
       }
       return json({})

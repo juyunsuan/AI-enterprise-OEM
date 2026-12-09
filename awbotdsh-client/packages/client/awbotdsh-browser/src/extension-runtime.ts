@@ -1,5 +1,6 @@
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { BrowserServiceDeps, BrowserSession } from './browser-service.ts'
+import { records, record, strOf, type JsonObject } from './narrow.ts'
 
 class ExtensionRuntimeError extends HarnessError {
   constructor(message: string, code: string) {
@@ -31,8 +32,8 @@ async function evaluate(session: BrowserSession, expression: string, signal?: Ab
   throwIfAborted(signal)
   const result = await session.call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, 25_000, signal)
   throwIfAborted(signal)
-  if (result?.exceptionDetails) throw new ExtensionRuntimeError('The browser extension page failed to execute.', 'BROWSER_EXTENSION_PROTOCOL')
-  return result?.result?.value
+  if (result.exceptionDetails) throw new ExtensionRuntimeError('The browser extension page failed to execute.', 'BROWSER_EXTENSION_PROTOCOL')
+  return record(result.result).value
 }
 
 /** Call a bundled extension from one of its own pages, never from a web page. */
@@ -54,7 +55,7 @@ export async function callExtension(
     if (!alreadyOpen) await deps.launch.close(profileId).catch(() => undefined)
     throw new ExtensionRuntimeError('The browser operation was cancelled.', 'ABORTED')
   }
-  const port = Number(opened?.cdpPort) || 0
+  const port = opened.cdpPort || 0
   if (!port) throw new ExtensionRuntimeError('The browser window has no CDP endpoint.', 'BROWSER_NOT_READY')
   deps.profiles.markOpened(profileId)
 
@@ -63,17 +64,17 @@ export async function callExtension(
   let sender: BrowserSession | undefined
   try {
     const targets = await discovery.browserCall('Target.getTargets', {}, 10_000, signal)
-    const infos: any[] = Array.isArray(targets?.targetInfos) ? targets.targetInfos : []
+    const infos = records(targets.targetInfos)
     const prefix = `chrome-extension://${extensionId}/`
-    let target = infos.find(item => item.type === 'page' && String(item.url || '').startsWith(prefix))
-    if (!target) {
+    let target: JsonObject | undefined = infos.find(item => item.type === 'page' && strOf(item.url).startsWith(prefix))
+    if (target === undefined) {
       const created = await discovery.browserCall('Target.createTarget', { url: prefix + page }, 15_000, signal)
-      createdTargetId = String(created?.targetId || '')
+      createdTargetId = strOf(created.targetId)
       target = { targetId: createdTargetId, type: 'page', url: prefix + page }
     }
-    if (!target?.targetId) throw new ExtensionRuntimeError('The browser extension page could not be opened.', 'BROWSER_EXTENSION_MISSING')
+    if (!target.targetId) throw new ExtensionRuntimeError('The browser extension page could not be opened.', 'BROWSER_EXTENSION_MISSING')
     discovery.close()
-    sender = await deps.wsClient.browserSession(port, 10_000, String(target.targetId), signal)
+    sender = await deps.wsClient.browserSession(port, 10_000, strOf(target.targetId), signal)
     const expression = `new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage(${JSON.stringify(message)}, (response) => resolve(JSON.stringify({
@@ -85,7 +86,7 @@ export async function callExtension(
       }
     })`
     const envelope = parseResult(await evaluate(sender, expression, signal))
-    if (envelope.error) throw new ExtensionRuntimeError(String(envelope.error).slice(0, 500), 'BROWSER_EXTENSION_PROTOCOL')
+    if (envelope.error) throw new ExtensionRuntimeError(strOf(envelope.error).slice(0, 500), 'BROWSER_EXTENSION_PROTOCOL')
     if (!envelope.response) throw new ExtensionRuntimeError('The browser extension did not respond.', 'BROWSER_EXTENSION_PROTOCOL')
     return parseResult(envelope.response)
   } finally {

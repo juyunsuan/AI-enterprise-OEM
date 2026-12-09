@@ -6,7 +6,6 @@
 
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createFixtureFaces } from './viewer-fixture.client.ts'
 import type { FixtureWorld } from './viewer-fixture.client.ts'
 import { installViewerInputFixture, promptEcho } from './viewer-input-fixture.client.ts'
@@ -37,6 +36,18 @@ class ResizeObserverStub {
   observe(): void {}
   disconnect(): void {}
   unobserve(): void {}
+}
+
+
+/** Session rows on this page drag out only as copies, which open them in the right Sidebar; none is a reorder handle. */
+function expectNoReorderHandles(): void {
+  for (const row of document.querySelectorAll<HTMLElement>('[role="treeitem"][draggable="true"]')) {
+    expect(row.dataset.rowKey).toMatch(/^session:/u)
+    const dataTransfer = { effectAllowed: '', setData: () => {}, setDragImage: () => {} }
+    fireEvent.dragStart(row, { dataTransfer })
+    fireEvent.dragEnd(row, { dataTransfer: { dropEffect: 'none' } })
+    expect(dataTransfer.effectAllowed).toBe('copy')
+  }
 }
 
 describe('Assembled liveshare viewer page on a writable share', () => {
@@ -132,7 +143,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     await workspaceMenu.ready
     expect(workspaceMenu.source.getSnapshot()).toEqual([])
     workspaceMenu.dispose()
-    expect(document.querySelector('[role="treeitem"][draggable="true"]')).toBeNull()
+    expectNoReorderHandles()
     // The Session's own verbs stay the owner's — the one this page may use there is the branch the
     // mode grants — so the row's menu is not a second way into the owner's Session management: it
     // opens on the branch verb and carries neither rename nor archive.
@@ -181,9 +192,7 @@ describe('Assembled liveshare viewer page on a writable share', () => {
     expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull()
     expect(screen.getAllByRole('button', { name: '在新对话中分支' }).length).toBeGreaterThan(0)
     const beforeDeniedSend = owner.prompts.length
-    // The client aggregate program types Context.sessions as the host SessionStore; read the booted ClientSessions off the untyped reflect store.
-    const sessions = inputFixture.context().reflect.get('sessions') as ISessions | undefined
-    const scope = sessions?.scope('fx-alpha' as import('@deepseek-ai/dsh-session/types').SessionId)
+    const scope = inputFixture.context().get('sessions')?.scope('fx-alpha' as import('@deepseek-ai/dsh-session/types').SessionId)
     if (scope === undefined) throw new Error('source scope is missing after downgrade')
     // Negative control: even the live input API cannot submit after Owner downgrade.
     await act(async () => {

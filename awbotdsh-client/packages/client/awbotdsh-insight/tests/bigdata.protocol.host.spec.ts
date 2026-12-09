@@ -9,7 +9,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } })
 }
 
-function client(fetchImpl: typeof fetch, extra: { token?: string, key?: string } = {}): ProtocolClient {
+function client(fetchImpl: typeof fetch, extra: { token?: string; key?: string } = {}): ProtocolClient {
   return new ProtocolClient({
     baseUrl: () => 'http://origin.test',
     token: () => extra.token ?? 'T',
@@ -112,37 +112,37 @@ describe('protocol normalization edges', () => {
 
 describe('protocol client error and success paths', () => {
   it('maps network and non-JSON failures', async () => {
-    const offline = client((async () => { throw 'down' }) as typeof fetch)
+    const offline = client((async () => { throw 'down' }))
     await expect(offline.registry()).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
-    const gateway = client((async () => new Response('<html>', { status: 502 })) as typeof fetch)
+    const gateway = client((async () => new Response('<html>', { status: 502 })))
     await expect(gateway.registry()).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE', retryable: true })
   })
 
   it('prefers header codes and handles detail variants', async () => {
     const withHeader = client((async () => new Response(JSON.stringify({ detail: { error_message: 'm' } }), {
       status: 404, headers: { 'x-p2p-error': 'P2P_NO_LICENSE' },
-    })) as typeof fetch)
+    })))
     await expect(withHeader.pieceFrom('http://peer.test', { dataset: 'd', dim_key: 'c', dim_hash: 'h', revision: 1 }, 0)).rejects.toMatchObject({ code: 'P2P_NO_LICENSE' })
 
-    const stringDetail = client((async () => new Response(JSON.stringify({ detail: 'plain' }), { status: 400 })) as typeof fetch)
+    const stringDetail = client((async () => new Response(JSON.stringify({ detail: 'plain' }), { status: 400 })))
     await expect(stringDetail.deltaFrom('http://peer.test', 'd', 1)).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
 
-    const notJson = client((async () => new Response('bad', { status: 500 })) as typeof fetch)
+    const notJson = client((async () => new Response('bad', { status: 500 })))
     await expect(notJson.ingest([])).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE', retryable: true })
   })
 
 
   it('maps envelope errors and empty data', async () => {
-    const envelopeError = client((async () => jsonResponse({ status: 'error', error_code: 'P2P_TOKEN_EXPIRED', error_message: 'e' })) as typeof fetch)
+    const envelopeError = client((async () => jsonResponse({ status: 'error', error_code: 'P2P_TOKEN_EXPIRED', error_message: 'e' })))
     await expect(envelopeError.registry()).rejects.toMatchObject({ code: 'P2P_TOKEN_EXPIRED' })
-    const notOk = client((async () => jsonResponse({ status: 'ok', data: { hi: 1 } }, 503)) as typeof fetch)
+    const notOk = client((async () => jsonResponse({ status: 'ok', data: { hi: 1 } }, 503)))
     await expect(notOk.registry()).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
-    const empty = client((async () => jsonResponse({ status: 'ok' })) as typeof fetch)
+    const empty = client((async () => jsonResponse({ status: 'ok' })))
     expect(await empty.pubkey()).toBe('')
   })
 
   it('keeps local heartbeat payloads structurally complete', () => {
-    const c = client((async () => jsonResponse({})) as typeof fetch)
+    const c = client((async () => jsonResponse({})))
     c.setWatermarks(() => ({ d: { delta_seq: 2 } }))
     const heartbeat = c.heartbeatLocal({
       body: {
@@ -167,22 +167,23 @@ describe('protocol client error and success paths', () => {
     const c = client(fetchImpl)
     expect((await c.pieceFrom('http://peer.test', { dataset: 'd', dim_key: 'c', dim_hash: 'h', revision: 1 }, 2)).sha256).toBe('abc')
     expect((await c.deltaFrom('http://peer.test', 'd', 1)).sha256).toBe('def')
-    await expect(c.ingest([])).resolves.toBeUndefined()
+    // 上报回执体原样返回给发件箱，不再丢弃
+    await expect(c.ingest([])).resolves.toEqual({ ok: true })
   })
 
   it('queries the official channel and rejects its error envelope', async () => {
-    const ok = client((async () => jsonResponse({ status: 'ok', data: [], total: 0 })) as typeof fetch, { key: 'K' })
+    const ok = client((async () => jsonResponse({ status: 'ok', data: [], total: 0 })), { key: 'K' })
     const result = await ok.queryOfficial({ dataset: 'd', filters: { city: 'x' }, limit: 300, scene: 's' }, '')
     expect(result.dataset).toBe('d')
     expect(result.data).toEqual([])
 
-    const failure = client((async () => jsonResponse({ status: 'error', error_code: 'X', error_message: 'bad' }, 500)) as typeof fetch, { key: 'K' })
+    const failure = client((async () => jsonResponse({ status: 'error', error_code: 'X', error_message: 'bad' }, 500)), { key: 'K' })
     await expect(failure.queryOfficial({ dataset: 'd', filters: {}, limit: 1, scene: 's' }, '/api/d/query')).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
 
-    const offline = client((async () => { throw new Error('down') }) as typeof fetch, { key: 'K' })
+    const offline = client((async () => { throw new Error('down') }), { key: 'K' })
     await expect(offline.queryOfficial({ dataset: 'd', filters: {}, limit: 1, scene: 's' }, '')).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE' })
 
-    const notJson = client((async () => new Response('x', { status: 502 })) as typeof fetch, { key: 'K' })
+    const notJson = client((async () => new Response('x', { status: 502 })), { key: 'K' })
     await expect(notJson.queryOfficial({ dataset: 'd', filters: {}, limit: 1, scene: 's' }, '')).rejects.toMatchObject({ code: 'P2P_UPSTREAM_UNAVAILABLE', retryable: true })
   })
 })

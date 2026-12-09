@@ -1,11 +1,14 @@
 /**
- * 新媒体接口能力（Host 半）：平台 API 广场积分通道 + 上游 AWcoin 直连通道的 12 个查询接口。
+ * 新媒体接口能力（Host 半）：平台 API 广场积分通道 + 上游 AIPDD 直连通道的 12 个查询接口。
  *
  * 设置项由插件入口（`awbotdsh-api-link`）的 volatile Config 持有（`billing` / `enabled` / `showCost`，
  * 改完即时生效，不需要重启）；凭据只进本机凭据库，配置文件与设置里只留引用与掩码。
  * 浏览器半通过本插件自己的 `/api/media-api/*` 路由读状态、写设置（仅宿主所有者）。
  */
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
+import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
+import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-settings'
 import { createTransport } from './transport.ts'
@@ -13,6 +16,9 @@ import { MediaApiService } from './service.ts'
 import { MEDIA_ROUTES } from './matrix.ts'
 import { mediaTools } from './tools.ts'
 import type { MediaChannel } from './types.ts'
+
+/** 路由处理器收到的 Peer 作用域（由 WebServer 路由签名派生，不另外引入依赖）。 */
+type Peer = Parameters<NonNullable<WebRoute['handler']>>[2]
 
 export const inject = ['tools', 'credentials', 'settings']
 
@@ -86,29 +92,29 @@ export async function apply(ctx: Context, config: MediaApiEntryConfig, entryId: 
     ctx.effect(() => ctx.tools.register(definition))
   }
 
-  // `webServer` 上没有 Context 类型面（与 awbotdsh-link 同一情况），按注入面的实际形状收口。
-  ctx.inject(['webServer'], (child: any) => {
+  // 注入面的子上下文带 webServer（类型面由 dsh-host-webserver 的 Context 声明合并提供）。
+  ctx.inject(['webServer'], (child: Context) => {
     // 统一前缀是主路径，旧路径继续挂着：客户端与外部脚本已经在用，改名只会变成故障。
     for (const routePath of ['/api/platform/media-api', '/api/media-api']) child.webServer.register({
       kind: 'prefix',
       path: routePath,
       auth: 'required',
-      handler: async (req: unknown, res: unknown, peer?: { principal?: { kind?: string } }) => {
-        const url = new URL(String((req as { url?: string }).url || '/'), 'http://local')
+      handler: async (req: IncomingMessage, res: ServerResponse, peer?: Peer) => {
+        const url = new URL(req.url || '/', 'http://local')
         const action = url.pathname.slice(routePath.length + 1)
         // 设置写入与平台读取只允许宿主所有者，避免同机访客借道代持凭据。
-        if (peer?.principal?.kind !== 'owner') return sendJson(res, 403, { error: '仅宿主所有者可访问该接口' })
+        if (peer?.principal.kind !== 'owner') {  sendJson(res, 403, { error: '仅宿主所有者可访问该接口' }); return }
         try {
-          const data = (req as { method?: string }).method === 'POST' ? await readBody(req) : {}
+          const data = req.method === 'POST' ? await readBody(req) : {}
           if (action === 'status') sendJson(res, 200, await service.status(url.searchParams.get('fresh') === '1'))
           else if (action === 'calls') sendJson(res, 200, { calls: service.recentCalls() })
           else if (action === 'settings') sendJson(res, 200, await service.setSetting(data.key, data.value))
-          else return sendJson(res, 404, { error: '接口不存在' })
+          else {  sendJson(res, 404, { error: '接口不存在' }); return }
         } catch (error) {
-          return sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) })
+          sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) }); return
         }
       },
     })
   })
-  ctx.logger.info('新媒体接口能力已启用：media_* 工具（默认通道＝平台积分，可在「设置 → 接口能力」改为 AWcoin 直连）')
+  ctx.logger.info('新媒体接口能力已启用：media_* 工具（默认通道可在「设置 → 接口能力」于平台积分与 AIPDD 直连之间切换）')
 }

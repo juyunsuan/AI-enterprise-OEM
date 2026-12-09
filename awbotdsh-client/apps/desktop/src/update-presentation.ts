@@ -49,13 +49,10 @@ export function desktopUpdateErrorSummary(state: DesktopUpdateState, messages: D
  * @returns Semantic status without localized copy, diagnostics, or installation controls.
  */
 export function presentDesktopUpdate(state: DesktopUpdateState): DesktopUpdatePresentation {
-  // A build without a packaged feed answers release availability through the native check dialog,
-  // so its feed-check failure is not a state the indicator can act on.
-  const shown = state.phase === 'error' && state.noSource === true ? { ...state, phase: 'idle' as const } : state
   return {
-    phase: shown.phase,
-    ...(shown.version === undefined ? {} : { version: shown.version }),
-    ...(shown.percent === undefined ? {} : { percent: Math.floor(shown.percent) }),
-    ...(shown.phase === 'error' ? { failure: desktopUpdateFailureKind(shown) } : {}),
+    phase: state.phase,
+    ...(state.version === undefined ? {} : { version: state.version }),
+    ...(state.percent === undefined ? {} : { percent: Math.floor(state.percent) }),
+    ...(state.phase === 'error' ? { failure: desktopUpdateFailureKind(state) } : {}),
   }
 }

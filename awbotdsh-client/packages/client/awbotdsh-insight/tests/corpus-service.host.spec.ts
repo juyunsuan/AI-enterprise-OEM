@@ -51,7 +51,7 @@ function fakeBigdata (options: BigdataOptions = {}): BigdataProbe {
       if (options.queryError !== undefined) throw options.queryError
       const data = options.queryRows ?? []
       return { data, total: options.queryTotal ?? data.length }
-    }
+    },
   }) as BigDataService
   return { service, reports, queries, flushes: () => flushed }
 }
@@ -78,7 +78,7 @@ function contentRow (over: Partial<InsightContent> = {}): InsightContent {
     views: 300,
     publishedAt: '2026-12-03T00:00:00.000Z',
     collectedAt: '2026-12-04T00:00:00.000Z',
-    ...over
+    ...over,
   }
 }
 
@@ -102,7 +102,7 @@ function productRow (over: Partial<InsightProduct> = {}): InsightProduct {
     colors: ['黑'],
     listedAt: '2026-12-01T00:00:00.000Z',
     collectedAt: '2026-12-04T00:00:00.000Z',
-    ...over
+    ...over,
   }
 }
 
@@ -114,7 +114,7 @@ describe('CorpusService', () => {
 
   async function seed (contents: InsightContent[], products: InsightProduct[]): Promise<void> {
     if (!store) throw new Error('store missing')
-    await store.mutate(db => {
+    await store.mutate((db) => {
       db.contents.push(...contents)
       db.products.push(...products)
       db.counters.contents = contents.length
@@ -158,7 +158,7 @@ describe('CorpusService', () => {
         sharedImported: { contents: 0, products: 0 },
         lastSyncAt: '',
         lastContributeAt: '',
-        inbox: null
+        inbox: null,
       })
       expect(status.message).toContain('共享数据未启用')
     })
@@ -172,7 +172,7 @@ describe('CorpusService', () => {
         enabled: true,
         contributeBack: true,
         local: { contents: 1, products: 2 },
-        inbox: { queued: 2, sent: 3, failed: 1, total: 6 }
+        inbox: { queued: 2, sent: 3, failed: 1, total: 6 },
       })
       expect(status.message).toContain('共享数据是可选来源')
     })
@@ -198,15 +198,15 @@ describe('CorpusService', () => {
           [CORPUS_DATASETS.hotspot]: ['content:a', 7, 'content:b'],
           [CORPUS_DATASETS.trend]: '不是数组',
           spare: [],
-          count: 5
+          count: 5,
         },
         sharedImported: {
           [CORPUS_DATASETS.hotspot]: '4',
           [CORPUS_DATASETS.trend]: 'abc',
-          spare: [2]
+          spare: [2],
         },
         lastSyncAt: 1701,
-        lastContributeAt: '2026-12-01T00:00:00.000Z'
+        lastContributeAt: '2026-12-01T00:00:00.000Z',
       }), 'utf8')
       const corpus = await open(null)
       const status = corpus.status()
@@ -214,7 +214,7 @@ describe('CorpusService', () => {
         contributed: { contents: 2, products: 0 },
         sharedImported: { contents: 4, products: 0 },
         lastSyncAt: '',
-        lastContributeAt: '2026-12-01T00:00:00.000Z'
+        lastContributeAt: '2026-12-01T00:00:00.000Z',
       })
     })
 
@@ -250,7 +250,7 @@ describe('CorpusService', () => {
       await seed([
         contentRow({ id: 1, url: 'https://example.com/a' }),
         contentRow({ id: 2, url: '' }),
-        contentRow({ id: 3, url: 'ftp://example.com/c' })
+        contentRow({ id: 3, url: 'ftp://example.com/c' }),
       ], [])
       const probe = fakeBigdata()
       const corpus = await open(probe.service)
@@ -368,7 +368,7 @@ describe('CorpusService', () => {
         { payload: null, title: '缺平台' },
         { url: 'https://example.com/shared', title: '重复链接' },
         { url: 'https://example.com/known', title: '与本机重复' },
-        { title: '无链接内容' }
+        { title: '无链接内容' },
       ]
       const probe = fakeBigdata({ queryRows: rows, queryTotal: 40 })
       const corpus = await open(probe.service)
@@ -395,7 +395,7 @@ describe('CorpusService', () => {
         publishedAt: '2026-12-02T00:00:00.000Z',
         collectedAt: '2026-12-03T00:00:00.000Z',
         purpose: 'hotspot',
-        subscriptionId: 0
+        subscriptionId: 0,
       })
       expect(imported[1]).toMatchObject({ platform: 'p2p', shares: 1, likes: 900, publishedAt: '2026-12-01T00:00:00.000Z' })
       expect(imported[2]).toMatchObject({ platform: 'p2p', title: '缺平台' })
@@ -417,7 +417,7 @@ describe('CorpusService', () => {
         { payload: { title: '商品三' }, price: 0, sales: 0, reviews: 0 },
         { payload: '标量', title: '商品四' },
         { title: '' },
-        { url: 'https://example.com/s1', title: '重复商品' }
+        { url: 'https://example.com/s1', title: '重复商品' },
       ]
       const probe = fakeBigdata({ queryRows: rows })
       const corpus = await open(probe.service)
@@ -440,7 +440,7 @@ describe('CorpusService', () => {
         elementTags: ['领口', '版型'],
         colors: ['黑', '白'],
         listedAt: '2026-11-01T00:00:00.000Z',
-        purpose: 'trend-commercial'
+        purpose: 'trend-commercial',
       })
       expect(products[1]).toMatchObject({ price: null, sales: null, reviews: null, platform: 'p2p', imageUrl: 'https://example.com/2.png', elementTags: ['袖长'] })
       expect(products[2]).toMatchObject({ price: 0, sales: 0, reviews: 0, listedAt: '' })

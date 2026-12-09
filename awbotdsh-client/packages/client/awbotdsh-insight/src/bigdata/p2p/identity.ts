@@ -17,7 +17,11 @@ function rawPublicKeyOf(key: ReturnType<typeof createPrivateKey>): Buffer {
  * 私钥只保存在宿主凭据服务或本机 0600 文件里，绝不进入状态库、日志或清单。
  */
 export class NodeIdentity {
-  private constructor(readonly peerId: string, private readonly privateKey: ReturnType<typeof createPrivateKey>, readonly publicKeyRaw: Buffer) {}
+  private constructor(
+    readonly peerId: string,
+    private readonly privateKey: ReturnType<typeof createPrivateKey>,
+    readonly publicKeyRaw: Buffer,
+  ) {}
 
   static fromPrivateKey(pem: string): NodeIdentity {
     const key = createPrivateKey(pem)

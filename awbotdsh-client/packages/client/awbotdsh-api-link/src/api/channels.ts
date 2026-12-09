@@ -5,7 +5,7 @@
  *  1. 总开关 `enabled` 关掉 → 两条通道都不走，给出开启入口；
  *  2. 通道取值：本次 `billing` 参数 → 用户默认设置 → `points`；
  *  3. `points` 需要「已配对 + 平台启用 API 广场 + 平台签发的 ek_/lk_ + 平台返回的出站地址」，
- *     缺一即拒并给具体引导，绝不因为积分通道不可用而改用 AWcoin（那是用户自己的上游钱包）；
+ *     缺一即拒并给具体引导，绝不因为积分通道不可用而改用 AIPDD 直连（那是用户自己的上游钱包）；
  *  4. `awcoin` 需要用户绑定的 sk- AIPDD Key，缺失同样拒绝并指路，不回落积分；
  *  5. 出站地址只来自配对档案、平台返回的 `apiPlaza.baseUrl` 或环境变量常量，且必须是 http(s)；
  *     重定向的同源自限在传输层（awbotdsh-aipdd 的请求内核）做。
@@ -14,15 +14,17 @@ import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credential
 import type { Context } from '@deepseek-ai/cordis'
 import { AIPDD_KEY_REF, awcoinMediaBase, normalizeGatewayBase, type PlazaProbe } from './plaza.ts'
 import type { ChannelSource, MediaChannel } from './types.ts'
+import { strOf } from '../narrow.js'
+
 
 /** 平台积分通道（本站 API 广场）。 */
 export const POINTS_LABEL = '平台积分'
-/** AWcoin 直连通道（用户自己的上游钱包）。 */
-export const AWCoin_LABEL = 'AWcoin 直连'
+/** AIPDD 直连通道（用户自己的上游钱包）。 */
+export const AIPDD_LABEL = 'AIPDD 直连'
 
 /** 通道取值校验：只接受 points / awcoin，其它值直接拒，避免拼错参数悄悄换扣费口径。 */
 export function channelOf(value: unknown): MediaChannel | undefined {
-  const raw = String(value ?? '').trim().toLowerCase()
+  const raw = strOf(value).trim().toLowerCase()
   if (!raw) return undefined
   if (raw !== 'points' && raw !== 'awcoin') {
     throw new Error(`billing 只接受 points（平台积分）或 awcoin（上游直连），收到 ${raw}`)
@@ -57,8 +59,8 @@ export async function resolveChannel(ctx: Context, inputs: ChannelInputs, reques
     if (!plaza.paired) throw new Error(`积分通道不可用：${plaza.reason || '请先在「设置 → 账号与余额」配对平台账号'}`)
     if (!plaza.enabled) {
       throw new Error(`积分通道不可用：${plaza.reason || '平台未启用 API 广场'}`
-        + '。本插件不会擅自改用 AWcoin 直连扣你自己的上游钱包；确实要走上游钱包时，'
-        + '请到「设置 → 接口能力」把默认通道改为 awcoin')
+        + '。本插件不会擅自改用 AIPDD 直连扣你自己的上游钱包；确实要走上游钱包时，'
+        + '请到「设置 → 接口能力」把默认通道改为 AIPDD 直连')
     }
     const key = await inputs.plaza.plazaKey()
     if (!key) {
@@ -71,8 +73,8 @@ export async function resolveChannel(ctx: Context, inputs: ChannelInputs, reques
   }
   const key = (await resolveCredentialRef(ctx, credentialRef(AIPDD_KEY_REF)).catch(() => '') || '').trim()
   if (!key) {
-    throw new Error('AWcoin 直连缺少 AIPDD API Key：请在「设置 → API 聚合设置」绑定 sk- 开头的 Key'
+    throw new Error('AIPDD 直连需要 sk- 开头的 AIPDD API Key：请在「设置 → API 聚合设置」绑定'
       + '（该通道由上游按次扣费，平台不经手、不记录）')
   }
-  return { channel: 'awcoin', label: AWCoin_LABEL, baseUrl: awcoinMediaBase(), key, keyRef: AIPDD_KEY_REF }
+  return { channel: 'awcoin', label: AIPDD_LABEL, baseUrl: awcoinMediaBase(), key, keyRef: AIPDD_KEY_REF }
 }

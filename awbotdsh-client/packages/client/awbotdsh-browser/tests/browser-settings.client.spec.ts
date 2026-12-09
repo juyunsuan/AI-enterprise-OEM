@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { describe, expect, it } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
 import { en, NS, zh } from '../src/client/locales.ts'
@@ -40,19 +40,20 @@ describe('browser settings browser half', () => {
     expect(inject).toEqual(['slots', 'locale'])
   })
 
-  it('registers localized settings and icon slots', async () => {
+  it('registers the localized app settings card', async () => {
     const { ctx, entries } = bench()
     await ctx.plugin({ inject: [...inject], apply }).await()
-    const settings = entries.find(entry => entry.options.name === 'settings.section')
-    const icon = entries.find(entry => entry.options.name === 'settings.section.icon')
+    const settings = entries.find(entry => entry.options.name === 'settings.app.general')
     expect(settings?.options).toMatchObject({ id: SLOT_ID, locale: NS })
+    // vitest 的非对称匹配器返回 any，这里收成 unknown 再交给 toMatchObject。
+    const anyObject: unknown = expect.any(Object)
+    const anyFunction: unknown = expect.any(Function)
     expect(settings?.options.inject?.()).toMatchObject({
-      hooks: { browserSettings: expect.any(Object) },
-      load: expect.any(Function),
-      execute: expect.any(Function),
-      notify: expect.any(Function),
+      hooks: { browserSettings: anyObject },
+      load: anyFunction,
+      execute: anyFunction,
+      notify: anyFunction,
     })
-    expect(icon?.options).toMatchObject({ id: SLOT_ID })
     ctx.locale.setLocale('zh')
     expect(resolveSlotLabel(settings?.options.label)).toBe(zh['settings.title'])
     ctx.locale.setLocale('en')

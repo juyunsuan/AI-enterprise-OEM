@@ -5,6 +5,8 @@ import {
   modelKindFromId,
 } from './compute-sources.js'
 import { fetchWithSelfHeal, retryNote, responseAttempts, SelfHealError } from './self-heal.js'
+import { abortReason, strOf } from './tool-kit.js'
+
 
 const KIND_ENDPOINTS: Readonly<Record<ComputeModelKind, readonly string[]>> = {
   text: ['/chat/completions', '/responses'],
@@ -26,7 +28,7 @@ function array(value: unknown): unknown[] {
 }
 
 function endpointPath(raw: string): string {
-  let path = String(raw || '').trim()
+  let path = strOf(raw).trim()
   if (!path) throw new Error('请提供接口路径')
   if (!path.startsWith('/') || path.startsWith('//') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) {
     throw new Error('接口路径必须是相对路径，例如 /chat/completions 或 /videos/{id}')
@@ -41,7 +43,7 @@ function errorDetail(text: string): string {
   try {
     const parsed = object(JSON.parse(text))
     const detail = object(parsed.error).message || parsed.message || parsed.error
-    return String(detail || '').slice(0, 400)
+    return strOf(detail).slice(0, 400)
   } catch {
     return text.trim().slice(0, 400)
   }
@@ -146,22 +148,22 @@ function kindFromEndpoints(endpoints: readonly string[]): ComputeModelKind | und
 
 export async function listComputeModels(source: ComputeSourceConfig, signal: AbortSignal): Promise<ComputeModel[]> {
   const body = object(await computeJson(source, '/models', { method: 'GET', signal, timeoutMs: 30_000 }))
-  return array(body.data).flatMap(entry => {
+  return array(body.data).flatMap((entry) => {
     if (typeof entry === 'string') {
       if (!entry.trim()) return []
       return [{ id: entry, kind: modelKindFromId(entry), ownedBy: '', displayName: entry, endpoints: [] }]
     }
     const item = object(entry)
-    const id = String(item.id || item.name || '').trim()
+    const id = strOf(item.id || item.name).trim()
     if (!id) return []
-    const endpoints = array(item.endpoints).map(value => String(value || '')).filter(Boolean)
+    const endpoints = array(item.endpoints).map(value => strOf(value)).filter(Boolean)
     return [{
       id,
       kind: kindFromEndpoints(endpoints) ?? modelKindFromId(id),
-      ownedBy: String(item.owned_by || item.ownedBy || ''),
-      displayName: String(item.display_name || item.displayName || id),
+      ownedBy: strOf(item.owned_by || item.ownedBy),
+      displayName: strOf(item.display_name) || strOf(item.displayName) || id,
       endpoints,
-      ...(item.billing_unit ? { billingUnit: String(item.billing_unit) } : {}),
+      ...(item.billing_unit ? { billingUnit: strOf(item.billing_unit) } : {}),
       ...(item.discount_rate === undefined ? {} : { discountRate: Number(item.discount_rate) }),
     }]
   })
@@ -179,7 +181,7 @@ export async function chooseComputeModel(
   signal: AbortSignal,
   endpoint?: string,
 ): Promise<string> {
-  const requested = String(explicit || '').trim()
+  const requested = strOf(explicit).trim()
   const models = await listComputeModels(source, signal).catch(() => [] as ComputeModel[])
   if (requested) {
     const found = models.find(model => model.id === requested)
@@ -201,9 +203,9 @@ export function textOfChat(value: unknown): string {
   const content = message.content ?? choice.text ?? body.output_text
   if (typeof content === 'string') return content
   if (Array.isArray(content)) {
-    return content.map(part => {
+    return content.map((part) => {
       const item = object(part)
-      return item.type === 'text' ? String(item.text || '') : ''
+      return item.type === 'text' ? strOf(item.text) : ''
     }).join('')
   }
   return ''
@@ -211,13 +213,13 @@ export function textOfChat(value: unknown): string {
 
 export function taskIdOf(value: unknown): string | undefined {
   const body = object(value)
-  const id = String(body.task_id || body.taskId || body.id || '').trim()
+  const id = strOf(body.task_id || body.taskId || body.id).trim()
   return id || undefined
 }
 
 export function statusOf(value: unknown): string {
   const body = object(value)
-  return String(body.status || body.state || body.phase || '').trim().toLowerCase()
+  return strOf(body.status || body.state || body.phase).trim().toLowerCase()
 }
 
 export function urlOf(value: unknown, depth = 0): string | undefined {
@@ -245,7 +247,7 @@ export function urlOf(value: unknown, depth = 0): string | undefined {
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolveSleep, rejectSleep) => {
     if (signal.aborted) {
-      rejectSleep(signal.reason)
+      rejectSleep(abortReason(signal))
       return
     }
     const timer = setTimeout(() => {
@@ -254,7 +256,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
     }, ms)
     const abort = (): void => {
       clearTimeout(timer)
-      rejectSleep(signal.reason)
+      rejectSleep(abortReason(signal))
     }
     signal.addEventListener('abort', abort, { once: true })
   })

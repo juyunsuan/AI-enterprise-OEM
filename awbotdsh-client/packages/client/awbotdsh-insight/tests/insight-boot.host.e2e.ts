@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 import { LOADER_SMOKE_TEST_TIMEOUT_MS, runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
 
 it('mounts the insight plugin through the shipped headless Loader with the loopback web server', async () => {
-  let report: { tools: string[], skills: string[], services: Record<string, boolean> } | undefined
+  let report: { tools: string[]; skills: string[]; services: Record<string, boolean> } | undefined
   const driver = resolve(import.meta.dirname, 'fixtures/insight-boot.driver.host.ts')
   await runLoaderSmoke({
     label: 'insight REAL composition',
@@ -18,7 +18,15 @@ it('mounts the insight plugin through the shipped headless Loader with the loopb
     },
   })
   if (!report) throw new Error('boot report missing')
-  expect(report.services).toMatchObject({ webServer: true, credentials: true, llm: true, web: true, agentDefaultModel: true, tools: true, skills: true })
+  expect(report.services).toMatchObject({
+    webServer: true,
+    credentials: true,
+    llm: true,
+    web: true,
+    agentDefaultModel: true,
+    tools: true,
+    skills: true,
+  })
   expect(report.tools).toEqual(expect.arrayContaining([
     'insight_overview',
     'insight_collect',

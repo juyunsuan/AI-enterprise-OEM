@@ -201,7 +201,7 @@ describe('工具清单的体积控制', () => {
   }))
 
   it('清单超过预算后退化成签名，不再整段塞 schema', () => {
-    const text = renderToolProtocol(many as never)
+    const text = renderToolProtocol(many)
     expect(text).toContain('tool_0(path:string?, command:string?, payload:object?')
     expect(text.length).toBeLessThan(JSON.stringify(many).length)
     expect(text).not.toContain('这是一个用于占位的较长工具说明，描述它做什么、什么时候用、有哪些限制，足够长以便超过清单预算。这是一个用于占位的较长工具说明，描述它做什么、什么时候用、有哪些限制，足够长以便超过清单预算。')
@@ -209,13 +209,13 @@ describe('工具清单的体积控制', () => {
 
   it('小清单仍给完整模式，模型拿得到 enum 与类型', () => {
     const few = [{ name: 'report_word', description: '提交一个词', parameters: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] } }]
-    const text = renderToolProtocol(few as never)
+    const text = renderToolProtocol(few)
     expect(text).toContain('"word"')
     expect(text).toContain('report_word')
   })
 
   it('瘦身不影响参数校验：必填缺失仍然拦得住', () => {
-    const outcome = parseToolOutcome('<AWBOT_TOOL_CALL>{"name":"tool_0","arguments":{}}</AWBOT_TOOL_CALL>', many as never)
+    const outcome = parseToolOutcome('<AWBOT_TOOL_CALL>{"name":"tool_0","arguments":{}}</AWBOT_TOOL_CALL>', many)
     expect(outcome.kind).toBe('invalid')
   })
 })

@@ -49,11 +49,11 @@ export function readLegacyConfig(document: string): { patch: Record<string, unkn
   const patch: Record<string, unknown> = {}
   const found: string[] = []
   const parsed = parseDocument(document, { merge: true, strict: false }).toJS() as
-    { plugins?: Array<{ id?: string; name?: string; config?: Record<string, unknown> }> } | undefined
+    { plugins?: Array<{ id?: string; name?: string; config?: Record<string, unknown> } | null | undefined> } | undefined
   const entries = Array.isArray(parsed?.plugins) ? parsed.plugins : []
   for (const source of LEGACY_SOURCES) {
     const entry = entries.find(row => row?.id === source.id || row?.name === `@aipdd/dsh-${source.id}`)
-    if (entry === undefined) continue
+    if (entry === null || entry === undefined) continue
     found.push(source.id)
     for (const key of source.keys) {
       const value = entry.config?.[key]

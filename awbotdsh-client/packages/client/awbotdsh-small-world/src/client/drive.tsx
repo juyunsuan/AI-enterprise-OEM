@@ -1,5 +1,5 @@
 import { createElement as h, useCallback, useEffect, useState, type ChangeEvent } from 'react'
-import { Button, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedControl, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import styles from './index.module.css'
 
 const API = '/api/awbotdsh/small-world'
@@ -52,7 +52,7 @@ function select(value: string, onChange: (value: string) => void, options: Array
   return h('select', {
     value,
     'aria-label': label,
-    onChange: (event: ChangeEvent<HTMLSelectElement>) => onChange(event.currentTarget.value),
+    onChange: (event: ChangeEvent<HTMLSelectElement>) =>{  onChange(event.currentTarget.value) },
   }, options.map(([optionValue, optionLabel]) => h('option', { key: optionValue, value: optionValue }, optionLabel)))
 }
 
@@ -81,7 +81,7 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
         mediaKind: mediaKind || undefined,
         limit: 80,
       })
-      setData((search as DriveSearch) || { total: 0, items: [] })
+      setData((search as DriveSearch | undefined) || { total: 0, items: [] })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -91,13 +91,13 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
 
   useEffect(() => {
     const timer = setTimeout(() => { void load() }, 180)
-    return () => clearTimeout(timer)
+    return () =>{  clearTimeout(timer) }
   }, [load])
 
   useEffect(() => {
     if (!notice) return
-    const timer = setTimeout(() => setNotice(''), 3000)
-    return () => clearTimeout(timer)
+    const timer = setTimeout(() =>{  setNotice('') }, 3000)
+    return () =>{  clearTimeout(timer) }
   }, [notice])
 
   const clear = () => {
@@ -160,7 +160,7 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
         driveAction: 'share',
         itemId: item.id,
         allowP2P: true,
-      }) as { token?: string }
+      }) as { token?: string } | undefined
       if (!result?.token) throw new Error('share token missing')
       const link = `${base}/s/${encodeURIComponent(result.token)}`
       try {
@@ -182,7 +182,7 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
     setBusy(true)
     setError('')
     try {
-      const result = await driveRequest('small-world:drive', { driveAction: 'download-remote', shareUrl: value, seed: true }) as { ok?: boolean; peers?: number; error?: string }
+      const result = await driveRequest('small-world:drive', { driveAction: 'download-remote', shareUrl: value, seed: true }) as { ok?: boolean; peers?: number; error?: string } | undefined
       if (!result?.ok) throw new Error(result?.error || 'download failed')
       setLink('')
       setNotice(t(result.peers ? 'drivePulledPeer' : 'drivePulledOwner'))
@@ -242,7 +242,7 @@ export function DrivePanel({ t, status }: { t: Translator; status?: DriveStatus 
       [...item.genres, ...item.tags].length > 0 && h('p', { className: styles.hint }, [...item.genres, ...item.tags].map(value => `#${value}`).join(' ')),
       h('p', { className: styles.hint }, `${formatBytes(item.size)} · v${item.version}${item.season ? ` · S${item.season}E${item.episode ?? 1}` : ''}`),
       h('div', { className: styles.actions },
-        h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => download(item) }, t('driveDownload')),
+        h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () =>{  download(item) } }, t('driveDownload')),
         h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: () => void share(item) }, t('driveShare')),
         h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: () => void edit(item) }, t('driveEdit')),
       ),

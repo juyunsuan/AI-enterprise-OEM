@@ -13,7 +13,7 @@ const PAGE_META = {
   'joint-events': ['联合活动', '跨世界公开活动与本地票据'],
   'private-channels': ['私有频道', '邀请制频道与本地订阅'],
   worlds: ['三千世界', '只读分布式索引'],
-  points: ['积分', '本地社区积分'],
+  points: ['灵晶', '本世界灵晶'],
   rss: ['RSS', '本世界 Feed'],
   profile: ['资料卡', '按本地关系展示'],
   footprints: ['足迹', '本地成员足迹'],
@@ -63,6 +63,8 @@ function show(message) {
 }
 function clear(node) { node.replaceChildren() }
 function muted(text) { return h('p', { class: 'muted' }, text) }
+// 每个世界的货币带自己的名字：A 世界 → A 灵晶；未命名时退回通用「灵晶」。
+function crystalName() { const name = String(state.world?.name || '').trim(); return name ? name + '灵晶' : '灵晶' }
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) }
   if (options.body && !headers['content-type']) headers['content-type'] = 'application/json'
@@ -139,7 +141,7 @@ function renderRail() {
   const chips = h('div', { class: 'sw-chips' })
   if (state.world) {
     chips.append(tag(state.world.visibility || 'PUBLIC'))
-    chips.append(tag(state.world.features?.points ? '积分' : '积分关闭', state.world.features?.points ? '' : 'muted'))
+    chips.append(tag(state.world.features?.points ? '灵晶' : '灵晶关闭', state.world.features?.points ? '' : 'muted'))
     chips.append(tag(state.world.features?.rss ? 'RSS' : 'RSS 关闭', state.world.features?.rss ? '' : 'muted'))
     if (state.world.features?.footprints === false) chips.append(tag('足迹关闭', 'muted'))
   }
@@ -159,7 +161,7 @@ async function renderHome() {
   name.textContent = user.displayName || user.username
   meta.textContent = `@${user.username} · ${user.role} · 加入于 ${user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '未知'}`
   tags.append(tag(user.role === 'OWNER' ? '主人' : '成员', 'primary'), tag(state.world?.visibility || 'PUBLIC'))
-  if (state.world?.features?.points) tags.append(tag('积分'))
+  if (state.world?.features?.points) tags.append(tag('灵晶'))
   if (state.world?.features?.rss) tags.append(tag('RSS'))
   actions.append(h('button', { class: 'secondary', type: 'button', onclick: () => showPage('profile') }, '编辑资料'), h('button', { class: 'secondary', type: 'button', onclick: () => showPage('account') }, '账号设置'))
   if (user.role === 'OWNER') actions.append(h('a', { class: 'button secondary', href: '/admin' }, '管理后台'))
@@ -175,7 +177,7 @@ async function renderHome() {
   const friends = results[2].status === 'fulfilled' ? results[2].value.list.length : null
   const points = results[3].status === 'fulfilled' && results[3].value ? results[3].value.balance : null
   const footprints = results[4].status === 'fulfilled' && results[4].value ? results[4].value.list.length : null
-  stats.append(statBlock('内容', contents ?? '—'), statBlock('关注', following ?? '—'), statBlock('好友', friends ?? '—'), statBlock('积分', points ?? '—'), statBlock('足迹', footprints ?? '—'))
+  stats.append(statBlock('内容', contents ?? '—'), statBlock('关注', following ?? '—'), statBlock('好友', friends ?? '—'), statBlock('灵晶', points ?? '—'), statBlock('足迹', footprints ?? '—'))
   await renderHomeRecent(contents)
   await renderHomeAccounts(user)
 }
@@ -209,6 +211,15 @@ async function openContent(id) {
   const detail = $('content-detail'); clear(detail)
   try {
     const content = await api(`/api/contents/${encodeURIComponent(id)}`)
+    if (content.locked) {
+      const price = Number(content.readPrice) || 0
+      const buy = h('button', { type: 'button', onclick: async () => {
+        if (!state.session.user) { show('请先登录'); return }
+        try { await post(`/api/contents/${encodeURIComponent(id)}/unlock`); show('已解锁，可阅读'); await openContent(id); await loadPoints() } catch (error) { show(error.message) }
+      } }, state.session.user ? `解锁阅读（${price} 灵晶）` : '登录后解锁阅读')
+      detail.append(h('article', { class: 'card wide' }, h('h3', {}, content.title), h('p', { class: 'body muted' }, String(content.body || '') + '…'), h('p', {}, `全文需 ${price} 灵晶解锁，解锁费归内容作者。`), buy))
+      return
+    }
     detail.append(h('article', { class: 'card wide' }, h('h3', {}, content.title), h('p', { class: 'body' }, String(content.body || ''))))
     const { list } = await api(`/api/contents/${encodeURIComponent(id)}/comments`)
     const comments = h('div', { class: 'comments' })
@@ -234,7 +245,8 @@ async function loadLive() {
   let live
   try { live = await api('/api/live') } catch (error) { status.textContent = error.message; return }
   if (!live.active) { status.textContent = live.message || '当前没有直播'; return }
-  status.textContent = `直播进行中${live.chatRoomName ? ` · 聊天室：${live.chatRoomName}` : ''}${live.url ? '' : ''}`
+  status.textContent = `直播进行中${live.chatRoomName ? ` · 聊天室：${live.chatRoomName}` : ''}`
+  if (live.whipActive) return watchWhip(status, video, live)
   if (!live.supported || typeof RTCPeerConnection !== 'function') { status.textContent += ' · 当前宿主未接入可观看的媒体信令'; return }
   if (state.livePc) return
   const peerId = `viewer:${Math.random().toString(36).slice(2)}`
@@ -262,13 +274,41 @@ async function loadLive() {
   }
   state.liveTimer = setInterval(poll, 2000); poll()
 }
+
+// Viewer side of an OBS (WHIP) stream. The local host forwards the encoder's
+// media, so this browser offers to receive and gets an SDP answer back.
+async function watchWhip(status, video, live) {
+  if (state.livePc || typeof RTCPeerConnection !== 'function') return
+  const peerId = `viewer:${Math.random().toString(36).slice(2)}`
+  const pc = new RTCPeerConnection({ iceServers: live.iceServers || [] })
+  state.livePc = pc
+  pc.addTransceiver('audio', { direction: 'recvonly' }); pc.addTransceiver('video', { direction: 'recvonly' })
+  pc.ontrack = (event) => { video.srcObject = event.streams[0] || new MediaStream([event.track]); video.hidden = false }
+  pc.onicecandidate = (event) => { if (event.candidate) post('/api/live/whip/candidate', { peerId, candidate: event.candidate }).catch(() => {}) }
+  try {
+    const offer = await pc.createOffer(); await pc.setLocalDescription(offer)
+    const joined = await post('/api/live/whip/join', { peerId, offer: pc.localDescription })
+    await pc.setRemoteDescription({ type: 'answer', sdp: joined.answer })
+    status.textContent += ` · 已连接 OBS 推流（${joined.tracks || 0} 路媒体）`
+  } catch (error) {
+    status.textContent += ` · 直播连接失败：${error.message}`
+    pc.close(); state.livePc = null
+  }
+}
 async function loadFiles() {
   const target = $('file-list'); clear(target)
   const { list } = await api('/api/files')
   if (!list.length) target.append(muted('暂无文件'))
   for (const file of list) {
-    const node = h('a', { class: 'card', href: `/api/files/${encodeURIComponent(file.id)}?download=1` }, `${file.mime} · ${file.size} B`)
-    target.append(node)
+    const price = Number(file.downloadPrice) || 0
+    const locked = price > 0 && file.unlocked === false
+    const row = h('div', { class: 'row' }, h('span', {}, `${file.mime} · ${file.size} B${price > 0 ? ` · ${price} 灵晶` : ''}`))
+    if (locked) {
+      row.append(h('button', { type: 'button', onclick: async () => { try { await post(`/api/files/${encodeURIComponent(file.id)}/unlock`); show('已解锁，可下载'); await loadFiles(); await loadPoints() } catch (error) { show(error.message) } } }, `解锁下载（${price} 灵晶）`))
+    } else {
+      row.append(h('a', { class: 'button secondary', href: `/api/files/${encodeURIComponent(file.id)}?download=1` }, '下载'))
+    }
+    target.append(h('div', { class: 'card' }, row))
   }
 }
 
@@ -375,11 +415,11 @@ async function loadDirectMessages() {
 }
 
 async function loadPoints() {
-  if (!state.session.user) { $('points-balance').textContent = '登录后查看积分'; clear($('points-actions')); return }
-  if (!state.world?.features?.points) { $('points-balance').textContent = '主人尚未开启积分'; clear($('points-actions')); return }
+  if (!state.session.user) { $('points-balance').textContent = '登录后查看灵晶'; clear($('points-actions')); clear($('points-purchases')); return }
+  if (!state.world?.features?.points) { $('points-balance').textContent = '主人尚未开启灵晶'; clear($('points-actions')); return }
   try {
     const account = await api('/api/points/account')
-    $('points-balance').textContent = `${account.balance} 积分 · 累计获得 ${account.lifetimeEarned} · 累计消耗 ${account.lifetimeSpent}`
+    $('points-balance').textContent = `${account.balance} ${crystalName()} · 累计获得 ${account.lifetimeEarned} · 累计消耗 ${account.lifetimeSpent}`
     const actions = $('points-actions'); clear(actions)
     actions.append(h('button', { type: 'button', onclick: async () => { try { await post('/api/points/checkin'); await loadPoints() } catch (error) { show(error.message) } } }, '每日签到'))
     const visibility = h('button', { class: 'secondary', type: 'button', onclick: async () => { try { await api('/api/points/account', { method: 'PATCH', body: JSON.stringify({ leaderboardVisible: !account.leaderboardVisible }) }); await loadPoints() } catch (error) { show(error.message) } } }, account.leaderboardVisible ? '隐藏排行榜' : '展示排行榜')
@@ -391,14 +431,14 @@ async function loadPoints() {
     const rewardBox = $('points-rewards'); clear(rewardBox); rewardBox.append(h('h4', {}, '兑换'))
     for (const reward of rewards) {
       const button = h('button', { type: 'button', onclick: async () => { try { await post(`/api/points/rewards/${encodeURIComponent(reward.id)}/redeem`, { idempotencyKey: `web:${state.session.user.id}:${reward.id}:${Date.now()}` }); await loadPoints() } catch (error) { show(error.message) } } }, '兑换')
-      rewardBox.append(h('div', { class: 'row' }, h('span', {}, `${reward.name} · ${reward.cost} 积分${reward.stock >= 0 ? ` · 库存 ${reward.stock}` : ''}`), button))
+      rewardBox.append(h('div', { class: 'row' }, h('span', {}, `${reward.name} · ${reward.cost} 灵晶${reward.stock >= 0 ? ` · 库存 ${reward.stock}` : ''}`), button))
     }
     const { list: packages } = await api('/api/points/packages')
     const packageBox = $('points-packages'); clear(packageBox)
-    if (packages.length) packageBox.append(h('h4', {}, '购买积分'))
+    if (packages.length) packageBox.append(h('h4', {}, `购买${crystalName()}`), muted('购买的灵晶仅限本世界使用，不能带到其他世界。'))
     for (const pack of packages) {
       const button = h('button', { type: 'button', onclick: async () => { try { const order = await post('/api/points/purchase', { packageId: pack.id }); showOrder(order) } catch (error) { show(error.message) } } }, `购买 ¥${pack.price}`)
-      packageBox.append(h('div', { class: 'row' }, h('span', {}, `${pack.name} · ${pack.points + pack.bonusPoints} 积分`), button))
+      packageBox.append(h('div', { class: 'row' }, h('span', {}, `${pack.name} · ${pack.points + pack.bonusPoints} 灵晶`), button))
     }
     const leaderboard = await api('/api/points/leaderboard')
     const board = $('points-leaderboard'); clear(board)
@@ -406,11 +446,17 @@ async function loadPoints() {
       board.append(h('h4', {}, '排行榜'))
       for (const row of leaderboard.list) board.append(h('p', {}, `#${row.rank} ${row.displayName} · ${row.balance}`))
     }
+    const purchases = await api('/api/points/purchases')
+    const bought = $('points-purchases'); clear(bought)
+    const rows = [...purchases.contents.map((row) => `文章：${row.title} · ${row.price} 灵晶`), ...purchases.files.map((row) => `附件：${row.mime} · ${row.price} 灵晶`)]
+    bought.append(h('h4', {}, '我的购买'))
+    if (!rows.length) bought.append(muted('还没有购买记录'))
+    for (const line of rows) bought.append(h('p', {}, line))
   } catch (error) { show(error.message) }
 }
 function showOrder(order) {
   const box = $('points-packages')
-  box.append(h('article', { class: 'card wide' }, h('strong', {}, `订单 ${order.status} · ¥${order.amount}`), h('p', { class: 'break' }, order.qrCode || ''), h('button', { type: 'button', onclick: async () => { try { const result = await post(`/api/points/purchase/${encodeURIComponent(order.id)}/query`); show(result.status === 'CREDITED' ? '支付成功，积分已到账' : `订单状态：${result.status}`); await loadPoints() } catch (error) { show(error.message) } } }, '支付完成')))
+  box.append(h('article', { class: 'card wide' }, h('strong', {}, `订单 ${order.status} · ¥${order.amount}`), h('p', { class: 'break' }, order.qrCode || ''), h('button', { type: 'button', onclick: async () => { try { const result = await post(`/api/points/purchase/${encodeURIComponent(order.id)}/query`); show(result.status === 'CREDITED' ? '支付成功，灵晶已到账' : `订单状态：${result.status}`); await loadPoints() } catch (error) { show(error.message) } } }, '支付完成')))
 }
 
 const WORLD_LISTS = { world: ['世界', '/api/worlds/list'], blog: ['博客', '/api/blogs/list'], album: ['相册', '/api/albums/list'], live: ['直播', '/api/live/list'], chat: ['聊天室', '/api/chat-rooms/list'] }

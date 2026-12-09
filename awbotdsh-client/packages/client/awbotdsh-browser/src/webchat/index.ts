@@ -6,7 +6,12 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { IncomingMessage } from 'node:http'
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { LlmAdapter } from '@deepseek-ai/dsh-llm'
+import type { HostContext } from '../host-context.ts'
+import type { VendorLaunch, VendorProfiles, VendorWsClient } from '../vendor-loader.ts'
+import { isAborted, record, strOf } from '../narrow.ts'
 import { WebChatAdapter, WEB_CHAT_PROVIDER } from './adapter.ts'
 import { createAsker } from './ask.ts'
 import { createBridgeServer, type BridgeServer } from './bridge-server.ts'
@@ -17,19 +22,17 @@ import { GATEWAY_PROVIDER, GatewayLlmAdapter } from '../gateway/provider.ts'
 import { runSteps, stepSummary, writeInitReport, type MutableStep } from '../gateway/init-steps.ts'
 import { boundedJson } from '../browser-service.ts'
 
-const tool: any = defineTool
-
 export interface WebChatDeps {
   dataDir: string
   bundledExtensionsDir: string
-  launch: any
-  wsClient: any
-  profiles: any
+  launch: VendorLaunch
+  wsClient: VendorWsClient
+  profiles: VendorProfiles
   logger?: (message: string) => void
 }
 
 export function resolveBundledExtensions(importMetaUrl: string): string {
-  const env = String(process.env.AWBOTDSH_BUILTIN_EXTENSIONS || '').trim()
+  const env = (process.env.AWBOTDSH_BUILTIN_EXTENSIONS || '').trim()
   if (env && existsSync(env)) return env
   for (const relative of ['../bundled-extensions', './bundled-extensions']) {
     const dir = fileURLToPath(new URL(relative, importMetaUrl))
@@ -42,26 +45,26 @@ export function resolveBundledExtensions(importMetaUrl: string): string {
   return fileURLToPath(new URL('../bundled-extensions', importMetaUrl))
 }
 
-function readJsonBody(req: any): Promise<Record<string, any>> {
+function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve) => {
     let raw = ''
-    req.on('data', (chunk: any) => {
-      raw += chunk
+    req.on('data', (chunk: Buffer) => {
+      raw += chunk.toString()
       if (raw.length > 1024 * 1024) req.destroy()
     })
     req.on('end', () => {
       try {
-        const value = JSON.parse(raw || '{}')
-        resolve(value && typeof value === 'object' ? value : {})
+        const value: unknown = JSON.parse(raw || '{}')
+        resolve(record(value))
       } catch {
         resolve({})
       }
     })
-    req.on('error', () => resolve({}))
+    req.on('error', () =>{  resolve({}) })
   })
 }
 
-export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
+export async function registerWebChat(ctx: HostContext, deps: WebChatDeps): Promise<{
   recipes: Recipe[]
   bridge: BridgeServer
   adapter: WebChatAdapter | undefined
@@ -95,7 +98,7 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
   const profileId = () => {
     try {
       const agent = deps.profiles.agentProfile()
-      return String((agent && agent.id) || '')
+      return agent?.id || ''
     } catch {
       return ''
     }
@@ -128,9 +131,7 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
   })
   const gatewayService = gateway
   if (gatewayService !== undefined) {
-    // 同本文件既有的 ctx 注册行一致：cordis 上下文在这里是动态类型，这一处只能收口成窄例外。
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    ctx.effect?.(() => () => { void gatewayService.stop() })
+    ctx.effect(() => () => { void gatewayService.stop() })
   }
 
   /** 把提供方挂进「模型服务」目录：没有这一步，适配器只能被调用，界面上看不见。 */
@@ -149,7 +150,7 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
         declared: false,
         ...(status.baseUrl === '' ? {} : { defaultBaseURL: status.baseUrl }),
       }])
-      if (typeof dispose === 'function') ctx.effect?.(() => () => { dispose() })
+      if (typeof dispose === 'function') ctx.effect(() => () => { dispose() })
     }
     try {
       attempt()
@@ -157,7 +158,7 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
       entry.error = ''
     } catch (error: unknown) {
       entry.error = error instanceof Error ? error.message : String(error)
-      ctx.effect?.(() => {
+      ctx.effect(() => {
         try {
           attempt()
           entry.ok = true
@@ -182,7 +183,7 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
           name: model.name,
           description: model.description ?? '',
         })))
-      if (typeof dispose === 'function') ctx.effect?.(() => () => { dispose() })
+      if (typeof dispose === 'function') ctx.effect(() => () => { dispose() })
     }
     try {
       attempt()
@@ -198,12 +199,12 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
    * 注册模型提供方：先直接注册，上下文没就绪就退到 effect 里重试。
    * 两条路的结果都写回同一份报告，设置面板据此说清"为什么这里没有模型"。
    */
-  const registerProvider = (provider: string, llmAdapter: object, label: string): void => {
+  const registerProvider = (provider: string, llmAdapter: LlmAdapter, label: string): void => {
     const entry: MutableStep = { name: 'adapter-' + provider, label, ok: false, error: '尚未注册' }
     reports.push(entry)
     const attempt = (): void => {
       const dispose = ctx.llm?.registerAdapter([provider], llmAdapter)
-      if (typeof dispose === 'function') ctx.effect?.(() => () => { dispose() })
+      if (typeof dispose === 'function') ctx.effect(() => () => { dispose() })
     }
     try {
       attempt()
@@ -214,7 +215,7 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
     } catch (error: unknown) {
       entry.error = error instanceof Error ? error.message : String(error)
     }
-    ctx.effect?.(() => {
+    ctx.effect(() => {
       try {
         attempt()
         entry.ok = true
@@ -253,28 +254,28 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
   persist()
 
   const output = {
-    schema: { type: 'string' },
-    render: (_args: any, value: string) => [{ type: 'text', text: value }],
+    schema: { type: 'string' as const },
+    render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }],
   }
-  const registerTool = (definition: any): void => {
+  const registerTool = (definition: ToolDefinition): void => {
     const dispose = ctx.tools.register(definition)
-    if (typeof dispose === 'function') ctx.effect?.(() => dispose)
+    if (typeof dispose === 'function') ctx.effect(() => dispose)
   }
   registerTool(
-    tool({
+    defineTool({
       name: 'awbotdsh_webchat_bridge',
       description:
         '查看网页模型的本机 Chrome 桥状态。返回连接状态与桥接地址，不返回令牌；需要配对时请在客户端设置页查看。',
       parameters: {},
       output,
-      async execute() {
+      execute: () => {
         const status = bridge.status()
-        return boundedJson({ ...status, ...bridge.info(), token: undefined, hasToken: Boolean(status.token) })
+        return Promise.resolve(boundedJson({ ...status, ...bridge.info(), token: undefined, hasToken: Boolean(status.token) }))
       },
     }),
   )
   registerTool(
-    tool({
+    defineTool({
       name: 'awbotdsh_webchat_ask',
       description:
         '直接向某个网页大模型问一次（调试用）。site 取 deepseek/kimi/doubao/glm/wenxin/qwen/yuanbao/spark；local=true 强制走本机 Chrome。',
@@ -284,44 +285,45 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
         local: { type: 'boolean' },
       },
       output,
-      async execute(args: any, exec: any) {
-        const recipe = recipes.find(item => item.id === String(args.site || ''))
-        if (!recipe) throw new Error('没有这个站点：' + String(args.site || ''))
+      async execute(args, exec) {
+        const recipe = recipes.find(item => item.id === strOf(args.site))
+        if (!recipe) throw new Error('没有这个站点：' + strOf(args.site))
         if (asker === undefined) throw new Error('问答载体没装配起来，原因见设置面板的装配降级')
-        const result = await asker.ask(recipe, String(args.prompt || ''), { forceLocal: args.local === true, signal: exec.signal })
+        const result = await asker.ask(recipe, strOf(args.prompt), { forceLocal: args.local === true, signal: exec.signal })
         return boundedJson(result)
       },
     }),
   )
 
   registerTool(
-    tool({
+    defineTool({
       name: 'awbotdsh_webchat_probe',
       description:
         '调试用：打开指定站点的对话页，返回输入框/发送键/各类回复容器的命中数与文本，用来核对选择器是否抓错位置。site 取 deepseek/kimi/doubao/glm/wenxin/qwen/yuanbao/spark；带 prompt 时会真的发一次并回看抓到的内容。',
       parameters: { site: { type: 'string' }, prompt: { type: 'string' }, local: { type: 'boolean' } },
       output,
-      async execute(args: any, exec: any) {
-        if (exec.signal?.aborted) throw new Error('aborted')
-        const recipe = recipes.find(item => item.id === String(args.site || ''))
-        if (!recipe) throw new Error('没有这个站点：' + String(args.site || ''))
+      async execute(args, exec) {
+        if (isAborted(exec.signal)) throw new Error('aborted')
+        const recipe = recipes.find(item => item.id === strOf(args.site))
+        if (!recipe) throw new Error('没有这个站点：' + strOf(args.site))
         if (builtin === undefined || local === undefined) throw new Error('问答载体没装配起来，原因见设置面板的装配降级')
         const carrier = args.local === true || !(await builtin.available()) ? local : builtin
         const target = await carrier.ensure(recipe)
         await carrier.activate(target).catch(() => undefined)
-        const probe = async (selectors: string[], mode: string) => {
+        const probe = async (selectors: string[], mode: 'all' | 'count' | 'longest') => {
           try {
-            const res = await carrier.step(target, { op: 'read', selectors, mode: mode as any })
-            return { count: res.count, tail: (res.values || []).slice(-3).map((item: string) => item.slice(0, 160)) || [String(res.value || '').slice(0, 160)] }
-          } catch (error: any) {
-            return { error: error.message }
+            const res = await carrier.step(target, { op: 'read', selectors, mode })
+            return { count: res.count, tail: (res.values || []).slice(-3).map(item => item.slice(0, 160)) }
+          } catch (error: unknown) {
+            return { error: error instanceof Error ? error.message : strOf(error) }
           }
         }
-        const result: Record<string, any> = {
+        const containers: Record<string, unknown> = {}
+        const result: Record<string, unknown> = {
           url: target.url,
           input: await probe(recipe.input, 'count'),
           send: await probe(recipe.send, 'count'),
-          containers: {} as Record<string, unknown>,
+          containers,
         }
         for (const selector of [
           'div[class*="markdown"]',
@@ -333,17 +335,17 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
           '[class*="recommend"]',
           '[class*="suggest"]',
         ]) {
-          if (exec.signal?.aborted) throw new Error('aborted')
-          result.containers[selector] = await probe([selector], 'all')
+          if (isAborted(exec.signal)) throw new Error('aborted')
+          containers[selector] = await probe([selector], 'all')
         }
-        if (String(args.prompt || '').trim()) {
-          if (exec.signal?.aborted) throw new Error('aborted')
-          await carrier.step(target, { op: 'fill', selectors: recipe.input, value: String(args.prompt) })
+        if (strOf(args.prompt).trim()) {
+          if (isAborted(exec.signal)) throw new Error('aborted')
+          await carrier.step(target, { op: 'fill', selectors: recipe.input, value: strOf(args.prompt) })
           await carrier
             .step(target, { op: 'click', selectors: recipe.send })
             .catch(() => carrier.step(target, { op: 'press', key: 'Enter' }))
           await new Promise(resolve => setTimeout(resolve, 12000))
-          if (exec.signal?.aborted) throw new Error('aborted')
+          if (isAborted(exec.signal)) throw new Error('aborted')
           result.longest = await probe(recipe.reply, 'longest')
           result.all = await probe(recipe.reply, 'all')
         }
@@ -352,11 +354,13 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
     }),
   )
 
-  ctx.inject(['webServer'], (child: any) => {
-    child.effect(() => child.webServer.register({
+  ctx.inject(['webServer'], (child) => {
+    const webServer = child.webServer
+    if (webServer === undefined) return
+    child.effect(() => webServer.register({
       kind: 'prefix',
       path: '/api/webchat',
-      handler: async (req: any, res: any) => {
+      handler: async (req, res) => {
         const send = (status: number, body: unknown) => {
           res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify(body))
@@ -365,7 +369,7 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
           const url = new URL(req.url || '/', 'http://local')
           const action = url.pathname.slice('/api/webchat'.length).replace(/^\//, '')
           if (!action || action === 'state') {
-            return send(200, {
+            send(200, {
               recipes: recipes.map(item => ({ id: item.id, name: item.name, verified: Boolean(item.verified) })),
               bridge: { ...bridge.status(), ...bridge.info() },
               models: adapter === undefined ? [] : await adapter.listModels(WEB_CHAT_PROVIDER),
@@ -375,29 +379,30 @@ export async function registerWebChat(ctx: any, deps: WebChatDeps): Promise<{
                 : gateway.status(),
               // 装配降级必须看得见：面板据此说明"为什么模型服务里没有这些模型"。
               init: { reports, summary: stepSummary(reports) },
-            })
+            }); return
           }
           if (action === 'ask' && req.method === 'POST') {
             const body = await readJsonBody(req)
-            const recipe = recipes.find(item => item.id === String(body.site || ''))
-            if (!recipe) return send(400, { error: '没有这个站点：' + String(body.site || '') })
-            if (asker === undefined) return send(503, { error: '问答载体没装配起来，原因见设置面板的装配降级' })
-            const result = await asker.ask(recipe, String(body.prompt || ''), { forceLocal: body.local === true })
-            return send(200, result)
+            const site = strOf(body.site)
+            const recipe = recipes.find(item => item.id === site)
+            if (!recipe) {  send(400, { error: '没有这个站点：' + site }); return }
+            if (asker === undefined) {  send(503, { error: '问答载体没装配起来，原因见设置面板的装配降级' }); return }
+            const result = await asker.ask(recipe, strOf(body.prompt), { forceLocal: body.local === true })
+            send(200, result); return
           }
-          return send(404, { error: '接口不存在' })
-        } catch (error: any) {
-          return send(400, { error: error.message || '请求失败' })
+          send(404, { error: '接口不存在' }); return
+        } catch (error: unknown) {
+          send(400, { error: (error instanceof Error ? error.message : '') || '请求失败' }); return
         }
       },
     }))
   })
 
-  ctx.effect?.(() => () => bridge.stop())
+  ctx.effect(() => () =>{  bridge.stop() })
 
   deps.logger?.(
     'webchat: ' +
-      recipes.length +
+      String(recipes.length) +
       ' 个站点；装配 ' +
       stepSummary(reports),
   )

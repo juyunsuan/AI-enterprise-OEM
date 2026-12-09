@@ -14,7 +14,7 @@ import { ShardStore } from '../src/bigdata/shard-store.ts'
 import { defaultBigdataSettings, type BigdataSettings } from '../src/bigdata/settings.ts'
 import { registerBigdataRoutes } from '../src/bigdata/routes.ts'
 import { LicenseGate } from '../src/bigdata/license.ts'
-import { makeDht, seedRecord } from './helpers/dht-harness.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.host.ts'
 
 let home = ''
 let state: BigdataState
@@ -35,7 +35,7 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true })
 })
 
-function reply(): { res: never, status: () => number, text: () => string } {
+function reply(): { res: never; status: () => number; text: () => string } {
   let status = 0
   let text = ''
   const res = { writeHead(code: number) { status = code; return this }, end(chunk?: string) { text += chunk ?? '' } }
@@ -110,8 +110,18 @@ describe('sync loop edges', () => {
     const license = new LicenseGate(state, store, () => settings)
     return new SyncLoop({
       state, store, license,
-      registry: { refresh: async () => ({ registry_version: 1, datasets: [], removed: [], unchanged: false, fetched_at: '' }), snapshot: () => ({ datasets: [] }), manifest: async () => { throw new Error('no') }, manifestSnapshot: () => null } as never,
-      downloader: { enqueue: () => true, runOnce: async () => ({ downloaded: [], failed: [], skipped: [] }), downloadDelta: async () => false } as never,
+      registry: {
+        refresh: async () => ({ registry_version: 1, datasets: [], removed: [], unchanged: false, fetched_at: '' }),
+        snapshot: () => ({ datasets: [] }),
+        manifest: async () => { throw new Error('no') },
+        manifestSnapshot: () => null,
+      } as never,
+      downloader: {
+        enqueue: () => true,
+        runOnce: async () => ({ downloaded: [], failed: [], skipped: [] }),
+        downloadDelta: async () => false,
+        dueDeltaFailures: () => [],
+      } as never,
       dht: { bootstrap: async () => 0, routing: { size: () => 0 }, store: async () => 0, selfId: 'a'.repeat(40), info: () => ({ peerId: 'a'.repeat(40), endpoint: '', publicKey: 'k' }) } as never,
       client: clients as never,
       settings: () => settings,
@@ -185,7 +195,7 @@ describe('routes edges', () => {
     if (!api) throw new Error('missing routes')
     const owner = { principal: { kind: 'owner' } } as never
 
-    let r = reply()
+    const r = reply()
     await api.handler(request('POST', '/api/insight/bigdata/query', '{bad'), r.res, owner)
     expect(r.status()).toBe(500)
     expect(r.text()).toContain('BIGDATA_ERROR')

@@ -14,7 +14,7 @@ export const en = {
   'settings.title': 'Insight settings',
 } satisfies Record<InsightKey, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'awbotdsh-insight': InsightKey
   }

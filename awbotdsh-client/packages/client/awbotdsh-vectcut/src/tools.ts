@@ -1,4 +1,5 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { saveProjectDraft } from './draft.js'
 import { installSavedDraft, editorTargets } from './install.js'
 import { probeMedia } from './media.js'
@@ -18,14 +19,31 @@ import {
 } from './project.js'
 import type { VectCutProfile } from './types.js'
 
-const tool: any = defineTool
 const output = {
   schema: { type: 'string' },
   render: (_args: unknown, value: string) => [{ type: 'text', text: value }],
 }
 
+interface ToolOptions {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+  execute: (args: Record<string, unknown>, exec: { signal: AbortSignal }) => Promise<string> | string
+}
+
+// defineTool enforces the schema at runtime; this thin wrapper keeps the per-tool call sites free of
+// repeated generic arguments while still returning the registry's ToolDefinition type.
+const tool = defineTool as unknown as (options: ToolOptions & { output: typeof output }) => ToolDefinition
+
 function json(value: unknown): string {
   return JSON.stringify(value).replace(/[<>&]/g, character => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026' })[character] ?? character)
+}
+
+/** Read a tool argument as text; non-scalars become the empty string. */
+function text(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  return ''
 }
 
 function profile(value: unknown): VectCutProfile | undefined {
@@ -40,7 +58,7 @@ function editor(value: unknown): 'auto' | 'jianying' | 'capcut' | undefined {
   throw new Error('editor 只能是 auto、jianying 或 capcut')
 }
 
-export function vectcutTools(): any[] {
+export function vectcutTools(): ToolDefinition[] {
   return [
     tool({
       name: 'vectcut_create_project',
@@ -93,7 +111,7 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>) {
-        return json(projectSummary(await loadProject(String(args.projectId ?? ''))))
+        return json(projectSummary(await loadProject(text(args.projectId))))
       },
     }),
     tool({
@@ -108,7 +126,7 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const probe = await probeMedia(String(args.path ?? ''), {
+        const probe = await probeMedia(text(args.path), {
           kind: defaultClipKindHint(args.kind),
           durationMs: Number(args.durationMs) || undefined,
           width: Number(args.width) || undefined,
@@ -151,8 +169,8 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const result = await addClip(String(args.projectId ?? ''), {
-          path: String(args.path ?? ''),
+        const result = await addClip(text(args.projectId), {
+          path: text(args.path),
           kind: defaultClipKindHint(args.kind),
           mediaDurationMs: Number(args.mediaDurationMs) || undefined,
           startMs: args.startMs === undefined ? undefined : Number(args.startMs),
@@ -170,7 +188,8 @@ export function vectcutTools(): any[] {
           rotation: args.rotation === undefined ? undefined : Number(args.rotation),
           track: typeof args.track === 'string' ? args.track : undefined,
         }, exec.signal)
-        return json({ ok: true, item: itemSummary(result.item), durationMs: result.project.items.reduce((end, item) => Math.max(end, item.startUs + item.durationUs), 0) / 1000 })
+        const durationMs = result.project.items.reduce((end, item) => Math.max(end, item.startUs + item.durationUs), 0) / 1000
+        return json({ ok: true, item: itemSummary(result.item), durationMs })
       },
     }),
     tool({
@@ -193,8 +212,8 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>) {
-        const result = await addText(String(args.projectId ?? ''), {
-          text: String(args.text ?? ''),
+        const result = await addText(text(args.projectId), {
+          text: text(args.text),
           startMs: args.startMs === undefined ? undefined : Number(args.startMs),
           durationMs: Number(args.durationMs),
           fontSize: Number(args.fontSize) || undefined,
@@ -226,8 +245,8 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>) {
-        const result = await importSubtitles(String(args.projectId ?? ''), {
-          path: String(args.path ?? ''),
+        const result = await importSubtitles(text(args.projectId), {
+          path: text(args.path),
           offsetMs: args.offsetMs === undefined ? undefined : Number(args.offsetMs),
           fontSize: Number(args.fontSize) || undefined,
           color: typeof args.color === 'string' ? args.color : undefined,
@@ -236,7 +255,8 @@ export function vectcutTools(): any[] {
           backgroundAlpha: args.backgroundAlpha === undefined ? undefined : Number(args.backgroundAlpha),
           track: typeof args.track === 'string' ? args.track : undefined,
         })
-        return json({ ok: true, count: result.count, durationMs: result.project.items.reduce((end, item) => Math.max(end, item.startUs + item.durationUs), 0) / 1000 })
+        const durationMs = result.project.items.reduce((end, item) => Math.max(end, item.startUs + item.durationUs), 0) / 1000
+        return json({ ok: true, count: result.count, durationMs })
       },
     }),
     tool({
@@ -262,7 +282,7 @@ export function vectcutTools(): any[] {
       output,
       async execute(args: Record<string, unknown>) {
         const value = (key: string): number | undefined => args[key] === undefined ? undefined : Number(args[key])
-        const result = await updateClip(String(args.projectId ?? ''), String(args.itemId ?? ''), {
+        const result = await updateClip(text(args.projectId), text(args.itemId), {
           startMs: value('startMs'),
           durationMs: value('durationMs'),
           trimStartMs: value('trimStartMs'),
@@ -301,7 +321,7 @@ export function vectcutTools(): any[] {
       output,
       async execute(args: Record<string, unknown>) {
         const value = (key: string): number | undefined => args[key] === undefined ? undefined : Number(args[key])
-        const result = await updateText(String(args.projectId ?? ''), String(args.itemId ?? ''), {
+        const result = await updateText(text(args.projectId), text(args.itemId), {
           text: typeof args.text === 'string' ? args.text : undefined,
           startMs: value('startMs'),
           durationMs: value('durationMs'),
@@ -326,7 +346,7 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>) {
-        const project = await removeItem(String(args.projectId ?? ''), String(args.itemId ?? ''))
+        const project = await removeItem(text(args.projectId), text(args.itemId))
         return json({ ok: true, itemCount: project.items.length })
       },
     }),
@@ -343,7 +363,7 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>, exec: { signal: AbortSignal }) {
-        const project = await loadProject(String(args.projectId ?? ''))
+        const project = await loadProject(text(args.projectId))
         const result = await saveProjectDraft(project, {
           outputDir: typeof args.outputDir === 'string' ? args.outputDir : undefined,
           name: typeof args.name === 'string' ? args.name : undefined,
@@ -371,7 +391,7 @@ export function vectcutTools(): any[] {
       description: '检测本机剪映专业版/CapCut 的草稿目录，不启动也不联网。',
       parameters: {},
       output,
-      async execute() {
+      execute() {
         return json({ editors: editorTargets() })
       },
     }),
@@ -385,7 +405,7 @@ export function vectcutTools(): any[] {
       },
       output,
       async execute(args: Record<string, unknown>) {
-        const installed = await installSavedDraft(String(args.savedDraftDir ?? ''), {
+        const installed = await installSavedDraft(text(args.savedDraftDir), {
           editor: editor(args.editor),
           overwrite: args.overwrite === true,
         })

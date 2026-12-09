@@ -48,7 +48,7 @@ const MAX_CATALOG_BYTES = 1024 * 1024
 const MAX_PLUGINS = 500
 
 function cleanText(value: unknown, max: number): string {
-  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, max)
+  return (typeof value === 'string' ? value : '').replace(/\s+/g, ' ').trim().slice(0, max)
 }
 
 function nameAllowed(name: string): boolean {

@@ -6,7 +6,7 @@ export type MediaPlatform = 'xhs' | 'dy' | 'wx'
 /** 归一操作名：搜索 / 详情 / 账号内容列表 / 评论。 */
 export type MediaOperation = 'search' | 'detail' | 'account_list' | 'comments'
 
-/** 付费通道：平台积分（API 广场）或上游 AWcoin 直连。 */
+/** 付费通道：平台积分（API 广场）或上游 AIPDD 直连。 */
 export type MediaChannel = 'points' | 'awcoin'
 
 /** 一次调用的归一结果（工具返回的规范值）。 */

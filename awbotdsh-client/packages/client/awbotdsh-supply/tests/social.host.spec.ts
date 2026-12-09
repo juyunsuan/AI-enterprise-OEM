@@ -38,7 +38,7 @@ describe('supply social profile', () => {
 
   it('warns instead of inventing activity for empty replies', async () => {
     const result = await socialProfile(bridge({ items: [] }), { platform: 'dy', accountId: 's1' })
-    expect(result).toMatchObject({ posts: 0, totalLikes: 0, warning: expect.stringContaining('未编造') })
+    expect(result).toMatchObject({ posts: 0, totalLikes: 0, warning: expect.stringContaining('未编造') as string })
     expect(result.profileUrl).toBe('https://www.douyin.com/user/s1')
   })
 

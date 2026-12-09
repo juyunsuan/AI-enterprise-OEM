@@ -7,6 +7,7 @@
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { pickMetric } from './media-collect.ts'
+import { list, record } from './knowledge/narrow.ts'
 
 const DEMAND_WORDS = [
   '求链接', '求推荐', '求同款', '怎么买', '哪里买', '在哪买', '多少钱', '价格', '链接', '同款',
@@ -32,19 +33,22 @@ export interface CommentSignal {
   notices: string[]
 }
 
-function itemsOf(reply: any): Record<string, unknown>[] {
-  if (Array.isArray(reply?.items)) return reply.items
-  const data = reply?.data
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return []
+function itemsOf(reply: unknown): unknown[] {
+  const source = record(reply)
+  if (Array.isArray(source.items)) return source.items
+  const data = record(source.data)
+  if (!source.data || typeof source.data !== 'object' || Array.isArray(source.data)) return []
   for (const key of ['comments', 'items', 'list']) {
-    if (Array.isArray(data[key])) return data[key].filter((row: unknown) => row && typeof row === 'object')
+    const rows = data[key]
+    if (Array.isArray(rows)) return list(rows).filter(row=>row && typeof row === 'object')
   }
   return []
 }
 
-function commentText(item: Record<string, unknown>): string {
+function commentText(item: unknown): string {
+  const row = record(item)
   for (const key of ['text', 'content', 'comment']) {
-    const value = item[key]
+    const value = row[key]
     if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 500)
   }
   return ''
@@ -55,7 +59,7 @@ function commentText(item: Record<string, unknown>): string {
  * @param reply - `media_comments` 的返回（items 已带 text 别名）。
  * @returns 条数、需求词频、提问数与高赞样本；没有评论时返回空统计。
  */
-export function analyzeComments(reply: any): CommentSignal {
+export function analyzeComments(reply: unknown): CommentSignal {
   const rows = itemsOf(reply).slice(0, 200)
   const counts = new Map<string, number>()
   const top: CommentSignalItem[] = []
@@ -64,7 +68,7 @@ export function analyzeComments(reply: any): CommentSignal {
   for (const row of rows) {
     const text = commentText(row)
     if (!text) continue
-    const demand = DEMAND_WORDS.filter((word) => text.includes(word))
+    const demand = DEMAND_WORDS.filter(word => text.includes(word))
     const question = QUESTION_MARKS.test(text)
     if (demand.length) withDemand += 1
     if (question) questions += 1

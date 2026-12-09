@@ -1,5 +1,5 @@
 /** Config-schema projection and form edits over Cordis profile patches. */
-import { createReadStream, existsSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { readFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
@@ -10,12 +10,11 @@ import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-app-boot'
 import { redactSecrets, type RedactedSecret } from './redact.ts'
 import { isVolatilePath, plainConfig, projectForm, volatileForm } from './schema.ts'
-import type { SettingsDocumentReadValue, SettingsNamespace } from './types.ts'
-import { redactSettingsDocument } from './document-preview.ts'
+import type { SettingsNamespace } from './types.ts'
 
 export { redactSecrets } from './redact.ts'
 export type { RedactedSecret, RedactedValue } from './redact.ts'
-export type { SettingsDocumentReadValue, SettingsNamespace } from './types.ts'
+export type { SettingsNamespace } from './types.ts'
 
 /** One Loader entry's live Config fields. */
 export interface SettingsDescriptor {
@@ -186,9 +185,6 @@ function mergeLayers(under: unknown, over: unknown): unknown {
 }
 
 
-/** Maximum profile patch bytes accepted by the Client preview. */
-const DOCUMENT_PREVIEW_LIMIT = 1024 * 1024
-
 /** Read one member of a plain object or array; `own` limits the read to own properties.
  * @param node Candidate container.
  * @param key Member name.
@@ -298,36 +294,6 @@ export class SettingsForms extends Service {
    * @returns The existing profile patch path.
    */
   prepareDocument(): Promise<string> { return Promise.resolve(this.documentPath) }
-
-  /**
-   * Read the profile patch for an in-client read-only preview. The bounded byte
-   * stream is parsed only after abortable acquisition; redaction removes every
-   * schema-declared secret and hides config blocks without a live schema.
-   * @param signal - caller lifetime; abort stops file acquisition.
-   * @returns bounded redacted YAML; malformed, oversized, or alias-bearing files
-   * are refused rather than returned with incomplete redaction.
-   */
-  async readDocument(signal: AbortSignal): Promise<SettingsDocumentReadValue> {
-    signal.throwIfAborted()
-    const chunks: Buffer[] = []
-    let bytes = 0
-    for await (const chunk of createReadStream(this.documentPath, { signal })) {
-      const data: Buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-      bytes += data.length
-      if (bytes > DOCUMENT_PREVIEW_LIMIT) throw new Error('Configuration file exceeds the 1 MiB preview limit')
-      chunks.push(data)
-    }
-    signal.throwIfAborted()
-    const source = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))
-    const schemas = new Map<string, z<never>>()
-    for (const { entry } of this.ownerContext.configEditor.configuration()) {
-      const schema = this.schema(entry)
-      if (schema !== undefined && entry.fiber?.state === FiberState.ACTIVE) schemas.set(entry.options.id, schema as z<never>)
-    }
-    const content = redactSettingsDocument(source, schemas)
-    signal.throwIfAborted()
-    return { content, redacted: true }
-  }
 
   /** Read active plugin schemas and their live values.
    * @param options Redaction required for remote callers.

@@ -8,7 +8,7 @@ import { RegistryCache } from '../src/bigdata/registry.ts'
 import { ShardStore } from '../src/bigdata/shard-store.ts'
 import { BigdataState } from '../src/bigdata/state-db.ts'
 import type { ManifestShard } from '../src/bigdata/types.ts'
-import { makeDht, seedRecord } from './helpers/dht-harness.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.host.ts'
 
 let home = ''
 let state: BigdataState
@@ -67,13 +67,13 @@ afterEach(async () => {
 
 describe('engine edge coverage', () => {
   it('skips shards without data, unreadable sqlite files and caps scans', async () => {
-    await shard('d/city/aa/r1', '广州', db => db.exec('CREATE TABLE other (x TEXT)'))
+    await shard('d/city/aa/r1', '广州', (db) =>{  db.exec('CREATE TABLE other (x TEXT)') })
     const brokenDef = definition('d/city/bb/r1', '广州')
     const broken = store.pathOf(brokenDef)
     await store.ensureParent(broken)
     await writeFile(broken, 'not a database')
     store.upsert({ shard: brokenDef, path: broken, status: 'active' })
-    await shard('d/city/cc/r1', '广州', db => {
+    await shard('d/city/cc/r1', '广州', (db) => {
       db.exec('CREATE TABLE data (id INTEGER PRIMARY KEY, name TEXT, city TEXT, n INTEGER, prov_type TEXT, prov_ts INTEGER)')
       db.exec("INSERT INTO data VALUES (1, 'a', '广州', 5, 'p', 1), (2, 'b', '广州', 6, 'p', 2)")
     })
@@ -83,7 +83,7 @@ describe('engine edge coverage', () => {
   })
 
   it('matches dimensions with empty values and numeric filters', async () => {
-    await shard('d/city/dd/r1', '', db => {
+    await shard('d/city/dd/r1', '', (db) => {
       db.exec('CREATE TABLE data (id INTEGER PRIMARY KEY, name TEXT, city TEXT, n INTEGER, prov_type TEXT, prov_ts INTEGER)')
       db.exec("INSERT INTO data VALUES (1, 'a', '广州', 5, 'p', 1)")
     })
@@ -97,7 +97,7 @@ describe('engine edge coverage', () => {
   })
 
   it('uses like-only free text and bigint/blob conversion', async () => {
-    await shard('d/city/ee/r1', '广州', db => {
+    await shard('d/city/ee/r1', '广州', (db) => {
       db.exec('CREATE TABLE data (id INTEGER PRIMARY KEY, name TEXT, city TEXT, n INTEGER, prov_type TEXT, prov_ts INTEGER)')
       db.exec("INSERT INTO data VALUES (1, '机械', '广州', 5, 'p', 1)")
     })
@@ -105,8 +105,8 @@ describe('engine edge coverage', () => {
     expect(result.data[0]?.id).toBe('1')
   })
 
-  it('applies delta overlays including missing files, corrupt files and upserts', async () => {
-    await shard('d/city/ff/r1', '广州', db => {
+  it('isolates corrupt deltas instead of skipping them silently', async () => {
+    await shard('d/city/ff/r1', '广州', (db) => {
       db.exec('CREATE TABLE data (id INTEGER PRIMARY KEY, name TEXT, city TEXT, n INTEGER, prov_type TEXT, prov_ts INTEGER)')
       db.exec("INSERT INTO data VALUES (1, 'old', '广州', 5, 'p', 1)")
     })
@@ -124,7 +124,21 @@ describe('engine edge coverage', () => {
     state.run("INSERT INTO deltas_seen (dataset, seq, delta_id, path, status, updated_at) VALUES ('d', 2, 'c', ?, 'held', '')", corrupt)
     state.run("INSERT INTO deltas_seen (dataset, seq, delta_id, path, status, updated_at) VALUES ('d', 3, 'u', ?, 'held', '')", upsert)
     const result = await engine.query({ dataset: 'd', filters: {}, limit: 5, scene: 's' })
-    expect(result.data[0]?.name).toBe('new')
+    // 缺 d1 即停止：d2/d3 都不得应用，旧值保留，结果不会假装是最新
+    expect(result.data[0]?.name).toBe('old')
     expect(result.data_version.delta_seq).toBe(0)
+
+    // 补上 d1 后，损坏的 d2 被隔离并中断；d3 仍不应用
+    const ok = join(dir, 'ok1.sqlite')
+    const db1 = new DatabaseSync(ok)
+    db1.exec('CREATE TABLE delta (id TEXT PRIMARY KEY, op TEXT, name TEXT)')
+    db1.exec("INSERT INTO delta VALUES ('9', 'upsert', 'nine')")
+    db1.close()
+    state.run("UPDATE deltas_seen SET path = ? WHERE dataset = 'd' AND seq = 1", ok)
+    const after = await engine.query({ dataset: 'd', filters: {}, limit: 5, scene: 's' })
+    expect(after.data.map(row => row.name)).toContain('nine')
+    expect(after.data.find(row => row.id === '1')?.name).toBe('old')
+    const quarantined = state.get<{ status: string }>("SELECT status FROM deltas_seen WHERE dataset = 'd' AND seq = 2")
+    expect(quarantined?.status).toBe('corrupt')
   })
 })

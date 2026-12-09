@@ -1,7 +1,7 @@
 /** 共享数据层的数据集 key：成员采集后贡献，分析时从共享层同步回本机。 */
 export const CORPUS_DATASETS = {
   hotspot: 'insight-content',
-  trend: 'insight-product'
+  trend: 'insight-product',
 } as const
 
 export type CorpusScope = keyof typeof CORPUS_DATASETS

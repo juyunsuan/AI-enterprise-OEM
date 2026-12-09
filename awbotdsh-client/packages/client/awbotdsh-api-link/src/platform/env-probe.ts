@@ -4,6 +4,8 @@ import { readFile, stat } from 'node:fs/promises'
 import { homedir, platform as currentPlatform } from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { DramaRuntimeSettings } from './env-types.js'
+import { strOf } from '../narrow.js'
+
 
 export interface CommandResult {
   ok: boolean
@@ -23,6 +25,9 @@ export type CommandRunner = (command: string, args: readonly string[], options?:
 export type HealthProbe = (url: string, timeoutMs?: number) => Promise<boolean>
 
 export type CredentialProbe = (ref: string) => Promise<boolean>
+
+/** execFile 回调的异常：类型面的 Error 接口没有声明 toString，运行时走的是 Error.prototype.toString。 */
+type CommandFailure = Error & { toString(): string }
 
 const COMMAND_ENV_NAMES = new Set([
   'PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'TEMP', 'TMP', 'HOME', 'USERPROFILE',
@@ -45,15 +50,15 @@ export const runCommand: CommandRunner = (command, args, options = {}) => new Pr
     maxBuffer: 1024 * 1024,
     env: commandEnvironment(),
   }, (error, stdout, stderr) => {
-    const code = typeof (error as { code?: unknown } | null)?.code === 'number'
-      ? Number((error as { code: number }).code)
-      : error === null ? 0 : 1
+    const rawCode = (error as { code?: unknown } | null)?.code
+    const failure = error === null ? null : error as CommandFailure
+    const code = typeof rawCode === 'number' ? rawCode : failure === null ? 0 : 1
     resolve({
-      ok: error === null,
+      ok: failure === null,
       code,
-      stdout: String(stdout ?? ''),
-      stderr: String(stderr ?? ''),
-      error: error === null ? '' : String((error as Error).message || error),
+      stdout: strOf(stdout),
+      stderr: strOf(stderr),
+      error: failure === null ? '' : failure.message || String(failure),
     })
   })
 })
@@ -68,11 +73,11 @@ export const probeHealth: HealthProbe = async (url, timeoutMs = 1500) => {
 }
 
 export async function existsFile(path: string): Promise<boolean> {
-  return stat(path).then((info) => info.isFile()).catch(() => false)
+  return stat(path).then(info => info.isFile()).catch(() => false)
 }
 
 export async function existsDir(path: string): Promise<boolean> {
-  return stat(path).then((info) => info.isDirectory()).catch(() => false)
+  return stat(path).then(info => info.isDirectory()).catch(() => false)
 }
 
 export const PLUGIN_BACKEND_URL = 'http://127.0.0.1:18780'
@@ -90,7 +95,7 @@ export function defaultDramaSettings(): DramaRuntimeSettings {
 export async function readDramaRuntimeSettings(dshHome: string): Promise<DramaRuntimeSettings> {
   const fallback = defaultDramaSettings()
   try {
-    const raw = JSON.parse(await readFile(join(dshHome, 'awbotdsh-drama', 'settings.json'), 'utf8')) as Record<string, unknown>
+    const raw = JSON.parse(await readFile(join(dshHome, 'awbotdsh-media', 'settings.json'), 'utf8')) as Record<string, unknown>
     const text = (value: unknown, base: string): string => typeof value === 'string' && value.trim() ? value.trim() : base
     return {
       ffmpegPath: text(raw.ffmpegPath, fallback.ffmpegPath),
@@ -112,7 +117,7 @@ export function chromeCandidates(home: string, platform: NodeJS.Platform, env: N
   if (platform === 'darwin') {
     return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', join(home, 'Applications', 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome')]
   }
-  const dirs = String(env.PATH || '').split(delimiter).filter(Boolean)
+  const dirs = strOf(env.PATH).split(delimiter).filter(Boolean)
   return dirs.flatMap(dir => ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'].map(name => join(dir, name)))
 }
 
@@ -203,6 +208,6 @@ export function prependInstalledTools(): void {
   ].filter(path => existsSync(path))
   if (dirs.length === 0) return
   const key = Object.keys(process.env).find(name => name.toUpperCase() === 'PATH') || 'PATH'
-  const current = String(process.env[key] || '')
+  const current = strOf(process.env[key])
   process.env[key] = [...dirs, current].filter(Boolean).join(delimiter)
 }

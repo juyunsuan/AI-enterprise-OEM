@@ -527,6 +527,10 @@ export async function packageTarget(
       '--out', buildPaths.packedDsh, ...packArguments,
     ], buildEnv, REPOSITORY_ROOT)
     await executePreparation([
+      'exec', 'tsx', 'apps/desktop/scripts/pack-private-workspace-packages.ts',
+      '--out', buildPaths.packedDsh,
+    ], buildEnv, REPOSITORY_ROOT)
+    await executePreparation([
       '--dir',
       'apps/desktop-host',
       'pack',

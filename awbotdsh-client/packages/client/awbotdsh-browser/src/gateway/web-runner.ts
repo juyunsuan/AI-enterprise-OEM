@@ -5,6 +5,7 @@
  * 只旁听站点自己发出的请求（PoW 与签名头由页面算），我们不实现上游私有算法。
  */
 import { stepExpression } from '../webchat/step.ts'
+import { liveFlag } from '../narrow.ts'
 import { createSseSplitter, type SseFrame } from './frames.ts'
 import { chunkMarker, composePayload, guardPayload, splitPayload } from './payload.ts'
 import { relayDrainExpression, relayInjectionScript, readRelayDrain } from './relay.ts'
@@ -328,10 +329,11 @@ export function createWebRunner(sites: readonly WebSite[], factory: PageFactory,
       const inputDeadline = now() + (options.inputWaitMs ?? 45_000)
       let inputReady = false
       while (!inputReady && now() < inputDeadline) {
-        inputReady = await page.evaluate(inputPresentExpression(site.inputSelectors), request.signal).then(value => value === true).catch(() => {
-          throwIfCancelled(request.signal)
-          return false
-        })
+        inputReady = await page.evaluate(inputPresentExpression(site.inputSelectors), request.signal)
+          .then(value => value === true).catch(() => {
+            throwIfCancelled(request.signal)
+            return false
+          })
         if (!inputReady) await wait(pollMs, request.signal)
       }
       if (!inputReady) {
@@ -481,7 +483,7 @@ export function createWebRunner(sites: readonly WebSite[], factory: PageFactory,
             ? {}
             : { preview: drain.text.slice(0, options.previewChars) }),
         })
-        if (drain.error !== '' && chars === 0 && !aborted) {
+        if (drain.error !== '' && chars === 0 && !liveFlag(aborted)) {
           // 站点中断了这条流（实测 BodyStreamBuffer was aborted）不代表没答案：
           // 它可能已经把内容写进页面。先记下，继续走后面的页面回读，两处都空才算失败。
           aborted = true

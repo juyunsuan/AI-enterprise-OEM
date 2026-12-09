@@ -42,7 +42,8 @@ export interface PortUsage {
   address: string
   pid: number | null
   process: string
-  role: PortRole | string
+  /** 端口用途；已知取值见 PortRole，实际来自本机探测数据，可能是其它字符串。 */
+  role: string
 }
 
 export interface PortRuntimeState {

@@ -7,7 +7,8 @@ import { deltasDir } from '../settings.ts'
 import type { BigdataState } from '../state-db.ts'
 import type { ShardStore } from '../shard-store.ts'
 import type { DownloadTask, ManifestDelta, ManifestShard } from '../types.ts'
-import { sha256File, sha256Hex } from './crypto.ts'
+import { merkleRoot, sha256File, sha256Hex } from './crypto.ts'
+import { endpointAllowed } from './endpoint.ts'
 import type { ProtocolClient } from './protocol-client.ts'
 
 export interface DownloaderDeps {
@@ -20,11 +21,14 @@ export interface DownloaderDeps {
   resolveShard: (shardId: string) => ManifestShard | null
   /** 统计回调：接收字节数。 */
   onReceived?: (bytes: number) => void
+  /** Delta 的额外来源（owner 母机 / 显式回退地址），按顺序追加在 peer 之后。 */
+  deltaSources?: () => string[]
+  clock?: () => number
 }
 
 interface PieceSource {
   label: string
-  fetch: (index: number) => Promise<{ body: Buffer, sha256: string }>
+  fetch: (index: number) => Promise<{ body: Buffer; sha256: string }>
 }
 
 export interface DownloadSummary {
@@ -37,12 +41,26 @@ function now(): string {
   return new Date().toISOString()
 }
 
+/** 指数退避：30s → 60s → … → 10min 封顶。 */
+function backoffMs(attempt: number): number {
+  const base = BIGDATA_DEFAULTS.deltaRetryBaseMs * 2 ** Math.max(0, attempt - 1)
+  return Math.min(BIGDATA_DEFAULTS.deltaRetryMaxMs, base)
+}
+
+/** SQLite 队列行是无类型磁盘边界：标量转文本，对象等无字符串语义的值按空串处理，避免 [object Object]。 */
+function strOf(value: unknown): string {
+  if (!value) return ''
+  if (typeof value === 'string') return value
+  return typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''
+}
+
 function bitmapOf(count: number): Uint8Array {
   return new Uint8Array(Math.ceil(count / 8))
 }
 
 function hasBit(bitmap: Uint8Array, index: number): boolean {
-  return (bitmap[index >> 3]! & (1 << (index & 7))) !== 0
+  const byte = bitmap[index >> 3] ?? 0
+  return (byte & (1 << (index & 7))) !== 0
 }
 
 function setBit(bitmap: Uint8Array, index: number): void {
@@ -53,7 +71,7 @@ function toTask(row: Record<string, unknown>): DownloadTask {
   const bitmap = row.piece_bitmap instanceof Uint8Array ? row.piece_bitmap : new Uint8Array(0)
   let sources: string[] = []
   try {
-    const parsed: unknown = JSON.parse(String(row.sources ?? '[]'))
+    const parsed: unknown = JSON.parse(strOf(row.sources) || '[]')
     sources = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
   } catch (error) {
     // 队列里的 sources 只是提示信息，损坏时按空列表继续
@@ -61,18 +79,18 @@ function toTask(row: Record<string, unknown>): DownloadTask {
     sources = []
   }
   return {
-    shard_id: String(row.shard_id ?? ''),
-    dataset: String(row.dataset ?? ''),
+    shard_id: strOf(row.shard_id),
+    dataset: strOf(row.dataset),
     revision: Number(row.revision ?? 0),
     bytes: Number(row.bytes ?? 0),
     piece_bitmap: bitmap,
     piece_count: Number(row.piece_count ?? 0),
     sources,
     priority: Number(row.priority ?? 100),
-    state: String(row.state ?? 'queued') as DownloadTask['state'],
+    state: (strOf(row.state) || 'queued') as DownloadTask['state'],
     attempts: Number(row.attempts ?? 0),
-    last_error: String(row.last_error ?? ''),
-    updated_at: String(row.updated_at ?? ''),
+    last_error: strOf(row.last_error),
+    updated_at: strOf(row.updated_at),
   }
 }
 
@@ -81,7 +99,11 @@ function toTask(row: Record<string, unknown>): DownloadTask {
  * 正确性只认已验签清单里的哈希，任何一源给错片都算该源失败并换源。
  */
 export class Downloader {
-  constructor(private readonly deps: DownloaderDeps) {}
+  private readonly clock: () => number
+
+  constructor(private readonly deps: DownloaderDeps) {
+    this.clock = deps.clock ?? Date.now
+  }
 
   /** 入队；本地已有同版本 active 片则跳过，revision 更高才覆盖。 */
   enqueue(shard: ManifestShard, priority = 100): boolean {
@@ -98,8 +120,15 @@ export class Downloader {
     return true
   }
 
+  /** 今日接收量是否已达上限：达限则停止下载（硬拒绝，不静默降级）。 */
+  receiveQuotaExhausted(): boolean {
+    const used = this.deps.state.todayStats().recv_bytes
+    return used >= BIGDATA_DEFAULTS.dailyReceiveBytes
+  }
+
   async runOnce(limit = 3): Promise<DownloadSummary> {
     const summary: DownloadSummary = { downloaded: [], failed: [], skipped: [] }
+    if (this.receiveQuotaExhausted()) return summary
     const tasks = this.deps.state.all<Record<string, unknown>>(
       'SELECT * FROM download_queue WHERE state IN (?, ?) ORDER BY priority ASC, updated_at ASC LIMIT ?',
       'queued', 'running', limit,
@@ -164,6 +193,13 @@ export class Downloader {
       this.fail(task, `整片 sha256 不匹配（${actual.slice(0, 12)}…）`, false)
       return 'failed'
     }
+    // 整片 sha256 能防传输损坏，Merkle 根再对齐母机清单的逐片结构：两者都过才落盘
+    if (shard.merkle_root && merkleRoot(shard.pieces.map(piece => piece.toLowerCase())) !== shard.merkle_root.toLowerCase()) {
+      await rm(temp, { force: true })
+      this.resetBits(task, shard.pieces.length)
+      this.fail(task, 'Merkle 根与清单不一致', false)
+      return 'failed'
+    }
     await rename(temp, path)
     this.commit(shard, path)
     this.deps.state.run('DELETE FROM download_queue WHERE shard_id = ?', task.shard_id)
@@ -218,18 +254,24 @@ export class Downloader {
 
   private sourcesFor(shard: ManifestShard): PieceSource[] {
     const sources: PieceSource[] = []
-    const peers = this.deps.state.all<{ peer_id: string, endpoint: string }>(
+    // 已登记的持有者优先；首次下载尚无所谓 placement 时退回全部可查询节点，
+    // 对端未持有会拒绝，随后换源；正确性仍由清单哈希保证，不伪造数据。
+    let peers = this.deps.state.all<{ peer_id: string; endpoint: string }>(
       `SELECT p.peer_id, c.endpoint FROM placements p JOIN peers_cache c ON c.peer_id = p.peer_id
        WHERE p.shard_id = ? AND c.endpoint != '' AND c.queryable = 1 AND c.health > 0 ORDER BY c.health DESC LIMIT 4`,
       shard.shard_id,
     )
+    if (!peers.length) {
+      peers = this.deps.state.all<{ peer_id: string; endpoint: string }>(
+        'SELECT peer_id, endpoint FROM peers_cache WHERE endpoint != \'\' AND queryable = 1 AND health > 0 ORDER BY health DESC LIMIT 4',
+      )
+    }
     for (const peer of peers) {
       sources.push({
         label: `peer:${peer.endpoint}`,
         fetch: index => this.deps.client.pieceFrom(peer.endpoint, shard, index),
       })
     }
-    // 没有中心分片源：对等节点都不可用时由调用方报告上游不可用，不伪造数据
     return sources
   }
 
@@ -251,48 +293,84 @@ export class Downloader {
   }
 
   /**
-   * Delta 拉取：按数据集+seq 取不可变小文件，校验摘要后登记；
-   * 端点尚未在 Origin 侧落地时保留 queued 状态并记录错误，不伪造数据。
+   * Delta 拉取：按数据集+seq 取不可变小文件，校验摘要后登记。
+   * 来源按 peer 健康度 → owner/母机 依次尝试，全部失败换下一个；
+   * 失败写退避（attempt/next_at），成功清除失败记录。
+   * `delta_seq` 是「已下载的最大序号」，不是「已连续应用」：应用水位单独记在 `applied_seq`。
    */
   async downloadDelta(dataset: string, delta: ManifestDelta): Promise<boolean> {
+    if (this.receiveQuotaExhausted()) return this.deltaFailed(dataset, delta, 'P2P_QUOTA_EXCEEDED: 今日接收量已达上限')
     const path = join(deltasDir(), dataset, `d${delta.seq}.sqlite`)
-    try {
-      const source = this.deps.state.get<{ endpoint: string }>(
-        `SELECT c.endpoint FROM peers_cache c WHERE c.endpoint != '' AND c.queryable = 1 ORDER BY c.health DESC LIMIT 1`,
-      )
-      if (!source?.endpoint) throw new Error('暂无可用对等节点提供 delta')
-      const file = await this.deps.client.deltaFrom(source.endpoint, dataset, delta.seq)
-      const actual = sha256Hex(file.body)
-      if (delta.sha256 && actual !== delta.sha256) throw new Error(`delta sha256 不匹配：${deltaPath(dataset, delta.seq)}`)
-      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
-      await writeFile(path, file.body, { mode: 0o600 })
-      this.deps.state.tx(() => {
-        this.deps.state.run(
-          `INSERT INTO deltas_seen (dataset, seq, delta_id, sha256, row_count, path, status, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'held', ?)
-           ON CONFLICT(dataset, seq) DO UPDATE SET delta_id = excluded.delta_id, sha256 = excluded.sha256, row_count = excluded.row_count, path = excluded.path, status = 'held', updated_at = excluded.updated_at`,
-          dataset, delta.seq, delta.delta_id, delta.sha256, delta.rows, path, now(),
-        )
-        this.deps.state.run(
-          `INSERT INTO dataset_watermark (dataset, registry_version, manifest_version, delta_seq, last_base_revision, updated_at)
-           VALUES (?, 0, 0, ?, 0, ?) ON CONFLICT(dataset) DO UPDATE SET delta_seq = MAX(dataset_watermark.delta_seq, excluded.delta_seq), updated_at = excluded.updated_at`,
-          dataset, delta.seq, now(),
-        )
-      })
-      return true
-    } catch (error) {
-      this.deps.state.run(
-        `INSERT INTO delta_failures (dataset, seq, error, updated_at)
-         VALUES (?, ?, ?, ?) ON CONFLICT(dataset, seq) DO UPDATE SET error = excluded.error, updated_at = excluded.updated_at`,
-        dataset, delta.seq, error instanceof Error ? error.message : String(error), now(),
-      )
-      return false
+    const endpoints = this.deltaEndpoints()
+    if (!endpoints.length) return this.deltaFailed(dataset, delta, '暂无可用节点提供 delta（peer/母机均未配置）')
+    const errors: string[] = []
+    for (const endpoint of endpoints) {
+      try {
+        const file = await this.deps.client.deltaFrom(endpoint, dataset, delta.seq)
+        const actual = sha256Hex(file.body)
+        if (delta.sha256 && actual !== delta.sha256) throw new Error(`delta sha256 不匹配：${deltaPath(dataset, delta.seq)}`)
+        await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+        // 先写临时文件再原子改名：中断不会留下半个 Delta 被当成已持有
+        const temp = `${path}.part-${process.pid}-${Date.now()}`
+        await writeFile(temp, file.body, { mode: 0o600 })
+        await rename(temp, path)
+        this.deps.state.tx(() => {
+          this.deps.state.run(
+            `INSERT INTO deltas_seen (dataset, seq, delta_id, sha256, row_count, path, status, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'held', ?)
+             ON CONFLICT(dataset, seq) DO UPDATE SET delta_id = excluded.delta_id, sha256 = excluded.sha256, row_count = excluded.row_count, path = excluded.path, status = 'held', updated_at = excluded.updated_at`,
+            dataset, delta.seq, delta.delta_id, delta.sha256, delta.rows, path, now(),
+          )
+          this.deps.state.run('DELETE FROM delta_failures WHERE dataset = ? AND seq = ?', dataset, delta.seq)
+          this.deps.state.run(
+            `INSERT INTO dataset_watermark (dataset, registry_version, manifest_version, delta_seq, applied_seq, last_base_revision, updated_at)
+             VALUES (?, 0, 0, ?, 0, 0, ?) ON CONFLICT(dataset) DO UPDATE SET delta_seq = MAX(dataset_watermark.delta_seq, excluded.delta_seq), updated_at = excluded.updated_at`,
+            dataset, delta.seq, now(),
+          )
+        })
+        return true
+      } catch (error) {
+        errors.push(`${endpoint}: ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
+    return this.deltaFailed(dataset, delta, errors.join('; '))
+  }
+
+  /** Delta 可用来源：健康 peer 优先，其次 owner 母机与显式回退地址（去重）。 */
+  private deltaEndpoints(): string[] {
+    const peers = this.deps.state.all<{ endpoint: string }>(
+      'SELECT endpoint FROM peers_cache WHERE endpoint != \'\' AND queryable = 1 ORDER BY health DESC LIMIT 4',
+    ).map(row => row.endpoint)
+    const extra = this.deps.deltaSources?.() ?? []
+    // peer 与 owner 地址都来自网络，先过 SSRF 校验再尝试
+    return [...new Set([...peers, ...extra].map(endpoint => endpoint.trim().replace(/\/+$/, '')).filter(endpoint => endpoint && endpointAllowed(endpoint)))]
+  }
+
+  private deltaFailed(dataset: string, delta: ManifestDelta, message: string): false {
+    const failure = this.deps.state.get<{ attempt: number }>(
+      'SELECT attempt FROM delta_failures WHERE dataset = ? AND seq = ?', dataset, delta.seq,
+    )
+    const attempts = (failure?.attempt ?? 0) + 1
+    const nextAt = new Date(this.clock() + backoffMs(attempts)).toISOString()
+    this.deps.state.run(
+      `INSERT INTO delta_failures (dataset, seq, error, attempt, next_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(dataset, seq) DO UPDATE SET error = excluded.error, attempt = excluded.attempt, next_at = excluded.next_at, updated_at = excluded.updated_at`,
+      dataset, delta.seq, message.slice(0, 300), attempts, nextAt, now(),
+    )
+    return false
+  }
+
+  /** 退避到期的失败 Delta（面板与同步循环共用），超过上限的只在面板展示。 */
+  dueDeltaFailures(limit = 20): Array<{ dataset: string; seq: number; attempt: number; error: string }> {
+    return this.deps.state.all<{ dataset: string; seq: number | string; attempt: number | string; error: string }>(
+      'SELECT dataset, seq, attempt, error FROM delta_failures WHERE next_at <= ? ORDER BY next_at LIMIT ?',
+      now(), limit,
+    ).map(row => ({ ...row, attempt: Number(row.attempt), seq: Number(row.seq) }))
   }
 
   private isBadSource(shardId: string, label: string): boolean {
     const row = this.deps.state.get<{ fails: number }>('SELECT fails FROM bad_sources WHERE shard_id = ? AND source = ?', shardId, label)
-    return Number(row?.fails ?? 0) >= BIGDATA_DEFAULTS.pieceRetries
+    return (row?.fails ?? 0) >= BIGDATA_DEFAULTS.pieceRetries
   }
 
   private recordBad(shardId: string, label: string): void {

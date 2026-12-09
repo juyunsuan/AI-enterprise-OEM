@@ -39,7 +39,7 @@ function fakeContext (credentials: Record<string, string> = { AIPDD_API_KEY: 'sk
     describe: async (ref: string) => ({ configured: Boolean(credentials[ref]), writable: true, masked: credentials[ref] ? '••••' : '' }),
     resolve: async (ref: string) => credentials[ref] ? { value: credentials[ref], source: 'file' } : undefined,
     set: async (ref: string, value: string) => { credentials[ref] = value },
-    unset: async (ref: string) => { delete credentials[ref] },
+    unset: async (ref: string) => { credentials[ref] = '' },
   } as never)
   if (media) ctx.provide('awbotdshMediaApi', media as never)
   return ctx
@@ -254,7 +254,11 @@ describe('marketing service', () => {
       })
 
       const discovery = await app.discoverKolByMedia('美妆', 5, { verify: true, verifyLimit: 1 }) as {
-        accounts: Array<{ accountId: string; platform: string; verification?: { posts: number; totalLikes: number; totalComments: number } }>
+        accounts: Array<{
+          accountId: string
+          platform: string
+          verification?: { posts: number; totalLikes: number; totalComments: number }
+        }>
         warnings: string[]
         cost: string[]
         verified: number
@@ -412,10 +416,11 @@ describe('marketing service', () => {
   })
 
   it('creates, edits, sends and publishes official-account articles', async () => {
-    const calls: Array<{ url: string, body: Record<string, unknown> }> = []
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: URL | string, init?: RequestInit) => {
       const url = String(input)
-      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
+      const raw = typeof init?.body === 'string' ? init.body : ''
+      const body = raw ? JSON.parse(raw) as Record<string, unknown> : {}
       calls.push({ url, body })
       if (url.includes('/cgi-bin/stable_token')) return { ok: true, json: async () => ({ access_token: 'wx-token', expires_in: 7200 }) }
       if (url.includes('/cgi-bin/draft/add')) return { ok: true, json: async () => ({ media_id: 'media-1' }) }

@@ -19,7 +19,7 @@ export class P2PError extends Error {
     return errorGuidance(this.code, locale)
   }
 
-  toJSON(): { error_code: P2PErrorCode, error_message: string, guidance: string, retryable: boolean } {
+  toJSON(): { error_code: P2PErrorCode; error_message: string; guidance: string; retryable: boolean } {
     return {
       error_code: this.code,
       error_message: this.message,

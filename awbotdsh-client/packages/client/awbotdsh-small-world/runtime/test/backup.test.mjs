@@ -33,5 +33,5 @@ test('backup refuses a database whose points balance does not match its ledger',
   t.after(async () => { store.close(); await rm(dir, { recursive: true, force: true }) })
   const owner = new LocalAuth(store).setupOwner({ username: 'owner', password: 'owner-pass-123' })
   store.db.prepare("INSERT INTO world_point_accounts(world_user_id,balance,updated_at) VALUES(?,5,?)").run(owner.id, Date.now())
-  await assert.rejects(createBackup(store, files, path.join(dir, 'bad.json'), 'correct-password'), /积分账实不符/)
+  await assert.rejects(createBackup(store, files, path.join(dir, 'bad.json'), 'correct-password'), /灵晶账实不符/)
 })

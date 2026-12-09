@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign as edSign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign as edSign } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +37,7 @@ afterEach(async () => {
 })
 
 function token(claims: Record<string, unknown>, key = privatePem): string {
-  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url')
+  const header = Buffer.from(JSON.stringify({ alg: 'EdDSA', pk: PUBKEY })).toString('base64url')
   const payload = Buffer.from(JSON.stringify(claims)).toString('base64url')
   return `${header}.${payload}.${edSign(null, Buffer.from(`${header}.${payload}`), key).toString('base64url')}`
 }
@@ -73,6 +73,18 @@ describe('micro edge coverage', () => {
     expect(hasScope({ verdict: 'expired', claims: null, seconds_left: 0 }, 'query')).toBe(false)
     expect(needsRenewal({ verdict: 'missing', claims: null, seconds_left: 0 })).toBe(true)
     expect(claimsOf({ verdict: 'missing', claims: null, seconds_left: 0 })).toBeNull()
+  })
+
+  it('token: self-auth binds sub to the header key and rejects forgery', () => {
+    const seconds = Math.floor(Date.now() / 1000)
+    const peer = createHash('sha256').update(RAW).digest('hex').slice(0, 40)
+    const real = token({ sub: peer, scope: ['query'], verified: 'self', iat: seconds - 1, exp: seconds + 100, jti: 'j' })
+    expect(verifyToken(real, '', Date.now(), { allowUnsigned: true }).verdict).toBe('valid')
+    // 只改 sub 冒充他人：公钥派生的 peer_id 对不上
+    const forged = token({ sub: 'f'.repeat(40), scope: ['query'], verified: 'self', iat: seconds - 1, exp: seconds + 100, jti: 'j' })
+    expect(verifyToken(forged, '', Date.now(), { allowUnsigned: true }).verdict).toBe('bad_signature')
+    // 无签名段
+    expect(verifyToken(real.replace(/\.[^.]+$/, '.'), '', Date.now(), { allowUnsigned: true }).verdict).toBe('bad_signature')
   })
 
   it('watermark: caches the handle, filters traces and purges safely', async () => {
@@ -124,8 +136,9 @@ describe('micro edge coverage', () => {
       gate.setListening(true)
       gate.markHeartbeat()
       const seconds = Math.floor(Date.now() / 1000)
-      // 自签令牌：无中心签发者，签名段为空、verified=self；结构与 sub 合法、未过期即有效
-      const selfToken = (exp: number): string => token({ sub: 'p2p_x', scope: ['query'], verified: 'self', iat: seconds - 10, exp, jti: 'j' }).replace(/\.[^.]+$/, '.')
+      // 自认证令牌：header 带公钥并真签名，sub 必须等于 sha256(公钥) 派生的 peer_id
+      const selfPeer = createHash('sha256').update(RAW).digest('hex').slice(0, 40)
+      const selfToken = (exp: number): string => token({ sub: selfPeer, scope: ['query'], verified: 'self', iat: seconds - 10, exp, jti: 'j' })
       gate.setToken(selfToken(seconds + 300), '0', ['query'])
       const live = gate.evaluate()
       expect(live.allowed).toBe(true)
@@ -146,7 +159,8 @@ describe('micro edge coverage', () => {
     const normalized = normalizeBigdataSettings({ bootstrap: 'ftp://x, http://seed.example.com/', peerPort: '47999', originBase: 42 }, defaultBigdataSettings())
     expect(normalized.bootstrap).toEqual(['http://seed.example.com'])
     expect(normalized.peerPort).toBe(47999)
-    expect(normalized.originBase).toBe('https://api.aiworkin.com')
+    // 不内置平台域名：非法的 originBase 回落为空串
+    expect(normalized.originBase).toBe('')
     const saved = await saveBigdataSettings({ originPubkey: RAW.toString('base64url') })
     expect(saved.originPubkey).toContain('=')
     expect(saved.originPubkey.length).toBe(44)
@@ -160,11 +174,11 @@ describe('micro edge coverage', () => {
     expect(['1', '1.0']).toContain(state.metaValue('flag'))
     state.run('UPDATE meta SET value = ? WHERE key = ?', { a: 1 }, 'flag')
     expect(state.metaValue('flag')).toBe('{"a":1}')
-    state.run("INSERT INTO stats (day, served_q) VALUES (?, ?)", '2000-01-01', 1)
+    state.run('INSERT INTO stats (day, served_q) VALUES (?, ?)', '2000-01-01', 1)
     expect(state.pruneStats(1)).toBe(1)
     state.close()
     state.close()
-    expect(() => state.checkpoint()).not.toThrow()
+    expect(() =>{  state.checkpoint() }).not.toThrow()
 
     const future = join(home, 'future.db')
     const raw = new DatabaseSync(future)
@@ -184,14 +198,14 @@ describe('micro edge coverage', () => {
     const tools = bigdataTools(service as never)
     const datasets = tools.find(tool => tool.name === 'bigdata_datasets')
     if (!datasets) throw new Error('missing')
-    const value = await datasets.execute({} as never, {} as never) as JsonValue
+    const value = await datasets.execute({}, {} as never) as JsonValue
     const rendered = datasets.output.render({}, value)
     const [block] = rendered
     if (block?.type !== 'text') throw new Error('text block missing')
     expect(block.text).toContain('\\u003c')
-    const failed = await tools.find(tool => tool.name === 'bigdata_query')?.execute({ dataset: 'd' } as never, {} as never) as { error_code: string }
+    const failed = await tools.find(tool => tool.name === 'bigdata_query')?.execute({ dataset: 'd' }, {} as never) as { error_code: string }
     expect(failed.error_code).toBe('BIGDATA_ERROR')
-    const report = await tools.find(tool => tool.name === 'bigdata_report')?.execute({ dataset: 'd', payload: {}, provenance: {} } as never, {} as never) as { error_code: string }
+    const report = await tools.find(tool => tool.name === 'bigdata_report')?.execute({ dataset: 'd', payload: {}, provenance: {} }, {} as never) as { error_code: string }
     expect(report.error_code).toBe('BIGDATA_ERROR')
   })
 
@@ -211,7 +225,11 @@ describe('micro edge coverage', () => {
     registerBigdataMcp(ctx, service as never)
     const route = routes[0]
     if (!route) throw new Error('missing mcp route')
-    const reply = (): { res: { writeHead: (s: number) => unknown, end: (b?: string) => void }, status: () => number, text: () => string } => {
+    const reply = (): {
+      res: { writeHead: (s: number) => unknown; end: (b?: string) => void }
+      status: () => number
+      text: () => string
+    } => {
       let status = 0
       let body = ''
       return {

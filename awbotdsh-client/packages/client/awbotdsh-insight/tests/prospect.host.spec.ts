@@ -23,7 +23,7 @@ function llm (): LlmRunner {
     selection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }),
     complete: async () => '你好，看到您在做医疗器械采购。',
     json: async () => ({ score: 81, reason: '负责采购', opening: '你好', risk: '' }),
-  } as never
+  }
 }
 
 function bigdata (): BigDataService {
@@ -87,12 +87,12 @@ describe('prospect service', () => {
     expect(mined.total).toBe(1)
     expect(mined.rows[0]).toMatchObject({ name: '杭州某某医疗器械有限公司', email: 'buyer@example.com', phone: '13800000000' })
 
-    const saved = await service.save({ rows: mined.rows }) as { created: number, skipped: number }
+    const saved = await service.save({ rows: mined.rows }) as { created: number; skipped: number }
     expect(saved).toMatchObject({ created: 1, skipped: 0 })
-    const again = await service.save({ rows: mined.rows }) as { created: number, skipped: number }
+    const again = await service.save({ rows: mined.rows }) as { created: number; skipped: number }
     expect(again).toMatchObject({ created: 0, skipped: 1 })
 
-    const pool = (service.state() as { prospects: Array<{ id: number, name: string }> }).prospects
+    const pool = (service.state() as { prospects: Array<{ id: number; name: string }> }).prospects
     expect(pool[0]?.name).toBe('杭州某某医疗器械有限公司')
 
     const scored = await service.score({ id: pool[0]!.id, scene: '找采购负责人' })

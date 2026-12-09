@@ -24,7 +24,7 @@
  */
 
 import { LlmAdapter, LlmError } from '@deepseek-ai/dsh-llm'
-import type { ContentBlock, GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, GenerateOptions, LlmModelInfo, LlmResolvedModelInfo, RequestMessage, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Asker } from './ask.ts'
 import { codePointLength, budgetFor, pruneText, resolvePruneConfig } from './prune.ts'
 import type { Recipe } from './recipes.ts'
@@ -37,7 +37,7 @@ const CONTINUATION = '请继续上面的话题。'
 
 function blockText(block: ContentBlock | undefined): string {
   if (!block) return ''
-  if (block.type === 'text') return String(block.text || '')
+  if (block.type === 'text') return block.text || ''
   // reasoning 是模型自己的想法，不发；file/image 到这一路时已被 harness 投影成 text。
   return ''
 }
@@ -61,9 +61,8 @@ function stripInjected(text: string): string {
 }
 
 /** 一条真人消息的正文：原话照原样，只剔掉并进来的旁白，不改写、不重组。 */
-function questionTextOf(message: any): string {
-  const blocks: ContentBlock[] = Array.isArray(message?.content) ? message.content : []
-  return stripInjected(blocks.map(blockText).filter(Boolean).join('\n'))
+function questionTextOf(message: RequestMessage): string {
+  return stripInjected(message.content.map(blockText).filter(Boolean).join('\n'))
 }
 
 /**
@@ -76,7 +75,7 @@ function questionTextOf(message: any): string {
  * 用户打一句「你是什么大模型」，网页收到的却是前面十几轮的提问。边界只看消息数组本身，
  * 无状态，任何重启和切换都不会让它退化成重放历史。
  */
-function turnStart(messages: readonly any[]): number {
+function turnStart(messages: readonly RequestMessage[]): number {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     if (messages[index]?.role === 'assistant') return index + 1
   }
@@ -95,7 +94,7 @@ export class WebChatAdapter extends LlmAdapter {
     return { id: provider, name: '网页模型（AWBotDSH）' }
   }
 
-  override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+  override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
     const out: LlmModelInfo[] = []
     for (const recipe of this.recipes) {
       out.push({
@@ -113,12 +112,12 @@ export class WebChatAdapter extends LlmAdapter {
         description: '强制走本机 Chrome 的桥接扩展',
       })
     }
-    return out
+    return Promise.resolve(out)
   }
 
-  override async resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
     const recipe = this.recipeOf(model)
-    return {
+    return Promise.resolve({
       provider,
       id: model,
       name: recipe ? recipe.name : model,
@@ -128,7 +127,7 @@ export class WebChatAdapter extends LlmAdapter {
       // 切换模型时就不会被迫调用「切换前那个模型」做上下文压缩（那会消耗该渠道余额，
       // 余额为 0 时直接卡住切换）。实际发出去的内容仍受本站点的剪枝预算约束。
       context: { contextWindow: 262144 },
-    }
+    })
   }
 
   private recipeOf(model: string): Recipe | undefined {
@@ -142,11 +141,11 @@ export class WebChatAdapter extends LlmAdapter {
 
   /** 组装要送进网页的那段文字：只取【4】本轮用户消息，边界见 turnStart。 */
   private buildPrompt(options: GenerateOptions, recipe: Recipe): string {
-    const messages = options.messages || []
+    const messages = options.messages
     const fresh: string[] = []
     for (const message of messages.slice(turnStart(messages))) {
-      if ((message as any).role !== 'user') continue
-      const kind = (message as any).source && (message as any).source.kind
+      if (message.role !== 'user') continue
+      const kind = 'source' in message ? message.source.kind : undefined
       // 【5】注入的旁白角色也是 user，只认 source.kind 是 'user'（或没有 source 的裸提问）。
       if (kind !== undefined && kind !== 'user') continue
       const text = questionTextOf(message)
@@ -201,7 +200,7 @@ export class WebChatAdapter extends LlmAdapter {
     let text = ''
     try {
       const result = await this.asker.ask(recipe, prompt, { forceLocal, signal: options.signal })
-      text = String(result.text || '').trim()
+      text = (result.text || '').trim()
     } catch (error) {
       if ((options.signal && options.signal.aborted) || (error as Error).message === 'aborted') {
         throw new LlmError('请求已取消', 'ABORTED', { cause: error as Error })
@@ -222,7 +221,7 @@ export class WebChatAdapter extends LlmAdapter {
 }
 
 function estimateTokens(text: string): number {
-  return Math.max(1, Math.ceil(String(text || '').length / 3))
+  return Math.max(1, Math.ceil((text || '').length / 3))
 }
 
 export const WEB_CHAT_PROVIDER = PROVIDER

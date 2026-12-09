@@ -4,10 +4,11 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { QueryEngine } from '../src/bigdata/engine.ts'
+import { compactDeltas } from '../src/bigdata/p2p/delta-compact.ts'
 import { IngestQueue } from '../src/bigdata/ingest.ts'
 import { P2PError } from '../src/bigdata/errors.ts'
 import { RegistryCache } from '../src/bigdata/registry.ts'
-import { makeDht, seedRecord } from './helpers/dht-harness.ts'
+import { makeDht, seedRecord } from './helpers/dht-harness.host.ts'
 import { ShardStore } from '../src/bigdata/shard-store.ts'
 import { BigdataState } from '../src/bigdata/state-db.ts'
 import type { ManifestShard } from '../src/bigdata/types.ts'
@@ -76,7 +77,7 @@ function makeDeltaDatabase(path: string): void {
   db.close()
 }
 
-async function prepare(): Promise<{ engine: QueryEngine, registry: RegistryCache }> {
+async function prepare(): Promise<{ engine: QueryEngine; registry: RegistryCache }> {
   const dht = makeDht()
   seedRecord(dht, 'registry', 'all', 3, registryPayload)
   const registry = new RegistryCache(dht, () => dht.info().publicKey, {
@@ -162,10 +163,100 @@ describe('bigdata query engine', () => {
     expect(result.data.find(row => row.id === '2')?.name).toBe('广州精密加工厂（更新）')
     expect(result.data.find(row => row.id === '4')?.name).toBe('广州新线索')
   })
+
+  it('applies tombstones even when the deleted row misses the query filter', async () => {
+    const { engine } = await prepare()
+    const deltaPath = join(root, 'bigdata', 'deltas', 'enterprise', 'd1.sqlite')
+    await store.ensureParent(deltaPath)
+    // 墓碑行不含 city 列：若墓碑只从带筛选的 SELECT 推导，广州行就不会被删除
+    const db = new DatabaseSync(deltaPath)
+    db.exec('CREATE TABLE delta (id TEXT PRIMARY KEY, op TEXT, name TEXT)')
+    db.exec("INSERT INTO delta (id, op, name) VALUES ('1', 'tombstone', '')")
+    db.close()
+    state.run(
+      "INSERT INTO deltas_seen (dataset, seq, delta_id, sha256, row_count, path, status, updated_at) VALUES ('enterprise', 1, 'd1', '', 1, ?, 'held', '')",
+      deltaPath,
+    )
+    const result = await engine.query({ dataset: 'enterprise', filters: { city: '广州' }, limit: 10, scene: 't' })
+    expect(result.data.map(row => row.id)).not.toContain('1')
+  })
+
+  it('stops at a gap instead of applying later deltas out of order', async () => {
+    const { engine } = await prepare()
+    for (const seq of [1, 3]) {
+      const deltaPath = join(root, 'bigdata', 'deltas', 'enterprise', `d${seq}.sqlite`)
+      await store.ensureParent(deltaPath)
+      const db = new DatabaseSync(deltaPath)
+      db.exec('CREATE TABLE delta (id TEXT PRIMARY KEY, op TEXT, name TEXT)')
+      db.prepare("INSERT INTO delta (id, op, name) VALUES ('2', 'upsert', ?)").run(`seq-${seq}`)
+      db.close()
+      state.run(
+        "INSERT INTO deltas_seen (dataset, seq, delta_id, sha256, row_count, path, status, updated_at) VALUES ('enterprise', ?, ?, '', 1, ?, 'held', '')",
+        seq, `d${seq}`, deltaPath,
+      )
+    }
+    const result = await engine.query({ dataset: 'enterprise', filters: { city: '广州' }, limit: 10, scene: 't' })
+    // d1 已应用；d3 因缺 d2 不得应用，行仍是 d1 的值
+    expect(result.data.find(row => row.id === '2')?.name).toBe('seq-1')
+    const watermark = state.get<{ applied_seq: number }>('SELECT applied_seq FROM dataset_watermark WHERE dataset = ?', 'enterprise')
+    expect(Number(watermark?.applied_seq)).toBe(1)
+  })
+
+  it('quarantines a corrupt delta and stops applying beyond it', async () => {
+    const { engine } = await prepare()
+    const badPath = join(root, 'bigdata', 'deltas', 'enterprise', 'd1.sqlite')
+    await store.ensureParent(badPath)
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(badPath, 'not a sqlite file')
+    state.run(
+      "INSERT INTO deltas_seen (dataset, seq, delta_id, sha256, row_count, path, status, updated_at) VALUES ('enterprise', 1, 'd1', '', 1, ?, 'held', '')",
+      badPath,
+    )
+    const result = await engine.query({ dataset: 'enterprise', filters: { city: '广州' }, limit: 10, scene: 't' })
+    expect(result.data.map(row => row.id).sort()).toEqual(['1', '2'])
+    const seen = state.get<{ status: string }>("SELECT status FROM deltas_seen WHERE dataset = 'enterprise' AND seq = 1")
+    expect(seen?.status).toBe('corrupt')
+  })
+
+  it('flags stale results when only a superseded shard can answer', async () => {
+    const { engine } = await prepare()
+    const shard = shardDefinition()
+    state.run('UPDATE shards SET status = ? WHERE shard_id = ?', 'deprecated', shard.shard_id)
+    const result = await engine.query({ dataset: 'enterprise', filters: { city: '广州' }, limit: 10, scene: 't' })
+    expect(result.stale).toBe(true)
+    expect(result.data.length).toBeGreaterThan(0)
+  })
+
+  it('compacts applied deltas into one baseline without changing results', async () => {
+    const { engine } = await prepare()
+    for (const seq of [1, 2]) {
+      const deltaPath = join(root, 'bigdata', 'deltas', 'enterprise', `d${seq}.sqlite`)
+      await store.ensureParent(deltaPath)
+      const db = new DatabaseSync(deltaPath)
+      db.exec('CREATE TABLE delta (id TEXT PRIMARY KEY, op TEXT, name TEXT)')
+      db.prepare("INSERT INTO delta (id, op, name) VALUES ('1', 'upsert', ?)").run(`v${seq}`)
+      if (seq === 2) db.exec("INSERT INTO delta (id, op, name) VALUES ('2', 'tombstone', '')")
+      db.close()
+      state.run(
+        "INSERT INTO deltas_seen (dataset, seq, delta_id, sha256, row_count, path, status, updated_at) VALUES ('enterprise', ?, ?, '', 1, ?, 'held', '')",
+        seq, `d${seq}`, deltaPath,
+      )
+    }
+    const before = await engine.query({ dataset: 'enterprise', filters: { city: '广州' }, limit: 10, scene: 't' })
+    expect(before.data.find(row => row.id === '1')?.name).toBe('v2')
+    expect(before.data.map(row => row.id)).not.toContain('2')
+
+    const result = await compactDeltas(state, 'enterprise', 1)
+    expect(result.compacted).toBe(2)
+    const after = await engine.query({ dataset: 'enterprise', filters: { city: '广州' }, limit: 10, scene: 't' })
+    expect(after.data.find(row => row.id === '1')?.name).toBe('v2')
+    expect(after.data.map(row => row.id)).not.toContain('2')
+    expect(state.all("SELECT seq FROM deltas_seen WHERE status = 'held'")).toHaveLength(0)
+  })
 })
 
 describe('bigdata ingest queue', () => {
-  function makeQueue(options: { contribute: boolean, send: (events: unknown[]) => Promise<void> }): IngestQueue {
+  function makeQueue(options: { contribute: boolean; send: (events: unknown[]) => Promise<void> }): IngestQueue {
     const client = { ingest: async (events: unknown[]) => options.send(events) }
     const license = { evaluate: () => ({ network_allowed: true, token_scopes: ['ingest'] }) }
     return new IngestQueue({
@@ -193,7 +284,7 @@ describe('bigdata ingest queue', () => {
   it('queues offline and only uploads when contribution is enabled', async () => {
     const sent: unknown[][] = []
     let contribute = false
-    const queue = makeQueue({ contribute: false, send: async events => { sent.push(events) } })
+    const queue = makeQueue({ contribute: false, send: async (events) => { sent.push(events) } })
     const row = queue.enqueue({ ...valid, natural_key: '示例企业+https://example.com' })
     expect(row.status).toBe('queued')
     expect(queue.stats().queued).toBe(1)
@@ -225,5 +316,59 @@ describe('bigdata ingest queue', () => {
     expect(failed.failed).toBe(1)
     expect(queue.stats().failed).toBe(1)
     expect(queue.get(queue.list()[0]?.id ?? 0).error).toContain('P2P_DECLARATION_MISSING')
+  })
+
+  it('records master receipts without exposing review actions', async () => {
+    const queue = new IngestQueue({
+      state,
+      client: {
+        ingest: async () => ({ accepted: 1, staging: 0, rejected: [{ event_id: 'nope', reason: 'bad payload' }] }),
+      } as never,
+      license: { evaluate: () => ({ network_allowed: true, token_scopes: ['ingest'] }) } as never,
+      contributeBack: () => true,
+    })
+    const row = queue.enqueue(valid)
+    const result = await queue.flush()
+    expect(result.sent).toBe(1)
+    const receipts = queue.receipts()
+    expect(receipts.find(item => item.event_id === row.event_id)?.status).toBe('accepted')
+    // 客户端只有提交与回执，不存在审核/纠错方法
+    expect(Object.keys(queue)).not.toContain('review')
+  })
+
+  it('backs off retryable ingest failures instead of dropping them', async () => {
+    const queue = new IngestQueue({
+      state,
+      client: { ingest: async () => { throw new P2PError('P2P_UPSTREAM_UNAVAILABLE', 'offline', { retryable: true }) } } as never,
+      license: { evaluate: () => ({ network_allowed: true, token_scopes: ['ingest'] }) } as never,
+      contributeBack: () => true,
+    })
+    queue.enqueue(valid)
+    await queue.flush()
+    const row = queue.list()[0]
+    expect(row?.status).toBe('queued')
+    expect(row?.error).toContain('try=1')
+    expect(row?.next_at).not.toBe('')
+    // 退避未到期前不会再次发送
+    expect(await queue.flush()).toMatchObject({ sent: 0 })
+  })
+})
+
+describe('bigdata state migration', () => {
+  it('adds new columns to an existing v1 database without losing rows', async () => {
+    const file = join(root, 'legacy.db')
+    const legacy = new DatabaseSync(file)
+    legacy.exec('CREATE TABLE deltas_seen (dataset TEXT NOT NULL, seq INTEGER NOT NULL, delta_id TEXT NOT NULL, sha256 TEXT NOT NULL DEFAULT \'\', row_count INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL DEFAULT \'\', status TEXT NOT NULL DEFAULT \'held\', updated_at TEXT NOT NULL, PRIMARY KEY (dataset, seq))')
+    legacy.exec("INSERT INTO deltas_seen (dataset, seq, delta_id, updated_at) VALUES ('d', 1, 'x', '')")
+    legacy.exec('PRAGMA user_version = 1')
+    legacy.close()
+    const migrated = await BigdataState.open(file)
+    try {
+      expect(migrated.get('SELECT seq FROM deltas_seen WHERE dataset = ? AND seq = 1', 'd')).not.toBeNull()
+      const columns = migrated.all<{ name: string }>('PRAGMA table_info(deltas_seen)').map(row => row.name)
+      expect(columns).toContain('applied_at')
+    } finally {
+      migrated.close()
+    }
   })
 })

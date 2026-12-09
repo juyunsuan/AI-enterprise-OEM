@@ -101,7 +101,7 @@ export class ProspectService {
     const limit = Math.min(2000, Math.max(1, numberValue(body.limit) || DEFAULT_LIMIT))
     const filters = recordOf(body.filters)
     const result = await service.query({ dataset, filters, limit, scene }, 'tool')
-    const label = (service.datasets() as { datasets?: Array<{ dataset: string, label?: string }> }).datasets
+    const label = (service.datasets() as { datasets?: Array<{ dataset: string; label?: string }> }).datasets
       ?.find(row => row.dataset === dataset)?.label || dataset
     const rows = result.data.map(row => mapProspectRow(dataset, label, scene, row))
     return {

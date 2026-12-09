@@ -151,14 +151,14 @@ function PortsPanel(): ReactElement {
       {report ? (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 8 }}>
-            {report.preferred.map((entry) => (
+            {report.preferred.map(entry => (
               <div key={entry.id} style={portCardStyle}>
                 <span style={{ fontSize: 12, fontWeight: 600 }}>{roleLabel(entry.id)}</span>
                 <span style={monoStyle}>{entry.port} · {entry.inUse ? '占用中' : '可用'}</span>
                 {entry.inUse ? <span style={hintStyle}>{entry.process || '其他程序'}</span> : null}
               </div>
             ))}
-            {report.runtime.map((state) => (
+            {report.runtime.map(state => (
               <div key={state.kind} style={portCardStyle}>
                 <span style={{ fontSize: 12, fontWeight: 600 }}>当前端口 · {state.kind === 'backend' ? 'Drama 后端' : 'HyperFrames'}</span>
                 <span style={monoStyle}>{state.port}</span>
@@ -173,7 +173,7 @@ function PortsPanel(): ReactElement {
               <div style={portHeadStyle}>
                 <span>端口</span><span>地址</span><span>程序</span><span>PID</span><span>用途</span>
               </div>
-              {report.ports.map((row) => (
+              {report.ports.map(row => (
                 <div key={`${row.address}:${row.port}:${row.pid ?? 0}`} style={portRowStyle}>
                   <span style={monoStyle}>{row.port}</span>
                   <span style={monoStyle}>{row.address}</span>
@@ -217,7 +217,7 @@ function OllamaCard({ refreshToken }: { refreshToken: string }): ReactElement {
 
   const apply = (next: OllamaState): void => {
     setState(next)
-    setSelected(current => {
+    setSelected((current) => {
       const keep = current.filter(model => next.models.includes(model))
       return keep.length ? keep : next.connected.filter(model => next.models.includes(model))
     })
@@ -287,7 +287,7 @@ function OllamaCard({ refreshToken }: { refreshToken: string }): ReactElement {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {installed && !running ? (
-            <button type="button" style={buttonStyle} disabled={busy !== ''} onClick={() => post('start', {}, () => 'Ollama 服务已启动')}>
+            <button type="button" style={buttonStyle} disabled={busy !== ''} onClick={() =>{  post('start', {}, () => 'Ollama 服务已启动') }}>
               {busy === 'start' ? '启动中…' : '启动服务'}
             </button>
           ) : null}
@@ -302,31 +302,31 @@ function OllamaCard({ refreshToken }: { refreshToken: string }): ReactElement {
             {state.models.length === 0
               ? <span style={hintStyle}>还没有本地模型；在下方输入模型名拉取。</span>
               : state.models.map((model) => {
-                  const on = selected.includes(model)
-                  return (
-                    <button
-                      key={model}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => toggle(model)}
-                      style={{ ...chipStyle, cursor: 'pointer', fontWeight: on ? 600 : 400, borderColor: on ? 'var(--dsw-alias-brand-primary,#2563eb)' : undefined }}
-                    >
-                      {model}
-                    </button>
-                  )
-                })}
+                const on = selected.includes(model)
+                return (
+                  <button
+                    key={model}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() =>{  toggle(model) }}
+                    style={{ ...chipStyle, cursor: 'pointer', fontWeight: on ? 600 : 400, borderColor: on ? 'var(--dsw-alias-brand-primary,#2563eb)' : undefined }}
+                  >
+                    {model}
+                  </button>
+                )
+              })}
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <button
               type="button"
               style={buttonStyle}
               disabled={busy !== '' || selected.length === 0}
-              onClick={() => post('connect', { models: selected }, () => `已接入 ${selected.length} 个模型到模型选择`)}
+              onClick={() =>{  post('connect', { models: selected }, () => `已接入 ${selected.length} 个模型到模型选择`) }}
             >
               {busy === 'connect' ? '接入中…' : '接入选中模型'}
             </button>
             {state.connected.length ? (
-              <button type="button" style={buttonStyle} disabled={busy !== ''} onClick={() => post('disconnect', {}, () => '已断开本地模型接入')}>
+              <button type="button" style={buttonStyle} disabled={busy !== ''} onClick={() =>{  post('disconnect', {}, () => '已断开本地模型接入') }}>
                 {busy === 'disconnect' ? '断开中…' : '断开接入'}
               </button>
             ) : null}
@@ -337,13 +337,13 @@ function OllamaCard({ refreshToken }: { refreshToken: string }): ReactElement {
               style={inputStyle}
               value={pullName}
               placeholder="拉取模型，例如 qwen2.5:7b"
-              onChange={(event) => setPullName(event.target.value)}
+              onChange={(event) =>{  setPullName(event.target.value) }}
             />
             <button
               type="button"
               style={buttonStyle}
               disabled={busy !== '' || pullName.trim() === ''}
-              onClick={() => post('pull', { model: pullName.trim() }, (data) => `已拉取 ${pullName.trim()}${data.detail ? `：${data.detail}` : ''}`)}
+              onClick={() =>{  post('pull', { model: pullName.trim() }, data => `已拉取 ${pullName.trim()}${data.detail ? `：${data.detail}` : ''}`) }}
             >
               {busy === 'pull' ? '拉取中…' : '拉取模型'}
             </button>
@@ -355,8 +355,135 @@ function OllamaCard({ refreshToken }: { refreshToken: string }): ReactElement {
   )
 }
 
-function detailOf(item: EnvCheckItem): string {
-  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? item.detail.zh : item.detail.en
+interface P2PStateLike {
+  settings: {
+    controlUrl: string
+    protocol: string
+    bootstrap: string[]
+    peerPort: number
+    peerBind: string
+    diskBytes: number
+    contributeBack: boolean
+  }
+  settingsFile: string
+  pairing: { configured: boolean; masked: string; source: string }
+  reachable: { ok: boolean; detail: string; checkedAt: string }
+}
+
+/**
+ * 环境级 P2P 服务卡片：一份共享配置，供大数据、小世界等多个功能调用。
+ * 地址、端口、种子、配额写入共享配置文件；配对密钥只写凭据服务。
+ */
+function P2PCard({ refreshToken }: { refreshToken: string }): ReactElement {
+  const [state, setState] = useState<P2PStateLike | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [draft, setDraft] = useState<{ controlUrl: string; peerPort: string; bootstrap: string; pairingKey: string } | null>(null)
+
+  const apply = (next: P2PStateLike): void => {
+    setState(next)
+    setDraft({
+      controlUrl: next.settings.controlUrl,
+      peerPort: String(next.settings.peerPort),
+      bootstrap: next.settings.bootstrap.join(', '),
+      pairingKey: '',
+    })
+  }
+
+  const load = (): void => {
+    setError('')
+    void fetch('/api/platform/link/env/p2p', { cache: 'no-store' }).then(async (response) => {
+      const data = await response.json().catch(() => null) as (P2PStateLike & { error?: string }) | null
+      if (!response.ok || !data) throw new Error(data?.error || `HTTP ${response.status}`)
+      apply(data)
+    }).catch((reason: unknown) => {
+      setError(`读取 P2P 状态失败：${reason instanceof Error ? reason.message : String(reason)}`)
+    })
+  }
+
+  useEffect(load, [refreshToken])
+
+  const save = (): void => {
+    if (!draft) return
+    setBusy(true)
+    setError('')
+    setMessage('')
+    void fetch('/api/platform/link/env/p2p/save', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        controlUrl: draft.controlUrl,
+        peerPort: draft.peerPort,
+        bootstrap: draft.bootstrap,
+        ...(draft.pairingKey.trim() ? { pairingKey: draft.pairingKey.trim() } : {}),
+      }),
+    }).then(async (response) => {
+      const data = await response.json().catch(() => null) as (P2PStateLike & { error?: string }) | null
+      if (!response.ok || !data) throw new Error(data?.error || `HTTP ${response.status}`)
+      apply(data)
+      setMessage('P2P 配置已保存')
+    }).catch((reason: unknown) => {
+      setError(`保存失败：${reason instanceof Error ? reason.message : String(reason)}`)
+    }).finally(() =>{  setBusy(false) })
+  }
+
+  const pairing = state?.pairing
+  return (
+    <section style={{ ...rowStyle, flexDirection: 'column', alignItems: 'stretch', gap: 10 }} data-env-item="p2p-service">
+      <div style={{ display: 'flex', gap: 12, justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <div style={mainStyle}>
+          <div style={nameLineStyle}><span>P2P 共享服务</span></div>
+          <div style={detailStyle}>
+            {state === null
+              ? '正在读取 P2P 配置…'
+              : `地址 ${state.settings.controlUrl} · 端口 ${state.settings.peerPort} · ${state.reachable.ok ? '在线' : '离线'}`}
+          </div>
+          {state?.reachable.detail ? <div style={hintStyle}>{state.reachable.detail}</div> : null}
+          {state?.settingsFile ? <div style={monoStyle}>{state.settingsFile}</div> : null}
+        </div>
+        <button type="button" style={buttonStyle} disabled={busy} onClick={load}>刷新</button>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+        <span style={chipStyle}>
+          配对密钥：{pairing?.configured ? `已配置 ${pairing.masked}（${pairing.source}）` : '未配置'}
+        </span>
+      </div>
+      {draft ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <label style={hintStyle}>控制面地址
+            <input
+              style={inputStyle}
+              value={draft.controlUrl}
+              onChange={(event) => { setDraft({ ...draft, controlUrl: event.target.value }) }}
+            />
+          </label>
+          <label style={hintStyle}>做种端口
+            <input style={inputStyle} inputMode="numeric" value={draft.peerPort} onChange={(event) =>{  setDraft({ ...draft, peerPort: event.target.value }) }} />
+          </label>
+          <label style={hintStyle}>DHT 种子（逗号分隔）
+            <input
+              style={inputStyle}
+              value={draft.bootstrap}
+              onChange={(event) => { setDraft({ ...draft, bootstrap: event.target.value }) }}
+            />
+          </label>
+          <label style={hintStyle}>配对密钥（留空不修改，仅写凭据服务）
+            <input style={inputStyle} type="password" autoComplete="off" placeholder={pairing?.configured ? '已配置，输入新值可替换' : '粘贴配对密钥'} value={draft.pairingKey} onChange={(event) =>{  setDraft({ ...draft, pairingKey: event.target.value }) }} />
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={buttonStyle} disabled={busy} onClick={save}>{busy ? '保存中…' : '保存配置'}</button>
+          </div>
+        </div>
+      ) : null}
+      {error ? <div style={{ ...detailStyle, color: STATUS_COLOR.missing }}>{error}</div> : null}
+      {message ? <div style={{ ...detailStyle, color: STATUS_COLOR.ok }}>{message}</div> : null}
+      <div style={hintStyle}>这份配置对所有使用 P2P 的功能生效（共享大数据、小世界下载与直播等），其它插件和技能通过宿主服务读取，不再各自保存。</div>
+    </section>
+  )
+}
+
+function detailOf(item: EnvCheckItem): string {  return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? item.detail.zh : item.detail.en
 }
 
 function hintOf(item: EnvCheckItem): string {
@@ -417,7 +544,7 @@ export function EnvPanel(): ReactElement {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ id }),
-    }).then(async response => {
+    }).then(async (response) => {
       const data = await response.json().catch(() => null) as { report?: EnvReport; error?: string } | null
       if (!response.ok || !data?.report) throw new Error(data?.error || `HTTP ${response.status}`)
       setReport(data.report)
@@ -464,86 +591,89 @@ export function EnvPanel(): ReactElement {
       <div style={headerStyle}>
         <div>
           <h2 style={titleStyle}>环境监测</h2>
-          <p style={captionStyle}>检查 Python、uv、FFmpeg、Node、Chrome/CDP、HyperFrames、Drama 后端、VectCut、IPv6 与凭据；缺失项可由本页一键安装或开通，升级项由你选择，不读取或返回密钥值。</p>
+          <p style={captionStyle}>
+            检查 Python、uv、FFmpeg、Node、Chrome/CDP、HyperFrames、Drama 后端、VectCut、IPv6 与凭据；缺失项可由本页一键安装或开通，升级项由你选择，不读取或返回密钥值。
+          </p>
         </div>
         <button type="button" style={{ ...buttonStyle, visibility: tab === 'env' ? 'visible' : 'hidden' }} disabled={busy} onClick={scan}>
           {busy ? '检测中…' : '重新检测'}
         </button>
       </div>
       <div style={tabsStyle} role="tablist" aria-label="环境监测">
-        <button type="button" role="tab" aria-selected={tab === 'env'} style={tabStyle(tab === 'env')} onClick={() => setTab('env')}>
+        <button type="button" role="tab" aria-selected={tab === 'env'} style={tabStyle(tab === 'env')} onClick={() =>{  setTab('env') }}>
           环境检查
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'ports'} style={tabStyle(tab === 'ports')} onClick={() => setTab('ports')}>
+        <button type="button" role="tab" aria-selected={tab === 'ports'} style={tabStyle(tab === 'ports')} onClick={() =>{  setTab('ports') }}>
           端口管理
         </button>
       </div>
       {tab === 'ports' ? <PortsPanel /> : <>
-      {error ? <div style={{ ...detailStyle, color: STATUS_COLOR.missing }}>{error}</div> : null}
-      {message ? <div style={{ ...detailStyle, color: STATUS_COLOR.ok }}>{message}</div> : null}
-      {!report && !error ? <div style={detailStyle}>正在检查本机环境…</div> : null}
-      {report ? (
-        <>
-          <div style={summaryStyle}>
-            <span style={{ ...chipStyle, color: overallColor, borderColor: overallColor }}>
-              <span style={statusStyle(overallColor)} />
-              {OVERALL_LABEL[report.overall]}
-            </span>
-            <span style={chipStyle}>
-              正常 {report.summary.ok} · 注意 {report.summary.warn} · 缺失 {report.summary.missing} · 信息 {report.summary.info}
-            </span>
-            <span style={detailStyle}>检测时间：{new Date(report.checkedAt).toLocaleString()}</span>
-          </div>
-          {GROUPS.map((group) => {
-            const rows = report.items.filter((item) => item.group === group.id)
-            if (rows.length === 0) return null
-            return (
-              <section key={group.id} style={groupStyle} data-env-group={group.id}>
-                <h3 style={groupTitleStyle}>{group.label}</h3>
-                {rows.map((item) => {
-                  const color = STATUS_COLOR[item.status]
-                  return (
-                    <div key={item.id} style={rowStyle} data-env-item={item.id} data-env-status={item.status}>
-                      <span style={statusStyle(color)} aria-hidden="true" />
-                      <div style={mainStyle}>
-                        <div style={nameLineStyle}>
-                          <span>{ITEM_LABELS[item.id] || item.id}</span>
-                          <span style={tagStyle}>{item.required ? '必需' : '可选'}</span>
-                          {item.version ? <span style={monoStyle}>{item.version}</span> : null}
+        {error ? <div style={{ ...detailStyle, color: STATUS_COLOR.missing }}>{error}</div> : null}
+        {message ? <div style={{ ...detailStyle, color: STATUS_COLOR.ok }}>{message}</div> : null}
+        {!report && !error ? <div style={detailStyle}>正在检查本机环境…</div> : null}
+        {report ? (
+          <>
+            <div style={summaryStyle}>
+              <span style={{ ...chipStyle, color: overallColor, borderColor: overallColor }}>
+                <span style={statusStyle(overallColor)} />
+                {OVERALL_LABEL[report.overall]}
+              </span>
+              <span style={chipStyle}>
+                正常 {report.summary.ok} · 注意 {report.summary.warn} · 缺失 {report.summary.missing} · 信息 {report.summary.info}
+              </span>
+              <span style={detailStyle}>检测时间：{new Date(report.checkedAt).toLocaleString()}</span>
+            </div>
+            {GROUPS.map((group) => {
+              const rows = report.items.filter(item => item.group === group.id)
+              if (rows.length === 0) return null
+              return (
+                <section key={group.id} style={groupStyle} data-env-group={group.id}>
+                  <h3 style={groupTitleStyle}>{group.label}</h3>
+                  {rows.map((item) => {
+                    const color = STATUS_COLOR[item.status]
+                    return (
+                      <div key={item.id} style={rowStyle} data-env-item={item.id} data-env-status={item.status}>
+                        <span style={statusStyle(color)} aria-hidden="true" />
+                        <div style={mainStyle}>
+                          <div style={nameLineStyle}>
+                            <span>{ITEM_LABELS[item.id] || item.id}</span>
+                            <span style={tagStyle}>{item.required ? '必需' : '可选'}</span>
+                            {item.version ? <span style={monoStyle}>{item.version}</span> : null}
+                          </div>
+                          <div style={detailStyle}>{detailOf(item)}</div>
+                          {item.path ? <div style={monoStyle}>{item.path}</div> : null}
+                          {hintOf(item) ? <div style={hintStyle}>{hintOf(item)}</div> : null}
                         </div>
-                        <div style={detailStyle}>{detailOf(item)}</div>
-                        {item.path ? <div style={monoStyle}>{item.path}</div> : null}
-                        {hintOf(item) ? <div style={hintStyle}>{hintOf(item)}</div> : null}
+                        <span style={statusTextStyle(color)}>{STATUS_LABEL[item.status]}</span>
+                        {item.repair === 'ipv6-enable' && item.status !== 'ok' ? (
+                          <button type="button" style={buttonStyle} disabled={busy} onClick={repairIpv6}>
+                            {repairing ? '开通中…' : '开通 IPv6'}
+                          </button>
+                        ) : null}
+                        {item.updateUrl ? (
+                          <button type="button" style={buttonStyle} onClick={() => window.open(item.updateUrl, '_blank', 'noopener')}>
+                            查看更新
+                          </button>
+                        ) : null}
+                        {item.installable && item.status !== 'ok' ? (
+                          <button type="button" style={buttonStyle} disabled={busy} onClick={() =>{  install(item, false) }}>
+                            {installing === item.installable ? '安装中…' : '一键安装'}
+                          </button>
+                        ) : item.upgradeable && item.status === 'ok' ? (
+                          <button type="button" style={buttonStyle} disabled={busy} onClick={() =>{  install(item, true) }}>
+                            {installing === item.upgradeable ? (installMode === 'upgrade' ? '升级中…' : '安装中…') : '升级'}
+                          </button>
+                        ) : null}
                       </div>
-                      <span style={statusTextStyle(color)}>{STATUS_LABEL[item.status]}</span>
-                      {item.repair === 'ipv6-enable' && item.status !== 'ok' ? (
-                        <button type="button" style={buttonStyle} disabled={busy} onClick={repairIpv6}>
-                          {repairing ? '开通中…' : '开通 IPv6'}
-                        </button>
-                      ) : null}
-                      {item.updateUrl ? (
-                        <button type="button" style={buttonStyle} onClick={() => window.open(item.updateUrl, '_blank', 'noopener')}>
-                          查看更新
-                        </button>
-                      ) : null}
-                      {item.installable && item.status !== 'ok' ? (
-                        <button type="button" style={buttonStyle} disabled={busy} onClick={() => install(item, false)}>
-                          {installing === item.installable ? '安装中…' : '一键安装'}
-                        </button>
-                      ) : item.upgradeable && item.status === 'ok' ? (
-                        <button type="button" style={buttonStyle} disabled={busy} onClick={() => install(item, true)}>
-                          {installing === item.upgradeable ? (installMode === 'upgrade' ? '升级中…' : '安装中…') : '升级'}
-                        </button>
-                      ) : null}
-                    </div>
-                  )
-                })}
-              </section>
-            )
-          })}
-          <OllamaCard refreshToken={report.checkedAt} />
-        </>
-      ) : null}
+                    )
+                  })}
+                </section>
+              )
+            })}
+            <OllamaCard refreshToken={report.checkedAt} />
+            <P2PCard refreshToken={report.checkedAt} />
+          </>
+        ) : null}
       </>}
     </div>
   )

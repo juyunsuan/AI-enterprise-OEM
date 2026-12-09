@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-08-directory-settings-consolidated-entry.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-08-directory-settings-consolidated-entry.md
+/agent-note-directory-settings-as-one-entry-over-per-tool-owners:
+  en: f2fde1c743d96f74
+  zh: 3068f5c79c51f07f
+/agent-note-directory-settings-as-one-entry-over-per-tool-owners/problem:
+  en: d82aee16c4d6705e
+  zh: ee78965933433219
+/agent-note-directory-settings-as-one-entry-over-per-tool-owners/decision:
+  en: 7833bddb643b43e3
+  zh: 3a646310d8852583
+/agent-note-directory-settings-as-one-entry-over-per-tool-owners/alternatives-considered:
+  en: df4deac43f6e687a
+  zh: 46b4589bd13dbb10
+/agent-note-directory-settings-as-one-entry-over-per-tool-owners/consequences:
+  en: 082bece2eba03db5
+  zh: b724047cf9e6a74a

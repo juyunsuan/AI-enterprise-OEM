@@ -17,29 +17,37 @@ interface ShardHandle {
   lastUsed: number
 }
 
+/** SQLite 行是无类型磁盘 JSON 边界：标量转文本，对象等无字符串语义的值按空串处理，避免 [object Object]。 */
+function strOf(value: unknown): string {
+  if (!value) return ''
+  if (typeof value === 'string') return value
+  return typeof value === 'number' || typeof value === 'boolean' ? String(value) : ''
+}
+
 function toLocalShard(row: Record<string, unknown>): LocalShard {
   /* v8 ignore next 20 -- state.db 列均为 NOT NULL，默认值只防御早期实验库结构；无合法运行路径 */
+  const status = strOf(row.status)
   return {
-    shard_id: String(row.shard_id ?? ''),
-    dataset: String(row.dataset ?? ''),
-    dim_key: String(row.dim_key ?? ''),
-    dim_value: String(row.dim_value ?? ''),
-    dim_hash: String(row.dim_hash ?? ''),
+    shard_id: strOf(row.shard_id),
+    dataset: strOf(row.dataset),
+    dim_key: strOf(row.dim_key),
+    dim_value: strOf(row.dim_value),
+    dim_hash: strOf(row.dim_hash),
     revision: Number(row.revision ?? 0),
     rows: Number(row.row_count ?? 0),
     bytes: Number(row.bytes ?? 0),
-    path: String(row.path ?? ''),
-    sqlite_sha256: String(row.sqlite_sha256 ?? ''),
-    merkle_root: String(row.merkle_root ?? ''),
+    path: strOf(row.path),
+    sqlite_sha256: strOf(row.sqlite_sha256),
+    merkle_root: strOf(row.merkle_root),
     piece_size: Number(row.piece_size ?? 1048576),
     piece_count: Number(row.piece_count ?? 0),
-    status: (String(row.status ?? 'holding') === 'active' ? 'active'
-      : String(row.status ?? '') === 'swapping' ? 'swapping'
-        : String(row.status ?? '') === 'deprecated' ? 'deprecated' : 'holding') as LocalShard['status'],
+    status: status === 'active' ? 'active'
+      : status === 'swapping' ? 'swapping'
+        : status === 'deprecated' ? 'deprecated' : 'holding',
     declared: Number(row.declared ?? 0),
-    last_verified_at: String(row.last_verified_at ?? ''),
-    last_queried_at: String(row.last_queried_at ?? ''),
-    created_at: String(row.created_at ?? ''),
+    last_verified_at: strOf(row.last_verified_at),
+    last_queried_at: strOf(row.last_queried_at),
+    created_at: strOf(row.created_at),
   }
 }
 
@@ -66,7 +74,11 @@ export class ShardStore {
 
   private constructor(private readonly state: BigdataState, private readonly root: string, private readonly diskBytes: number) {}
 
-  static async create(state: BigdataState, root: string = shardsDir(), diskBytes: number = BIGDATA_DEFAULTS.diskBytes): Promise<ShardStore> {
+  static async create(
+    state: BigdataState,
+    root: string = shardsDir(),
+    diskBytes: number = BIGDATA_DEFAULTS.diskBytes,
+  ): Promise<ShardStore> {
     const { DatabaseSync } = await import('node:sqlite')
     mkdirSync(root, { recursive: true, mode: 0o700 })
     const store = new ShardStore(state, root, diskBytes)
@@ -74,7 +86,7 @@ export class ShardStore {
     return store
   }
 
-  pathOf(input: { dataset: string, dim_key: string, dim_hash: string, revision: number }): string {
+  pathOf(input: { dataset: string; dim_key: string; dim_hash: string; revision: number }): string {
     return join(this.root, shardPathOf(input.dataset, input.dim_key, input.dim_hash, input.revision))
   }
 
@@ -111,7 +123,8 @@ export class ShardStore {
 
   upsert(input: ShardUpsert): void {
     const { shard } = input
-    const path = input.path || this.pathOf({ dataset: shard.dataset, dim_key: shard.dim_key, dim_hash: shard.dim_hash, revision: shard.revision })
+    const path = input.path
+      || this.pathOf({ dataset: shard.dataset, dim_key: shard.dim_key, dim_hash: shard.dim_hash, revision: shard.revision })
     this.state.run(
       `INSERT INTO shards (shard_id, dataset, dim_key, dim_value, dim_hash, revision, row_count, bytes, path, sqlite_sha256, merkle_root, piece_size, piece_count, status, declared, last_verified_at, last_queried_at, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -138,9 +151,9 @@ export class ShardStore {
     return rows.map(toLocalShard)
   }
 
-  declaredHolds(): Array<{ shard_id: string, revision: number }> {
-    return this.state.all<{ shard_id: string, revision: number }>('SELECT shard_id, revision FROM shards WHERE declared = 1 AND status IN (?, ?) ORDER BY shard_id', 'active', 'holding')
-      .map(row => ({ shard_id: row.shard_id, revision: Number(row.revision) }))
+  declaredHolds(): Array<{ shard_id: string; revision: number }> {
+    return this.state.all<{ shard_id: string; revision: number }>('SELECT shard_id, revision FROM shards WHERE declared = 1 AND status IN (?, ?) ORDER BY shard_id', 'active', 'holding')
+      .map(row => ({ shard_id: row.shard_id, revision: row.revision }))
   }
 
   setStatus(shardId: string, status: LocalShard['status']): void {
@@ -203,7 +216,11 @@ export class ShardStore {
   }
 
   /** 做种出口：按 piece 序号返回切片（可选 Range 截断），并给出该片 sha256。 */
-  async readPiece(shard: LocalShard, piece: number, range?: { start: number, end: number }): Promise<{ body: Buffer, sha256: string, total: number } | null> {
+  async readPiece(
+    shard: LocalShard,
+    piece: number,
+    range?: { start: number; end: number },
+  ): Promise<{ body: Buffer; sha256: string; total: number } | null> {
     if (!this.exists(shard)) return null
     const start = piece * shard.piece_size
     const handle = await open(shard.path, 'r')
@@ -224,7 +241,20 @@ export class ShardStore {
 
   /* --------------------------------------------------------- 只读连接池 */
 
-  async openReadonly(shard: LocalShard): Promise<DatabaseSync> {
+  /**
+   * 保持原有 async 契约：打开失败一律以 Promise 拒绝抛出，调用方以 await/catch 消费，不产生同步抛。
+   * 同步体里没有可等待的 I/O（node:sqlite 只读打开是同步调用），因此直接构造已决 Promise，不再标 async。
+   */
+  openReadonly(shard: LocalShard): Promise<DatabaseSync> {
+    try {
+      return Promise.resolve(this.openHandle(shard))
+    } catch (error) {
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- 与原 async 包装一致：任何抛出值原样转拒绝，保留错误对象身份
+      return Promise.reject(error)
+    }
+  }
+
+  private openHandle(shard: LocalShard): DatabaseSync {
     const cached = this.handles.get(shard.shard_id)
     if (cached) {
       cached.lastUsed = Date.now()
@@ -278,7 +308,7 @@ export class ShardStore {
 
   usedBytes(): number {
     const rows = this.state.all<{ bytes: number }>('SELECT bytes FROM shards WHERE status IN (?, ?, ?)', 'active', 'holding', 'swapping')
-    return rows.reduce((sum, row) => sum + Number(row.bytes || 0), 0)
+    return rows.reduce((sum, row) => sum + (row.bytes || 0), 0)
   }
 
   freeBytes(): number {
@@ -289,9 +319,11 @@ export class ShardStore {
    * 配额回收：优先淘汰「未声明持有 + 最久未查询」。
    * 已声明持有且被 Origin 指派的片不得自动回收，保不住时由调用方走"释放声明"。
    */
-  pickEvictions(needBytes: number): { candidates: LocalShard[], declared: LocalShard[], available: number } {
+  pickEvictions(needBytes: number): { candidates: LocalShard[]; declared: LocalShard[]; available: number } {
     const all = this.list('', ['active', 'holding', 'deprecated'])
-    const evictable = all.filter(shard => !shard.declared).sort((a, b) => Date.parse(a.last_queried_at || a.created_at) - Date.parse(b.last_queried_at || b.created_at))
+    const evictable = all
+      .filter(shard => !shard.declared)
+      .sort((a, b) => Date.parse(a.last_queried_at || a.created_at) - Date.parse(b.last_queried_at || b.created_at))
     const declared = all.filter(shard => shard.declared)
     let acc = 0
     const candidates: LocalShard[] = []
@@ -314,7 +346,7 @@ export class ShardStore {
 
   /** 换版/拆分后清理：deprecated 且超过宽限期的片连同文件一起删除。 */
   async gc(now = Date.now()): Promise<string[]> {
-    const stale = this.state.all<{ shard_id: string, path: string, created_at: string }>('SELECT shard_id, path, created_at FROM shards WHERE status = ?', 'deprecated')
+    const stale = this.state.all<{ shard_id: string; path: string; created_at: string }>('SELECT shard_id, path, created_at FROM shards WHERE status = ?', 'deprecated')
     const removed: string[] = []
     for (const row of stale) {
       const marked = Date.parse(row.created_at)
