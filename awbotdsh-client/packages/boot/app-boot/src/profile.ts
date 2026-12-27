@@ -227,7 +227,7 @@ autoInstallPeers: false
  * （`mountRemote`），再作为独立 bundle 加载会让 `dshRemote` 注册两次。
  */
 export const DEFAULT_PROFILE_PLUGINS: Readonly<Record<string, string>> = {
-  '@aipdd/dsh-awbotdsh-media': '0.6.12',
+  '@aipdd/dsh-awbotdsh-media': '0.6.13',
   '@aipdd/dsh-awbotdsh-intelligent-ecosystem': '0.2.15',
   '@aipdd/dsh-awbotdsh-market': '0.2.19',
   '@aipdd/dsh-awbotdsh-api-link': '0.3.14',

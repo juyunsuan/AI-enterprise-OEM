@@ -19,8 +19,8 @@
     },
     {
       "name": "@aipdd/dsh-awbotdsh-media",
-      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/plugins/aipdd-dsh-awbotdsh-media-0.6.12.tgz",
-      "version": "0.6.12",
+      "spec": "https://github.com/liujh0729-jpg/AI-enterprise-OEM/releases/download/plugins/aipdd-dsh-awbotdsh-media-0.6.13.tgz",
+      "version": "0.6.13",
       "description": "AWBotDSH 创作：小说/剧集/画布、提示词预设、内置 ComfyUI 工作台与 AIPDDCut 本地剪辑草稿",
       "homepage": "https://github.com/liujh0729-jpg/AI-enterprise-OEM",
       "tags": [

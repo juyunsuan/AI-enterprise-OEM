@@ -283,6 +283,7 @@ describe('layerTreeRows', () => {
       .toEqual(['group:g1', 'group:g2', 'layer:inner', 'layer:l2', 'layer:l1', 'layer:top', 'layer:bg'])
     const folder = rows.find(row => row.kind === 'group' && row.group.id === 'g1')
     expect(folder && folder.kind === 'group' ? folder.layerCount : -1).toBe(2)
+    expect(folder && folder.kind === 'group' ? folder.totalLayers : -1).toBe(3)
     expect(folder && folder.kind === 'group' ? folder.hasChildGroups : false).toBe(true)
     const inner = rows.find(row => row.kind === 'layer' && row.layer.id === 'inner')
     expect(inner && inner.kind === 'layer' ? inner.depth : -1).toBe(2)

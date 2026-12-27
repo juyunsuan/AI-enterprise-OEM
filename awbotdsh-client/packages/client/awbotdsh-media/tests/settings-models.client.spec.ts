@@ -244,6 +244,32 @@ describe('设置 → 分区与模型分类', () => {
     expect(app.querySelector('[data-act="test-asset-channel"]')).not.toBeNull()
   })
 
+  it('两个勾选项放在同一个开关组里：复选框与名称同一行，说明在其下方', () => {
+    const { dp } = boot({ mediaModels: CATALOG })
+    const app = sectionOf(dp, 'assets')
+    const group = app.querySelector('[data-asset-options]') as HTMLElement
+    expect(group).not.toBeNull()
+    // 两个开关都在同一块里。
+    expect(group.querySelectorAll('input[type="checkbox"]').length).toBe(2)
+    expect(group.querySelector('#set-asset-ipv6')).not.toBeNull()
+    expect(group.querySelector('#set-asset-platform')).not.toBeNull()
+    // 每项为一个 label：复选框与名称在同一行，名称是复选框后面的文字。
+    const labels = [...group.querySelectorAll('label.asset-option')] as HTMLElement[]
+    expect(labels.map(label => label.textContent)).toEqual(['IPv6（本机直连）', 'AWBotDSH 数字资产管理'])
+    for (const label of labels) {
+      // label 本身就是一行：复选框在前，名称文字紧随其后。
+      expect(label.firstElementChild?.tagName).toBe('INPUT')
+      expect(label.firstElementChild?.getAttribute('type')).toBe('checkbox')
+      expect(label.querySelectorAll('span').length).toBe(1)
+    }
+    // 说明文字紧跟在各自开关下方。
+    const hints = [...group.querySelectorAll('.asset-option-hint')] as HTMLElement[]
+    expect(hints.map(hint => hint.textContent)).toEqual([
+      '使用下文的 IPv6/域名公开地址，把本机资产直接暴露给外部模型。',
+      '使用数字资产管理服务的设置与接口，云端的桶与密钥在「设置 → 应用设置 → 数字资产」里配置。',
+    ])
+  })
+
   it('取消 IPv6 隐藏地址输入；只勾数字资产时保存地址为空；都不勾禁用保存', () => {
     const { dp, calls } = boot({ mediaModels: CATALOG, assetChannel: { ready: true, channel: 'platform' }, withEvents: true })
     dp.state.settingsSection = 'assets'

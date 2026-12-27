@@ -68,7 +68,7 @@ import { combineSelection, type SelectionOp } from './selection-combine.js'
 import { createEditorStore } from './editor-store.js'
 import { useEditorSnapshot } from './editor-store-hooks.js'
 import {
-  canMoveGroup, groupDepth,
+  canMoveGroup,
   groupMemberCounts, layerTreeRows, moveGroup, type GroupNode, type LayerTreeRow,
 } from './layer-groups.js'
 import { deserializeProject, isProjectFile, serializeProject } from './project-file.js'
@@ -967,6 +967,9 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
   const [aiReferenceIds, setAiReferenceIds] = useState<string[]>([])
   // 图层树里打开「组设置」的组：混合模式、不透明度、新建子组、解散组。
   const [expandedGroupId, setExpandedGroupId] = useState('')
+  // 正在重命名的组与输入值（双击文件夹行名称进入）。
+  const [renamingGroupId, setRenamingGroupId] = useState('')
+  const [groupRenameValue, setGroupRenameValue] = useState('')
   // 候选结果：先预览，再由用户决定应用去向或丢弃，不直接提交。
   const [aiCandidate, setAiCandidate] = useState<AiCandidate | null>(null)
   // 图层拆分一次返回多层：第一层进 aiCandidate 做预览，其余层在这里按序保存。
@@ -1928,6 +1931,7 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
   const addGroup = useCallback((parentId: string | null = null) => {
     const current = editorStore.getDocument()
     if (!current) return
+    const active = current.layers.find(layer => layer.id === current.activeLayerId)
     const group: GroupNode = {
       id: uid(),
       name: `${L('组', 'Group')} ${current.groups.length + 1}`,
@@ -1939,7 +1943,17 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
     const groups = current.groups.map(item => (
       item.id === parentId ? { ...item, expanded: true } : item
     ))
-    const next: EditorDoc = { ...current, groups: [...groups, group] }
+    // 新建顶层组时把当前选中的图层收进去，组立刻有可见的成员；
+    // 新建子组时当前图层若在父组里，则挪进新子组。
+    const moveActiveInto = parentId === null
+      || (active?.groupId ?? null) === parentId
+    const layers = moveActiveInto && active
+      && (active.groupId ?? null) !== group.id
+      ? current.layers.map(layer => (
+        layer.id === active.id ? { ...layer, groupId: group.id } : layer
+      ))
+      : current.layers
+    const next: EditorDoc = { ...current, layers, groups: [...groups, group] }
     setDocument(next)
     pushHistory(next)
   }, [L, pushHistory, setDocument])
@@ -1950,6 +1964,18 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
     const next: EditorDoc = {
       ...current,
       groups: current.groups.map(group => group.id === id ? { ...group, expanded: !group.expanded } : group),
+    }
+    setDocument(next)
+    pushHistory(next)
+  }, [pushHistory, setDocument])
+
+  const renameGroup = useCallback((id: string, name: string) => {
+    const current = editorStore.getDocument()
+    const trimmed = name.trim()
+    if (!current || !trimmed) return
+    const next: EditorDoc = {
+      ...current,
+      groups: current.groups.map(group => group.id === id ? { ...group, name: trimmed } : group),
     }
     setDocument(next)
     pushHistory(next)
@@ -1996,13 +2022,6 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
     setDocument(next)
     pushHistory(next)
   }, [pushHistory, setDocument])
-
-  const assignActiveLayerGroup = useCallback((groupId: string | null) => {
-    const current = editorStore.getDocument()
-    const id = current?.activeLayerId
-    if (!current || !id) return
-    assignLayerGroup(id, groupId)
-  }, [assignLayerGroup])
 
   const removeGroup = useCallback((id: string) => {
     const current = editorStore.getDocument()
@@ -3627,6 +3646,13 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
     setPanel(null)
   }, [patchLayer])
 
+  /** 「确定」：把本次调整作为一步进入撤销历史，然后关闭面板。 */
+  const commitPanel = useCallback(() => {
+    const current = editorStore.getDocument()
+    if (current) pushHistory(current)
+    setPanel(null)
+  }, [editorStore, pushHistory])
+
   const resetAdjustments = useCallback(() => {
     updateAdjustments({ ...DEFAULT_ADJUSTMENTS })
   }, [updateAdjustments])
@@ -3674,32 +3700,6 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
   }, [L, pushHistory, setDocument])
 
   const addImageLayer = useCallback(() => openFile(), [openFile])
-
-  const addAdjustmentLayer = useCallback(() => {
-    const current = editorStore.getDocument()
-    if (!current) return
-    const active = current.layers.find(layer => layer.id === current.activeLayerId)
-    const nextNumber = current.layers.filter(layer => layer.kind === 'adjustment').length + 1
-    const layer: Layer = {
-      id: uid(),
-      kind: 'adjustment',
-      name: `${L('调整图层', 'Adjustment layer')} ${nextNumber}`,
-      visible: true,
-      opacity: 100,
-      blendMode: 'source-over',
-      x: 0,
-      y: 0,
-      adjustments: { ...DEFAULT_ADJUSTMENTS },
-      groupId: active?.groupId ?? null,
-    }
-    const layers = [...current.layers]
-    const index = layers.findIndex(item => item.id === current.activeLayerId)
-    layers.splice(index >= 0 ? index + 1 : layers.length, 0, layer)
-    const next: EditorDoc = { ...current, layers, activeLayerId: layer.id }
-    setDocument(next)
-    pushHistory(next)
-    showToast(L('已添加调整图层', 'Adjustment layer added'))
-  }, [L, pushHistory, setDocument, showToast])
 
   const duplicateLayer = useCallback(() => {
     const current = editorStore.getDocument()
@@ -4246,10 +4246,6 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
     () => (doc ? layerTreeRows(doc.layers, doc.groups) : []),
     [doc],
   )
-  const groupLabels = useMemo(() => new Map((doc?.groups ?? []).map((group) => {
-    const depth = Math.max(0, groupDepth(doc?.groups ?? [], group.id))
-    return [group.id, `${'  '.repeat(depth)}${group.name}`] as const
-  })), [doc?.groups])
   const canvases = doc ? `${doc.width} × ${doc.height} px` : L('未打开图片', 'No image open')
   const zoomPercent = formatZoom(view.zoom)
   const activeZoomPreset = zoomPresetFor(view.zoom)
@@ -4415,6 +4411,13 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
     setRenamingId('')
     setRenameValue('')
   }, [patchLayer, renameValue, renamingId])
+
+  const commitGroupRename = useCallback(() => {
+    if (!renamingGroupId) return
+    renameGroup(renamingGroupId, groupRenameValue)
+    setRenamingGroupId('')
+    setGroupRenameValue('')
+  }, [groupRenameValue, renameGroup, renamingGroupId])
 
   const applyFilter = useCallback((kind: 'blur' | 'grayscale' | 'invert' | 'sharpen' | 'denoise' | 'reset') => {
     if (kind === 'reset') {  resetAdjustments(); return }
@@ -5226,7 +5229,6 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
       id: 'layer', label: L('图层', 'Layer'), items: [
         { label: L('新建图层', 'New layer'), shortcut: '', run: addLayer },
         { label: L('新建组', 'New group'), shortcut: '', run: () =>{  addGroup(null) } },
-        { label: L('新建调整图层', 'New adjustment layer'), shortcut: '', run: addAdjustmentLayer },
         { label: L('从图片新建图层…', 'New layer from image…'), shortcut: '', run: addImageLayer },
         { label: L('上移图层', 'Move layer up'), shortcut: '', run: () =>{  moveLayer(1) } },
         { label: L('下移图层', 'Move layer down'), shortcut: '', run: () =>{  moveLayer(-1) } },
@@ -5801,7 +5803,7 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
             </div>
           )}
           {panel && activeLayer && (
-            <div className={styles.floatingPanel}>
+            <div className={styles.floatingPanel} data-adjust-panel="true">
               <div className={styles.panelHead}>
                 <strong>
                   {panel === 'hue'
@@ -5815,9 +5817,13 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
                           : panel === 'balance'
                             ? L('色彩平衡', 'Color balance')
                             : L('曝光 / 细节', 'Exposure / Detail')}
+                  {` · ${activeLayer.name}`}
                 </strong>
-                <button type="button" className={styles.smallButton} onClick={() =>{  setPanel(null) }} aria-label={L('关闭面板', 'Close panel')}>×</button>
+                <button type="button" className={styles.smallButton} onClick={commitPanel} aria-label={L('关闭面板', 'Close panel')}>×</button>
               </div>
+              <p className={styles.aiNote}>
+                {`${L('调整对象', 'Adjusting')}：${activeLayer.name}`}
+              </p>
               {panel === 'hue' ? (
                 <>
                   <SliderRow label={L('色相', 'Hue')} min={-180} max={180} value={activeAdjustments.hue} onChange={changeHue} />
@@ -5944,7 +5950,7 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
                 )}
                 <button type="button" className={styles.ghostButton} onClick={resetAdjustments}>{L('重置', 'Reset')}</button>
                 <button type="button" className={styles.ghostButton} onClick={cancelPanel}>{L('取消', 'Cancel')}</button>
-                <button type="button" className={styles.primaryButton} onClick={() =>{  setPanel(null) }}>{L('确定', 'OK')}</button>
+                <button type="button" className={styles.primaryButton} data-adjust-ok="true" onClick={commitPanel}>{L('确定', 'OK')}</button>
               </div>
             </div>
           )}
@@ -6318,7 +6324,6 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
             <div className={styles.layerTools}>
               <button type="button" className={styles.smallButton} data-layer-action="new-layer" onClick={addLayer} title={L('新建图层', 'New layer')} aria-label={L('新建图层', 'New layer')}>＋</button>
               <button type="button" className={styles.smallButton} data-layer-action="new-group" onClick={() =>{  addGroup(null) }} title={L('新建组', 'New group')} aria-label={L('新建组', 'New group')}>📁</button>
-              <button type="button" className={styles.smallButton} onClick={addAdjustmentLayer} title={L('新建调整图层（非破坏性调色，作用于下方图层）', 'New adjustment layer (non-destructive color edit on layers below)')} aria-label={L('新建调整图层', 'New adjustment layer')}>ƒ</button>
               <button type="button" className={styles.smallButton} onClick={addImageLayer} title={L('从图片新建图层', 'Layer from image')} aria-label={L('从图片新建图层', 'Layer from image')}>▣</button>
               <button type="button" className={styles.smallButton} onClick={duplicateLayer} title={L('复制图层', 'Duplicate')} aria-label={L('复制图层', 'Duplicate layer')}>⧉</button>
               <button type="button" className={styles.smallButton} onClick={deleteLayer} title={L('删除图层', 'Delete')} aria-label={L('删除图层', 'Delete layer')}>−</button>
@@ -6414,8 +6419,41 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
                       >
                         {collapsed ? '▸' : '▾'}
                       </button>
-                      <span className={styles.folderIcon} aria-hidden="true">📁</span>
-                      <span className={styles.layerName} title={group.name}>{group.name}</span>
+                      <button
+                        type="button"
+                        className={styles.folderIcon}
+                        onClick={() =>{  toggleGroupExpanded(group.id) }}
+                        title={collapsed ? L('展开组', 'Expand group') : L('收起组', 'Collapse group')}
+                        aria-label={collapsed ? L('展开组', 'Expand group') : L('收起组', 'Collapse group')}
+                      >
+                        {collapsed ? '📁' : '📂'}
+                      </button>
+                      {renamingGroupId === group.id ? (
+                        <input
+                          className={styles.renameInput}
+                          autoFocus
+                          value={groupRenameValue}
+                          onChange={(event) =>{  setGroupRenameValue(event.target.value) }}
+                          onBlur={commitGroupRename}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') commitGroupRename()
+                            if (event.key === 'Escape') { setRenamingGroupId(''); setGroupRenameValue('') }
+                          }}
+                        />
+                      ) : (
+                        <span
+                          className={styles.layerName}
+                          title={group.name}
+                          onClick={() =>{  toggleGroupExpanded(group.id) }}
+                          onDoubleClick={(event) => {
+                            event.stopPropagation()
+                            setRenamingGroupId(group.id)
+                            setGroupRenameValue(group.name)
+                          }}
+                        >
+                          {group.name}
+                        </span>
+                      )}
                       <span className={styles.groupCount} title={L('组内图层数', 'Layers in this group')}>
                         {counts.totalLayers}
                       </span>
@@ -6513,11 +6551,6 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
                     ) : (
                       <span className={styles.layerName} title={layer.name}>{layer.name}</span>
                     )}
-                    {layer.kind === 'adjustment' && (
-                      <span className={styles.groupBadge} title={L('调整图层：非破坏性地调整下方图层的颜色与效果', 'Adjustment layer: non-destructively adjusts the color and effects of the layers below')}>
-                        {L('调色', 'Adjust')}
-                      </span>
-                    )}
                     {hasEnabledStyle(layer.style) && <span className={styles.fxBadge}>fx</span>}
                     {layer.clipping === true && <span className={styles.groupBadge}>{L('剪贴', 'Clip')}</span>}
                   </div>
@@ -6569,18 +6602,6 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
               >
                 {L('拖到这里移出组', 'Drop here to move to the root')}
               </div>
-            )}
-            {activeLayer && (
-              <label className={styles.field}>
-                <span>{L('所属组', 'Group')}</span>
-                <select
-                  value={activeLayer.groupId ?? ''}
-                  onChange={(event) =>{  assignActiveLayerGroup(event.target.value || null) }}
-                >
-                  <option value="">{L('无（顶层）', 'None (top level)')}</option>
-                  {doc?.groups.map(group => <option key={group.id} value={group.id}>{groupLabels.get(group.id) ?? group.name}</option>)}
-                </select>
-              </label>
             )}
           </section>
 
@@ -6837,19 +6858,26 @@ export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFi
             </button>
           </section>
 
-          <section className={styles.panelSection}>
-            <div className={styles.sectionHead}><strong>{L('调整', 'Adjust')}</strong></div>
+          <section className={styles.panelSection} aria-label={L('调整', 'Adjust')}>
+            <div className={styles.sectionHead}>
+              <strong>{L('调整', 'Adjust')}</strong>
+              <span data-adjust-target={activeLayer?.id ?? ''}>
+                {activeLayer
+                  ? `${L('作用于', 'Applies to')}：${activeLayer.name}`
+                  : L('先在图层面板选择一个图层', 'Select a layer in the layers panel first')}
+              </span>
+            </div>
             <div className={styles.gridButtons}>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  openPanel('hue') }}>{L('色相 / 饱和度', 'Hue / Saturation')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  openPanel('exposure') }}>{L('曝光 / 细节', 'Exposure / Detail')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  openPanel('levels') }}>{L('色阶', 'Levels')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  openPanel('curves') }}>{L('曲线', 'Curves')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  openPanel('effects') }}>{L('特效', 'Effects')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  openPanel('balance') }}>{L('色彩平衡', 'Color balance')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  applyFilter('blur') }}>{L('高斯模糊', 'Gaussian blur')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  applyFilter('grayscale') }}>{L('黑白', 'Black & white')}</button>
-              <button type="button" className={styles.ghostButton} onClick={() =>{  applyFilter('invert') }}>{L('反相', 'Invert')}</button>
-              <button type="button" className={styles.ghostButton} onClick={resetAdjustments}>{L('清除调整', 'Clear adjust')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  openPanel('hue') }}>{L('色相 / 饱和度', 'Hue / Saturation')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  openPanel('exposure') }}>{L('曝光 / 细节', 'Exposure / Detail')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  openPanel('levels') }}>{L('色阶', 'Levels')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  openPanel('curves') }}>{L('曲线', 'Curves')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  openPanel('effects') }}>{L('特效', 'Effects')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  openPanel('balance') }}>{L('色彩平衡', 'Color balance')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  applyFilter('blur') }}>{L('高斯模糊', 'Gaussian blur')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  applyFilter('grayscale') }}>{L('黑白', 'Black & white')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={() =>{  applyFilter('invert') }}>{L('反相', 'Invert')}</button>
+              <button type="button" className={styles.ghostButton} disabled={!activeLayer} onClick={resetAdjustments}>{L('清除调整', 'Clear adjust')}</button>
             </div>
           </section>
 

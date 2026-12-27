@@ -2115,6 +2115,13 @@
 
 .folderIcon {
   flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
   font-size: 13px;
   line-height: 1;
 }

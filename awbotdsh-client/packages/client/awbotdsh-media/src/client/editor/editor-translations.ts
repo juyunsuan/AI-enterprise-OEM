@@ -16,6 +16,9 @@
 export type EditorLocale = 'zh' | 'en' | 'ja' | 'fr' | 'es' | 'ru' | 'ar' | 'vi'
 
 const ZH_SOURCE = {
+  'Adjusting': '调整对象',
+  'Applies to': '作用于',
+  'Select a layer in the layers panel first': '先在图层面板选择一个图层',
   'New adjustment layer (non-destructive color edit on layers below)': '新建调整图层（非破坏性调色，作用于下方图层）',
   'Expand group': '展开组',
   'Collapse group': '收起组',
@@ -191,7 +194,7 @@ const ZH_SOURCE = {
   'Gradient overlay': '渐变叠加',
   Grid: '网格',
   'Grid size': '网格大小',
-  Group: '图层组',
+  Group: '组',
   'Group blend mode': '组混合模式',
   Groups: '组',
   Hardness: '硬度',
@@ -716,6 +719,9 @@ export const EDITOR_ZH_SOURCE: Record<string, string> = ZH_SOURCE
 export type EditorSourceKey = keyof typeof ZH_SOURCE
 
 const JA: Record<EditorSourceKey, string> = {
+  'Adjusting': '調整対象',
+  'Applies to': '対象',
+  'Select a layer in the layers panel first': '先にレイヤーパネルでレイヤーを選択してください',
   'New adjustment layer (non-destructive color edit on layers below)': '新しい調整レイヤー（下のレイヤーに非破壊で色調整）',
   'Expand group': 'グループを展開',
   'Collapse group': 'グループを折りたたむ',
@@ -1413,6 +1419,9 @@ const JA: Record<EditorSourceKey, string> = {
 }
 
 const FR: Record<EditorSourceKey, string> = {
+  'Adjusting': 'Élément réglé',
+  'Applies to': 'S’applique à',
+  'Select a layer in the layers panel first': 'Choisissez d’abord un calque dans le panneau des calques',
   'New adjustment layer (non-destructive color edit on layers below)': 'Nouveau calque de réglage (retouche couleur non destructive sur les calques inférieurs)',
   'Expand group': 'Développer le groupe',
   'Collapse group': 'Réduire le groupe',
@@ -2110,6 +2119,9 @@ const FR: Record<EditorSourceKey, string> = {
 }
 
 const ES: Record<EditorSourceKey, string> = {
+  'Adjusting': 'Ajustando',
+  'Applies to': 'Se aplica a',
+  'Select a layer in the layers panel first': 'Selecciona primero una capa en el panel de capas',
   'New adjustment layer (non-destructive color edit on layers below)': 'Nueva capa de ajuste (edición de color no destructiva sobre las capas inferiores)',
   'Expand group': 'Expandir grupo',
   'Collapse group': 'Contraer grupo',
@@ -2807,6 +2819,9 @@ const ES: Record<EditorSourceKey, string> = {
 }
 
 const RU: Record<EditorSourceKey, string> = {
+  'Adjusting': 'Корректируем',
+  'Applies to': 'Применяется к',
+  'Select a layer in the layers panel first': 'Сначала выберите слой на панели слоёв',
   'New adjustment layer (non-destructive color edit on layers below)': 'Новый корректирующий слой (неразрушающая цветокоррекция слоёв ниже)',
   'Expand group': 'Развернуть группу',
   'Collapse group': 'Свернуть группу',
@@ -3504,6 +3519,9 @@ const RU: Record<EditorSourceKey, string> = {
 }
 
 const AR: Record<EditorSourceKey, string> = {
+  'Adjusting': 'يُضبط',
+  'Applies to': 'ينطبق على',
+  'Select a layer in the layers panel first': 'اختر طبقة من لوحة الطبقات أولاً',
   'New adjustment layer (non-destructive color edit on layers below)': 'طبقة ضبط جديدة (تعديل لون غير مُتلف للطبقات السفلية)',
   'Expand group': 'توسيع المجموعة',
   'Collapse group': 'طي المجموعة',
@@ -4201,6 +4219,9 @@ const AR: Record<EditorSourceKey, string> = {
 }
 
 const VI: Record<EditorSourceKey, string> = {
+  'Adjusting': 'Đang chỉnh',
+  'Applies to': 'Áp dụng cho',
+  'Select a layer in the layers panel first': 'Hãy chọn một lớp trong bảng lớp trước',
   'New adjustment layer (non-destructive color edit on layers below)': 'Lớp điều chỉnh mới (chỉnh màu không phá hủy cho các lớp bên dưới)',
   'Expand group': 'Mở rộng nhóm',
   'Collapse group': 'Thu gọn nhóm',

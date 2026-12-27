@@ -2,9 +2,9 @@
  * 视频剪辑工作区：参照剪映专业版 5.9.0 剪辑界面的布局与配色重绘。
  *
  * 只依赖 DP.registerView（由 core.js 提供）与原生接口：
- *   /api/drama/aipddcut/library   草稿库（素材来源）
  *   /api/drama/aipddcut/editor    读写剪辑文档（服务端保存，Agent 工具同源）
  *   /api/drama/aipddcut/drafts    草稿动作（把剪辑结果保存为草稿）
+ * 草稿只属于首页「草稿箱」；左侧素材列表只显示用户导入的素材。
  *
  * 时间线的增删改/吸附/撤销全部走 editor-core.ts 的纯函数；本文件只管 DOM 与播放。
  * 界面尺寸与色值按参考截图（1440×860）取样：
@@ -76,7 +76,6 @@
     note: '',
     error: '',
     projectId: '',
-    library: { drafts: [] },
     // 通过「导入」加入左侧素材列表的本地素材：{ id, name, path, kind }；点击卡片才放到时间线。
     importedMedia: [],
     mediaBaseUrl: '',
@@ -358,33 +357,7 @@
     }
   }
 
-  /* ── 素材：从草稿库与本地文件添加片段 ───────────────────────────── */
-
-  /**
-   * 把草稿读成剪辑文档并打开（与服务端 fromDraft 一致）。草稿是完整工程而不是媒体素材，
-   * 所以不能像音频/视频文件那样作为片段插进时间线；当前时间线有片段时先确认。
-   * @param draft - 草稿条目（{ id, name, dir }）。
-   */
-  function openDraftFromMedia(draft) {
-    var id = draft && draft.id ? String(draft.id) : ''
-    if (id === '') return
-    var proceed = function () {
-      DP.api('/aipddcut/editor', { action: 'fromDraft', draftId: id }).then(function (data) {
-        var record = data && data.document
-        if (!record) { fail(new Error(t('draftOpenFailed'))); return }
-        state.document = documentFromRecord(record)
-        state.projectId = record.id || ''
-        state.selected = []
-        state.selectedId = ''
-        resetPreviewRatio()
-        render()
-      }).catch(fail)
-    }
-    if (state.document.clips.length === 0) { proceed(); return }
-    DP.confirm(t('openDraftConfirm', { name: draft.name || id }), { confirmLabel: DP.t('action.continue') }).then(function (yes) {
-      if (yes) proceed()
-    })
-  }
+  /* ── 素材：从本地文件添加片段 ───────────────────────────────────── */
 
   /** 弹出输入框（自定义模态框，替代沙箱 iframe 里不可用的原生 prompt）。 */
   function askText(message, defaultValue, options) {
@@ -587,12 +560,6 @@
     // 视图每次重绘都会重新 mount；素材库与工程列表只拉一次，否则 loadLibrary → render → mount 会形成死循环。
     if (state.libraryLoaded) return Promise.resolve()
     state.libraryLoaded = true
-    DP.api('/aipddcut/library').then(function (data) {
-      // 接口顶层就是 { templates, customTemplates, presets, drafts, trashed, errors }；兼容旧的 { library } 形状。
-      if (data && Array.isArray(data.drafts)) state.library = data
-      else if (data && data.library) state.library = data.library
-      render()
-    }).catch(function () { /* 素材库不可用时剪辑仍可进行 */ })
     return DP.api('/aipddcut/editor', { action: 'list' }).then(function (data) {
       state.projects = data && data.documents ? data.documents : []
       render()
@@ -2036,9 +2003,12 @@
     ['template', 'template', 'tabTemplate']
   ]
 
-  /** 左侧素材列表的全部条目：导入的本地素材 + 服务端草稿素材（字段统一成 { id, name, dir, path, kind, cover, durationUs, updatedAt, source }）。 */
+  /**
+   * 左侧素材列表的全部条目：只有用户导入的素材（{ id, name, dir, path, kind, source, updatedAt }）。
+   * 草稿是完整工程而不是素材，只在「草稿箱」首页管理，不出现在素材列表里。
+   */
   function allMediaItems() {
-    var imported = (state.importedMedia || []).map(function (item) {
+    return (state.importedMedia || []).map(function (item) {
       return {
         id: item.id,
         name: item.name,
@@ -2046,25 +2016,9 @@
         path: item.path,
         kind: item.kind || mediaKindOf(item.path),
         source: 'import',
-        cover: '',
-        durationUs: 0,
         updatedAt: item.updatedAt || ''
       }
     })
-    var drafts = (state.library.drafts || []).map(function (draft) {
-      return {
-        id: draft.id,
-        name: draft.name,
-        dir: draft.dir || '',
-        path: draft.dir || '',
-        kind: 'video',
-        source: 'draft',
-        cover: draft.cover || '',
-        durationUs: draft.durationUs || 0,
-        updatedAt: draft.updatedAt || ''
-      }
-    })
-    return imported.concat(drafts)
   }
 
   /** 左侧素材面板的过滤/排序结果：按搜索词与「全部 / 已添加」筛选，再按时间或名称排序。 */
@@ -2088,22 +2042,17 @@
   }
 
   /**
-   * 素材卡片的缩略图按类型区分：图片直接预览；音频才用蓝色波形；视频用帧条占位；
-   * 草稿有封面用封面，没有封面用草稿占位（不再用波形，避免把草稿误认为音频）。
+   * 素材卡片的缩略图按类型区分：图片直接预览；音频用蓝色波形；视频用帧条占位。
    */
   function mediaThumbHtml(item) {
-    if (item.source === 'import' && item.kind === 'image' && item.path) {
+    if (item.kind === 'image' && item.path) {
       return '<img src="' + esc(previewSrc(item.path)) + '" alt="" loading="lazy" />'
     }
-    if (item.source === 'draft' && item.cover) {
-      return '<img src="/api/drama/aipddcut/draft/cover?id=' + encodeURIComponent(item.id) + '&t=' + encodeURIComponent(item.updatedAt || '') + '" alt="" loading="lazy" />'
-    }
-    if (item.source === 'draft') return '<span class="jy-ed-media-draft" aria-hidden="true"></span>'
     if (item.kind === 'audio') return '<span class="jy-ed-media-wave" aria-hidden="true"></span>'
     return '<span class="jy-ed-media-video" aria-hidden="true"></span>'
   }
 
-  /** 素材卡片（网格 / 列表两种视图）。导入的素材点击后加入到时间线；草稿素材保持原有行为。 */
+  /** 素材卡片（网格 / 列表两种视图）。点击素材卡片或拖到时间线都会把素材加入到时间线。 */
   function mediaCardsHtml() {
     var result = visibleMedia()
     if (result.total === 0) {
@@ -2115,19 +2064,14 @@
     return '<div class="jy-ed-media-grid' + (state.mediaView === 'list' ? ' is-list' : '') + '">' + result.list.slice(0, 30).map(function (item) {
       var added = result.inDocument[item.dir || ''] === true
       var cover = mediaThumbHtml(item)
-      var hasCover = (item.source === 'import' && item.kind === 'image') || (item.source === 'draft' && item.cover)
-      var badge = item.source === 'import'
-        ? '<span class="jy-ed-media-kind is-' + esc(item.kind) + '">' + esc(t(item.kind === 'image' ? 'mediaKindImage' : item.kind === 'audio' ? 'mediaKindAudio' : 'mediaKindVideo')) + '</span>'
-        : '<span class="jy-ed-media-kind is-draft">' + esc(t('mediaKindDraft')) + '</span>'
-      var duration = item.durationUs > 0
-        ? '<span class="jy-ed-media-duration">' + esc((UI.frameTimecode ? UI.frameTimecode(item.durationUs, 30).slice(3) : Core.timecode(item.durationUs)).replace(/^00:/, '')) + '</span>'
-        : ''
-      return '<button type="button" class="sc-library-item jy-ed-media-card' + (item.source === 'import' ? ' is-imported' : ' is-draft') +
-        '" draggable="' + (item.source === 'import' ? 'true' : 'false') + '" data-media-source="' + esc(item.source) + '" data-kind="' + esc(item.kind) + '" data-act="' + (item.source === 'import' ? 'editor:addMedia' : 'editor:addDraft') +
+      var hasCover = item.kind === 'image'
+      var badge = '<span class="jy-ed-media-kind is-' + esc(item.kind) + '">' + esc(t(item.kind === 'image' ? 'mediaKindImage' : item.kind === 'audio' ? 'mediaKindAudio' : 'mediaKindVideo')) + '</span>'
+      return '<button type="button" class="sc-library-item jy-ed-media-card is-imported' +
+        '" draggable="true" data-media-source="import" data-kind="' + esc(item.kind) + '" data-act="editor:addMedia' +
         '" data-id="' + esc(item.id) + '" title="' + esc(item.dir || '') + '">' +
         '<span class="jy-ed-media-thumb' + (hasCover ? ' has-cover' : '') + '">' + cover +
         (added ? '<span class="jy-ed-media-added">' + esc(t('mediaAdded')) + '</span>' : '') +
-        badge + duration + '</span>' +
+        badge + '</span>' +
         '<span class="jy-ed-media-name">' + esc(item.name) + '</span></button>'
     }).join('') + '</div>'
   }
@@ -2325,10 +2269,6 @@
       state.selectedId = id
       state.selected = id ? [id] : []
       render()
-    },
-    addDraft: function (button) {
-      var draft = (state.library.drafts || []).find(function (item) { return item.id === button.getAttribute('data-id') })
-      if (draft) openDraftFromMedia(draft)
     },
     addMedia: function (button) {
       var id = button.getAttribute('data-id') || ''
@@ -3214,9 +3154,8 @@
 
   var DRAG_MIME = 'application/x-jy-media'
 
-  /** 按素材来源找拖动的条目：只有导入的媒体素材可以拖进时间线；草稿是完整工程，不能当片段拖入。 */
-  function draggedMedia(id, source) {
-    if (source !== 'import') return null
+  /** 根据素材 id 找左侧素材列表里的条目，供拖进时间线时使用。 */
+  function draggedMedia(id) {
     var item = (state.importedMedia || []).find(function (entry) { return entry.id === id })
     return item ? { name: item.name, path: item.path, kind: item.kind || mediaKindOf(item.path) } : null
   }
@@ -3225,14 +3164,13 @@
     var card = event.target.closest && event.target.closest('.jy-ed-media-card')
     if (!card) return
     var id = card.getAttribute('data-id') || ''
-    var source = card.getAttribute('data-media-source') || (card.getAttribute('data-act') === 'editor:addMedia' ? 'import' : 'draft')
-    var media = draggedMedia(id, source)
+    var media = draggedMedia(id)
     if (!media) { event.preventDefault(); return }
-    state.draggingMedia = { id: id, source: source, media: media }
+    state.draggingMedia = { id: id, source: 'import', media: media }
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'copy'
       try {
-        event.dataTransfer.setData(DRAG_MIME, JSON.stringify({ id: id, source: source }))
+        event.dataTransfer.setData(DRAG_MIME, JSON.stringify({ id: id, source: 'import' }))
         event.dataTransfer.setData('text/plain', media.name)
       } catch (error) { /* 某些环境禁止写自定义类型 */ }
     }
@@ -3253,9 +3191,9 @@
     if (!raw) return null
     try {
       var data = JSON.parse(raw)
-      var media = draggedMedia(data.id, data.source)
+      var media = draggedMedia(data.id)
       if (!media) return null
-      return { id: data.id, source: data.source, media: media }
+      return { id: data.id, source: 'import', media: media }
     } catch (error) {
       return null
     }
@@ -3776,9 +3714,6 @@
         'editor.mediaKindVideo': '视频',
         'editor.mediaKindAudio': '音频',
         'editor.mediaKindImage': '图片',
-        'editor.mediaKindDraft': '草稿',
-        'editor.draftOpenFailed': '打开草稿失败：草稿内容为空或无法解析',
-        'editor.openDraftConfirm': '当前时间线已有片段，打开草稿「{name}」会替换当前内容，是否继续？',
         'editor.noImportedForTrack': '还没有可放到该轨道的导入素材，请先在「导入」里添加素材',
         'editor.mediaPresets': '我的预设',
         'editor.mediaCloud': '云素材',
@@ -4110,9 +4045,6 @@
         'editor.mediaKindVideo': 'Video',
         'editor.mediaKindAudio': 'Audio',
         'editor.mediaKindImage': 'Image',
-        'editor.mediaKindDraft': 'Draft',
-        'editor.draftOpenFailed': 'Could not open the draft: its content is empty or unreadable',
-        'editor.openDraftConfirm': 'The timeline already has clips. Opening draft "{name}" replaces the current content. Continue?',
         'editor.noImportedForTrack': 'No imported media fits this track yet. Add some in Import first.',
         'editor.mediaPresets': 'My presets',
         'editor.mediaCloud': 'Cloud media',

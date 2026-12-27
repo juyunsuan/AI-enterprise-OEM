@@ -269,9 +269,20 @@ select option {
 .settings-body { min-width: 0; }
 .settings-body > .panel { margin-top: 0; }
 /* 设置 → 资产：两个开关与随勾选显隐的字段。 */
-.asset-options { display: grid; gap: 10px; margin-bottom: 10px; }
-.asset-options label.field { cursor: pointer; }
-.asset-options input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--drama-accent); }
+/* 设置 → 资产：两个开关收在同一块里，每项为「复选框 + 名称」一行，说明文字在其下方缩进。 */
+.asset-options {
+  display: grid; gap: 8px; margin-bottom: 10px; padding: 10px 12px;
+  border: 1px solid var(--drama-border-soft); border-radius: 12px; background: var(--drama-surface);
+}
+.asset-option-group { display: grid; gap: 4px; }
+.asset-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+/* 只作用于这里的复选框：宽度固定，不被 .field input 的 100% 拉伸到行尾。 */
+.asset-option input[type="checkbox"] {
+  width: 15px; height: 15px; padding: 0; margin: 0; flex: none;
+  border-radius: 4px; accent-color: var(--drama-accent);
+}
+.asset-option span { font-size: 13px; color: var(--drama-text); line-height: 1.4; }
+.asset-option-hint { margin: 0 0 0 23px; }
 .asset-status-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--drama-muted); vertical-align: middle; }
 .asset-status-dot.ready { background: #34d399; }
 [data-asset-ipv6-field][hidden], [data-asset-none][hidden] { display: none; }

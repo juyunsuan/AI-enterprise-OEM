@@ -220,6 +220,8 @@ export type LayerTreeRow<L> =
     readonly depth: number
     /** Number of layers directly inside this group. */
     readonly layerCount: number
+    /** Number of layers in this group and every nested group. */
+    readonly totalLayers: number
     /** Whether this group has child groups of its own. */
     readonly hasChildGroups: boolean
   }
@@ -243,7 +245,8 @@ export function layerTreeRows<L extends { readonly id: string; readonly groupId?
 ): LayerTreeRow<L>[] {
   // 面板自上而下显示：顶层项按图层堆叠顺序倒序，组内的成员同样倒序。
   const orderedLayers = [...layers].reverse()
-  const groupIds = new Set(groups.map(group => group.id))
+  const orderedGroups = [...groups].reverse()
+  const groupIds = new Set(orderedGroups.map(group => group.id))
   const byId = indexById([...groups])
   const children = childrenIndex([...groups])
   const rows: LayerTreeRow<L>[] = []
@@ -258,11 +261,13 @@ export function layerTreeRows<L extends { readonly id: string; readonly groupId?
     emittedGroups.add(group.id)
     const members = membersOf(group.id)
     const childGroups = (children.get(group.id) ?? []).filter(item => !emittedGroups.has(item.id))
+    const counts = groupMemberCounts(orderedLayers, orderedGroups, group.id)
     rows.push({
       kind: 'group',
       group,
       depth,
       layerCount: members.length,
+      totalLayers: counts.totalLayers,
       hasChildGroups: childGroups.length > 0,
     })
     if (!group.expanded) return

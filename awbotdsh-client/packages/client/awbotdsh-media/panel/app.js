@@ -1211,10 +1211,16 @@
     return '<div class="panel"><h2>' + DP.t('assetChannel.heading') + '</h2>' +
       '<div class="hint" style="margin-bottom:12px">' + DP.t('assetChannel.hint') + '</div>' +
       '<div class="form">' +
-      '<label class="field"><span style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="set-asset-ipv6" data-asset-option="ipv6"' + (ipv6 ? ' checked' : '') + ' />' + DP.t('assetChannel.ipv6') + '</span>' +
-      '<div class="hint">' + DP.t('assetChannel.ipv6Hint') + '</div></label>' +
-      '<label class="field"><span style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="set-asset-platform" data-asset-option="platform"' + (platform ? ' checked' : '') + ' />' + DP.t('assetChannel.platform') + '</span>' +
-      '<div class="hint">' + DP.t('assetChannel.platformHint') + '</div></label>' +
+      '<div class="asset-options" data-asset-options>' +
+      '<div class="asset-option-group">' +
+      '<label class="asset-option"><input type="checkbox" id="set-asset-ipv6" data-asset-option="ipv6"' + (ipv6 ? ' checked' : '') + ' /><span>' + DP.t('assetChannel.ipv6') + '</span></label>' +
+      '<div class="hint asset-option-hint">' + DP.t('assetChannel.ipv6Hint') + '</div>' +
+      '</div>' +
+      '<div class="asset-option-group">' +
+      '<label class="asset-option"><input type="checkbox" id="set-asset-platform" data-asset-option="platform"' + (platform ? ' checked' : '') + ' /><span>' + DP.t('assetChannel.platform') + '</span></label>' +
+      '<div class="hint asset-option-hint">' + DP.t('assetChannel.platformHint') + '</div>' +
+      '</div>' +
+      '</div>' +
       (platform && !platformReady ? '<div class="hint message error" data-asset-platform-hint>' + DP.t('assetChannel.platformNotConfigured') + '</div>' : '') +
       '<div class="hint" data-asset-status>' + status + '</div>' + testLine +
       '<div class="field" data-asset-ipv6-field' + (ipv6 ? '' : ' hidden') + '><label>' + DP.t('assetChannel.publicUrl') + '</label>' +
