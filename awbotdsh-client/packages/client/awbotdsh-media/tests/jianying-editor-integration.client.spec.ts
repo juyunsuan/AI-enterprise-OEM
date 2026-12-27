@@ -1001,14 +1001,126 @@ describe('剪映风格剪辑器整合功能', () => {
 
 })
 
-describe('左侧媒体面板空态', () => {
-  it('没有导入素材也没有草稿素材时，空态文案为「还没有导入的素材，点击导入添加」', async () => {
+describe('剪辑界面三栏分隔条与窄屏横向滚动', () => {
+  let ctx: Booted
+
+  beforeEach(async () => {
+    window.localStorage.removeItem('media.jianying.editorLayout')
+    ctx = boot()
+    ctx.runtimeWindow.EditorBridge = { pending: { type: 'open', document: initialDocument() } }
+    ctx.dp.render()
+    await flush()
+    await flush()
+    // 给整屏和编辑器根节点一个真实尺寸，jsdom 默认都是 0。
+    const app = document.querySelector('.sc-app.jy-ed') as HTMLElement
+    vi.spyOn(app, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800, x: 0, y: 0, toJSON() {},
+    })
+  })
+
+  const firePointer = (target: Element, type: string, x: number, y = 100): void => {
+    target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }))
+  }
+
+  it('左 / 播放器 / 右之间各有一个分隔条，顺序正确', () => {
+    const main = document.querySelector('.jy-ed-main') as HTMLElement
+    const sequence = [...main.children].map((node) => {
+      if (node.classList.contains('jy-ed-panel-left')) return 'left'
+      if (node.classList.contains('jy-ed-panel-player')) return 'player'
+      if (node.classList.contains('jy-ed-inspector')) return 'inspector'
+      if (node.classList.contains('jy-ed-resizer')) return `resizer:${node.getAttribute('data-resizer') ?? ''}`
+      return node.className
+    })
+    expect(sequence).toEqual(['left', 'resizer:left', 'player', 'resizer:right', 'inspector'])
+    expect(document.querySelector('.jy-ed-resizer[data-resizer="left"]')?.getAttribute('role')).toBe('separator')
+    expect(document.querySelector('.jy-ed-resizer[data-resizer="right"]')?.getAttribute('aria-orientation')).toBe('vertical')
+  })
+
+  it('拖动左侧分隔条改变左栏宽度并记住；双击恢复默认', async () => {
+    const left = document.querySelector('.jy-ed-resizer[data-resizer="left"]') as HTMLElement
+    firePointer(left, 'pointerdown', 300)
+    expect(document.body.classList.contains('jy-ed-resizing')).toBe(true)
+    firePointer(document.getElementById('sc-view-root') as HTMLElement, 'pointermove', 420)
+    firePointer(document.getElementById('sc-view-root') as HTMLElement, 'pointerup', 420)
+    await flush()
+    expect(document.body.classList.contains('jy-ed-resizing')).toBe(false)
+    const app = document.querySelector('.sc-app.jy-ed') as HTMLElement
+    expect(app.style.getPropertyValue('--jy-left-w')).toBe('412px')
+    expect(app.classList.contains('has-left-width')).toBe(true)
+    expect(document.querySelector('.jy-ed-resizer[data-resizer="left"]')?.getAttribute('aria-valuenow')).toBe('412')
+
+    // 第二次拖动在已保存宽度基础上继续调整。
+    const leftAgain = document.querySelector('.jy-ed-resizer[data-resizer="left"]') as HTMLElement
+    firePointer(leftAgain, 'pointerdown', 412)
+    firePointer(document.getElementById('sc-view-root') as HTMLElement, 'pointermove', 500)
+    firePointer(document.getElementById('sc-view-root') as HTMLElement, 'pointerup', 500)
+    await flush()
+    expect((document.querySelector('.sc-app.jy-ed') as HTMLElement).style.getPropertyValue('--jy-left-w')).toBe('492px')
+
+    // 双击分隔条恢复默认。
+    const resetTarget = document.querySelector('.jy-ed-resizer[data-resizer="left"]') as HTMLElement
+    resetTarget.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+    await flush()
+    const resetApp = document.querySelector('.sc-app.jy-ed') as HTMLElement
+    expect(resetApp.classList.contains('has-left-width')).toBe(false)
+    expect(resetApp.style.getPropertyValue('--jy-left-w')).toBe('')
+  })
+
+  it('分隔条获得焦点时可用左右方向键微调宽度', async () => {
+    const resizer = document.querySelector('.jy-ed-resizer[data-resizer="left"]') as HTMLElement
+    resizer.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    await flush()
+    expect((document.querySelector('.sc-app.jy-ed') as HTMLElement).style.getPropertyValue('--jy-left-w')).toBe('336px')
+    const next = document.querySelector('.jy-ed-resizer[data-resizer="left"]') as HTMLElement
+    next.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowLeft', shiftKey: true, bubbles: true, cancelable: true }))
+    await flush()
+    // 336 - 64 = 272
+    expect((document.querySelector('.sc-app.jy-ed') as HTMLElement).style.getPropertyValue('--jy-left-w')).toBe('272px')
+  })
+
+  it('拖动右侧分隔条只改变右栏宽度（左栏保持原宽度）', async () => {
+    const right = document.querySelector('.jy-ed-resizer[data-resizer="right"]') as HTMLElement
+    firePointer(right, 'pointerdown', 800)
+    firePointer(document.getElementById('sc-view-root') as HTMLElement, 'pointermove', 700)
+    firePointer(document.getElementById('sc-view-root') as HTMLElement, 'pointerup', 700)
+    await flush()
+    const app = document.querySelector('.sc-app.jy-ed') as HTMLElement
+    // 1200 - 700 - 9 = 491
+    expect(app.style.getPropertyValue('--jy-right-w')).toBe('491px')
+    expect(app.style.getPropertyValue('--jy-left-w')).toBe('320px')
+    expect(app.classList.contains('has-right-width')).toBe(true)
+    expect(app.classList.contains('has-left-width')).toBe(true)
+  })
+})
+
+describe('左侧媒体面板素材来源', () => {
+  it('当前文档没有素材且没有导入素材时，空态文案为「还没有导入的素材，点击导入添加」', async () => {
     const emptyCtx = boot({ emptyLibrary: true })
-    emptyCtx.runtimeWindow.EditorBridge = { pending: { type: 'open', document: initialDocument() } }
+    const emptyDocument = { ...initialDocument(), clips: [] }
+    emptyCtx.runtimeWindow.EditorBridge = { pending: { type: 'open', document: emptyDocument } }
     emptyCtx.dp.render()
     await flush(); await flush()
     const empty = [...document.querySelectorAll('.jy-ed-media-empty')].map(node => node.textContent)
     expect(empty).toEqual(['还没有导入的素材，点击导入添加'])
+  })
+
+  it('打开含素材的草稿后，左侧素材列表显示文档里的素材文件（不是草稿本身）', async () => {
+    const draftCtx = boot({ emptyLibrary: true })
+    draftCtx.runtimeWindow.EditorBridge = { pending: { type: 'open', document: initialDocument() } }
+    draftCtx.dp.render()
+    await flush(); await flush()
+    const names = [...document.querySelectorAll('.jy-ed-media-card .jy-ed-media-name')].map(node => node.textContent)
+    expect(names).toEqual(['镜头.mp4', '配音.mp3'])
+    // 不出现草稿条目。
+    expect(document.querySelector('.jy-ed-media-card[data-media-source="draft"]')).toBeNull()
+    // 文档素材标为已添加，且类型徽标正确（视频 / 音频）。
+    const cards = [...document.querySelectorAll('.jy-ed-media-card')] as HTMLElement[]
+    expect(cards.map(card => card.getAttribute('data-kind'))).toEqual(['video', 'audio'])
+    expect(cards.every(card => card.querySelector('.jy-ed-media-added') !== null)).toBe(true)
+    expect(cards[0]?.querySelector('.jy-ed-media-video')).not.toBeNull()
+    expect(cards[1]?.querySelector('.jy-ed-media-wave')).not.toBeNull()
+    // 文档素材也可以拖进时间线。
+    expect(cards.every(card => card.getAttribute('draggable') === 'true')).toBe(true)
   })
 })
 

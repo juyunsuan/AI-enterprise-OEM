@@ -25,6 +25,31 @@
   var TRACK_HEAD_W = 170
   var RULER_H = 30
 
+  /** 剪辑界面三栏可拖动分隔条的限制：左栏 / 右栏最小宽与最大宽（像素）。 */
+  var PANEL_MIN_W = 160
+  var PANEL_MAX_W = 720
+  var LAYOUT_KEY = 'media.jianying.editorLayout'
+
+  /** 读取上次拖动的左右面板宽度（{ left, right }，缺省为 null 表示用 CSS 默认）。 */
+  function loadLayout() {
+    var fallback = { left: null, right: null }
+    try {
+      var raw = window.localStorage.getItem(LAYOUT_KEY)
+      if (!raw) return fallback
+      var parsed = JSON.parse(raw)
+      var clamp = function (value) {
+        return typeof value === 'number' && isFinite(value) ? Math.min(PANEL_MAX_W, Math.max(PANEL_MIN_W, Math.round(value))) : null
+      }
+      return { left: clamp(parsed && parsed.left), right: clamp(parsed && parsed.right) }
+    } catch (error) {
+      return fallback
+    }
+  }
+
+  function saveLayout() {
+    try { window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(state.layout)) } catch (error) { /* 隐私模式下只影响记忆 */ }
+  }
+
   /** 剪映剪辑界面的精确色值，集中在一处方便比对。 */
   var THEME = {
     window: '#070709',
@@ -99,6 +124,8 @@
     mediaView: 'grid',
     mediaSort: 'time',
     mediaFilter: 'all',
+    // 左右两栏的宽度（像素），拖动分隔条调整；null 表示跟随 CSS 默认。
+    layout: loadLayout(),
     // 播放器「比例」下拉是否展开 / 当前预览比例（'original' 按当前素材原始比例，'custom' 用 customRatio）。
     ratioOpen: false,
     ratio: 'original',
@@ -2004,11 +2031,36 @@
   ]
 
   /**
-   * 左侧素材列表的全部条目：只有用户导入的素材（{ id, name, dir, path, kind, source, updatedAt }）。
-   * 草稿是完整工程而不是素材，只在「草稿箱」首页管理，不出现在素材列表里。
+   * 当前文档（打开的草稿 / 工程）里引用的素材，按路径去重，保持首次出现的顺序。
+   * 草稿本身不是素材，但草稿用到的视频 / 图片 / 音频文件就是素材，要出现在左侧素材列表里。
+   */
+  function documentMediaItems() {
+    var seen = {}
+    var items = []
+    ;(state.document && state.document.clips ? state.document.clips : []).forEach(function (clip) {
+      if (!clip || clip.kind === 'text') return
+      var path = String(clip.path || '').trim()
+      if (path === '' || seen[path]) return
+      seen[path] = true
+      items.push({
+        id: 'doc-' + path,
+        name: clip.name || path.split(/[\\/]/).pop() || path,
+        dir: path,
+        path: path,
+        kind: clip.kind === 'audio' || clip.kind === 'image' ? clip.kind : mediaKindOf(path),
+        source: 'document',
+        updatedAt: ''
+      })
+    })
+    return items
+  }
+
+  /**
+   * 左侧素材列表的全部条目：用户导入的素材 + 当前文档引用的素材
+   * （{ id, name, dir, path, kind, source, updatedAt }）。同一路径只显示一项。
    */
   function allMediaItems() {
-    return (state.importedMedia || []).map(function (item) {
+    var items = (state.importedMedia || []).map(function (item) {
       return {
         id: item.id,
         name: item.name,
@@ -2019,6 +2071,23 @@
         updatedAt: item.updatedAt || ''
       }
     })
+    var seen = {}
+    items.forEach(function (item) { seen[item.path] = true })
+    documentMediaItems().forEach(function (item) {
+      if (seen[item.path]) return
+      seen[item.path] = true
+      items.push(item)
+    })
+    return items
+  }
+
+  /** 按素材 id 在左侧素材列表（导入素材 + 当前文档素材）里找一项。 */
+  function mediaItemById(id) {
+    var list = allMediaItems()
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].id === id) return list[i]
+    }
+    return null
   }
 
   /** 左侧素材面板的过滤/排序结果：按搜索词与「全部 / 已添加」筛选，再按时间或名称排序。 */
@@ -2067,7 +2136,7 @@
       var hasCover = item.kind === 'image'
       var badge = '<span class="jy-ed-media-kind is-' + esc(item.kind) + '">' + esc(t(item.kind === 'image' ? 'mediaKindImage' : item.kind === 'audio' ? 'mediaKindAudio' : 'mediaKindVideo')) + '</span>'
       return '<button type="button" class="sc-library-item jy-ed-media-card is-imported' +
-        '" draggable="true" data-media-source="import" data-kind="' + esc(item.kind) + '" data-act="editor:addMedia' +
+        '" draggable="true" data-media-source="' + esc(item.source) + '" data-kind="' + esc(item.kind) + '" data-act="editor:addMedia' +
         '" data-id="' + esc(item.id) + '" title="' + esc(item.dir || '') + '">' +
         '<span class="jy-ed-media-thumb' + (hasCover ? ' has-cover' : '') + '">' + cover +
         (added ? '<span class="jy-ed-media-added">' + esc(t('mediaAdded')) + '</span>' : '') +
@@ -2184,11 +2253,32 @@
       '<span class="jy-ed-tip-arrow" aria-hidden="true"></span></div>'
   }
 
+  /** 分隔条：拖动改变左右两栏宽度（双击恢复默认）。 */
+  function resizerHtml(side) {
+    var label = side === 'left' ? t('resizeLeftPanel') : t('resizeRightPanel')
+    var current = state.layout && state.layout[side]
+    return '<div class="jy-ed-resizer" role="separator" aria-orientation="vertical" aria-label="' + esc(label) +
+      '" title="' + esc(label) + '" tabindex="0" data-resizer="' + side + '"' +
+      (typeof current === 'number' ? ' aria-valuenow="' + current + '"' : '') +
+      ' aria-valuemin="' + PANEL_MIN_W + '" aria-valuemax="' + PANEL_MAX_W + '"></div>'
+  }
+
+  function layoutStyle() {
+    var layout = state.layout || {}
+    var parts = []
+    if (typeof layout.left === 'number') parts.push('--jy-left-w:' + layout.left + 'px')
+    if (typeof layout.right === 'number') parts.push('--jy-right-w:' + layout.right + 'px')
+    return parts.length > 0 ? ' style="' + parts.join(';') + '"' : ''
+  }
+
   function renderEditor() {
     consumeBridgePending()
-    return '<div class="sc-app jy-ed">' +
+    var layout = state.layout || {}
+    var layoutClass = (typeof layout.left === 'number' ? ' has-left-width' : '') +
+      (typeof layout.right === 'number' ? ' has-right-width' : '')
+    return '<div class="sc-app jy-ed' + layoutClass + '"' + layoutStyle() + '>' +
       topbarHtml() +
-      '<div class="sc-main jy-ed-main">' + leftPanelHtml() + playerPanelHtml() + inspectorHtml() + '</div>' +
+      '<div class="sc-main jy-ed-main">' + leftPanelHtml() + resizerHtml('left') + playerPanelHtml() + resizerHtml('right') + inspectorHtml() + '</div>' +
       '<div class="jy-ed-timeline">' +
       timelineToolbarHtml() +
       '<div class="sc-timeline-wrap">' + timelineContentHtml() +
@@ -2272,7 +2362,7 @@
     },
     addMedia: function (button) {
       var id = button.getAttribute('data-id') || ''
-      var item = (state.importedMedia || []).find(function (entry) { return entry.id === id })
+      var item = mediaItemById(id)
       if (item) addMediaPath(item.path, item.name)
     },
     addFromLibrary: function (button) {
@@ -2691,6 +2781,28 @@
       event.preventDefault()
       runAgent()
     }
+    // 分隔条获得焦点时用左右方向键微调宽度（每次 16px，Shift 每次 64px）。
+    var handle = event.target && event.target.closest ? event.target.closest('.jy-ed-resizer') : null
+    if (handle && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      var side = handle.getAttribute('data-resizer') === 'right' ? 'right' : 'left'
+      var left = document.querySelector('.jy-ed-panel-left')
+      var right = document.querySelector('.sc-inspector.jy-ed-inspector')
+      var panel = side === 'left' ? left : right
+      var current = state.layout && typeof state.layout[side] === 'number'
+        ? state.layout[side]
+        : (panel ? Math.round(panel.getBoundingClientRect().width) : 0) || (side === 'left' ? 320 : 391)
+      var delta = (event.shiftKey ? 64 : 16) * (event.key === 'ArrowRight' ? 1 : -1)
+      // 右栏增长方向与左栏相反：右栏按左方向键变宽。
+      var next = side === 'left' ? current + delta : current - delta
+      next = Math.min(PANEL_MAX_W, Math.max(PANEL_MIN_W, Math.round(next)))
+      state.layout = state.layout || { left: null, right: null }
+      state.layout[side] = next
+      saveLayout()
+      render()
+      var focused = document.querySelector('.jy-ed-resizer[data-resizer="' + side + '"]')
+      if (focused && focused.focus) focused.focus()
+      event.preventDefault()
+    }
   }
 
   function onChange(event) {
@@ -2938,9 +3050,70 @@
     })
   }
 
+  /**
+   * 开始拖动分隔条：先把当前三栏实测宽度固化为左 / 右两栏的固定宽度，
+   * 之后拖动左侧分隔条只改左栏、拖动右侧分隔条只改右栏，播放器吸收差值。
+   */
+  function startResizeDrag(event, handle) {
+    var root = document.querySelector('.sc-app.jy-ed') || event.currentTarget
+    var left = document.querySelector('.jy-ed-panel-left')
+    var right = document.querySelector('.sc-inspector.jy-ed-inspector')
+    var side = handle.getAttribute('data-resizer') === 'right' ? 'right' : 'left'
+    var previous = state.layout || { left: null, right: null }
+    var measuredLeft = left ? Math.round(left.getBoundingClientRect().width) : 0
+    var measuredRight = right ? Math.round(right.getBoundingClientRect().width) : 0
+    var layout = {
+      left: measuredLeft > 0 ? measuredLeft : (typeof previous.left === 'number' ? previous.left : 320),
+      right: measuredRight > 0 ? measuredRight : (typeof previous.right === 'number' ? previous.right : 391)
+    }
+    state.layout = layout
+    if (root && root.style) {
+      root.classList.add('has-left-width')
+      root.classList.add('has-right-width')
+      root.style.setProperty('--jy-left-w', layout.left + 'px')
+      root.style.setProperty('--jy-right-w', layout.right + 'px')
+    }
+    state.dragging = {
+      mode: 'resize',
+      side: side,
+      root: root
+    }
+    var captureRoot = event.currentTarget
+    if (captureRoot && captureRoot.setPointerCapture) { try { captureRoot.setPointerCapture(event.pointerId) } catch (error) { /* 合成事件没有活动指针 */ } }
+    event.preventDefault()
+    event.stopPropagation()
+    document.body.classList.add('sc-dragging')
+    document.body.classList.add('jy-ed-resizing')
+  }
+
+  /** 拖动过程中直接改 CSS 变量（只影响宽度，不重建整页）。 */
+  function applyResizeDrag(event) {
+    var drag = state.dragging
+    if (!drag || drag.mode !== 'resize') return
+    var root = drag.root || document.querySelector('.sc-app.jy-ed')
+    if (!root) return
+    var rect = root.getBoundingClientRect()
+    var width
+    if (drag.side === 'left') {
+      width = event.clientX - rect.left - 8
+    } else {
+      width = rect.right - event.clientX - 9
+    }
+    width = Math.min(PANEL_MAX_W, Math.max(PANEL_MIN_W, Math.round(width)))
+    state.layout = state.layout || { left: null, right: null }
+    state.layout[drag.side] = width
+    root.style.setProperty(drag.side === 'left' ? '--jy-left-w' : '--jy-right-w', width + 'px')
+    var handle = document.querySelector('[data-resizer="' + drag.side + '"]')
+    if (handle) handle.setAttribute('aria-valuenow', String(width))
+    drag.width = width
+  }
+
   function onPointerDown(event) {
     // 标尺上的标记/入出点括号是独立控件，不进入播放头拖动。
     if (event.target.closest('.jy-ed-marker') || event.target.closest('.jy-ed-inout')) return
+    // 面板分隔条：拖动调整左右两栏宽度。
+    var resizer = event.target.closest('.jy-ed-resizer')
+    if (resizer) { startResizeDrag(event, resizer); return }
     // 预览区里的画面 / 文字元素：拖动移动位置，拖四角控制点缩放（剪映交互）。
     if (startPreviewDrag(event)) return
     // 切刀模式：在指针所在时间点切开该轨道上覆盖该时间的片段，不进入拖拽。
@@ -3014,6 +3187,10 @@
   function onPointerMove(event) {
     var drag = state.dragging
     if (!drag) return
+    if (drag.mode === 'resize') {
+      applyResizeDrag(event)
+      return
+    }
     if (drag.mode === 'playhead') {
       // 每次重绘都会替换标尺节点：必须取当前 DOM 里的标尺，旧节点已脱离文档、rect 为 0。
       var ruler = document.querySelector('.sc-ruler') || drag.ruler
@@ -3123,13 +3300,19 @@
   function onPointerUp() {
     if (!state.dragging) return
     var drag = state.dragging
-    var wasDrag = drag.mode !== 'playhead'
+    var wasDrag = drag.mode !== 'playhead' && drag.mode !== 'resize'
     state.dragging = null
     state.dragTip = ''
     state.dragTipError = false
     state.snapped = false
     state.renderScope = 'full'
     document.body.classList.remove('sc-dragging')
+    if (drag.mode === 'resize') {
+      document.body.classList.remove('jy-ed-resizing')
+      saveLayout()
+      render()
+      return
+    }
     // 拖动过程中的逐帧提交合并成一次撤销。
     if (wasDrag && drag.originDocument) state.document = Core.collapseHistory(state.document, drag.originDocument)
     if (wasDrag) {
@@ -3154,9 +3337,9 @@
 
   var DRAG_MIME = 'application/x-jy-media'
 
-  /** 根据素材 id 找左侧素材列表里的条目，供拖进时间线时使用。 */
+  /** 根据素材 id 找左侧素材列表里的条目（导入素材或当前文档素材），供拖进时间线时使用。 */
   function draggedMedia(id) {
-    var item = (state.importedMedia || []).find(function (entry) { return entry.id === id })
+    var item = mediaItemById(id)
     return item ? { name: item.name, path: item.path, kind: item.kind || mediaKindOf(item.path) } : null
   }
 
@@ -3338,6 +3521,17 @@
 
   /** 双击轨道头改名或双击文字片段改文案。 */
   function onDoubleClick(event) {
+    // 分隔条双击：恢复该栏默认宽度。
+    var resizer = event.target.closest('.jy-ed-resizer')
+    if (resizer) {
+      var side = resizer.getAttribute('data-resizer') === 'right' ? 'right' : 'left'
+      state.layout = state.layout || { left: null, right: null }
+      state.layout[side] = null
+      saveLayout()
+      render()
+      event.preventDefault()
+      return
+    }
     var head = event.target.closest('.sc-track-head')
     if (head) {
       var row = event.target.closest('.sc-track')
@@ -3740,6 +3934,8 @@
         'editor.importFailed': '导入素材失败',
         'editor.noTrackForKind': '当前没有可放置该素材的轨道',
         'editor.leftPanel': '素材面板',
+        'editor.resizeLeftPanel': '拖动调整素材面板宽度（双击恢复默认）',
+        'editor.resizeRightPanel': '拖动调整属性面板宽度（双击恢复默认）',
         // 属性面板
         'editor.inspTabVideo': '画面',
         'editor.inspTabAudio': '音频',
@@ -4071,6 +4267,8 @@
         'editor.importFailed': 'Failed to import media',
         'editor.noTrackForKind': 'No track can take this media type',
         'editor.leftPanel': 'Media panel',
+        'editor.resizeLeftPanel': 'Drag to resize the media panel (double-click to reset)',
+        'editor.resizeRightPanel': 'Drag to resize the inspector panel (double-click to reset)',
         'editor.inspTabVideo': 'Video',
         'editor.inspTabAudio': 'Audio',
         'editor.inspTabBasic': 'Basic',

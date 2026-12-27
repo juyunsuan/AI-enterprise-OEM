@@ -186,17 +186,17 @@ describe('剪映风格剪辑界面面板', () => {
     expect(document.querySelector('.sc-inspector.jy-ed-inspector')?.textContent).toContain('在时间线上选中一个片段来调整它的属性')
   })
 
-  it('左侧素材面板不列草稿，只列导入的素材，并可搜索过滤（不重建输入框）', () => {
-    // 草稿是完整工程，只属于草稿箱首页；打开草稿后素材列表应保持为空。
-    expect([...document.querySelectorAll('.jy-ed-media-name')]).toEqual([])
+  it('左侧素材面板列出当前文档素材与导入的素材（不列草稿），并可搜索过滤（不重建输入框）', () => {
+    // 草稿本身不是素材只属于草稿箱首页；打开草稿后列表显示它用到的素材文件。
+    expect([...document.querySelectorAll('.jy-ed-media-name')].map(node => node.textContent)).toEqual(['镜头.mp4', '配音.mp3'])
     expect(document.querySelector('.jy-ed-media-card[data-media-source="draft"]')).toBeNull()
-    expect(document.querySelector('.jy-ed-media-empty')?.textContent).toBe('还没有导入的素材，点击导入添加')
-    // 导入两个本地路径后，素材列表列出它们。
+    // 导入两个本地路径后，素材列表在文档素材之外列出它们。
     click('[data-act="editor:importMedia"]')
     const paths = document.querySelector('#dp-import-paths') as HTMLTextAreaElement
     paths.value = 'C:\\media\\门店.mp4\nC:\\media\\logo.png'
     click('#dp-import-modal .actions .btn.primary')
-    expect([...document.querySelectorAll('.jy-ed-media-name')].map(node => node.textContent)).toEqual(expect.arrayContaining(['门店.mp4', 'logo.png']))
+    expect([...document.querySelectorAll('.jy-ed-media-name')].map(node => node.textContent))
+      .toEqual(expect.arrayContaining(['镜头.mp4', '配音.mp3', '门店.mp4', 'logo.png']))
     const input = document.querySelector('.jy-ed-search-input') as HTMLInputElement
     expect(input).not.toBeNull()
     input.value = '门店'

@@ -51,7 +51,12 @@
   background: #070709;
   color: #e8e8e8;
   font-size: 13px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
 }
+.jy-ed-topbar::-webkit-scrollbar { display: none; }
+.jy-ed-topbar-left, .jy-ed-topbar-right { flex: none; }
 .jy-ed-topbar-left { display: flex; align-items: center; gap: 16px; min-width: 0; height: 100%; }
 .jy-ed-menubtn {
   display: inline-flex;
@@ -183,10 +188,18 @@
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 7px;
+  gap: 0;
   padding: 0 9px 0 8px;
   background: #000;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-color: #343337 transparent;
+  scrollbar-width: thin;
 }
+/* 窄屏时主面板区底部的横向滚动条：与时间线滚动条同款配色。 */
+.jy-ed-main::-webkit-scrollbar { height: 8px; width: 8px; }
+.jy-ed-main::-webkit-scrollbar-thumb { background: #343337; border-radius: 4px; }
+.jy-ed-main::-webkit-scrollbar-track { background: transparent; }
 .jy-ed-panel {
   display: flex;
   flex-direction: column;
@@ -198,8 +211,16 @@
   /* 参考图面板边缘有 1px 黑色描边，左右面板之间为纯黑间隙 */
   box-shadow: 0 0 0 1px #000;
 }
-.jy-ed-panel-left { flex: 1 1 0; min-width: 0; padding-left: 1px; }
-.jy-ed-panel-player { flex: 0 0 406px; width: 406px; }
+.jy-ed-panel-left { flex: 1 1 0; min-width: 160px; padding-left: 1px; }
+/* 用户拖动过左侧分隔条后：左栏固定为拖动后的宽度，播放器吸收剩余空间。 */
+.sc-app.jy-ed.has-left-width .jy-ed-panel-left {
+  flex: 0 0 var(--jy-left-w, 320px);
+  width: var(--jy-left-w, 320px);
+  max-width: 720px;
+}
+.jy-ed-panel-player { flex: 0 0 406px; width: 406px; min-width: 260px; }
+/* 左栏被拖动固定后，播放器改为弹性宽度，跟随左侧分隔条变化。 */
+.sc-app.jy-ed.has-left-width .jy-ed-panel-player { flex: 1 1 406px; width: auto; }
 /* 播放器全屏：铺满剪辑界面（固定在视口上，Esc 或再点全屏按钮退出）。
    用 .sc-app.jy-ed 前缀保证优先级高于下方 @media 里的窄屏宽度规则。 */
 .sc-app.jy-ed .jy-ed-panel-player.is-fullscreen {
@@ -219,12 +240,18 @@
 .jy-ed-panel-inspector, .sc-inspector.jy-ed-inspector {
   flex: 0 0 391px;
   width: 391px;
+  min-width: 160px;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   background: #1b1b1c;
   border-radius: 6px;
   overflow: hidden;
+}
+.sc-app.jy-ed.has-right-width .sc-inspector.jy-ed-inspector {
+  flex: 0 0 var(--jy-right-w, 391px);
+  width: var(--jy-right-w, 391px);
+  max-width: 720px;
 }
 
 /* 左侧 10 个素材页签：高 42px，#29292d 底，激活青色 #00c0cc */
@@ -1457,17 +1484,52 @@
 .sc-menu-pop.jy-ed-context button[disabled] { opacity: .45; cursor: default; }
 .sc-menu-pop.jy-ed-context button[disabled]:hover { background: transparent; color: #e4e4e6; }
 
-/* 窄屏适配：小屏时收起右侧面板宽度、左右面板可换行 */
+/* 面板分隔条：拖动调整左右两栏宽度（双击恢复默认）。
+   9px 宽的透明抓手，悬停 / 拖动时显示中间竖条。 */
+.jy-ed-resizer {
+  flex: 0 0 9px;
+  width: 9px;
+  cursor: col-resize;
+  position: relative;
+  background: #000;
+  touch-action: none;
+  outline: none;
+}
+.jy-ed-resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 36px;
+  margin: -18px 0 0 -1.5px;
+  border-radius: 2px;
+  background: #3a3a3e;
+  opacity: 0;
+  transition: opacity .12s;
+}
+.jy-ed-resizer:hover::after,
+.jy-ed-resizer:focus-visible::after,
+body.jy-ed-resizing .jy-ed-resizer::after {
+  opacity: 1;
+}
+.jy-ed-resizer:hover,
+.jy-ed-resizer:focus-visible {
+  background: #111114;
+}
+body.jy-ed-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* 窄屏适配：三栏始终在同一行，窗口变窄时出横向滚动条（不再换行、不再上下滚动） */
 @media (max-width: 1180px) {
-  .sc-app.jy-ed .jy-ed-panel-player { flex: 0 0 300px; width: 300px; }
-  .sc-app.jy-ed .sc-inspector.jy-ed-inspector { flex: 0 0 300px; width: 300px; }
   .jy-ed-topbar-center { display: none; }
 }
 @media (max-width: 900px) {
-  .sc-app.jy-ed .jy-ed-main { flex-wrap: wrap; overflow-y: auto; }
-  .jy-ed-panel-left { flex: 1 1 100%; min-height: 260px; }
-  .jy-ed-panel-player { flex: 1 1 280px; width: auto; }
-  .sc-app.jy-ed .sc-inspector.jy-ed-inspector { flex: 1 1 280px; width: auto; }
+  .sc-app.jy-ed .jy-ed-main { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+  .jy-ed-topbar-right .jy-ed-topsep { margin: 0 6px; }
+  .jy-ed-topbar-right .jy-ed-export { margin-right: 8px; }
 }
 
 /* 时间线工具条的 AI Agent 按钮激活态 */
