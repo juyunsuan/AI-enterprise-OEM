@@ -432,6 +432,7 @@ const platformZh = {
   'env.ollama.pulled': '已拉取 {model}{detail}',
   'env.ollama.detailSuffix': '：{detail}',
   'env.ollama.hint': '接入后，模型选择里会出现「本地 · Ollama / 模型名」；Ollama 服务停止时这些模型不可用。',
+  'openFiles.unsupported': '暂不支持用 AWBotDSH 打开 {extension}',
 } satisfies Record<string, string>
 
 export type LinkKey = keyof typeof zh
@@ -865,6 +866,7 @@ const platformEn = {
   'env.ollama.pulled': 'Pulled {model}{detail}',
   'env.ollama.detailSuffix': ': {detail}',
   'env.ollama.hint': 'Once connected, model selection shows "Local · Ollama / model name"; those models are unavailable while the Ollama service is stopped.',
+  'openFiles.unsupported': 'Opening {extension} with AWBotDSH is not supported yet',
 } satisfies Record<keyof typeof platformZh, string>
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

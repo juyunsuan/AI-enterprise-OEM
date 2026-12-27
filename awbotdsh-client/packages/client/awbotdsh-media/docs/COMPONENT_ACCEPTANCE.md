@@ -52,7 +52,8 @@ pnpm --filter @aipdd/dsh-awbotdsh-media smoke   # 见 §8，无密钥时媒体�
 
 验收要点：
 
-- 能力表与提交载荷：`tests/editor-ai-tools.client.spec.ts`（5 个 id 顺序、`needsCanvas`/`selectionMask`/`selectionBox` 归属、未知 id 回退图生图、各工具 payload 与空画布拒绝）。
+- 面板结构（顺序固定）：图像模型 → 源图层（本文件任意图层 / 可见合成）→ 区域（整图 / 选区 / 框选区域）→ 输出（新图层 / 替换当前 / 新文档）→ 参考图层（多选，可选，最多 3 张；文生图不显示）→ AI 工具 → 工具参数与提示词 → 操作说明框 → 「提交AI生成」；没有 AI 工具搜索框，也没有二次确认卡片，点击「提交AI生成」直接调用。`tests/image-editor-render.client.spec.ts` 的「offers the new AI panel order」用例校验顺序与文案。
+- 能力表与提交载荷：`tests/editor-ai-tools.client.spec.ts`（19 个 id 顺序、`needsCanvas`/`selectionMask`/`selectionBox` 归属、参考图层仅文生图不提供、未知 id 回退图生图、各工具 payload 与空画布拒绝）。
 - 结果入历史：有文档时结果作为**新图层追加到最上层并 pushHistory**（撤销可回退）；无文档时打开为**新文档**（独立历史）。`tests/editor-ai-tools.client.spec.ts` 的「AI result placement」两组用例；落点在 `src/client/editor/ImageEditor.tsx` 的 `aiResultPlacement(...)` 分支。
 - 模型显式：面板读宿主图像模型目录并显示渠道，没有显式默认时提示去「设置 → 模型」，不静默取首项；提交/轮询/取消复用编辑器 `ai.ts`。`tests/image-editor-ai.client.spec.ts`、`tests/image-editor-ai-model.client.spec.ts`。
 - 与工具箱同源：5 个 kind 仍由工具箱执行（`src/toolbox/spec.ts`），编辑器只镜像能力表，不新增执行路径；蒙版类输入的宿主侧回归见 `tests/toolbox-image-edit-mask.host.spec.ts`。

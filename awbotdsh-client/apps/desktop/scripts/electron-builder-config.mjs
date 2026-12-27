@@ -1,4 +1,5 @@
 import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
+import { AWBOTDSH_FILE_ASSOCIATIONS } from './file-associations.mjs'
 import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
 import { X509Certificate } from 'node:crypto'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -114,6 +115,13 @@ export function createElectronBuilderConfig(
   return {
     appId,
     protocols: [{ name: 'AWBotDSH', schemes: ['dsh'] }],
+    // Windows 文件关联 / 「用 AWBotDSH 打开」与 macOS CFBundleDocumentTypes 共用同一份清单。
+    fileAssociations: AWBOTDSH_FILE_ASSOCIATIONS.map(item => ({
+      ext: item.ext,
+      name: item.name,
+      description: item.description,
+      role: 'Editor',
+    })),
     extraMetadata: {
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? 'nightly',

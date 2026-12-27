@@ -23,6 +23,17 @@ ipcRenderer.on(DESKTOP_IPC.settingsOpen, (_event: Electron.IpcRendererEvent, sec
   else for (const listener of settingsListeners) listener(sectionId)
 })
 
+/** 系统请求打开本机文件：主进程发信号，渲染端收到后调用 take() 取队列。 */
+const openFileListeners = new Set<() => void>()
+let pendingOpenFileSignal = false
+ipcRenderer.on(DESKTOP_IPC.openFiles, () => {
+  if (openFileListeners.size === 0) {
+    pendingOpenFileSignal = true
+    return
+  }
+  for (const listener of openFileListeners) listener()
+})
+
 function createProductApi(): DshDesktopProductApi {
   return {
     protocolVersion: 1,
@@ -44,6 +55,17 @@ function createProductApi(): DshDesktopProductApi {
       }) },
     },
     deviceInfo: () => ipcRenderer.invoke(DESKTOP_IPC.deviceInfo) as Promise<string>,
+    openFiles: {
+      take: () => ipcRenderer.invoke(DESKTOP_IPC.openFilesTake) as Promise<string[]>,
+      subscribe: (listener) => {
+        openFileListeners.add(listener)
+        if (pendingOpenFileSignal) {
+          pendingOpenFileSignal = false
+          listener()
+        }
+        return () => { openFileListeners.delete(listener) }
+      },
+    },
     settings: {
       subscribe: (listener) => {
         settingsListeners.add(listener)

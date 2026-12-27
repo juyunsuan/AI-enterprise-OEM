@@ -13,6 +13,8 @@ const REGISTER_HREF = "/login?mode=register";
 const LOGIN_HREF = "/login";
 const ICP_HREF = "https://beian.miit.gov.cn/";
 const CURRENT_YEAR = new Date().getFullYear();
+/** 自定义html官网的公开访问前缀：后端按路径读取上传 zip 解压后的静态文件。 */
+const CUSTOM_SITE_HREF = "/api/public/homepage-site/";
 
 /** 官网下载入口：桌面端 / 手机端 / Chrome 插件，各自跳到站内下载页（下载地址由管理员在后台配置）。 */
 const DOWNLOAD_LINKS = [
@@ -64,6 +66,13 @@ export default function HomePage() {
     return () => controller.abort();
   }, []);
 
+  // 首页设置选择了「自定义html官网」且已上传 zip 包：访问 / 时自动打开自定义官网页面。
+  const customMode =
+    config.mode === "custom" && config.customSite.uploaded;
+  useEffect(() => {
+    if (customMode) window.location.replace(CUSTOM_SITE_HREF);
+  }, [customMode]);
+
   const scenes = config.scenes.items;
   const sceneCount = scenes.length;
   const activeIndex = sceneCount > 0 ? sceneIndex % sceneCount : 0;
@@ -89,6 +98,9 @@ export default function HomePage() {
     if (sceneCount === 0) return;
     setSceneIndex((current) => (current + step + sceneCount) % sceneCount);
   };
+
+  // 自定义官网模式下不再渲染内置首页（正在跳转到自定义官网）；普通模式首帧即渲染内置默认内容。
+  if (customMode) return null;
 
   return (
     <main className={styles.page}>

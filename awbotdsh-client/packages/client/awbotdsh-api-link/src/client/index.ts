@@ -35,11 +35,14 @@ import { ConfirmDialog } from './support/confirm-dialog.tsx'
 import * as aiSurface from './ai-surface/index.ts'
 import * as browser from './browser/index.ts'
 import * as localCompute from './local-compute/index.ts'
+import * as openFiles from './open-files/index.ts'
 
 export const inject = ['slots', 'locale', 'uiWorkspace']
 
 // 「AI 处理」面（原独立插件）并入本包：对外类型与常量继续由 /client 入口提供。
 export { AI_SURFACE_ID } from './ai-surface/index.ts'
+// 「用 AWBotDSH 打开」文件分发基座：Dashboard 插件注入本包后经 ctx.openWithAwbotdsh 登记处理器。
+export type { OpenWithFacade, OpenWithHandler } from './open-files/index.ts'
 export type {
   AiSurfaceAction,
   AiSurfaceActionOutcome,
@@ -345,6 +348,8 @@ export function apply(ctx: Context): void {
   ctx.plugin({ name: 'awbotdsh-api-link:browser', inject: browser.inject, apply: browser.apply })
   // 本地算力卡片与侧栏入口（原独立插件）：等 aiSurface / shortcuts 就绪后注册，保留原槽位与文案命名空间。
   ctx.plugin({ name: 'awbotdsh-api-link:local-compute', inject: localCompute.inject, apply: localCompute.apply })
+  // 「用 AWBotDSH 打开」文件分发基座：独占消费桌面端送来的本机文件路径，按扩展名路由给登记的功能插件。
+  ctx.plugin({ name: 'awbotdsh-api-link:open-files', apply: openFiles.apply })
   // “+” → 指令：客户端命令可以精确显示中文标签；host 命令名只允许小写 ASCII。
   ctx.inject(['commandUi'], (scope: Context) => {
     const command = scope.get('commandUi') as CommandUiLike

@@ -16,6 +16,7 @@ import {
 } from './site-settings.service';
 import {
   HomepageSettingsService,
+  HOMEPAGE_CUSTOM_ZIP_MAX_BYTES,
   type HomepageSettings,
 } from './homepage-settings.service';
 import { ExtensionEntryService } from './extension-entry.service';
@@ -62,6 +63,70 @@ export function registerPlatformPublicRoutes(
   app.get('/api/contact-page', async (c) =>
     c.json(ok(await module.contact.view())),
   );
+  // 自定义 html 官网（首页设置 → 自定义html官网）：未登录访客直接读取 zip 解压后的静态文件。
+  // 只读该目录，禁止目录穿越，元数据文件不可见；空路径与 `/` 落到入口文件。
+  app.get('/api/public/homepage-site/*', async (c) => {
+    const prefix = '/api/public/homepage-site/';
+    const relative = c.req.path.startsWith(prefix)
+      ? c.req.path.slice(prefix.length)
+      : '';
+    const hit = relative
+      ? module.homepage.readCustomSiteFile(relative)
+      : module.homepage.readCustomSiteFile(
+          (await module.homepage.view()).customSite.entry || 'index.html',
+        );
+    if (!hit) {
+      return new Response('Not Found', {
+        status: 404,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+    return new Response(new Uint8Array(hit.content), {
+      status: 200,
+      headers: {
+        'Content-Type': homepageContentType(hit.filePath),
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  });
+}
+
+/** 自定义官网静态文件的 Content-Type：按扩展名判定，未知类型按二进制下载不内联执行。 */
+function homepageContentType(filePath: string): string {
+  const ext = String(filePath || '')
+    .toLowerCase()
+    .split('.')
+    .pop();
+  const map: Record<string, string> = {
+    html: 'text/html; charset=utf-8',
+    htm: 'text/html; charset=utf-8',
+    css: 'text/css; charset=utf-8',
+    js: 'application/javascript; charset=utf-8',
+    mjs: 'application/javascript; charset=utf-8',
+    json: 'application/json; charset=utf-8',
+    xml: 'application/xml; charset=utf-8',
+    txt: 'text/plain; charset=utf-8',
+    md: 'text/markdown; charset=utf-8',
+    svg: 'image/svg+xml',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    avif: 'image/avif',
+    ico: 'image/x-icon',
+    woff: 'font/woff',
+    woff2: 'font/woff2',
+    ttf: 'font/ttf',
+    otf: 'font/otf',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    pdf: 'application/pdf',
+  };
+  return (ext && map[ext]) || 'application/octet-stream';
 }
 
 /** 管理端路由（挂在 business，经统一鉴权中间件；全部要求平台管理员身份）。 */
@@ -219,6 +284,41 @@ export function registerPlatformAdminRoutes(
       .passthrough()
       .parse(await c.req.json()) as Partial<HomepageSettings>;
     return json(c, await module.homepage.save(body), '首页设置已保存');
+  });
+
+  /** 首页设置 → 自定义html官网：上传 zip 包，解压覆盖旧官网。 */
+  app.post('/enterprise/admin/homepage/custom-site', async (c) => {
+    requireAdmin(userOf(c));
+    const form = await c.req.formData();
+    const file = form.get('file');
+    if (!(file instanceof File)) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '请选择要上传的 zip 包',
+      );
+    }
+    if (!/\.zip$/i.test(file.name || '')) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        '仅支持 .zip 格式的官网压缩包',
+      );
+    }
+    const bytes = Buffer.from(await file.arrayBuffer());
+    if (bytes.length > HOMEPAGE_CUSTOM_ZIP_MAX_BYTES) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `zip 包超过 ${Math.round(HOMEPAGE_CUSTOM_ZIP_MAX_BYTES / 1024 / 1024)}MB 上限`,
+      );
+    }
+    const customSite = await module.homepage.saveCustomSite(bytes, file.name);
+    return json(c, customSite, '自定义官网已上传');
+  });
+
+  /** 首页设置 → 自定义html官网：删除已上传的 zip 解压文件。 */
+  app.delete('/enterprise/admin/homepage/custom-site', (c) => {
+    requireAdmin(userOf(c));
+    const customSite = module.homepage.removeCustomSite();
+    return json(c, customSite, '自定义官网已删除');
   });
 
   // ---------- 联系我们（系统设置 → 联系我们页签；公开页 /contact） ----------

@@ -2094,3 +2094,51 @@
     columns: 1;
   }
 }
+
+/* Layer tree: groups render as folders with their members indented below. */
+.layerGroupRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 2px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #cfd4dc;
+  font-size: 11px;
+}
+
+.layerGroupRow:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.folderIcon {
+  flex: none;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.groupCount {
+  flex: none;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ed-muted);
+  font-size: 9.5px;
+  line-height: 15px;
+  text-align: center;
+}
+
+.layerInGroup {
+  border-left: 2px solid rgba(91, 160, 255, 0.22);
+}
+
+.groupSettings {
+  margin: 6px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--ed-border);
+  border-radius: 7px;
+  background: #181b21;
+}

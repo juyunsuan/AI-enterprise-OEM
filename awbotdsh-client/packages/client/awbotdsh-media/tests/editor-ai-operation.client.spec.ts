@@ -109,6 +109,18 @@ describe('AI operation readiness', () => {
     expect(generate.blockers).not.toContain('no-canvas')
   })
 
+  it('blocks a layer-source tool when the document offers no source layer', () => {
+    const missing = draftAiOperation(draft({ source: 'layer', sourceLayerId: null }))
+    expect(aiOperationReadiness(missing).blockers).toContain('no-source')
+    const present = draftAiOperation(draft({ source: 'layer', sourceLayerId: 'base' }))
+    expect(present.sourceLayerId).toBe('base')
+    expect(aiOperationReadiness(present).blockers).not.toContain('no-source')
+    // 可见合成不依赖源图层。
+    const composite = draftAiOperation(draft({ source: 'visible-composite' }))
+    expect(composite.sourceLayerId).toBeNull()
+    expect(aiOperationReadiness(composite).blockers).not.toContain('no-source')
+  })
+
   it('blocks a tool that needs a region when neither a selection nor a box exists', () => {
     const result = draftAiOperation(draft({ tool: 'image-watermark', selection: null, box: null }))
     expect(result.region).toBe('box')

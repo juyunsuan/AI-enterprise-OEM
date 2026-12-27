@@ -1,5 +1,19 @@
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { resolve, sep } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_HOMEPAGE, type HomepageSettings } from '@enterprise/contracts';
+import { BusinessException } from '../common/business.exception';
+import { ErrorCode } from '../common/error-code';
+import { extractZipBufferToDir } from '../miniprogram/zip-extract';
+import { updateDir } from '../upgrade/upgrade.config';
 
 export type { HomepageSettings } from '@enterprise/contracts';
 
@@ -41,25 +55,105 @@ function list<T>(
   return rows.length ? rows : fallback;
 }
 
+/** 自定义 html 官网 zip 包上传上限：解压后总体积上限沿用 zip-extract 的 512MB。 */
+export const HOMEPAGE_CUSTOM_ZIP_MAX_BYTES = 100 * 1024 * 1024;
+
+/** 自定义官网目录内元数据文件（不参与公开访问）。 */
+const CUSTOM_SITE_META = '.homepage-site.json';
+
+type CustomSiteMeta = {
+  fileName: string;
+  uploadedAt: string;
+  fileCount: number;
+  entry: string;
+};
+
+/**
+ * 自定义 html 官网页的解压产物目录。
+ * 落在 `<部署根>/update/homepage-site`（与平台升级数据同盘，Docker 已挂载 /app/update），
+ * 不用 OSS 公开桶：`objectContentType` 明确禁止公开存储 html / js / svg，官网源码必须经本站后端按路径读取。
+ */
+export function homepageCustomSiteDir(): string {
+  return resolve(
+    process.env.HOMEPAGE_CUSTOM_SITE_DIR ||
+      resolve(updateDir(), 'homepage-site'),
+  );
+}
+
 /**
  * 官网首页设置（system_settings 单键 JSON）。
  * 默认内容由后端内置，管理员只覆盖想改的字段；保存时按字段归一化，脏值回落到默认。
+ *
+ * 首页支持两种模式：
+ * - `builtin`：本站动态生成首页（下方文案 / 图片 / 板块显隐配置生效）；
+ * - `custom`：自定义 html 官网，管理员上传 zip 包后由公开路由 `/api/public/homepage-site/*` 提供页面，
+ *   首页自动打开它。
  */
 export class HomepageSettingsService {
   static readonly KEY = 'homepage_settings';
 
   constructor(private readonly prisma: PrismaService) {}
 
+  /** 磁盘上的自定义官网状态；`fileCount` 与 `uploadedAt` 以落盘结果为准，不信任库内值。 */
+  private readCustomMeta(): CustomSiteMeta | null {
+    const metaFile = resolve(homepageCustomSiteDir(), CUSTOM_SITE_META);
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(readFileSync(metaFile, 'utf8')) as Record<
+        string,
+        unknown
+      >;
+    } catch {
+      return null;
+    }
+    const fileName = text(parsed.fileName, '', 200);
+    const uploadedAt = text(parsed.uploadedAt, '', 40);
+    const entry = text(parsed.entry, 'index.html', 200);
+    const fileCount =
+      typeof parsed.fileCount === 'number' && Number.isFinite(parsed.fileCount)
+        ? Math.max(0, Math.floor(parsed.fileCount))
+        : 0;
+    if (!fileName || !uploadedAt) return null;
+    return { fileName, uploadedAt, fileCount, entry };
+  }
+
+  private customSiteView(): HomepageSettings['customSite'] {
+    const meta = this.readCustomMeta();
+    if (!meta) {
+      return {
+        uploaded: false,
+        fileName: '',
+        uploadedAt: '',
+        fileCount: 0,
+        entry: 'index.html',
+      };
+    }
+    return {
+      uploaded: true,
+      fileName: meta.fileName,
+      uploadedAt: meta.uploadedAt,
+      fileCount: meta.fileCount,
+      entry: meta.entry,
+    };
+  }
+
   async view(): Promise<HomepageSettings> {
     const row = await this.prisma.systemSetting.findUnique({
       where: { key: HomepageSettingsService.KEY },
     });
-    if (!row?.value) return DEFAULT_HOMEPAGE;
+    const fallback = this.withCustomSite(DEFAULT_HOMEPAGE);
+    if (!row?.value) return fallback;
     try {
-      return this.normalize(JSON.parse(row.value) as HomepageSettingsInput);
+      const parsed = JSON.parse(row.value) as HomepageSettingsInput;
+      return this.withCustomSite(this.normalize(parsed));
     } catch {
-      return DEFAULT_HOMEPAGE;
+      return fallback;
     }
+  }
+
+  /** 自定义官网以磁盘为准：库内只存 mode 等配置，customSite 永远由落盘文件推导。 */
+  private withCustomSite(settings: HomepageSettings): HomepageSettings {
+    return { ...settings, customSite: this.customSiteView() };
   }
 
   async save(body: HomepageSettingsInput): Promise<HomepageSettings> {
@@ -72,11 +166,97 @@ export class HomepageSettingsService {
       },
       update: { value: JSON.stringify(next) },
     });
-    return next;
+    return this.withCustomSite(next);
+  }
+
+  /**
+   * 保存自定义官网 zip 包：校验 zip、清空旧目录并解压到 `homepageCustomSiteDir()`，
+   * 目录里必须有入口文件（默认 index.html）。
+   * @param bytes - 上传的 zip 原始字节。
+   * @param fileName - 原始文件名（只做展示与落元数据）。
+   * @returns 解压后的自定义官网状态。
+   */
+  async saveCustomSite(
+    bytes: Buffer,
+    fileName: string,
+  ): Promise<HomepageSettings['customSite']> {
+    if (!bytes.length) {
+      throw new BusinessException(ErrorCode.BAD_REQUEST, 'zip 包为空');
+    }
+    if (bytes.length > HOMEPAGE_CUSTOM_ZIP_MAX_BYTES) {
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        `zip 包超过 ${Math.round(HOMEPAGE_CUSTOM_ZIP_MAX_BYTES / 1024 / 1024)}MB 上限`,
+      );
+    }
+    const dir = homepageCustomSiteDir();
+    rmSync(dir, { recursive: true, force: true });
+    const fileCount = await extractZipBufferToDir(bytes, dir);
+    const entry = resolveEntry(dir);
+    if (!entry) {
+      rmSync(dir, { recursive: true, force: true });
+      throw new BusinessException(
+        ErrorCode.BAD_REQUEST,
+        'zip 包内没有找到 index.html（或任意 .html 页面）',
+      );
+    }
+    const meta: CustomSiteMeta = {
+      fileName: text(fileName, 'site.zip', 200),
+      uploadedAt: new Date().toISOString(),
+      fileCount,
+      entry,
+    };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(resolve(dir, CUSTOM_SITE_META), JSON.stringify(meta), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+    return this.customSiteView();
+  }
+
+  /** 删除自定义官网的落盘文件（不改变 mode，仍可在后台重新上传）。 */
+  removeCustomSite(): HomepageSettings['customSite'] {
+    rmSync(homepageCustomSiteDir(), { recursive: true, force: true });
+    return this.customSiteView();
+  }
+
+  /**
+   * 按相对路径读取自定义官网的静态文件；越界 / 不存在 / 元数据文件返回 null。
+   * @param relativePath - URL 里 `/api/public/homepage-site/` 之后的相对路径（已解码或未解码均可）。
+   * @returns 命中文件的绝对路径与内容。
+   */
+  readCustomSiteFile(relativePath: string): {
+    filePath: string;
+    content: Buffer;
+  } | null {
+    const dir = resolve(homepageCustomSiteDir());
+    const raw = String(relativePath || '')
+      .replace(/\\/g, '/')
+      .replace(/^\/+/, '');
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      // 非法百分号编码：保持原样交给越界检查
+    }
+    if (!decoded || decoded === CUSTOM_SITE_META) return null;
+    const parts = decoded.split('/');
+    if (parts.some((part) => part === CUSTOM_SITE_META || part === '..'))
+      return null;
+    const target = resolve(dir, decoded);
+    if (target === dir || !target.startsWith(dir + sep)) return null;
+    try {
+      const stat = statSync(target);
+      if (!stat.isFile()) return null;
+      return { filePath: target, content: readFileSync(target) };
+    } catch {
+      return null;
+    }
   }
 
   private normalize(input: HomepageSettingsInput): HomepageSettings {
     const d = DEFAULT_HOMEPAGE;
+    const mode = input.mode === 'custom' ? 'custom' : 'builtin';
     const hero: DeepPartial<HomepageSettings['hero']> = input.hero ?? {};
     const scenes: DeepPartial<HomepageSettings['scenes']> = input.scenes ?? {};
     const services: DeepPartial<HomepageSettings['services']> =
@@ -90,6 +270,8 @@ export class HomepageSettingsService {
     const sections: DeepPartial<HomepageSettings['sections']> =
       input.sections ?? {};
     return {
+      mode,
+      customSite: d.customSite,
       hero: {
         badge: text(hero.badge, d.hero.badge, 80),
         title: text(hero.title, d.hero.title, 80),
@@ -194,4 +376,29 @@ export class HomepageSettingsService {
       },
     };
   }
+}
+
+/** 入口文件：优先 index.html，其次任意根目录 html，再其次任意 .html。 */
+function resolveEntry(dir: string): string {
+  const preferred = ['index.html', 'index.htm'];
+  for (const name of preferred) {
+    if (existsSync(resolve(dir, name))) return name;
+  }
+  let found = '';
+  const walk = (relative: string) => {
+    let entries: import('node:fs').Dirent[];
+    try {
+      entries = readdirSync(resolve(dir, relative), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (found) return;
+      const next = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(next);
+      else if (/\.html?$/i.test(entry.name)) found = next;
+    }
+  };
+  walk('');
+  return found;
 }

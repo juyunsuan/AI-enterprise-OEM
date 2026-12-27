@@ -15,6 +15,7 @@ import type { CorpusScope } from './corpus/constants.ts'
 import type { CorpusService } from './corpus/service.ts'
 import { dailyAction } from './daily/routes.ts'
 import { exportArtifact, imageMime, imageStore } from './daily/artifacts.ts'
+import { importLocalArtifact } from './daily/local-import.ts'
 import {
   digestOfBytes, findWorkspaceImport, recordWorkspaceImport, removeWorkspaceImport, type WorkspaceImportKind,
 } from './daily/workspace-imports.ts'
@@ -1077,6 +1078,11 @@ export function registerRoutes (
             folder,
           })
           return reply(200, { ...saved, filename: exported.filename, type: exported.type })
+        }
+        if (daily && action === 'daily/import-local') {
+          // 把本机上的一个文件按扩展名导入为目标格式的新文档（右键用 AWBotDSH 打开 / 产物工作台）。
+          const imported = await importLocalArtifact(daily, body.path)
+          return reply(200, imported)
         }
         if (meeting && action.startsWith('meeting/')) {
           try {

@@ -545,3 +545,32 @@ describe('artifact workbench', () => {
     }
   })
 })
+
+describe('open imported document message', () => {
+  it('opens the imported document in its editor when the host posts open-imported-document', async () => {
+    const calls = artifactFetch()
+    await bootPanel('/intelligent-work/daily')
+    await flush()
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: window.location.origin,
+      data: { type: 'awbotdsh-intelligent-work:open-imported-document', kind: 'word', id: 1 },
+    }))
+    await flush()
+    await flush()
+    // word 编辑器按 id 读取文档；只要发出了对应请求就说明消息被路由到了 Word 编辑器。
+    expect(calls.urls.some(url => url.includes('/daily/word') && url.includes('id=1'))).toBe(true)
+  })
+
+  it('ignores messages without a kind or id', async () => {
+    const calls = artifactFetch()
+    await bootPanel('/intelligent-work/daily')
+    await flush()
+    const before = calls.urls.length
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: window.location.origin,
+      data: { type: 'awbotdsh-intelligent-work:open-imported-document', kind: '', id: '' },
+    }))
+    await flush()
+    expect(calls.urls.length).toBe(before)
+  })
+})

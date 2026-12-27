@@ -45,6 +45,10 @@ export interface DirectorDeskProps {
   readonly onBack: () => void
   /** 「AI Agent」按钮注入：放在页头动作组末尾。 */
   readonly aiAgent?: AiAgentToggleInjected
+  /** 「用 AWBotDSH 打开」送进来的本机 3D 模型（glb/gltf/fbx/blend）：有场景时导入，导入后由调用方清空。 */
+  readonly initialFiles?: readonly { readonly file: File; readonly path: string }[]
+  /** 已导入的 initialFiles 通知调用方清空，避免重复导入。 */
+  readonly onInitialFilesLoaded?: () => void
 }
 
 type Translate = (zh: string, en: string) => string
@@ -118,7 +122,9 @@ function defaultModelOptionId(catalog: Model3dCatalog): string {
 }
 
 /** 3D 导演台主组件。 */
-export function DirectorDesk({ locale, projectId, onBack, aiAgent }: DirectorDeskProps): ReturnType<typeof createElement> {
+export function DirectorDesk({
+  locale, projectId, onBack, aiAgent, initialFiles, onInitialFilesLoaded,
+}: DirectorDeskProps): ReturnType<typeof createElement> {
   const L = useCallback<Translate>((zh, en) => (locale.toLowerCase().startsWith('zh') ? zh : en), [locale])
   const [projects, setProjects] = useState<StageSummary[]>([])
   const [session, setSession] = useState<EditSession | null>(null)
@@ -321,6 +327,62 @@ export function DirectorDesk({ locale, projectId, onBack, aiAgent }: DirectorDes
     const url = URL.createObjectURL(file)
     addModelActor(file.name, url)
   }, [L, addModelActor, notify, session])
+
+  /** 直接按绝对路径导入 `.blend`（「用 AWBotDSH 打开」的初始文件用）。 */
+  const importBlendPath = useCallback((name: string, path: string) => {
+    if (!session) return
+    setBusy('blend')
+    const projectIdToUse = session.document.projectId
+    importBlend(projectIdToUse, path)
+      .then(({ file: relative }) => {
+        addModelActor(name, `/drama-media/${projectIdToUse}/${relative}`)
+        notify(L('已从 .blend 导入', 'Imported from .blend'))
+      })
+      .catch((cause: unknown) => { setError(cause instanceof Error ? cause.message : String(cause)) })
+      .finally(() => { setBusy('') })
+  }, [L, addModelActor, notify, session])
+
+  // 「用 AWBotDSH 打开」送进来的 3D 模型：没有打开的 3D 时先打开或新建一个，再逐个导入。
+  // 同一批文件只启动一次场景准备、只导入一次；导入后由调用方清空 initialFiles。
+  const initialImportedRef = useRef(false)
+  const initialStartedRef = useRef('')
+  useEffect(() => {
+    if (initialFiles === undefined || initialFiles.length === 0) {
+      initialImportedRef.current = false
+      initialStartedRef.current = ''
+      return
+    }
+    if (session !== null) {
+      if (initialImportedRef.current) return
+      initialImportedRef.current = true
+      for (const item of initialFiles) {
+        if (item.file.name.toLowerCase().endsWith('.blend') && item.path !== '') importBlendPath(item.file.name, item.path)
+        else importModel(item.file)
+      }
+      onInitialFilesLoaded?.()
+      return
+    }
+    if (!projectId || initialStartedRef.current === projectId) return
+    initialStartedRef.current = projectId
+    // 没有打开的 3D：优先打开第一个已有 3D，否则新建一个。
+    const start = async (): Promise<StageDocument> => {
+      const list = await fetchStageList(projectId)
+      const first = list.stages[0]
+      if (first !== undefined) return fetchStage(projectId, first.id)
+      return createStage(projectId, L('未命名 3D', 'Untitled 3D'))
+    }
+    void start().then((document) => {
+      setStageId(document.id)
+      setSession(createSession(withStageDefaults(document, defaults)))
+      setProjects(current => current.some(item => item.id === document.id)
+        ? current
+        : [{ id: document.id, title: document.title, updatedAt: document.updatedAt, shotCount: document.shots.length }, ...current])
+      setFrame(0)
+    }).catch((cause: unknown) => {
+      initialStartedRef.current = ''
+      setError(cause instanceof Error ? cause.message : String(cause))
+    })
+  }, [defaults, importBlendPath, importModel, initialFiles, L, onInitialFilesLoaded, projectId, session])
 
   /** 预览用的 blob URL：替换或关闭面板时释放。 */
   const replaceGen3dPreview = useCallback((next: File | null): void => {

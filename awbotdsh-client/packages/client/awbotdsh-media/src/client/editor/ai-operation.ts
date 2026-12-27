@@ -5,10 +5,11 @@
  * one action, no matter whether the user picks the tool first or the selection
  * first:
  *
- * - target source: the active layer or the visible composite;
+ * - target source: one layer of the open document (by id), the visible
+ *   composite, or no source at all (text-to-image);
  * - target region: the whole image, the current selection, or a box region;
  * - target output: a new layer, the active layer, or a new document;
- * - action: one of the five tools plus its settings and prompt.
+ * - action: one of the tools, plus optional reference layers, settings and prompt.
  *
  * This module owns every rule that can be decided without the DOM: region
  * resolution, tool-specific source/mask/box requirements, readiness (what
@@ -26,7 +27,7 @@ import {
 } from './types.js'
 
 /** Which pixels the tool reads as its source image. */
-export type AiTargetSource = 'active-layer' | 'visible-composite'
+export type AiTargetSource = 'layer' | 'visible-composite'
 
 /** Which part of the canvas the operation is limited to. */
 export type AiTargetRegion = 'whole' | 'selection' | 'box'
@@ -207,6 +208,8 @@ export interface AiOperationDraft {
   readonly prompt: string
   readonly settings: AiToolSettings
   readonly source: AiTargetSource
+  /** Layer id the source image is read from when `source` is `'layer'`. */
+  readonly sourceLayerId: string | null
   readonly placement: AiTargetPlacement
   readonly region: AiTargetRegion
   /** Box region in document pixels; usually the selection bounds. */
@@ -227,6 +230,8 @@ export interface AiDraftInput {
   readonly prompt: string
   readonly settings: AiToolSettings
   readonly source: AiTargetSource
+  /** Layer id the source image is read from when `source` is `'layer'`. */
+  readonly sourceLayerId?: string | null
   readonly placement: AiTargetPlacement
   /** Last explicit region pick; `null` follows the selection. */
   readonly region: AiTargetRegion | null
@@ -294,6 +299,7 @@ export function draftAiOperation(input: AiDraftInput): AiOperationDraft {
     prompt: input.prompt,
     settings: input.settings,
     source: input.source,
+    sourceLayerId: input.source === 'layer' ? (input.sourceLayerId ?? null) : null,
     placement: input.placement,
     region,
     box,
@@ -328,7 +334,7 @@ export function aiRegionRect(draft: AiOperationDraft): CropRect | null {
 }
 
 /** Why a run is blocked, in display order. */
-export type AiBlockerCode = 'no-canvas' | 'no-region' | 'no-prompt' | 'no-model'
+export type AiBlockerCode = 'no-canvas' | 'no-source' | 'no-region' | 'no-prompt' | 'no-model'
 
 /** Readiness of the draft plus the blockers that explain a disabled run. */
 export interface AiReadiness {
@@ -344,6 +350,10 @@ export interface AiReadiness {
 export function aiOperationReadiness(draft: AiOperationDraft): AiReadiness {
   const blockers: AiBlockerCode[] = []
   if (aiToolRule(draft.tool).needsSource && !draft.doc) blockers.push('no-canvas')
+  // 源图层模式必须解析到一个具体图层：文档里没有任何图层可选时明确拦住。
+  if (aiToolRule(draft.tool).needsSource && draft.doc && draft.source === 'layer' && !draft.sourceLayerId) {
+    blockers.push('no-source')
+  }
   if (draft.doc && aiRegionRect(draft) === null) blockers.push('no-region')
   if (aiToolNeedsPrompt(draft.tool, draft.settings) && draft.prompt.trim() === '') blockers.push('no-prompt')
   if (!draft.model) blockers.push('no-model')

@@ -99,6 +99,14 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
         else if (D.page === 'excel-project' && D.book && excelEditor && typeof excelEditor.openById === 'function') excelEditor.openById(D.book.id)
         else if (D.page === 'ppt-project' && D.deck && pptEditor && typeof pptEditor.openById === 'function') pptEditor.openById(D.deck.id)
       }
+      // 宿主把本机文件导入成新文档后，通知日常工作面板按产物类型与 id 打开该文档。
+      if (data.type === 'awbotdsh-intelligent-work:open-imported-document') {
+        var importedKind = typeof data.kind === 'string' ? data.kind : ''
+        var importedId = data.id
+        if (importedKind && importedId !== undefined && importedId !== null && importedId !== '') {
+          openArtifactDocument(importedKind, importedId)
+        }
+      }
     })
 
     function requestLinkStatus () {
@@ -10098,6 +10106,56 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
       })
     }
 
+    /**
+     * 按产物类型与 id 打开一篇已有文档：pdf 走 PDF 页，word / excel / ppt 交给各自的编辑器，
+     * 其余类型走对应列表页并打开该条。
+     * @param kind - 产物类型（word / excel / ppt / pdf / mindmap / flowchart / prototype / image / table / presentation / memo）。
+     * @param id - 文档 id。
+     */
+    function openArtifactDocument (kind, id) {
+      if (kind === 'pdf') { go('pdf'); openPdfDoc(id); return }
+      if (kind === 'mindmap') { go('mindmap'); void openMap(id); return }
+      if (kind === 'flowchart') { go('flowchart'); void openFlowchart(id); return }
+      if (kind === 'prototype') {
+        go('prototype')
+        if (prototypeViews && typeof prototypeViews.open === 'function' && id) {
+          void prototypeViews.open(String(id))
+        }
+        return
+      }
+      if (kind === 'artifacts' || kind === 'image') {
+        D.page = 'artifacts'
+        render()
+        if (artifactPreview && typeof artifactPreview.openArtifact === 'function') artifactPreview.openArtifact(kind, id)
+        return
+      }
+      if (kind === 'table') { go('tables'); openTable(id); return }
+      if (kind === 'presentation') { go('presentations'); openPresentation(id); return }
+      if (kind === 'memo') {
+        go('memos')
+        apiGet('memos/state').then(function (state) {
+          D.memoState = state || { memos: [], tags: [], total: 0, archived: 0 }
+          var memo = Array.isArray(D.memoState.memos)
+            ? D.memoState.memos.find(function (entry: any) { return String(entry.id) === String(id) })
+            : null
+          if (memo) startMemo(memo)
+          else render()
+        }).catch(function (error) { D.error = error && error.message ? error.message : String(error); render() })
+        return
+      }
+      if (kind !== 'word' && kind !== 'excel' && kind !== 'ppt') {
+        // 未知类型不能静默回退到 Word 编辑器（会拿数字 id 去查不存在的 Word 文档）。
+        toast(t('daily.artifactsKindUnsupported'), 'error')
+        return
+      }
+      var target = kind === 'excel' ? 'excel' : kind === 'ppt' ? 'ppt' : 'word'
+      var editor = target === 'word' ? wordEditor : target === 'excel' ? excelEditor : pptEditor
+      D.error = ''
+      D.page = target + '-project'
+      if (editor && typeof editor.openById === 'function') editor.openById(id)
+      else { D.error = t('daily.editorMissing', { editor: target }); render() }
+    }
+
     var dailyApi: any = {
       page: page, go: go, back: back, atHome: function () { return D.page === 'home' },
       currentPage: function () { return D.page }, loadMeta: loadMeta, afterRender: afterRender,
@@ -10105,49 +10163,7 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
        * 外部入口（全局搜索）按类型打开文档：pdf 走 PDF 页，word / excel / ppt 交给各自的编辑器。
        * 编辑器脚本缺失时只给出错误提示，不抛错。
        */
-      openDocument: function (kind, id) {
-        if (kind === 'pdf') { openPdfDoc(id); return }
-        if (kind === 'mindmap') { go('mindmap'); void openMap(id); return }
-        if (kind === 'flowchart') { go('flowchart'); void openFlowchart(id); return }
-        if (kind === 'prototype') {
-          go('prototype')
-          if (prototypeViews && typeof prototypeViews.open === 'function' && id) {
-            void prototypeViews.open(String(id))
-          }
-          return
-        }
-        if (kind === 'artifacts' || kind === 'image') {
-          D.page = 'artifacts'
-          render()
-          if (artifactPreview && typeof artifactPreview.openArtifact === 'function') artifactPreview.openArtifact(kind, id)
-          return
-        }
-        if (kind === 'table') { go('tables'); openTable(id); return }
-        if (kind === 'presentation') { go('presentations'); openPresentation(id); return }
-        if (kind === 'memo') {
-          go('memos')
-          apiGet('memos/state').then(function (state) {
-            D.memoState = state || { memos: [], tags: [], total: 0, archived: 0 }
-            var memo = Array.isArray(D.memoState.memos)
-              ? D.memoState.memos.find(function (entry: any) { return String(entry.id) === String(id) })
-              : null
-            if (memo) startMemo(memo)
-            else render()
-          }).catch(function (error) { D.error = error && error.message ? error.message : String(error); render() })
-          return
-        }
-        if (kind !== 'word' && kind !== 'excel' && kind !== 'ppt') {
-          // 未知类型不能静默回退到 Word 编辑器（会拿数字 id 去查不存在的 Word 文档）。
-          toast(t('daily.artifactsKindUnsupported'), 'error')
-          return
-        }
-        var target = kind === 'excel' ? 'excel' : kind === 'ppt' ? 'ppt' : 'word'
-        var editor = target === 'word' ? wordEditor : target === 'excel' ? excelEditor : pptEditor
-        D.error = ''
-        D.page = target + '-project'
-        if (editor && typeof editor.openById === 'function') editor.openById(id)
-        else { D.error = t('daily.editorMissing', { editor: target }); render() }
-      },
+      openDocument: openArtifactDocument,
       artifact: artifactPreview,
       /** 打开产物工作台并定位到指定产物（创作图片列表等入口复用）。 */
       openArtifact: function (kind: string, rawId: any) {

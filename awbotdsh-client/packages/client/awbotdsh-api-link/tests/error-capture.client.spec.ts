@@ -9,6 +9,7 @@ import {
   createIssueDeduper,
   deriveIssue,
   flushAutoReported,
+  isIgnoredErrorMessage,
   issueStore,
   resetAutoReport,
   type CapturedIssue,
@@ -35,6 +36,16 @@ describe('createIssueDeduper', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('isIgnoredErrorMessage', () => {
+  it('ignores the ResizeObserver notification warnings in both Chromium wordings and keeps real errors', () => {
+    expect(isIgnoredErrorMessage('ResizeObserver loop completed with undelivered notifications.')).toBe(true)
+    expect(isIgnoredErrorMessage('  ResizeObserver loop limit exceeded  ')).toBe(true)
+    expect(isIgnoredErrorMessage('ResizeObserver loop completed with undelivered notifications')).toBe(false)
+    expect(isIgnoredErrorMessage('TypeError: cannot read properties of undefined')).toBe(false)
+    expect(isIgnoredErrorMessage('')).toBe(false)
   })
 })
 

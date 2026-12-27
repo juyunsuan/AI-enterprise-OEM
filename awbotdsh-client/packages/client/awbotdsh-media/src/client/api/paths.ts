@@ -30,6 +30,10 @@ export const API_PATHS = {
   state: `${LEGACY_PREFIX}/state`,
   /** 用户设置（工作区目录）。 */
   settings: `${LEGACY_PREFIX}/settings`,
+  /** 新建创作项目（`{ title }` → `{ project }`）。 */
+  create: `${LEGACY_PREFIX}/create`,
+  /** 「用 AWBotDSH 打开」：把本机图片 / PSD / 3D 文件读成 base64。 */
+  openLocalRead: `${LEGACY_PREFIX}/open-local-read`,
   /** 宿主模型目录（渠道 + 默认选择）。 */
   models: `${LEGACY_PREFIX}/models`,
   /** 规范前缀的任务摘要（`GET /jobs/{id}`，轮询兜底读它）。 */

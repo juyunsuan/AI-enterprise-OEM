@@ -97,6 +97,28 @@ describe('installErrorCapture', () => {
     expect(found).toHaveLength(3)
   })
 
+  it('ignores the browser ResizeObserver notification warning from window error, rejection and console.error', () => {
+    const found: CapturedIssue[] = []
+    const dispose = installErrorCapture({ onIssue: (item) => { found.push(item) }, windowMs: 60_000 })
+    try {
+      const loopMessage = 'ResizeObserver loop completed with undelivered notifications.'
+      window.dispatchEvent(new ErrorEvent('error', { message: loopMessage, error: new Error(loopMessage) }))
+      window.dispatchEvent(new ErrorEvent('error', { message: 'ResizeObserver loop limit exceeded' }))
+      const rejection = new Event('unhandledrejection') as PromiseRejectionEvent
+      Object.defineProperty(rejection, 'reason', { value: new Error(loopMessage) })
+      window.dispatchEvent(rejection)
+      console.error('ResizeObserver loop completed with undelivered notifications.')
+      console.error(new Error('ResizeObserver loop limit exceeded'))
+      // 正常错误仍然被捕获，不受忽略名单影响。
+      window.dispatchEvent(new ErrorEvent('error', { message: '普通错误', error: new Error('普通错误') }))
+
+      expect(found).toHaveLength(1)
+      expect(found[0]?.content).toBe('Error: 普通错误')
+    } finally {
+      dispose()
+    }
+  })
+
   it('returns a no-op disposer when window is undefined', () => {
     const originalWindow = globalThis.window
     vi.stubGlobal('window', undefined)

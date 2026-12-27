@@ -17,6 +17,7 @@ import { JobStepJournal } from './jobs/step-journal.js'
 import { createLlmRunner, type LlmRunner } from './llm.js'
 import { assistPrompt, type PromptAssistInput, type PromptAssistResult } from './toolbox/prompt-assist.js'
 import { loadSettingsReport, pluginRoot } from './settings.js'
+import { readMediaLocalFile } from './app/local-open-service.js'
 import { bindRoot } from './tools/aipddcut/paths.js'
 import { DramaToolbox } from './toolbox/service.js'
 import { ToolTaskManager } from './toolbox/tasks.js'
@@ -588,6 +589,11 @@ export class CreationService {
 
   async mediaFilePath(id: string, rel: string): Promise<string> {
     return this.project.mediaFilePath(id, rel)
+  }
+
+  /** 读取本机图片 / PSD / 3D 文件，供「用 AWBotDSH 打开」交给图像创作或 3D 导演台。 */
+  async readMediaLocalFile(rawPath: unknown) {
+    return readMediaLocalFile(rawPath)
   }
 
   async assetsOf(id: string): Promise<Record<string, unknown>> {

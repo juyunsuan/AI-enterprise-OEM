@@ -202,3 +202,143 @@ export function effectiveGroupOpacity(groups: GroupNode[], id: string): number {
   }
   return Math.min(1, Math.max(0, product))
 }
+
+/** One row of the combined layer tree: a layer leaf or a group folder. */
+export type LayerTreeRow<L> =
+  | {
+    readonly kind: 'layer'
+    readonly layer: L
+    /** Depth in the tree: 0 for root layers, 1 for a root group's members, … */
+    readonly depth: number
+    /** Group the layer belongs to, or null at the root. */
+    readonly groupId: string | null
+  }
+  | {
+    readonly kind: 'group'
+    readonly group: GroupNode
+    /** Depth in the tree: 0 for root groups. */
+    readonly depth: number
+    /** Number of layers directly inside this group. */
+    readonly layerCount: number
+    /** Whether this group has child groups of its own. */
+    readonly hasChildGroups: boolean
+  }
+
+/**
+ * Build the Photoshop-style layer tree for the layers panel.
+ *
+ * Top-level layers and top-level groups are emitted in panel order (topmost
+ * first, matching the existing reversed layer list); a group row is followed
+ * by its child groups and its member layers, each indented one level. The
+ * contents of a collapsed group are omitted while the folder row stays.
+ * Layers whose `groupId` names a missing group render at the root instead of
+ * disappearing, matching how the canvas treats orphans.
+ * @param layers - document layers in bottom-to-top order (as stored on the doc).
+ * @param groups - document groups.
+ * @returns the rows to render, top to bottom as the panel shows them.
+ */
+export function layerTreeRows<L extends { readonly id: string; readonly groupId?: string | null }>(
+  layers: readonly L[],
+  groups: readonly GroupNode[],
+): LayerTreeRow<L>[] {
+  // 面板自上而下显示：顶层项按图层堆叠顺序倒序，组内的成员同样倒序。
+  const orderedLayers = [...layers].reverse()
+  const groupIds = new Set(groups.map(group => group.id))
+  const byId = indexById([...groups])
+  const children = childrenIndex([...groups])
+  const rows: LayerTreeRow<L>[] = []
+  const emittedLayers = new Set<string>()
+  const emittedGroups = new Set<string>()
+
+  const membersOf = (groupId: string): L[] =>
+    orderedLayers.filter(layer => layer.groupId === groupId)
+
+  const emitGroup = (group: GroupNode, depth: number): void => {
+    if (emittedGroups.has(group.id)) return
+    emittedGroups.add(group.id)
+    const members = membersOf(group.id)
+    const childGroups = (children.get(group.id) ?? []).filter(item => !emittedGroups.has(item.id))
+    rows.push({
+      kind: 'group',
+      group,
+      depth,
+      layerCount: members.length,
+      hasChildGroups: childGroups.length > 0,
+    })
+    if (!group.expanded) return
+    for (const child of childGroups) emitGroup(child, depth + 1)
+    for (const member of members) emitLayer(member, depth + 1, group.id)
+  }
+
+  const emitLayer = (layer: L, depth: number, groupId: string | null): void => {
+    if (emittedLayers.has(layer.id)) return
+    emittedLayers.add(layer.id)
+    rows.push({ kind: 'layer', layer, depth, groupId })
+  }
+
+  // 先遍历顶层项（根部图层与根部组），再处理没有任何图层的空组。
+  const orderedItems: Array<
+    { readonly kind: 'layer'; readonly layer: L }
+    | { readonly kind: 'group'; readonly group: GroupNode }
+  > = []
+  for (const layer of orderedLayers) {
+    const groupId = layer.groupId && groupIds.has(layer.groupId) ? layer.groupId : null
+    if (groupId === null) {
+      orderedItems.push({ kind: 'layer', layer })
+      continue
+    }
+    const root = rootGroupOf(byId, groupId)
+    if (!root) continue
+    if (orderedItems.some(item => item.kind === 'group' && item.group.id === root.id)) continue
+    orderedItems.push({ kind: 'group', group: root })
+  }
+  for (const group of groups) {
+    const isRoot = group.parentId === null || !byId.has(group.parentId)
+    if (!isRoot) continue
+    if (orderedItems.some(item => item.kind === 'group' && item.group.id === group.id)) continue
+    orderedItems.push({ kind: 'group', group })
+  }
+  for (const item of orderedItems) {
+    if (item.kind === 'layer') emitLayer(item.layer, 0, null)
+    else emitGroup(item.group, 0)
+  }
+  return rows
+}
+
+/** Topmost ancestor of `groupId` (the group itself when it has no parent). */
+function rootGroupOf(byId: Map<string, GroupNode>, groupId: string): GroupNode | undefined {
+  const seen = new Set<string>()
+  let current = byId.get(groupId)
+  while (current && current.parentId !== null) {
+    if (seen.has(current.id)) return current
+    seen.add(current.id)
+    const parent = byId.get(current.parentId)
+    if (!parent) return current
+    current = parent
+  }
+  return current
+}
+
+/**
+ * Row carrying a collapsed group's item count, so a closed folder states how
+ * many layers and child folders it hides without expanding.
+ * @param groups - document groups.
+ * @param layers - document layers.
+ * @param groupId - group to count.
+ * @returns direct layer count plus the total layer count of the whole subtree.
+ */
+export function groupMemberCounts(
+  layers: readonly { readonly groupId?: string | null }[],
+  groups: readonly GroupNode[],
+  groupId: string,
+): { directLayers: number; totalLayers: number } {
+  const descendants = new Set([groupId, ...descendantGroupIds([...groups], groupId)])
+  let directLayers = 0
+  let totalLayers = 0
+  for (const layer of layers) {
+    if (!layer.groupId || !descendants.has(layer.groupId)) continue
+    totalLayers += 1
+    if (layer.groupId === groupId) directLayers += 1
+  }
+  return { directLayers, totalLayers }
+}

@@ -51,6 +51,8 @@ export const DESKTOP_IPC = {
   sharedTextureReleased: 'dsh-desktop:shared-texture-released',
   settingsOpen: 'dsh-desktop:settings-open',
   pluginPackagePick: 'dsh-desktop:plugin-package-pick',
+  openFiles: 'dsh-desktop:open-files',
+  openFilesTake: 'dsh-desktop:open-files-take',
 } as const
 
 /** Desktop release update state rendered by desktop-owned UI. */
@@ -129,6 +131,15 @@ export interface DshDesktopProductApi {
     status(): Promise<DesktopUpdatePresentation>
     open(): Promise<void>
     subscribe(listener: (state: DesktopUpdatePresentation) => void): () => void
+  }
+  /**
+   * 系统请求打开的本机文件（右键「用 AWBotDSH 打开」、文件关联、命令行参数、macOS open-file）。
+   */
+  readonly openFiles: {
+    /** 取出并清空当前待打开的文件路径。 */
+    take(): Promise<string[]>
+    /** 订阅「有新的待打开文件」信号。 */
+    subscribe(listener: () => void): () => void
   }
 }
 

@@ -94,6 +94,9 @@ ManifestDPIAware true
 !macroend
 
 !macro customUnInstall
+  ; 卸载时移除「用 AWBotDSH 打开」右键菜单项（两个根都清，避免卸载器上下文与安装时不一致）。
+  DeleteRegKey HKCU "Software\Classes\*\shell\AWBotDSH"
+  DeleteRegKey HKLM "Software\Classes\*\shell\AWBotDSH"
   Call un.CleanData
 !macroend
 
@@ -260,6 +263,11 @@ ManifestDPIAware true
   ${EndIf}
   ; Standard uninstall-entry metadata read by inventory tools; the upstream template records it only under its private key.
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
+  ; 右键菜单「用 AWBotDSH 打开」：对任意文件生效，路径由 AWBotDSH 主进程解析后交给对应插件导入。
+  WriteRegStr SHELL_CONTEXT "Software\Classes\*\shell\AWBotDSH" "" "用 AWBotDSH 打开"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\*\shell\AWBotDSH" "Icon" "$appExe,0"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\*\shell\AWBotDSH" "MultiSelectModel" "Document"
+  WriteRegStr SHELL_CONTEXT "Software\Classes\*\shell\AWBotDSH\command" "" '"$appExe" "%1"'
   ${If} $0 == 1
     SetErrors
   ${Else}

@@ -130,6 +130,9 @@ export function requestBodyLimit(path: string) {
   // 数字人小程序顾客端上传（头像/素材）：与 dh.public 的 UPLOAD_LIMIT_BYTES=100MB 对齐。
   if (canonical === '/api/public/digital-human/upload')
     return 100 * 1024 * 1024;
+  // 首页设置 → 自定义html官网：zip 包上传（上限见 HOMEPAGE_CUSTOM_ZIP_MAX_BYTES）。
+  if (canonical === '/enterprise/admin/homepage/custom-site')
+    return 100 * 1024 * 1024;
   return 12 * 1024 * 1024;
 }
 /**

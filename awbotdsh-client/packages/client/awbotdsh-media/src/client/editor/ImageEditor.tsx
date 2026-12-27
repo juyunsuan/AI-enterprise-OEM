@@ -19,10 +19,10 @@ import {
 } from './ai.js'
 import {
   AI_AGE_SHIFTS, AI_BACKGROUND_BLENDS, AI_CUTOUT_MODES, AI_EDIT_SIZES, AI_ERASE_SCOPES, AI_EXPAND_ASPECT_VALUES,
-  AI_EXPRESSIONS, AI_GENERATE_SIZES, AI_ID_PHOTO_COLORS, AI_ID_PHOTO_SPECS, AI_IMAGE_TOOLS, AI_PRODUCT_SCENES,
+  AI_EXPRESSIONS, AI_GENERATE_SIZES, AI_ID_PHOTO_COLORS, AI_ID_PHOTO_SPECS, AI_IMAGE_TOOLS, AI_PRODUCT_SCENES, AI_TOOL_GROUPS,
   AI_RESTORE_SCALES, AI_RESTORE_STRENGTHS, AI_SKETCH_FINISHES, AI_SPLIT_MODES, AI_STYLE_NAMES, AI_STYLE_STRENGTHS,
-  AI_TOOL_DEFAULT_SETTINGS, AI_TRANSLATE_TARGETS, AI_WATERMARK_TARGETS, aiImageTool, aiToolNeedsPrompt, buildAiToolInput,
-  groupedAiTools,
+  AI_MAX_REFERENCE_LAYERS, AI_TOOL_DEFAULT_SETTINGS, AI_TRANSLATE_TARGETS, AI_WATERMARK_TARGETS, aiImageTool,
+  aiToolNeedsPrompt, aiToolUsesReferences, buildAiToolInput,
   type AiAgeShift, type AiCutoutMode, type AiEraseScope, type AiExpandAspect, type AiExpression, type AiIdPhotoColor,
   type AiIdPhotoSpec, type AiImageToolId, type AiProductScene, type AiRestoreStrength, type AiSketchFinish,
   type AiSplitMode, type AiStyleName, type AiStyleStrength, type AiToolSettings, type AiTranslateTarget,
@@ -69,7 +69,7 @@ import { createEditorStore } from './editor-store.js'
 import { useEditorSnapshot } from './editor-store-hooks.js'
 import {
   canMoveGroup, groupDepth,
-  moveGroup, visibleGroupRows, type GroupNode,
+  groupMemberCounts, layerTreeRows, moveGroup, type GroupNode, type LayerTreeRow,
 } from './layer-groups.js'
 import { deserializeProject, isProjectFile, serializeProject } from './project-file.js'
 import { lineGeometry } from './shape-geometry.js'
@@ -99,6 +99,10 @@ interface Props {
   onBack: () => void
   /** 「AI Agent」按钮注入：放在页头动作组之后。 */
   aiAgent?: AiAgentToggleInjected
+  /** 「用 AWBotDSH 打开」/右键打开进来的本机图片或 PSD：挂载后自动导入，导入后由调用方清空。 */
+  initialFiles?: readonly File[]
+  /** 已导入的 initialFiles 通知调用方清空，避免重复导入。 */
+  onInitialFilesLoaded?: () => void
 }
 
 /** Where the AI call failed, so the error card can name the failing step. */
@@ -244,6 +248,9 @@ export function cloudSaveDecision(
   if (availability?.available !== true) return { publish: false, reason: availability?.detail || 'unavailable' }
   return { publish: true, reason: '' }
 }
+
+/** Select value that stands for the visible composite in the source-layer picker. */
+const AI_SOURCE_COMPOSITE = '__visible_composite__'
 
 /** localStorage key holding the last AI panel settings and model pick. */
 const AI_PREFS_KEY = 'awbotdsh.image-editor.ai-prefs'
@@ -854,7 +861,7 @@ function joinClasses(...values: Array<string | false | null | undefined>): strin
   return values.filter((value): value is string => typeof value === 'string' && value !== '').join(' ')
 }
 
-export function ImageEditor({ locale, onBack, aiAgent }: Props) {
+export function ImageEditor({ locale, onBack, aiAgent, initialFiles, onInitialFilesLoaded }: Props) {
   const editorLocale = useMemo<EditorLocale>(() => {
     const base = locale.split('-')[0]?.toLowerCase()
     return base === 'zh' || base === 'ja' || base === 'fr' || base === 'es'
@@ -920,8 +927,6 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
   const [promptNegative, setPromptNegative] = useState('')
   const [aiTool, setAiTool] = useState<AiImageToolId>(aiPrefs.tool)
   const [aiToolsOpen, setAiToolsOpen] = useState(aiPrefs.open)
-  // 工具网格的搜索词：只过滤显示，不改变当前选中的工具。
-  const [aiToolQuery, setAiToolQuery] = useState('')
   const [aiSettings, setAiSettings] = useState<AiToolSettings>(aiPrefs.settings)
   // 设置或模型一变就写入存储；失败只意味着下次不记忆，不影响本次。
   useEffect(() => { saveAiPrefs(aiSettings, aiModel, aiToolsOpen, aiTool) }, [aiSettings, aiModel, aiToolsOpen, aiTool])
@@ -952,13 +957,16 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
   const [selectionShift, setSelectionShift] = useState(0)
   const [selectionContrast, setSelectionContrast] = useState(0)
   const [selectionDensity, setSelectionDensity] = useState(100)
-  const [aiConfirm, setAiConfirm] = useState<AiRequest | null>(null)
-  // 目标轴：源 / 区域 / 输出。区域为 null 时跟随当前选区。
-  const [aiSource, setAiSource] = useState<AiTargetSource>('visible-composite')
+  // 目标轴：源图层 / 区域 / 输出。源是具体图层 id，默认跟随当前活动图层；
+  // 区域为 null 时跟随当前选区。
+  const [aiSource, setAiSource] = useState<AiTargetSource>('layer')
+  const [aiSourceLayerId, setAiSourceLayerId] = useState('')
   const [aiPlacement, setAiPlacement] = useState<AiTargetPlacement>('new-layer')
   const [aiRegionPick, setAiRegionPick] = useState<AiTargetRegion | null>(null)
   // 参考图层：只传图层 id，文件仍留在项目里；按顺序排在源图之后。
   const [aiReferenceIds, setAiReferenceIds] = useState<string[]>([])
+  // 图层树里打开「组设置」的组：混合模式、不透明度、新建子组、解散组。
+  const [expandedGroupId, setExpandedGroupId] = useState('')
   // 候选结果：先预览，再由用户决定应用去向或丢弃，不直接提交。
   const [aiCandidate, setAiCandidate] = useState<AiCandidate | null>(null)
   // 图层拆分一次返回多层：第一层进 aiCandidate 做预览，其余层在这里按序保存。
@@ -1939,11 +1947,13 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
   const toggleGroupExpanded = useCallback((id: string) => {
     const current = editorStore.getDocument()
     if (!current) return
-    setDocument({
+    const next: EditorDoc = {
       ...current,
       groups: current.groups.map(group => group.id === id ? { ...group, expanded: !group.expanded } : group),
-    })
-  }, [setDocument])
+    }
+    setDocument(next)
+    pushHistory(next)
+  }, [pushHistory, setDocument])
 
   const toggleGroupVisibility = useCallback((id: string) => {
     const current = editorStore.getDocument()
@@ -2157,6 +2167,18 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
       showToast(L('这张图片无法解码', 'This image could not be decoded'))
     }
   }, [L, importPsdFile, openDocumentInTab, showToast])
+
+  // 外部打开（系统右键 / 应用内右键）送进来的本机图片：每个文件作为新文档打开，导入后通知调用方清空。
+  useEffect(() => {
+    if (initialFiles === undefined || initialFiles.length === 0) return
+    void (async () => {
+      try {
+        for (const file of initialFiles) await openTabFile(file)
+      } finally {
+        onInitialFilesLoaded?.()
+      }
+    })()
+  }, [initialFiles, onInitialFilesLoaded, openTabFile])
 
   const ensurePaintLayer = useCallback((): PaintLayer | null => {
     const current = editorStore.getDocument()
@@ -3609,11 +3631,47 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
     updateAdjustments({ ...DEFAULT_ADJUSTMENTS })
   }, [updateAdjustments])
 
-  const addPaintLayer = useCallback(() => {
+  /**
+   * 「新建图层」：直接在当前活动图层上方新建一个透明像素图层并选中它。
+   *
+   * 活动图层已在某个组里时，新图层放进同一个组；没有打开的文档时什么也不做。
+   */
+  const addLayer = useCallback(() => {
     const current = editorStore.getDocument()
     if (!current) return
-    ensurePaintLayer()
-  }, [ensurePaintLayer])
+    const canvas = document.createElement('canvas')
+    canvas.width = current.width
+    canvas.height = current.height
+    const active = current.layers.find(layer => layer.id === current.activeLayerId)
+    const nextNumber = current.layers.filter(layer => layer.kind === 'paint').length + 1
+    const layer: PaintLayer = {
+      id: uid(),
+      kind: 'paint',
+      name: `${L('图层', 'Layer')} ${nextNumber}`,
+      canvas,
+      width: current.width,
+      height: current.height,
+      visible: true,
+      opacity: 100,
+      blendMode: 'source-over',
+      x: 0,
+      y: 0,
+      adjustments: { ...DEFAULT_ADJUSTMENTS },
+      groupId: active?.groupId ?? null,
+    }
+    const layers = [...current.layers]
+    const index = layers.findIndex(item => item.id === current.activeLayerId)
+    layers.splice(index >= 0 ? index + 1 : layers.length, 0, layer)
+    // 新建在组内时确保该组展开，否则新图层会藏进折叠的文件夹里。
+    const groups = active?.groupId
+      ? current.groups.map(group => (
+        group.id === active.groupId && !group.expanded ? { ...group, expanded: true } : group
+      ))
+      : current.groups
+    const next: EditorDoc = { ...current, layers, groups, activeLayerId: layer.id }
+    setDocument(next)
+    pushHistory(next)
+  }, [L, pushHistory, setDocument])
 
   const addImageLayer = useCallback(() => openFile(), [openFile])
 
@@ -3621,10 +3679,11 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
     const current = editorStore.getDocument()
     if (!current) return
     const active = current.layers.find(layer => layer.id === current.activeLayerId)
+    const nextNumber = current.layers.filter(layer => layer.kind === 'adjustment').length + 1
     const layer: Layer = {
       id: uid(),
       kind: 'adjustment',
-      name: L('调整图层', 'Adjustment layer'),
+      name: `${L('调整图层', 'Adjustment layer')} ${nextNumber}`,
       visible: true,
       opacity: 100,
       blendMode: 'source-over',
@@ -4182,11 +4241,11 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
   }, [patchShape])
   const selectionSize = selection ? selectionBounds(selection) : null
   const orderedLayers = useMemo(() => (doc ? [...doc.layers].reverse() : []), [doc])
-  const groupNames = new Map((doc?.groups ?? []).map(group => [group.id, group.name]))
-  const groupDepths = useMemo(() => new Map((doc?.groups ?? []).map(group => (
-    [group.id, groupDepth(doc?.groups ?? [], group.id)] as const
-  ))), [doc?.groups])
-  const groupRows = useMemo(() => (doc ? visibleGroupRows(doc.groups) : []), [doc?.groups])
+  // 图层树：组是文件夹，展开后成员图层按堆叠顺序显示在组下面。
+  const layerTree: LayerTreeRow<Layer>[] = useMemo(
+    () => (doc ? layerTreeRows(doc.layers, doc.groups) : []),
+    [doc],
+  )
   const groupLabels = useMemo(() => new Map((doc?.groups ?? []).map((group) => {
     const depth = Math.max(0, groupDepth(doc?.groups ?? [], group.id))
     return [group.id, `${'  '.repeat(depth)}${group.name}`] as const
@@ -4240,11 +4299,18 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
     }
   }, [aiPrompt, promptAssistBusy, promptPlatform, showToast])
 
+  // 源图层：用户显式选中的图层优先；没选或选的层已不存在时跟随当前活动图层。
+  const aiSourceLayer = aiSource === 'layer'
+    ? (doc?.layers.find(layer => layer.id === aiSourceLayerId)
+      ?? doc?.layers.find(layer => layer.id === doc.activeLayerId)
+      ?? null)
+    : null
   const aiDraft = useMemo(() => draftAiOperation({
     tool: aiTool,
     prompt: aiPrompt,
     settings: aiSettings,
     source: aiSource,
+    sourceLayerId: aiSourceLayer?.id ?? null,
     placement: aiPlacement,
     region: aiRegionPick,
     selection,
@@ -4254,12 +4320,25 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
     model: aiModelInfo.model,
     modelName: aiModelInfo.modelName,
     provider: aiModelInfo.provider,
-  }), [aiModelInfo, aiPlacement, aiPrompt, aiReferenceIds, aiRegionPick, aiSettings, aiSource, aiTool, doc, selectedBox, selection])
+  }), [
+    aiModelInfo, aiPlacement, aiPrompt, aiReferenceIds, aiRegionPick, aiSettings, aiSource,
+    aiSourceLayer, aiTool, doc, selectedBox, selection,
+  ])
+  // 参考图层只保留当前仍存在的图层，忽略撤销或关闭标签后留下的失效 id。
+  const aiReferenceLayers = useMemo(() => (doc
+    ? aiReferenceIds
+      .map(id => doc.layers.find(layer => layer.id === id))
+      .filter((layer): layer is Layer => layer !== undefined && layer.kind !== 'adjustment')
+    : []), [aiReferenceIds, doc])
+  const expandedGroup = expandedGroupId
+    ? (doc?.groups.find(group => group.id === expandedGroupId) ?? null)
+    : null
   const aiReadiness = aiOperationReadiness(aiDraft)
   const aiRegion = aiRegionRect(aiDraft)
   const aiRule = aiToolRule(aiTool)
   const aiBlockerText = (code: AiBlockerCode): string => {
     if (code === 'no-canvas') return L('先打开一张图片', 'Open an image first')
+    if (code === 'no-source') return L('请先选择源图层', 'Choose a source layer first')
     if (code === 'no-region') return L('该工具需要区域：请先建立选区或框选区域', 'This tool needs a region: make a selection or drag a box')
     if (code === 'no-prompt') return L('请填写 AI 提示词', 'Enter an AI prompt')
     return L('请先在 设置 → 模型 选择默认图像模型', 'Choose a default image model in Settings → Models first')
@@ -4346,56 +4425,11 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
     updateAdjustments({ invert: 100 })
   }, [resetAdjustments, updateAdjustments])
 
-  const proposeAi = useCallback((tool: AiImageToolId) => {
-    const def = aiImageTool(tool)
-    if (aiBusy) return
-    // 草稿先收敛目标与动作，再判断缺项：缺区域/缺提示词/缺模型都在这里拦住。
-    const current = editorStore.getDocument()
-    const activeSelection = editorStore.getSelection()
-    const draft = draftAiOperation({
-      tool,
-      prompt: aiPrompt,
-      settings: aiSettings,
-      source: aiSource,
-      placement: aiPlacement,
-      region: aiRegionPick,
-      selection: activeSelection,
-      doc: current ? { width: current.width, height: current.height } : null,
-      box: selectionRect(activeSelection),
-      referenceLayerIds: aiReferenceIds,
-      model: aiModelInfo.model,
-      modelName: aiModelInfo.modelName,
-      provider: aiModelInfo.provider,
-    })
-    const readiness = aiOperationReadiness(draft)
-    const first = readiness.blockers[0]
-    if (first) {
-      const reason = first === 'no-canvas'
-        ? L('先打开一张图片', 'Open an image first')
-        : first === 'no-region'
-          ? L('该工具需要区域：请先建立选区或框选区域', 'This tool needs a region: make a selection or drag a box')
-          : first === 'no-prompt'
-            ? L('请填写 AI 提示词', 'Enter an AI prompt')
-            : L('请先在 设置 → 模型 选择默认图像模型', 'Choose a default image model in Settings → Models first')
-      showToast(reason)
-      return
-    }
-    if (aiModelProblem !== null) {
-      showToast(aiModelProblemText)
-      return
-    }
-    setAiError('')
-    const request: AiRequest = { tool, prompt: draft.prompt.trim(), label: T(def.titleKey), draft }
-    setAiLast(request)
-    setAiConfirm(request)
-  }, [aiBusy, aiModelInfo, aiPlacement, aiPrompt, aiReferenceIds, aiRegionPick, aiSettings, aiSource, L, T, showToast])
-
   const runAi = useCallback(async (request: AiRequest) => {
     const current = editorStore.getDocument()
     const draft = request.draft ?? aiDraft
     const rule = aiToolRule(request.tool)
     if ((rule.needsSource && !current) || aiBusy) return
-    setAiConfirm(null)
     setAiCandidate(null)
     setAiExtraCandidates([])
     setAiCompare(false)
@@ -4422,15 +4456,18 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
         box = rule.boxFromSelection ? aiRegionBox(draft) : null
         if (rule.needsSource) {
           setAiStatus(L('正在合成画布…', 'Compositing canvas…'))
-          // 源：当前图层只取活动图层，可见合成为整张文档。
-          const active = current.layers.find(layer => layer.id === current.activeLayerId)
-          const sourceCanvas = draft.source === 'active-layer' && active
+          // 源：源图层只取所选图层（缺省活动图层），可见合成为整张文档。
+          const source = draft.source === 'layer'
+            ? (current.layers.find(layer => layer.id === draft.sourceLayerId)
+              ?? current.layers.find(layer => layer.id === current.activeLayerId))
+            : undefined
+          const sourceCanvas = draft.source === 'layer' && source
             ? (() => {
               const canvas = document.createElement('canvas')
               canvas.width = Math.max(1, Math.round(current.width))
               canvas.height = Math.max(1, Math.round(current.height))
               const ctx = canvas.getContext('2d')
-              if (ctx) drawDocumentLayers(ctx, { ...current, layers: [active], groups: [] })
+              if (ctx) drawDocumentLayers(ctx, { ...current, layers: [source], groups: [] })
               return canvas
             })()
             : compositeDoc(current)
@@ -4538,7 +4575,7 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
             modelName: draft.modelName,
             provider: draft.provider,
             source: draft.source,
-            sourceLayerId: current?.activeLayerId ?? null,
+            sourceLayerId: draft.sourceLayerId,
             referenceLayerIds: draft.referenceLayerIds,
             region: draft.region,
             regionRect: region,
@@ -4583,6 +4620,52 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
     setAiStatus(L('正在取消…', 'Cancelling…'))
     controller.abort()
   }, [L])
+
+  const proposeAi = useCallback((tool: AiImageToolId) => {
+    const def = aiImageTool(tool)
+    if (aiBusy) return
+    // 草稿先收敛目标与动作，再判断缺项：缺源图层/缺区域/缺提示词/缺模型都在这里拦住。
+    const current = editorStore.getDocument()
+    const activeSelection = editorStore.getSelection()
+    const draft = draftAiOperation({
+      tool,
+      prompt: aiPrompt,
+      settings: aiSettings,
+      source: aiSource,
+      sourceLayerId: aiSource === 'layer'
+        ? (current?.layers.find(layer => layer.id === aiSourceLayerId)?.id
+          ?? current?.layers.find(layer => layer.id === current.activeLayerId)?.id
+          ?? null)
+        : null,
+      placement: aiPlacement,
+      region: aiRegionPick,
+      selection: activeSelection,
+      doc: current ? { width: current.width, height: current.height } : null,
+      box: selectionRect(activeSelection),
+      referenceLayerIds: aiReferenceIds,
+      model: aiModelInfo.model,
+      modelName: aiModelInfo.modelName,
+      provider: aiModelInfo.provider,
+    })
+    const readiness = aiOperationReadiness(draft)
+    const first = readiness.blockers[0]
+    if (first) {
+      showToast(aiBlockerText(first))
+      return
+    }
+    if (aiModelProblem !== null) {
+      showToast(aiModelProblemText)
+      return
+    }
+    setAiError('')
+    const request: AiRequest = { tool, prompt: draft.prompt.trim(), label: T(def.titleKey), draft }
+    void runAi(request)
+  }, [
+    aiBusy, aiModelInfo, aiModelProblem, aiModelProblemText, aiPlacement, aiPrompt, aiReferenceIds,
+    aiRegionPick, aiSettings, aiSource, aiSourceLayerId, aiBlockerText, runAi, T, showToast,
+  ])
+
+  const submitAi = useCallback(() => { proposeAi(aiTool) }, [aiTool, proposeAi])
 
   /**
    * Fuse a local result with the selection mask: the result is contain-fitted
@@ -5087,8 +5170,7 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
   }, [canvasDialog, fitView, pushHistory, setCropState, setDocument, setSelectionState])
 
   /**
-   * 菜单选中一个 AI 能力：打开右侧工具区；缺提示词时聚焦输入框，
-   * 已具备运行条件时走与右侧「生成」按钮相同的 proposeAi 确认。
+   * 菜单选中一个 AI 能力：打开右侧工具区，草稿按新工具重新收敛。
    */
   const activateAiTool = useCallback((tool: AiImageToolId) => {
     // 只切换动作：选区、区域与源/输出目标轴保持，草稿在渲染时重新收敛。
@@ -5142,7 +5224,8 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
     },
     {
       id: 'layer', label: L('图层', 'Layer'), items: [
-        { label: L('新建绘画图层', 'New paint layer'), shortcut: '', run: addPaintLayer },
+        { label: L('新建图层', 'New layer'), shortcut: '', run: addLayer },
+        { label: L('新建组', 'New group'), shortcut: '', run: () =>{  addGroup(null) } },
         { label: L('新建调整图层', 'New adjustment layer'), shortcut: '', run: addAdjustmentLayer },
         { label: L('从图片新建图层…', 'New layer from image…'), shortcut: '', run: addImageLayer },
         { label: L('上移图层', 'Move layer up'), shortcut: '', run: () =>{  moveLayer(1) } },
@@ -5219,13 +5302,6 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
   const activeCommand = filteredCommands.length === 0 ? 0 : Math.min(commandIndex, filteredCommands.length - 1)
   // 查询词一变就回到第一条，避免高亮停在旧结果的位置。
   useEffect(() => { setCommandIndex(0) }, [commandQuery])
-  // AI 搜索：当前工具被筛掉时切到第一条匹配，面板不会继续显示看不见的工具。
-  useEffect(() => {
-    const visible = groupedAiTools(aiToolQuery).flatMap(group => group.tools)
-    if (visible.length === 0) return
-    const first = visible[0]
-    if (first !== undefined && !visible.some(item => item.id === aiTool)) setAiTool(first.id)
-  }, [aiTool, aiToolQuery])
 
   const selectionMaskControls = (
     <>
@@ -6240,8 +6316,9 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
               <span>{doc?.layers.length ?? 0}</span>
             </div>
             <div className={styles.layerTools}>
-              <button type="button" className={styles.smallButton} onClick={addPaintLayer} title={L('新建绘画图层', 'New paint layer')} aria-label={L('新建绘画图层', 'New paint layer')}>＋</button>
-              <button type="button" className={styles.smallButton} onClick={addAdjustmentLayer} title={L('新建调整图层', 'New adjustment layer')} aria-label={L('新建调整图层', 'New adjustment layer')}>ƒ</button>
+              <button type="button" className={styles.smallButton} data-layer-action="new-layer" onClick={addLayer} title={L('新建图层', 'New layer')} aria-label={L('新建图层', 'New layer')}>＋</button>
+              <button type="button" className={styles.smallButton} data-layer-action="new-group" onClick={() =>{  addGroup(null) }} title={L('新建组', 'New group')} aria-label={L('新建组', 'New group')}>📁</button>
+              <button type="button" className={styles.smallButton} onClick={addAdjustmentLayer} title={L('新建调整图层（非破坏性调色，作用于下方图层）', 'New adjustment layer (non-destructive color edit on layers below)')} aria-label={L('新建调整图层', 'New adjustment layer')}>ƒ</button>
               <button type="button" className={styles.smallButton} onClick={addImageLayer} title={L('从图片新建图层', 'Layer from image')} aria-label={L('从图片新建图层', 'Layer from image')}>▣</button>
               <button type="button" className={styles.smallButton} onClick={duplicateLayer} title={L('复制图层', 'Duplicate')} aria-label={L('复制图层', 'Duplicate layer')}>⧉</button>
               <button type="button" className={styles.smallButton} onClick={deleteLayer} title={L('删除图层', 'Delete')} aria-label={L('删除图层', 'Delete layer')}>−</button>
@@ -6280,96 +6357,205 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
                 )}
               </>
             )}
-            <div className={styles.layerList}>
-              {orderedLayers.length === 0 && <div className={styles.layerEmpty}>{L('暂无图层', 'No layers')}</div>}
-              {orderedLayers.map(layer => (
-                <div
-                  key={layer.id}
-                  className={joinClasses(
-                    styles.layerRow,
-                    doc?.activeLayerId === layer.id && styles.layerActive,
-                    selectedLayerIds.includes(layer.id) && styles.layerSelected,
-                    !layer.visible && styles.layerHidden,
-                  )}
-                  style={{ paddingLeft: 5 + (layer.groupId ? (Math.max(0, groupDepths.get(layer.groupId) ?? 0) + 1) * 12 : 0) }}
-                  onClick={(event) => {
-                    const additive = event.shiftKey || event.metaKey || event.ctrlKey
-                    setSelectedLayerIds(previous => additive
-                      ? (previous.includes(layer.id) ? previous : [...previous, layer.id])
-                      : [layer.id])
-                    patchDoc(current => ({ ...current, activeLayerId: layer.id }))
-                  }}
-                  onDoubleClick={() => { setRenamingId(layer.id); setRenameValue(layer.name) }}
-                >
-                  <span
-                    className={styles.dragHandle}
-                    draggable
-                    title={L('拖到组里', 'Drag into a group')}
-                    onClick={(event) =>{  event.stopPropagation() }}
-                    onDragStart={(event) => {
-                      event.stopPropagation()
-                      event.dataTransfer.effectAllowed = 'move'
-                      event.dataTransfer.setData('text/plain', layer.id)
-                      draggingLayerRef.current = layer.id
-                      draggingGroupRef.current = ''
-                      setDraggingLayerId(layer.id)
-                      setDraggingGroupId('')
-                      setGroupDropTarget('')
+            <div className={styles.layerList} data-layer-tree="true">
+              {layerTree.length === 0 && <div className={styles.layerEmpty}>{L('暂无图层', 'No layers')}</div>}
+              {layerTree.map((row) => {
+                if (row.kind === 'group') {
+                  const { group } = row
+                  const counts = groupMemberCounts(doc?.layers ?? [], doc?.groups ?? [], group.id)
+                  const collapsed = !group.expanded
+                  return (
+                    <div
+                      key={`group-${group.id}`}
+                      data-layer-group={group.id}
+                      data-group-collapsed={collapsed ? 'true' : 'false'}
+                      className={joinClasses(
+                        styles.layerGroupRow,
+                        groupDropTarget === group.id && styles.groupDropTarget,
+                        !group.visible && styles.layerHidden,
+                      )}
+                      style={{ paddingLeft: 5 + row.depth * 14 }}
+                      onDragOver={(event) => {
+                        if (!draggingGroupRef.current && !draggingLayerRef.current) return
+                        event.preventDefault()
+                        event.dataTransfer.dropEffect = 'move'
+                        setGroupDropTarget(group.id)
+                      }}
+                      onDragLeave={() =>{  setGroupDropTarget('') }}
+                      onDrop={(event) =>{  dropOnGroup(event, group.id) }}
+                    >
+                      <span
+                        className={styles.groupHandle}
+                        draggable
+                        title={L('拖拽调整组层级', 'Drag to reparent the group')}
+                        onClick={(event) =>{  event.stopPropagation() }}
+                        onDragStart={(event) => {
+                          event.stopPropagation()
+                          event.dataTransfer.effectAllowed = 'move'
+                          event.dataTransfer.setData('text/plain', group.id)
+                          draggingGroupRef.current = group.id
+                          draggingLayerRef.current = ''
+                          setDraggingGroupId(group.id)
+                          setDraggingLayerId('')
+                          setGroupDropTarget('')
+                        }}
+                        onDragEnd={finishGroupDrag}
+                      >
+                        ⠿
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.groupExpand}
+                        data-group-toggle={group.id}
+                        aria-expanded={!collapsed}
+                        aria-label={collapsed ? L('展开组', 'Expand group') : L('收起组', 'Collapse group')}
+                        title={collapsed ? L('展开组', 'Expand group') : L('收起组', 'Collapse group')}
+                        onClick={() =>{  toggleGroupExpanded(group.id) }}
+                      >
+                        {collapsed ? '▸' : '▾'}
+                      </button>
+                      <span className={styles.folderIcon} aria-hidden="true">📁</span>
+                      <span className={styles.layerName} title={group.name}>{group.name}</span>
+                      <span className={styles.groupCount} title={L('组内图层数', 'Layers in this group')}>
+                        {counts.totalLayers}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.eye}
+                        onClick={(event) => { event.stopPropagation(); toggleGroupVisibility(group.id) }}
+                        title={group.visible ? L('隐藏组', 'Hide group') : L('显示组', 'Show group')}
+                      >
+                        {group.visible ? '◉' : '○'}
+                      </button>
+                      <button type="button" className={styles.smallButton} onClick={() =>{  setExpandedGroupId(expandedGroupId === group.id ? '' : group.id) }}
+                        aria-expanded={expandedGroupId === group.id}
+                        title={L('组设置', 'Group settings')}
+                        aria-label={L('组设置', 'Group settings')}>
+                        ⚙
+                      </button>
+                    </div>
+                  )
+                }
+                const { layer } = row
+                return (
+                  <div
+                    key={layer.id}
+                    data-layer-row={layer.id}
+                    data-layer-kind={layer.kind}
+                    className={joinClasses(
+                      styles.layerRow,
+                      doc?.activeLayerId === layer.id && styles.layerActive,
+                      selectedLayerIds.includes(layer.id) && styles.layerSelected,
+                      !layer.visible && styles.layerHidden,
+                      layer.groupId && row.groupId !== null && styles.layerInGroup,
+                    )}
+                    style={{ paddingLeft: 5 + row.depth * 14 }}
+                    onClick={(event) => {
+                      const additive = event.shiftKey || event.metaKey || event.ctrlKey
+                      setSelectedLayerIds(previous => additive
+                        ? (previous.includes(layer.id) ? previous : [...previous, layer.id])
+                        : [layer.id])
+                      patchDoc(current => ({ ...current, activeLayerId: layer.id }))
                     }}
-                    onDragEnd={finishGroupDrag}
+                    onDoubleClick={() => { setRenamingId(layer.id); setRenameValue(layer.name) }}
                   >
-                    ⠿
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.eye}
-                    onClick={(event) => { event.stopPropagation(); patchLayer(layer.id, item => ({ ...item, visible: !item.visible })) }}
-                    title={layer.visible ? L('隐藏', 'Hide') : L('显示', 'Show')}
-                  >
-                    {layer.visible ? '◉' : '○'}
-                  </button>
-                  <LayerThumb layer={layer} revision={paintRevision} />
-                  {layer.mask && (
+                    <span
+                      className={styles.dragHandle}
+                      draggable
+                      title={L('拖到组里', 'Drag into a group')}
+                      onClick={(event) =>{  event.stopPropagation() }}
+                      onDragStart={(event) => {
+                        event.stopPropagation()
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('text/plain', layer.id)
+                        draggingLayerRef.current = layer.id
+                        draggingGroupRef.current = ''
+                        setDraggingLayerId(layer.id)
+                        setDraggingGroupId('')
+                        setGroupDropTarget('')
+                      }}
+                      onDragEnd={finishGroupDrag}
+                    >
+                      ⠿
+                    </span>
                     <button
                       type="button"
-                      className={joinClasses(styles.maskThumb, editMaskId === layer.id && styles.maskThumbActive)}
-                      onClick={(event) => { event.stopPropagation(); toggleMaskEdit(layer.id) }}
-                      title={L('编辑蒙版', 'Edit mask')}
+                      className={styles.eye}
+                      onClick={(event) => { event.stopPropagation(); patchLayer(layer.id, item => ({ ...item, visible: !item.visible })) }}
+                      title={layer.visible ? L('隐藏', 'Hide') : L('显示', 'Show')}
                     >
-                      <MaskThumb layer={layer} revision={paintRevision} />
+                      {layer.visible ? '◉' : '○'}
                     </button>
-                  )}
-                  {renamingId === layer.id ? (
-                    <input
-                      className={styles.renameInput}
-                      autoFocus
-                      value={renameValue}
-                      onClick={(event) =>{  event.stopPropagation() }}
-                      onChange={(event) =>{  setRenameValue(event.target.value) }}
-                      onBlur={commitRename}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') commitRename()
-                        if (event.key === 'Escape') { setRenamingId(''); setRenameValue('') }
-                      }}
-                    />
-                  ) : (
-                    <span className={styles.layerName} title={layer.name}>{layer.name}</span>
-                  )}
-                  {hasEnabledStyle(layer.style) && <span className={styles.fxBadge}>fx</span>}
-                  {layer.clipping === true && <span className={styles.groupBadge}>{L('剪贴', 'Clip')}</span>}
-                  {layer.groupId && groupNames.get(layer.groupId) && (
-                    <span className={styles.groupBadge}>{groupNames.get(layer.groupId)}</span>
-                  )}
+                    <LayerThumb layer={layer} revision={paintRevision} />
+                    {layer.mask && (
+                      <button
+                        type="button"
+                        className={joinClasses(styles.maskThumb, editMaskId === layer.id && styles.maskThumbActive)}
+                        onClick={(event) => { event.stopPropagation(); toggleMaskEdit(layer.id) }}
+                        title={L('编辑蒙版', 'Edit mask')}
+                      >
+                        <MaskThumb layer={layer} revision={paintRevision} />
+                      </button>
+                    )}
+                    {renamingId === layer.id ? (
+                      <input
+                        className={styles.renameInput}
+                        autoFocus
+                        value={renameValue}
+                        onClick={(event) =>{  event.stopPropagation() }}
+                        onChange={(event) =>{  setRenameValue(event.target.value) }}
+                        onBlur={commitRename}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') commitRename()
+                          if (event.key === 'Escape') { setRenamingId(''); setRenameValue('') }
+                        }}
+                      />
+                    ) : (
+                      <span className={styles.layerName} title={layer.name}>{layer.name}</span>
+                    )}
+                    {layer.kind === 'adjustment' && (
+                      <span className={styles.groupBadge} title={L('调整图层：非破坏性地调整下方图层的颜色与效果', 'Adjustment layer: non-destructively adjusts the color and effects of the layers below')}>
+                        {L('调色', 'Adjust')}
+                      </span>
+                    )}
+                    {hasEnabledStyle(layer.style) && <span className={styles.fxBadge}>fx</span>}
+                    {layer.clipping === true && <span className={styles.groupBadge}>{L('剪贴', 'Clip')}</span>}
+                  </div>
+                )
+              })}
+            </div>
+            {expandedGroup && (
+              <div className={styles.groupSettings} data-group-settings={expandedGroup.id}>
+                <div className={styles.sectionHead}>
+                  <strong>{expandedGroup.name}</strong>
+                  <button type="button" className={styles.smallButton} onClick={() =>{  setExpandedGroupId('') }} aria-label={L('关闭组设置', 'Close group settings')}>×</button>
                 </div>
-              ))}
-            </div>
-          </section>
-
-          <section className={styles.panelSection}>
-            <div className={styles.sectionHead}>
-              <strong>{L('组', 'Groups')}</strong>
-              <button type="button" className={styles.smallButton} onClick={() =>{  addGroup(null) }} title={L('新建组', 'New group')}>＋</button>
-            </div>
+                <label className={styles.field}>
+                  <span>{L('混合模式', 'Blend')}</span>
+                  <select
+                    value={expandedGroup.blendMode ?? 'source-over'}
+                    onChange={(event) =>{  setGroupBlendMode(expandedGroup.id, event.target.value as BlendMode) }}
+                  >
+                    {BLEND_MODES.map(mode => <option key={mode.id} value={mode.id}>{L(mode.zh, mode.en)}</option>)}
+                  </select>
+                </label>
+                <label className={styles.field}>
+                  <span>{L('不透明度', 'Opacity')}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={expandedGroup.opacity}
+                    onChange={(event) =>{  setGroupOpacity(expandedGroup.id, Number(event.target.value)) }}
+                  />
+                  <b>{expandedGroup.opacity}%</b>
+                </label>
+                <div className={styles.panelActions}>
+                  <button type="button" className={styles.ghostButton} onClick={() =>{  addGroup(expandedGroup.id) }}>{L('新建子组', 'New child group')}</button>
+                  <button type="button" className={styles.ghostButton} onClick={() =>{  removeGroup(expandedGroup.id); setExpandedGroupId('') }}>{L('解散组', 'Ungroup')}</button>
+                </div>
+              </div>
+            )}
             {(draggingGroupId || draggingLayerId) && (
               <div
                 className={joinClasses(styles.groupDropZone, groupDropTarget === '__root__' && styles.groupDropZoneActive)}
@@ -6384,91 +6570,14 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
                 {L('拖到这里移出组', 'Drop here to move to the root')}
               </div>
             )}
-            {doc && doc.groups.length === 0 && (
-              <div className={styles.layerEmpty}>{L('暂无组', 'No groups')}</div>
-            )}
-            {groupRows.map((group) => {
-              const depth = Math.max(0, groupDepths.get(group.id) ?? 0)
-              const hasChildren = doc?.groups.some(item => item.parentId === group.id) ?? false
-              return (
-                <div
-                  key={group.id}
-                  className={joinClasses(styles.groupRow, groupDropTarget === group.id && styles.groupDropTarget)}
-                  style={{ paddingLeft: 2 + depth * 14 }}
-                  onDragOver={(event) => {
-                    if (!draggingGroupRef.current && !draggingLayerRef.current) return
-                    event.preventDefault()
-                    event.dataTransfer.dropEffect = 'move'
-                    setGroupDropTarget(group.id)
-                  }}
-                  onDragLeave={() =>{  setGroupDropTarget('') }}
-                  onDrop={(event) =>{  dropOnGroup(event, group.id) }}
-                >
-                  <span
-                    className={styles.groupHandle}
-                    draggable
-                    title={L('拖拽调整组层级', 'Drag to reparent the group')}
-                    onDragStart={(event) => {
-                      event.stopPropagation()
-                      event.dataTransfer.effectAllowed = 'move'
-                      event.dataTransfer.setData('text/plain', group.id)
-                      draggingGroupRef.current = group.id
-                      draggingLayerRef.current = ''
-                      setDraggingGroupId(group.id)
-                      setDraggingLayerId('')
-                      setGroupDropTarget('')
-                    }}
-                    onDragEnd={finishGroupDrag}
-                  >
-                    ⠿
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.groupExpand}
-                    disabled={!hasChildren}
-                    onClick={() =>{  toggleGroupExpanded(group.id) }}
-                    title={group.expanded ? L('收起子组', 'Collapse') : L('展开子组', 'Expand')}
-                  >
-                    {hasChildren ? (group.expanded ? '▾' : '▸') : '·'}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.eye}
-                    onClick={() =>{  toggleGroupVisibility(group.id) }}
-                    title={group.visible ? L('隐藏组', 'Hide group') : L('显示组', 'Show group')}
-                  >
-                    {group.visible ? '◉' : '○'}
-                  </button>
-                  <span className={styles.groupName} title={group.name}>{group.name}</span>
-                  <select
-                    className={styles.groupBlend}
-                    value={group.blendMode ?? 'source-over'}
-                    onChange={(event) =>{  setGroupBlendMode(group.id, event.target.value as BlendMode) }}
-                    title={L('组混合模式', 'Group blend mode')}
-                  >
-                    {BLEND_MODES.map(mode => <option key={mode.id} value={mode.id}>{L(mode.zh, mode.en)}</option>)}
-                  </select>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={group.opacity}
-                    onChange={(event) =>{  setGroupOpacity(group.id, Number(event.target.value)) }}
-                  />
-                  <span className={styles.groupOpacity}>{group.opacity}%</span>
-                  <button type="button" className={styles.smallButton} onClick={() =>{  addGroup(group.id) }} title={L('新建子组', 'New child group')}>＋</button>
-                  <button type="button" className={styles.smallButton} onClick={() =>{  removeGroup(group.id) }} title={L('解散组', 'Ungroup')}>−</button>
-                </div>
-              )
-            })}
             {activeLayer && (
               <label className={styles.field}>
-                <span>{L('图层组', 'Group')}</span>
+                <span>{L('所属组', 'Group')}</span>
                 <select
                   value={activeLayer.groupId ?? ''}
                   onChange={(event) =>{  assignActiveLayerGroup(event.target.value || null) }}
                 >
-                  <option value="">{L('无', 'None')}</option>
+                  <option value="">{L('无（顶层）', 'None (top level)')}</option>
                   {doc?.groups.map(group => <option key={group.id} value={group.id}>{groupLabels.get(group.id) ?? group.name}</option>)}
                 </select>
               </label>
@@ -6766,18 +6875,21 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
                   {' · '}
                   {aiSourceLabel}
                 </p>
-                <select
-                  className={styles.aiModel}
-                  value={aiModel}
-                  onChange={(event) =>{  setAiModel(event.target.value) }}
-                  title={L('图像模型', 'Image model')}
-                  aria-label={L('图像模型', 'Image model')}
-                >
-                  <option value="">{L('跟随设置默认', 'Follow settings default')}</option>
-                  {(aiModels?.image ?? []).map(model => (
-                    <option key={model.id} value={model.id}>{model.name || model.id}</option>
-                  ))}
-                </select>
+                <label className={styles.aiToolField}>
+                  <span>{L('图像模型', 'Image model')}</span>
+                  <select
+                    className={styles.aiModel}
+                    value={aiModel}
+                    onChange={(event) =>{  setAiModel(event.target.value) }}
+                    title={L('图像模型', 'Image model')}
+                    aria-label={L('图像模型', 'Image model')}
+                  >
+                    <option value="">{L('跟随设置默认', 'Follow settings default')}</option>
+                    {(aiModels?.image ?? []).map(model => (
+                      <option key={model.id} value={model.id}>{model.name || model.id}</option>
+                    ))}
+                  </select>
+                </label>
                 {!aiModelReady && (
                   <div className={styles.aiNotice} role="status">
                     {L('未选择图像模型：请前往 设置 → 模型 选择默认图像模型。', 'No image model selected. Open Settings → Models and pick a default image model.')}
@@ -6788,59 +6900,127 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
                     {aiModelProblemText}
                   </div>
                 )}
-                <input
-                  className={styles.aiSearch}
-                  type="search"
-                  value={aiToolQuery}
-                  placeholder={L('搜索 AI 工具…', 'Search AI tools…')}
-                  aria-label={L('搜索 AI 工具', 'Search AI tools')}
-                  onChange={(event) =>{  setAiToolQuery(event.target.value) }}
-                  onKeyDown={(event) => {
-                    // Enter 直接选中第一条匹配；Esc 只清空搜索，不关闭面板。
-                    if (event.key === 'Escape' && aiToolQuery !== '') {
-                      event.stopPropagation()
-                      setAiToolQuery('')
-                      return
-                    }
-                    if (event.key === 'Enter') {
-                      const first = groupedAiTools(aiToolQuery)[0]?.tools[0]
-                      if (first) {
-                        event.preventDefault()
-                        setAiTool(first.id)
+                <label className={styles.aiToolField} data-ai-source-field="true">
+                  <span>{L('源图层', 'Source layer')}</span>
+                  <select
+                    className={styles.aiModel}
+                    value={aiDraft.source === 'visible-composite' ? AI_SOURCE_COMPOSITE : (aiSourceLayer?.id ?? '')}
+                    aria-label={L('源图层', 'Source layer')}
+                    disabled={!doc || !aiRule.needsSource}
+                    title={aiRule.needsSource
+                      ? L('从本文件的图层里选择源图层，或使用整张画布的可见合成', 'Pick a layer of this document as the source, or use the visible composite of the canvas')
+                      : L('文生图不需要源图层', 'Text to image needs no source layer')}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      if (value === AI_SOURCE_COMPOSITE) {
+                        setAiSource('visible-composite')
+                        return
                       }
-                    }
-                  }}
-                />
-                {groupedAiTools(aiToolQuery).length === 0 && (
-                  <div className={styles.aiSearchEmpty} role="status">
-                    <span>{`${L('没有匹配的工具', 'No matching tools')}：「${aiToolQuery.trim()}」`}</span>
-                    <button type="button" className={styles.smallButton} onClick={() =>{  setAiToolQuery('') }}>
-                      {L('清空', 'Clear')}
-                    </button>
-                  </div>
+                      setAiSource('layer')
+                      setAiSourceLayerId(value)
+                    }}
+                  >
+                    {doc && orderedLayers.filter(layer => layer.kind !== 'adjustment').map(layer => (
+                      <option key={layer.id} value={layer.id}>{layer.name}</option>
+                    ))}
+                    {doc && (
+                      <option value={AI_SOURCE_COMPOSITE}>{L('可见合成（整张画布）', 'Visible composite (whole canvas)')}</option>
+                    )}
+                    {!doc && <option value="">{L('先打开一张图片', 'Open an image first')}</option>}
+                  </select>
+                </label>
+                <div className={styles.aiTargetGrid} aria-label={L('目标', 'Target')}>
+                  <label className={styles.aiToolField}>
+                    <span>{L('区域', 'Region')}</span>
+                    <select
+                      className={styles.aiModel}
+                      value={aiDraft.region}
+                      aria-label={L('区域', 'Region')}
+                      disabled={!doc}
+                      onChange={(event) =>{  setAiRegionPick(event.target.value as AiTargetRegion) }}
+                    >
+                      {aiRule.regions.includes('whole') && <option value="whole">{L('整图', 'Whole image')}</option>}
+                      {aiRule.regions.includes('selection') && (
+                        <option value="selection" disabled={!selection}>{L('选区', 'Selection')}</option>
+                      )}
+                      {aiRule.regions.includes('box') && (
+                        <option value="box" disabled={!aiDraft.box}>{L('框选区域', 'Box region')}</option>
+                      )}
+                    </select>
+                  </label>
+                  <label className={styles.aiToolField}>
+                    <span>{L('输出', 'Output')}</span>
+                    <select
+                      className={styles.aiModel}
+                      value={aiDraft.placement}
+                      aria-label={L('输出', 'Output')}
+                      onChange={(event) =>{  setAiPlacement(event.target.value as AiTargetPlacement) }}
+                    >
+                      <option value="new-layer">{L('新图层', 'New layer')}</option>
+                      <option value="replace-active" disabled={!activeLayer}>{L('替换当前', 'Replace current')}</option>
+                      <option value="new-document">{L('新文档', 'New document')}</option>
+                    </select>
+                  </label>
+                </div>
+                <p
+                  className={styles.aiScope}
+                  title={L('有选区时用当前选区作为蒙版或区域，没有选区时处理整张画布', 'The current selection becomes the mask or region; otherwise the whole canvas is used')}
+                >
+                  {aiScopeLabel}
+                </p>
+                {aiRegionHint && <div className={styles.aiNotice} role="status">{aiRegionHint}</div>}
+                {doc && aiToolUsesReferences(aiTool) && (
+                  <label className={styles.aiToolField} data-ai-references="true">
+                    <span>{`${L('参考图层', 'Reference layers')} · ${aiReferenceIds.length}/${AI_MAX_REFERENCE_LAYERS}`}</span>
+                    <select
+                      className={styles.aiModel}
+                      multiple
+                      size={Math.min(4, Math.max(2, orderedLayers.filter(layer => layer.kind !== 'adjustment').length))}
+                      value={aiReferenceIds}
+                      aria-label={L('参考图层', 'Reference layers')}
+                      title={L('作为参考图随源图一起发送（可选，最多 3 张）', 'Sent as reference images alongside the source (optional, up to 3)')}
+                      onChange={(event) => {
+                        const picked = Array.from(event.target.selectedOptions, option => option.value)
+                        setAiReferenceIds(picked.slice(0, AI_MAX_REFERENCE_LAYERS))
+                      }}
+                    >
+                      {orderedLayers
+                        .filter(layer => layer.kind !== 'adjustment' && layer.id !== aiSourceLayer?.id)
+                        .map(layer => (
+                          <option key={layer.id} value={layer.id}>{layer.name}</option>
+                        ))}
+                    </select>
+                  </label>
                 )}
-                {groupedAiTools(aiToolQuery).map(group => (
-                  <div key={group.id} data-ai-group={group.id}>
-                    <p className={styles.aiGroupTitle}>{T(group.titleKey)}</p>
-                    <div className={styles.aiToolTabs} role="tablist" aria-label={T(group.titleKey)}>
-                      {group.tools.map((tool, position) => (
-                        <button
-                          key={tool.id}
-                          type="button"
-                          role="tab"
-                          data-ai-tool={tool.id}
-                          aria-selected={tool.id === aiTool}
-                          data-ai-position={`${position + 1}/${group.tools.length}`}
-                          title={`${T(tool.descKey)} · ${position + 1}/${group.tools.length}`}
-                          className={tool.id === aiTool ? styles.primaryButton : styles.ghostButton}
-                          onClick={() =>{  setAiTool(tool.id) }}
-                        >
-                          {T(tool.titleKey)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                <div className={styles.aiToolField}>
+                  <span>{L('AI 工具', 'AI tool')}</span>
+                  {AI_TOOL_GROUPS.map((group) => {
+                    const groupTools = AI_IMAGE_TOOLS.filter(tool => tool.group === group.id)
+                    if (groupTools.length === 0) return null
+                    return (
+                      <div key={group.id} data-ai-group={group.id}>
+                        <p className={styles.aiGroupTitle}>{T(group.titleKey)}</p>
+                        <div className={styles.aiToolTabs} role="radiogroup" aria-label={T(group.titleKey)}>
+                          {groupTools.map(tool => (
+                            <button
+                              key={tool.id}
+                              type="button"
+                              role="radio"
+                              data-ai-tool={tool.id}
+                              aria-checked={tool.id === aiTool}
+                              aria-selected={tool.id === aiTool}
+                              title={T(tool.descKey)}
+                              className={tool.id === aiTool ? styles.primaryButton : styles.ghostButton}
+                              onClick={() =>{  setAiTool(tool.id) }}
+                            >
+                              {T(tool.titleKey)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
                 <p className={styles.aiMeta}>{T(aiToolDef.descKey)}</p>
                 {aiTool === 'image-watermark' && (
                   <label className={styles.aiToolField}>
@@ -7103,15 +7283,18 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
                     </select>
                   </label>
                 )}
-                <textarea
-                  id="ai-prompt"
-                  className={styles.aiPrompt}
-                  value={aiPrompt}
-                  onChange={(event) =>{  setAiPrompt(event.target.value) }}
-                  placeholder={aiToolNeedsPrompt(aiTool, aiSettings)
-                    ? L('描述要改什么、要保留什么', 'Describe what to change and keep')
-                    : L('补充指令（可选）', 'Extra instruction (optional)')}
-                />
+                <label className={styles.aiToolField} htmlFor="ai-prompt">
+                  <span>{L('提示词', 'Prompt')}</span>
+                  <textarea
+                    id="ai-prompt"
+                    className={styles.aiPrompt}
+                    value={aiPrompt}
+                    onChange={(event) =>{  setAiPrompt(event.target.value) }}
+                    placeholder={aiToolNeedsPrompt(aiTool, aiSettings)
+                      ? L('描述要改什么、要保留什么', 'Describe what to change and keep')
+                      : L('补充指令（可选）', 'Extra instruction (optional)')}
+                  />
+                </label>
                 <div className={styles.aiToolRow} aria-label={L('提示词助手', 'Prompt assist')}>
                   <button type="button" className={styles.smallButton} disabled={!!promptAssistBusy}
                     onClick={() => void runPromptAssist('optimize')}>
@@ -7131,107 +7314,24 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
                   </select>
                 </div>
                 {promptNegative ? (
-                  <div className={styles.aiToolField}>
+                  <label className={styles.aiToolField}>
                     <span>{L('反向词', 'Negative prompt')}</span>
                     <textarea className={styles.aiPrompt} value={promptNegative} readOnly />
-                  </div>
+                  </label>
                 ) : null}
-                <div className={styles.aiTargetGrid} aria-label={L('目标', 'Target')}>
-                  <label className={styles.aiToolField}>
-                    <span>{L('源', 'Source')}</span>
-                    <select
-                      className={styles.aiModel}
-                      value={aiDraft.source}
-                      onChange={(event) =>{  setAiSource(event.target.value as AiTargetSource) }}
-                    >
-                      <option value="visible-composite">{L('可见合成', 'Visible composite')}</option>
-                      <option value="active-layer">{L('当前图层', 'Current layer')}</option>
-                    </select>
-                  </label>
-                  <label className={styles.aiToolField}>
-                    <span>{L('区域', 'Region')}</span>
-                    <select
-                      className={styles.aiModel}
-                      value={aiDraft.region}
-                      onChange={(event) =>{  setAiRegionPick(event.target.value as AiTargetRegion) }}
-                    >
-                      {aiRule.regions.includes('whole') && <option value="whole">{L('整图', 'Whole image')}</option>}
-                      {aiRule.regions.includes('selection') && (
-                        <option value="selection" disabled={!selection}>{L('选区', 'Selection')}</option>
-                      )}
-                      {aiRule.regions.includes('box') && (
-                        <option value="box" disabled={!aiDraft.box}>{L('框选区域', 'Box region')}</option>
-                      )}
-                    </select>
-                  </label>
-                  <label className={styles.aiToolField}>
-                    <span>{L('输出', 'Output')}</span>
-                    <select
-                      className={styles.aiModel}
-                      value={aiDraft.placement}
-                      onChange={(event) =>{  setAiPlacement(event.target.value as AiTargetPlacement) }}
-                    >
-                      <option value="new-layer">{L('新图层', 'New layer')}</option>
-                      <option value="replace-active" disabled={!activeLayer}>{L('替换当前', 'Replace current')}</option>
-                      <option value="new-document">{L('新文档', 'New document')}</option>
-                    </select>
-                  </label>
-                </div>
-                <p
-                  className={styles.aiScope}
-                  title={L('有选区时用当前选区作为蒙版或区域，没有选区时处理整张画布', 'The current selection becomes the mask or region; otherwise the whole canvas is used')}
-                >
-                  {aiScopeLabel}
-                </p>
-                {aiRegionHint && <div className={styles.aiNotice} role="status">{aiRegionHint}</div>}
-                {doc && aiRule.needsSource && (
-                  <div className={styles.aiToolField} data-ai-references="true">
-                    <span>{`${L('参考图层', 'Reference layers')} · ${aiReferenceIds.length}/3`}</span>
-                    <div className={styles.aiToolTabs}>
-                      {orderedLayers.filter(layer => layer.kind !== 'adjustment').map((layer) => {
-                        const checked = aiReferenceIds.includes(layer.id)
-                        return (
-                          <button
-                            key={layer.id}
-                            type="button"
-                            className={checked ? styles.primaryButton : styles.ghostButton}
-                            data-ai-reference={layer.id}
-                            aria-pressed={checked}
-                            title={L('作为参考图随源图一起发送（最多 3 张）', 'Sent as reference images alongside the source (up to 3)')}
-                            onClick={() => {
-                              setAiReferenceIds(previous => checked
-                                ? previous.filter(id => id !== layer.id)
-                                : previous.length >= 3 ? previous : [...previous, layer.id])
-                            }}
-                          >
-                            {layer.name}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
                 {aiRule.maskFromSelection && (
                   <SliderRow label={L('选区羽化', 'Selection feather')} min={0} max={50} value={maskFeather} onChange={setMaskFeather} />
                 )}
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  data-ai-run={aiTool}
-                  disabled={aiRunDisabled}
-                  title={aiReadiness.blockers.map(aiBlockerText).join(' · ')}
-                  onClick={() =>{  proposeAi(aiTool) }}
-                >
-                  {T(aiToolDef.titleKey)}
-                </button>
                 <div className={styles.aiOperationCard} data-ai-operation-card="true">
                   <p><strong>{L('操作', 'Operation')}</strong>{`：${T(aiToolDef.titleKey)}`}</p>
-                  <p>{`${L('源', 'Source')}：${aiDraft.source === 'active-layer' ? L('当前图层', 'Current layer') : L('可见合成', 'Visible composite')}`}</p>
+                  {aiDraft.source === 'layer' && (
+                    <p>{`${L('源图层', 'Source layer')}：${aiSourceLayer?.name ?? L('（未选择）', '(none)')}`}</p>
+                  )}
+                  <p>{`${L('源', 'Source')}：${aiDraft.source === 'layer' ? L('源图层', 'Source layer') : L('可见合成', 'Visible composite')}`}</p>
                   <p>{`${L('区域', 'Region')}：${aiScopeLabel}`}</p>
-                  {aiDraft.referenceLayerIds.length > 0 && (
-                    <p>{`${L('参考图层', 'Reference layers')}：${aiDraft.referenceLayerIds
-                      .map(id => doc?.layers.find(layer => layer.id === id)?.name)
-                      .filter((name): name is string => Boolean(name)).join('、')}`}</p>
+                  {aiReferenceLayers.length > 0 && (
+                    <p>{`${L('参考图层', 'Reference layers')}：${aiReferenceLayers
+                      .map(layer => layer.name).join('、')}`}</p>
                   )}
                   <p>{`${L('输出', 'Output')}：${aiDraft.placement === 'new-layer' ? L('新图层', 'New layer') : aiDraft.placement === 'replace-active' ? L('替换当前', 'Replace current') : L('新文档', 'New document')}`}</p>
                   <p>{`${L('模型', 'Model')}：${aiDraft.modelName || L('未选择', 'Not selected')}${aiDraft.provider ? ` · ${aiDraft.provider}` : ''}`}</p>
@@ -7294,24 +7394,17 @@ export function ImageEditor({ locale, onBack, aiAgent }: Props) {
                     )}
                   </div>
                 </div>
-                {aiConfirm && (
-                  <div className={styles.aiConfirm}>
-                    <p>
-                      {aiToolRule(aiConfirm.tool).needsSource
-                        ? L('将把当前画布发送到 AWBotDSH 内置 AIPDD 网关，可能消耗 AIPDD 额度；有选区时只处理选区。', 'Sends the current canvas to the built-in AWBotDSH AIPDD gateway and may consume AIPDD quota; an active selection limits the edit.')
-                        : L('将把提示词发送到 AWBotDSH 内置 AIPDD 网关，可能消耗 AIPDD 额度。', 'Sends the prompt to the built-in AWBotDSH AIPDD gateway and may consume AIPDD quota.')}
-                    </p>
-                    <p className={styles.aiConfirmMeta}>
-                      {`${L('模型', 'Model')}：${aiModelInfo.modelName || L('未选择', 'Not selected')}`}
-                      {' · '}
-                      {aiConfirm.label}
-                    </p>
-                    <div className={styles.panelActions}>
-                      <button type="button" className={styles.ghostButton} onClick={() =>{  setAiConfirm(null) }}>{L('取消', 'Cancel')}</button>
-                      <button type="button" className={styles.primaryButton} onClick={() => void runAi(aiConfirm)}>{L('确认生成', 'Generate')}</button>
-                    </div>
-                  </div>
-                )}
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  data-ai-run={aiTool}
+                  data-ai-submit="true"
+                  disabled={aiRunDisabled}
+                  title={aiReadiness.blockers.map(aiBlockerText).join(' · ')}
+                  onClick={submitAi}
+                >
+                  {L('提交AI生成', 'Submit AI generation')}
+                </button>
                 {aiCandidate && (
                   <div className={styles.aiCandidate} data-ai-candidate="true">
                     <p><strong>{L('候选结果', 'Candidate')}</strong>{` · ${aiCandidate.label}`}</p>

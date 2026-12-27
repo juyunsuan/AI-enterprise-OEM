@@ -5,9 +5,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { HostObservable, InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AiSurfaceButtonInjected, AiSurfaceTab } from '@aipdd/dsh-awbotdsh-api-link/client'
+import type { AiSurfaceButtonInjected, AiSurfaceTab, OpenWithFacade } from '@aipdd/dsh-awbotdsh-api-link/client'
 import { createElement, useEffect, useRef } from 'react'
 import { en, NS, zh, type InsightKey } from './locales.ts'
+import { ECOSYSTEM_OPEN_EXTENSIONS, importLocalDocuments, type ImportedLocalDocument } from './open-local.ts'
 import { AiCodingWorkbench } from './ai-coding.tsx'
 import { apply as applyKnowledgeClient } from './knowledge/client.tsx'
 import { MailboxPanel } from './mail.tsx'
@@ -38,6 +39,8 @@ const NEED_SESSION_MESSAGE = 'awbotdsh-intelligent-work:need-session'
 const OPEN_DOCUMENT_MESSAGE = 'awbotdsh-intelligent-work:open-document'
 /** 把指定 id 的文档直接打开在右栏「AI 处理」页面的编辑器里（面板点 AI 后自动打开当前文档）。 */
 const OPEN_DOCUMENT_IN_SIDE_MESSAGE = 'awbotdsh-intelligent-work:open-document-in-side'
+/** 把刚导入的本机文件（新文档）交给日常工作面板打开对应编辑器。 */
+const OPEN_IMPORTED_DOCUMENT_MESSAGE = 'awbotdsh-intelligent-work:open-imported-document'
 
 /** 待打开的文档：文档预览页签挂载时登记，日常工作面板就绪后转发。 */
 interface PendingDocument {
@@ -626,6 +629,112 @@ function registerDocumentHandoff(ctx: Context, handoff: DocumentHandoffQueue): v
   }))
 }
 
+/**
+ * 「用 AWBotDSH 打开」智慧生态处理器 + 应用内右键菜单。
+ *
+ * - 系统入口：向 `ctx.openWithAwbotdsh`（awbotdsh-api-link 提供）登记支持的扩展名，
+ *   收到本机路径后调宿主导入路由，把新文档交给日常工作主面板打开。
+ * - 应用内入口：在文件（`file`）右键菜单里新增「用 AWBotDSH 打开」，用同一导入链路。
+ *
+ * @param ctx - 客户端上下文。
+ * @param t - 本插件命名空间翻译函数。
+ * @param pending - 待打开的本机导入文档队列（面板未就绪时排队）。
+ * @param readyFrames - 已就绪的面板帧集合。
+ */
+function registerOpenWithHandler(
+  ctx: Context,
+  t: (key: InsightKey, vars?: Record<string, unknown>) => string,
+  pending: ImportedLocalDocument[],
+  readyFrames: Set<HTMLIFrameElement>,
+): void {
+  const serviceOf = (scope: Context, name: string): unknown =>
+    typeof scope.get === 'function' ? scope.get(name) : undefined
+  const notify = (message: string, success = false): void => {
+    const menus = serviceOf(ctx, 'contextMenus') as { notify?: (text: string, success?: boolean) => void } | undefined
+    if (typeof menus?.notify === 'function') menus.notify(message, success)
+    else console.warn(message)
+  }
+  const openPaths = async (paths: readonly string[]): Promise<void> => {
+    const imported = await importLocalDocuments(paths)
+    if (imported.length === 0) return
+    pending.push(...imported)
+    // 切到日常工作主面板；面板已就绪（收到过 ready）时立即投递，否则等 ready 握手后由 connectFrame 投递。
+    ctx.layout.selectPanel(DAILY_PANEL_ID)
+    const dailyFrame = Array.from(readyFrames).find(frame => isDailyMainFrame(frame))
+    if (dailyFrame !== undefined) flushOpenDocuments(dailyFrame, pending)
+  }
+  if (typeof ctx.inject !== 'function') return
+  ctx.inject(['openWithAwbotdsh'], (scope: Context) => {
+    const facade = serviceOf(scope, 'openWithAwbotdsh') as OpenWithFacade | undefined
+    if (facade === undefined) return
+    scope.effect(() => facade.register({
+      id: 'awbotdsh-intelligent-ecosystem',
+      extensions: ECOSYSTEM_OPEN_EXTENSIONS,
+      handler: openPaths,
+    }), 'awbotdsh-intelligent-work: open with handler')
+  })
+  ctx.inject(['openWithAwbotdsh', 'contextMenus', 'remote'], (scope: Context) => {
+    const facade = serviceOf(scope, 'openWithAwbotdsh') as OpenWithFacade | undefined
+    const contextMenus = serviceOf(scope, 'contextMenus') as {
+      register(contribution: {
+        id: string
+        target: string
+        order: number
+        resolve: (
+          target: { sessionId?: string; path?: string },
+          signal: AbortSignal,
+        ) => Promise<readonly { id: string; label: string; disabled?: boolean; run?: () => void | Promise<void>; failureLabel?: string }[]>
+      }): () => void
+    } | undefined
+    const remote = serviceOf(scope, 'remote') as {
+      workspaceFiles?: {
+        stat(sessionId: string, path: string, signal: AbortSignal): Promise<{ ok: boolean; value?: { absolutePath?: string } }>
+      }
+    } | undefined
+    if (facade === undefined || contextMenus === undefined || typeof contextMenus.register !== 'function') return
+    const workspaceFiles = remote?.workspaceFiles
+    if (workspaceFiles === undefined || typeof workspaceFiles.stat !== 'function') return
+    /** 把工作区相对路径解析为绝对路径；失败返回 undefined（由菜单隐藏入口）。 */
+    const resolveAbsolute = async (sessionId: unknown, path: unknown, signal: AbortSignal): Promise<string | undefined> => {
+      if (typeof sessionId !== 'string' || sessionId === '' || typeof path !== 'string' || path === '') return undefined
+      try {
+        const result = await workspaceFiles.stat(sessionId, path, signal)
+        return result.ok ? result.value?.absolutePath : undefined
+      } catch {
+        signal.throwIfAborted()
+        return undefined
+      }
+    }
+    const contribute = (target: 'file' | 'image'): (() => void) => contextMenus.register({
+      id: `awbotdsh-intelligent-ecosystem.openWithAwbotdsh.${target}`,
+      target,
+      order: 150,
+      resolve: async (value, signal) => {
+        const absolutePath = await resolveAbsolute(value.sessionId, value.path, signal)
+        signal.throwIfAborted()
+        if (absolutePath === undefined) return []
+        const extension = absolutePath.split(/[\\/]/u).pop()?.split('.').pop()?.toLowerCase() ?? ''
+        // 不支持的类型不显示这一项，避免右键菜单里出现点了没反应的入口。
+        if (!facade.supportedExtensions().includes(extension)) return []
+        return [{
+          id: 'openInAwbotdsh',
+          label: t('openWith.label'),
+          failureLabel: t('openWith.hintUnsupported'),
+          run: async () => {
+            try {
+              await openPaths([absolutePath])
+            } catch (error) {
+              notify(t('openWith.failed', { reason: error instanceof Error ? error.message : String(error) }))
+            }
+          },
+        }]
+      },
+    })
+    scope.effect(() => contribute('file'), 'awbotdsh-intelligent-work: open with file context menu')
+    scope.effect(() => contribute('image'), 'awbotdsh-intelligent-work: open with image context menu')
+  })
+}
+
 const INSIGHT_FRAME: FrameProtocol = { locale: LOCALE_MESSAGE, ready: READY_MESSAGE }
 const MARKETING_FRAME: FrameProtocol = { locale: 'awbotdsh-marketing:locale', ready: 'awbotdsh-marketing:ready' }
 
@@ -649,6 +758,10 @@ interface ConnectFrameOptions {
   onOpenCollection?: () => void
   /** 右栏「AI 处理」页面的注册表：面板点 AI 时把当前文档投递到对应 iframe。 */
   aiSide?: AiSideBridge
+  /** 日常工作主面板：待打开的本机导入文档队列，面板 ready 时投递。 */
+  openDocuments?: ImportedLocalDocument[]
+  /** 已就绪的面板帧：只有 ready 过的帧才能安全接收 postMessage，未就绪时保留队列。 */
+  readyFrames?: Set<HTMLIFrameElement>
   /**
    * 登记本帧的「会话 + agent-context」推送函数：返回注销函数。
    * 宿主在活动会话 / 工作区变化时调用所有已登记帧的推送函数，让中栏、右栏同步到同一工程。
@@ -656,6 +769,25 @@ interface ConnectFrameOptions {
   registerAgentContext?: (send: () => void) => () => void
   /** 向所有已连接帧广播最新 agent-context（工作区对齐后调用，让中栏、右栏同时跟随）。 */
   notifyAgentContext?: () => void
+}
+
+/** 判断一个面板帧是否是「日常工作」主面板（排除右栏 AI 处理面与嵌入的产物工作台）。 */
+function isDailyMainFrame(frame: HTMLIFrameElement): boolean {
+  const src = frame.getAttribute('src') ?? ''
+  return src.indexOf('/intelligent-work/daily') === 0 && src.indexOf('aiSurface=side') < 0
+}
+
+/** 把排队待打开的本机导入文档发给日常工作主面板；不是主面板时保留队列。 */
+function flushOpenDocuments(frame: HTMLIFrameElement, pending: ImportedLocalDocument[]): void {
+  if (!isDailyMainFrame(frame)) return
+  while (pending.length > 0) {
+    const item = pending.shift()
+    if (item === undefined) break
+    frame.contentWindow?.postMessage(
+      { type: OPEN_IMPORTED_DOCUMENT_MESSAGE, kind: item.kind, id: item.id },
+      window.location.origin,
+    )
+  }
 }
 
 function connectFrame(
@@ -723,6 +855,9 @@ function connectFrame(
     if ('type' in event.data && event.data.type === protocol.ready) {
       sendLocale(); sendTheme(); sendSession()
       sendPendingView()
+      options.readyFrames?.add(frame)
+      // 日常工作主面板刚就绪：把待打开的本机导入文档交给它。
+      if (options.openDocuments !== undefined) flushOpenDocuments(frame, options.openDocuments)
       // 右栏「AI 处理」页面的 iframe 刚就绪：把排队要打开的文档投递过去。
       if (options.aiSide !== undefined) {
         const target = options.aiSide.targets.find(item => item.frame === frame)
@@ -896,6 +1031,7 @@ function connectFrame(
     frame.removeEventListener('load', sendLocale)
     frame.removeEventListener('load', sendTheme)
     frame.removeEventListener('load', sendSession)
+    options.readyFrames?.delete(frame)
     themeObserver?.disconnect()
     unregisterAgentContext?.()
     unsubscribe()
@@ -1060,11 +1196,16 @@ export function apply(ctx: Context): void {
   const broadcastAgentContext = (): void => {
     for (const send of agentContextSenders) send()
   }
+  // 待打开的本机导入文档（右键「用 AWBotDSH 打开」/ 文件关联）：
+  // 面板未就绪时排队，日常工作主面板 ready 后逐条投递。
+  const pendingOpenDocuments: ImportedLocalDocument[] = []
+  const readyFrames = new Set<HTMLIFrameElement>()
   const frameConnector = (frame: HTMLIFrameElement): (() => void) => {
     const target = { frame, ready: false }
     aiSide.targets.push(target)
     const dispose = connectFrame(ctx, frame, INSIGHT_FRAME, handoff, {
-      pendingView, aiSide, registerAgentContext, notifyAgentContext: broadcastAgentContext,
+      pendingView, aiSide, openDocuments: pendingOpenDocuments, readyFrames,
+      registerAgentContext, notifyAgentContext: broadcastAgentContext,
     })
     return () => {
       const index = aiSide.targets.indexOf(target)
@@ -1247,6 +1388,7 @@ export function apply(ctx: Context): void {
     pickDirectory,
   })))
   registerDocumentHandoff(ctx, handoff)
+  registerOpenWithHandler(ctx, t, pendingOpenDocuments, readyFrames)
   // 数字资产：与工作台同属本插件，独立菜单入口与主面板（产物与文件 / 本地 / 云端 / P2P / 设置页签）。
   // 产物与文件页签内嵌同源产物工作台 iframe，经 connectFrame 接入主题 / 语言 / 会话消息协议。
   const ASSETS_PANEL_ID = 'awbotdsh-intelligent-work-assets' as MainPanelId

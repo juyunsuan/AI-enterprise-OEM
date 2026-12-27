@@ -82,4 +82,6 @@ export function registerSystemRoutes(api: ApiContext, mcp?: McpHandler): void {
   api.postJson('settings', async (_req, res, _url, body) => { send(res, 200, { settings: await api.service.updateSettings(body) }) })
   api.postJson('saveMediaKit', async (_req, res, _url, body) => { send(res, 200, { mediakit: await api.service.saveMediaKit(body) }) })
   api.postJson('clearMediaKit', async (_req, res) => { send(res, 200, { mediakit: await api.service.clearMediaKit() }) })
+  // 「用 AWBotDSH 打开」：把本机图片 / PSD / 3D 文件读成 base64 交给浏览器端编辑器。
+  api.postJson('open-local-read', async (_req, res, _url, body) => { send(res, 200, await api.service.readMediaLocalFile(body.path)) })
 }

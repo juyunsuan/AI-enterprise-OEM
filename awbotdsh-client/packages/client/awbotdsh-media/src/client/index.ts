@@ -8,9 +8,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { HostObservable, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AiSurfaceTab } from '@aipdd/dsh-awbotdsh-api-link/client'
-import { createElement, useCallback, useEffect, useRef, useState } from 'react'
+import { createElement, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as ComfyUI from './comfyui/client.js'
 import { en, NS, zh } from './locales.js'
+import { createOpenWithInbox, MEDIA_OPEN_EXTENSIONS, readLocalMediaFiles, type OpenWithInbox, type PendingMediaFile } from './open-with.js'
+import { ensureCreationProject } from './api/project.js'
 import { comfyOpenStatusMessage, comfyReadinessMessage, localeMessage, PANEL_MESSAGES, parsePanelMessage, pickDirectoryResultMessage, themeMessage, type ComfyOpenStatus } from './protocol.js'
 import { ToolboxPage } from './toolbox/ToolboxPage.js'
 import { ImageEditor } from './editor/ImageEditor.js'
@@ -282,7 +284,10 @@ function Frame({ src, title, connect, openTools, openComfyUI, openImageEditor, o
   })
 }
 
-type WorkbenchProps = PanelProps & { readonly aiToggleFor?: (kind: string) => ReturnType<typeof createElement> | undefined }
+type WorkbenchProps = PanelProps & {
+  readonly aiToggleFor?: (kind: string) => ReturnType<typeof createElement> | undefined
+  readonly openInbox?: OpenWithInbox
+}
 
 /** 创作设置卡：内嵌面板的设置页，创作、模型、目录与资产设置都在其中。 */
 function Settings({ t, connectFrame }: PanelProps) {
@@ -291,13 +296,40 @@ function Settings({ t, connectFrame }: PanelProps) {
     createElement(Frame, { src: '/drama/settings', title: t('settings.title'), connect: connectFrame, openTools: noop, openComfyUI: noop, openImageEditor: noop, openStage: noop, openGarment: noop, openComputeSettings: noop }))
 }
 
-function Workbench({ t, connectFrame, getLocale, aiToggleFor, openComfyUI, openComputeSettings }: WorkbenchProps) {
+function Workbench({ t, connectFrame, getLocale, aiToggleFor, openComfyUI, openComputeSettings, openInbox }: WorkbenchProps) {
   const [mode, setMode] = useState<'workbench' | 'tools' | 'image-editor' | 'stage' | 'garment'>('workbench')
   const [editorOpened, setEditorOpened] = useState(false)
   const [stageProjectId, setStageProjectId] = useState('')
   const [garmentProjectId, setGarmentProjectId] = useState('')
   const [toolsProjectId, setToolsProjectId] = useState('')
   const [toolsCategory, setToolsCategory] = useState<'video' | 'image'>('video')
+  // 外部打开（右键「用 AWBotDSH 打开」/ 文件关联）进来的图片与 3D 文件：常驻订阅收件箱，
+  // 有新文件就切到对应编辑器，由编辑器导入后清空。
+  const [pendingImageItems, setPendingImageItems] = useState<readonly PendingMediaFile[]>([])
+  const [pendingModels, setPendingModels] = useState<readonly PendingMediaFile[]>([])
+  const pendingImages = useMemo(() => pendingImageItems.map(item => item.file), [pendingImageItems])
+  useEffect(() => {
+    if (openInbox === undefined) return
+    const sync = (): void => {
+      const images = openInbox.list('image')
+      const models = openInbox.list('model')
+      setPendingImageItems(images)
+      setPendingModels(models)
+      if (images.length > 0) {
+        setEditorOpened(true)
+        setMode('image-editor')
+      }
+      if (models.length > 0) {
+        const projectId = openInbox.projectId()
+        if (projectId !== '') setStageProjectId(projectId)
+        setMode('stage')
+      }
+    }
+    sync()
+    return openInbox.subscribe(sync)
+  }, [openInbox])
+  const clearPendingImages = useCallback(() => { openInbox?.clear('image') }, [openInbox])
+  const clearPendingModels = useCallback(() => { openInbox?.clear('model') }, [openInbox])
   const openTools = useCallback((projectId: string, category: 'video' | 'image') => {
     setToolsProjectId(projectId)
     setToolsCategory(category)
@@ -328,7 +360,12 @@ function Workbench({ t, connectFrame, getLocale, aiToggleFor, openComfyUI, openC
     ),
     editorOpened
       ? createElement('div', { className: styles.editorMode, style: { display: mode === 'image-editor' ? 'flex' : 'none' } },
-        createElement(ImageEditor, { locale: getLocale(), onBack: back, ...(aiAgent === undefined ? {} : { aiAgent }) }))
+        createElement(ImageEditor, {
+          locale: getLocale(),
+          onBack: back,
+          ...(pendingImages.length > 0 ? { initialFiles: pendingImages, onInitialFilesLoaded: clearPendingImages } : {}),
+          ...(aiAgent === undefined ? {} : { aiAgent }),
+        }))
       : null,
     mode === 'stage'
       ? createElement('div', { className: styles.editorMode },
@@ -336,6 +373,7 @@ function Workbench({ t, connectFrame, getLocale, aiToggleFor, openComfyUI, openC
           locale: getLocale(),
           projectId: stageProjectId,
           onBack: back,
+          ...(pendingModels.length > 0 ? { initialFiles: pendingModels, onInitialFilesLoaded: clearPendingModels } : {}),
           ...(aiAgent === undefined ? {} : { aiAgent }),
         }))
       : null,
@@ -506,6 +544,47 @@ export function apply(ctx: Context): void {
   }
   const mainHooks = (): { hooks?: { aiSurfaceTabs: HostObservable<readonly AiSurfaceTab[]> } } =>
     aiSurface === undefined ? {} : { hooks: { aiSurfaceTabs: aiSurface.tabs } }
+  // 「用 AWBotDSH 打开」：接收系统右键 / 文件关联送来的图片、PSD、3D 模型路径，
+  // 读取为 File 后交给主面板的 ImageEditor / DirectorDesk。
+  const openInbox = createOpenWithInbox()
+  const notifyOpenError = (message: string): void => {
+    const menus = ctx.get('contextMenus') as { notify?: (text: string, success?: boolean) => void } | undefined
+    if (typeof menus?.notify === 'function') menus.notify(message, false)
+    else console.warn(message)
+  }
+  ctx.inject(['openWithAwbotdsh'], (scope: Context) => {
+    const facade = scope.get('openWithAwbotdsh') as {
+      register(input: {
+        id: string
+        extensions: readonly string[]
+        handler: (paths: readonly string[]) => void | Promise<void>
+      }): () => void
+    } | undefined
+    if (facade === undefined) return
+    scope.effect(() => facade.register({
+      id: 'awbotdsh-media',
+      extensions: MEDIA_OPEN_EXTENSIONS,
+      handler: async (paths) => {
+        const { files, failures } = await readLocalMediaFiles(paths)
+        for (const failure of failures) notifyOpenError(failure)
+        if (files.length === 0) return
+        const hasModel = files.some(file => file.kind === 'model')
+        let projectId = ''
+        if (hasModel) {
+          try {
+            projectId = await ensureCreationProject()
+          } catch (error) {
+            notifyOpenError(error instanceof Error ? error.message : String(error))
+          }
+        }
+        // 3D 没有可用项目时只打开图片文件，避免把模型留在永远无法打开的队列里。
+        const openable = hasModel && projectId === '' ? files.filter(file => file.kind !== 'model') : files
+        if (openable.length === 0) return
+        openInbox.push(openable, projectId)
+        ctx.layout.selectPanel(SLOT_ID as MainPanelId)
+      },
+    }), 'awbotdsh-media: open with handler')
+  })
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: SLOT_ID,
@@ -514,7 +593,7 @@ export function apply(ctx: Context): void {
   }, (props: MainProps) => {
     // 订阅右栏标签：标签开合后按钮的激活态即时刷新。
     props.useAiSurfaceTabs?.(tabs => tabs)
-    return createElement(Workbench, { ...props, aiToggleFor: aiToggle })
+    return createElement(Workbench, { ...props, aiToggleFor: aiToggle, openInbox })
   }))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',

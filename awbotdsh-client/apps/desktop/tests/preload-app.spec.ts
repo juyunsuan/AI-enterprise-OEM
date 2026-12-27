@@ -327,3 +327,24 @@ it('exposes channel choices and scoped subscriptions without exposing updater ob
   dispose()
   expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.updatesChannelChanged, handler)
 })
+
+it('exposes system-delivered files through the openFiles bridge', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  electron.ipcRenderer.invoke.mockResolvedValueOnce(['C:\\docs\\a.docx'])
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  const listener = vi.fn()
+  // 主进程先发信号、渲染端后订阅：订阅时立即补一次通知。
+  const mainHandler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.openFiles)?.[1] as
+    (event: unknown) => void
+  mainHandler({})
+  const dispose = api.openFiles.subscribe(listener)
+  expect(listener).toHaveBeenCalledOnce()
+  await expect(api.openFiles.take()).resolves.toEqual(['C:\\docs\\a.docx'])
+  expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.openFilesTake)
+  mainHandler({})
+  expect(listener).toHaveBeenCalledTimes(2)
+  dispose()
+  mainHandler({})
+  expect(listener).toHaveBeenCalledTimes(2)
+})

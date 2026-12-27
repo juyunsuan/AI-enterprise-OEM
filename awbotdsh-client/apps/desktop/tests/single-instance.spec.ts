@@ -29,4 +29,25 @@ describe('desktop single-instance ownership', () => {
     secondInstance?.()
     expect(focus).toHaveBeenCalledOnce()
   })
+
+  it('hands the later launch command line to the owner callback before focusing', () => {
+    let secondInstance: ((event: unknown, commandLine?: string[], workingDirectory?: string) => void) | undefined
+    const focus = vi.fn()
+    const received = vi.fn()
+    const application = {
+      requestSingleInstanceLock: () => true,
+      quit: vi.fn(),
+      on: vi.fn((_event: 'second-instance', listener: typeof secondInstance) => { secondInstance = listener }),
+    } satisfies DesktopSingleInstanceApplication
+
+    expect(claimDesktopSingleInstance(application, focus, received)).toBe(true)
+    secondInstance?.({}, ['AWBotDSH.exe', 'C:\\docs\\报告.docx'], 'C:\\docs')
+    expect(received).toHaveBeenCalledWith(['AWBotDSH.exe', 'C:\\docs\\报告.docx'], 'C:\\docs')
+    expect(focus).toHaveBeenCalledOnce()
+
+    received.mockClear()
+    secondInstance?.({}, undefined, undefined)
+    expect(received).not.toHaveBeenCalled()
+    expect(focus).toHaveBeenCalledTimes(2)
+  })
 })

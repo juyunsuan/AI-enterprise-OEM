@@ -33,6 +33,21 @@ export const homepageFaqSchema = z.object({
 });
 
 export const homepageSettingsSchema = z.object({
+  /** 首页模式：builtin＝本站动态生成首页（下方各字段生效）；custom＝自定义 html 官网（上传 zip 包后替换首页）。 */
+  mode: z.enum(["builtin", "custom"]),
+  /** 自定义官网状态（只读展示，由上传 / 删除接口维护）：mode=custom 且有 zip 包时前台自动打开它。 */
+  customSite: z.object({
+    /** 是否已上传并解压好自定义官网 zip 包。 */
+    uploaded: z.boolean(),
+    /** 上传的原始 zip 文件名。 */
+    fileName: z.string(),
+    /** 最近一次上传 / 更新的时间（ISO 字符串）。 */
+    uploadedAt: z.string(),
+    /** 解压后的文件数量。 */
+    fileCount: z.number(),
+    /** 入口文件（相对路径，默认 index.html）。 */
+    entry: z.string(),
+  }),
   hero: z.object({
     badge: z.string(),
     title: z.string(),
@@ -89,6 +104,14 @@ export const homepageSettingsSchema = z.object({
   }),
 });
 
+export type HomepageMode = "builtin" | "custom";
+export type HomepageCustomSite = {
+  uploaded: boolean;
+  fileName: string;
+  uploadedAt: string;
+  fileCount: number;
+  entry: string;
+};
 export type HomepageStat = z.infer<typeof homepageStatSchema>;
 export type HomepageScene = z.infer<typeof homepageSceneSchema>;
 export type HomepageServiceItem = z.infer<typeof homepageServiceSchema>;
@@ -101,6 +124,14 @@ export type HomepageSettings = z.infer<typeof homepageSettingsSchema>;
  * 保证首页在配置接口异常时仍然是完整可用的静态页。
  */
 export const DEFAULT_HOMEPAGE: HomepageSettings = {
+  mode: "builtin",
+  customSite: {
+    uploaded: false,
+    fileName: "",
+    uploadedAt: "",
+    fileCount: 0,
+    entry: "index.html",
+  },
   hero: {
     badge: "AI 原生 · 企业服务操作系统",
     title: "一个平台，办完企业所有事。",

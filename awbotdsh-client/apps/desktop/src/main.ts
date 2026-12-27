@@ -76,8 +76,16 @@ import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
+import { filePathsFromCommandLine, OpenFileQueue } from './open-files.ts'
 
 let focusPrimaryWindow = (): void => {}
+/**
+ * 系统请求打开的本机文件（右键「用 AWBotDSH 打开」、文件关联、命令行参数、macOS open-file）：
+ * 主进程入队，渲染端经 preload 的 `dshDesktop.openFiles` 取出。
+ */
+const pendingOpenFiles = new OpenFileQueue()
+/** 主窗口渲染端：系统请求打开文件时通知它来取队列（窗口未就绪时只保留队列）。 */
+let notifyOpenFiles = (): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -587,6 +595,16 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
+  // 系统请求打开本机文件：通知渲染端来取队列（窗口未就绪时只保留队列，渲染端启动后会取一次）。
+  notifyOpenFiles = () => {
+    const window = mainWindow
+    if (window === undefined || window.isDestroyed()) return
+    window.webContents.send(DESKTOP_IPC.openFiles)
+  }
+  ipcMain.handle(DESKTOP_IPC.openFilesTake, (event) => {
+    assertProductSender(event)
+    return pendingOpenFiles.take()
+  })
   let navigation: { window: BrowserWindow; url: string; promise: Promise<void> } | undefined
   const navigateMain = (url: string): Promise<void> => {
     const window = mainWindow
@@ -1722,7 +1740,27 @@ async function main(): Promise<void> {
   publishUpdate(updateState)
 }
 
-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+/**
+ * 把系统请求打开的本机文件入队并通知渲染端。
+ * @param paths - 已解析为绝对路径的文件列表。
+ */
+function queueOpenFiles(paths: readonly string[]): void {
+  if (pendingOpenFiles.push(paths) > 0) notifyOpenFiles()
+}
+// macOS：Finder「打开方式」与文件关联双击在应用就绪前后都可能触发 open-file，必须尽早监听。
+app.on('open-file', (event, path) => {
+  event.preventDefault()
+  if (typeof path === 'string' && path) queueOpenFiles([path])
+})
+// 启动命令行参数里的本机文件（Windows / Linux 文件关联与右键打开都通过命令行传入路径）。
+queueOpenFiles(filePathsFromCommandLine(process.argv))
+const ownsDesktopInstance = claimDesktopSingleInstance(
+  app,
+  () => { focusPrimaryWindow() },
+  (commandLine, workingDirectory) => {
+    queueOpenFiles(filePathsFromCommandLine(commandLine, workingDirectory))
+  },
+)
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)

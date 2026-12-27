@@ -14,6 +14,7 @@ Desktop runs the Harness workspace in a native application. This reference cover
 
 - [Application overview](#application-overview)
 - [Terminal command](#terminal-command)
+- [Opening local files](#opening-local-files)
 - [Closing the window and quitting](#closing-the-window-and-quitting)
 - [Key technical decisions](#key-technical-decisions)
 - [Bundled command runtime](#bundled-command-runtime)
@@ -68,6 +69,12 @@ The application menu's **Manage dsh Command…** entry, immediately below **Chec
 On macOS, installation creates `/usr/local/bin/dsh` and requests administrator authentication when the directory requires it. Shell startup files are unchanged. On Windows, the management dialog registers the command in the current user's PATH. A pre-existing command requires confirmation before switching; repairing Desktop's own selected command does not repeat that confirmation. The macOS link preserves and restores the displaced launcher; Windows preserves other PATH entries, including entries that predate registration. A command with higher PATH precedence is reported with its location. After moving the application, use Repair on macOS or Install from the new location on Windows. Remove leaves unrelated installations intact.
 
 Command registration is optional after installing Desktop. Use **Manage dsh Command… → Remove** before uninstalling Desktop to remove its CLI registration; the application uninstaller does not remove it. Finish CLI commands before updating or uninstalling Desktop. The CLI runtime version follows the installed Desktop release. See [bundled command runtime](#bundled-command-runtime) for Desktop plugin commands and runtime limitations.
+
+<a id="opening-local-files"></a>
+
+## Opening local files
+
+The Windows installer adds an Explorer **用 AWBotDSH 打开** item for every file (`HKCU\Software\Classes\*\shell\AWBotDSH`, with `Icon` and `MultiSelectModel`, removed on uninstall) and registers file associations for documents, images, PSD and 3D models from one list in [`scripts/file-associations.mjs`](scripts/file-associations.mjs) (also emitted as macOS `CFBundleDocumentTypes`, role Editor). `src/open-files.ts` parses file paths from the launch command line and from the `second-instance` command line, `src/main.ts` also listens to macOS `open-file`, and all of them enter a bounded queue (`OpenFileQueue`, max 50, deduplicated). The renderer reads it through the preload bridge `window.dshDesktop.openFiles.{take,subscribe}` and the renderer-side dispatcher `ctx.openWithAwbotdsh` in the `awbotdsh-api-link` plugin hands each path to the feature plugin that registered its extension (智慧生态 for office / PDF / mind map / prototype documents, 创作 for images / PSD / 3D models). Imported files always become a new document. `.json` (PPT JSON) and `.zip` (prototype package) are not registered as global associations; they can still be opened through the Explorer context menu.
 
 <a id="closing-the-window-and-quitting"></a>
 

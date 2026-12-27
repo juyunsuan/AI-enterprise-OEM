@@ -14,7 +14,6 @@ describe('ImageEditor', () => {
     expect(html).toContain('色相 / 饱和度')
     // 顶栏不再放常驻导出按钮，导出入口保留在「文件」菜单里。
     expect(html).not.toContain('>导出 PNG<')
-  
   })
 
   it('exposes the AI image creation menu and no new-canvas breadcrumb', () => {
@@ -36,6 +35,38 @@ describe('ImageEditor', () => {
     expect(html).toContain('去水印')
     expect(html).toContain('修复 / 放大')
     expect(html).toContain('智能消除')
+  })
+
+  it('offers one layer tree with folder groups, a direct new-layer button and an explained adjustment layer', () => {
+    expect(html).toContain('data-layer-tree="true"')
+    expect(html).toContain('data-layer-action="new-layer"')
+    expect(html).toContain('aria-label="新图层"')
+    // 组不再有独立区块，组设置只在打开后出现。
+    expect(html).not.toContain('data-group-settings')
+    // 调整图层按钮说明它非破坏性地作用于下方图层。
+    expect(html).toContain('新建调整图层（非破坏性调色，作用于下方图层）')
+  })
+
+  it('offers the new AI panel order: source, region, output, references, tool, operation card and submit', () => {
+    // 搜索框已移除；面板按模型 → 源图层 → 区域 → 输出 → 参考图层 → AI 工具 → 操作说明 → 提交按钮排列。
+    expect(html).not.toContain('搜索 AI 工具')
+    const order = [
+      'data-ai-source-field="true"',
+      'aria-label="区域"',
+      'aria-label="输出"',
+      'data-ai-tool="image-generate"',
+      'data-ai-operation-card="true"',
+      'data-ai-submit="true"',
+    ]
+    let last = -1
+    for (const marker of order) {
+      const at = html.indexOf(marker)
+      expect(at, marker).toBeGreaterThan(last)
+      last = at
+    }
+    // 按钮不再直接用工具名，而是固定的提交文案。
+    expect(html).toContain('提交AI生成')
+    expect(html).not.toContain('data-ai-confirm')
   })
 
   it('asks for a default image model instead of silently picking one', () => {

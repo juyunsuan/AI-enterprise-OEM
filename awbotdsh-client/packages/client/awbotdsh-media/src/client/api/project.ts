@@ -5,7 +5,8 @@
  */
 import { toApiError } from './errors.js'
 import { fetchState } from './state.js'
-import { isRecord } from '../http.js'
+import { isRecord, postJson } from '../http.js'
+import { API_PATHS } from './paths.js'
 import type { ProjectOption } from './dto.js'
 
 function text(value: unknown): string {
@@ -42,4 +43,19 @@ export async function fetchProjectOptions(): Promise<ProjectOption[]> {
   } catch (error) {
     throw toApiError(error)
   }
+}
+
+/**
+ * 取一个可用于 3D 导演台的项目 id：已有项目用第一个，没有就新建一个。
+ * @returns 项目 id。
+ */
+export async function ensureCreationProject(): Promise<string> {
+  const options = parseProjectOptions(await fetchState())
+  const first = options[0]
+  if (first !== undefined) return first.id
+  const data = await postJson<unknown>(API_PATHS.create, { title: 'AWBotDSH 打开的文件' })
+  const project = isRecord(data) && isRecord(data.project) ? data.project : null
+  const id = project !== null && typeof project.id === 'string' ? project.id : ''
+  if (id === '') throw new Error('新建创作项目失败：返回结果缺少项目 id')
+  return id
 }

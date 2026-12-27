@@ -1,8 +1,9 @@
 "use client";
 
-import { App, Button, Collapse, Form, Input, Switch } from "antd";
-import { useEffect } from "react";
+import { App, Button, Collapse, Form, Input, Radio, Switch, Upload } from "antd";
+import { useEffect, useRef, useState } from "react";
 import type { HomepageSettings } from "@enterprise/contracts";
+import { DEFAULT_HOMEPAGE } from "@enterprise/contracts";
 import { homepageApi } from "@/api/homepage";
 import { Notice, Panel } from "@/components/ui/panel";
 import { RawImg } from "@/components/ui/raw-img";
@@ -74,41 +75,111 @@ export function HomepageSettingsTab() {
   const { data, denied, loading, reload } = useAdminData("homepage", (signal) =>
     homepageApi.adminGet({ signal }),
   );
+  // 模式切换（本站动态生成首页 / 自定义html官网）：与表单一起保存，不单独提交。
+  const [mode, setMode] = useState<HomepageSettings["mode"]>("builtin");
+  const serverModeRef = useRef<HomepageSettings["mode"] | null>(null);
+  const [uploading, setUploading] = useState(false);
   const save = useOperationMutation(
     (body: HomepageSettings) => homepageApi.adminSave(body),
+    ["homepage", "*"],
+  );
+  const removeCustomSite = useOperationMutation(
+    () => homepageApi.adminRemoveCustomSite(),
     ["homepage", "*"],
   );
 
   useEffect(() => {
     if (!data) return;
+    // 只在服务端模式变化时同步单选值：上传 zip 后 reload 回到同一模式，
+    // 不能把用户刚选好但尚未保存的模式重置掉。
+    if (serverModeRef.current !== data.mode) {
+      serverModeRef.current = data.mode;
+      setMode(data.mode);
+    }
     form.setFieldsValue({
       ...data,
       integrationPointsText: data.integration.points.join("\n"),
     });
   }, [data, form]);
 
+  const customSite = data?.customSite;
+  const customReady = Boolean(customSite?.uploaded);
+
   const onSubmit = async (values: Draft) => {
+    if (mode === "custom" && !customReady) {
+      message.error("请先上传自定义官网 zip 包，再保存");
+      return;
+    }
+    // 自定义官网模式下内置配置区未挂载，表单值可能缺省：回落到当前已保存的数据，
+    // 避免切换模式保存时把已有内置配置清空。
+    const base = data ?? DEFAULT_HOMEPAGE;
     const body: HomepageSettings = {
-      hero: { ...values.hero, stats: values.hero?.stats ?? [] },
-      scenes: values.scenes,
-      services: values.services,
-      integration: {
-        title: values.integration.title,
-        subtitle: values.integration.subtitle,
-        points: String(values.integrationPointsText || "")
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean),
+      mode,
+      customSite: data?.customSite ?? base.customSite,
+      hero: {
+        ...(values.hero ?? base.hero),
+        stats: values.hero?.stats ?? base.hero.stats,
       },
-      steps: values.steps,
-      faq: values.faq,
-      cta: values.cta,
-      footer: values.footer,
-      sections: values.sections,
+      scenes: values.scenes ?? base.scenes,
+      services: values.services ?? base.services,
+      integration: {
+        title: values.integration?.title ?? base.integration.title,
+        subtitle: values.integration?.subtitle ?? base.integration.subtitle,
+        points:
+          values.integrationPointsText === undefined
+            ? base.integration.points
+            : String(values.integrationPointsText || "")
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter(Boolean),
+      },
+      steps: values.steps ?? base.steps,
+      faq: values.faq ?? base.faq,
+      cta: values.cta ?? base.cta,
+      footer: values.footer ?? base.footer,
+      sections: values.sections ?? base.sections,
     };
     try {
       await save.mutateAsync(body);
       message.success("首页设置已保存，前台即时生效");
+      await reload();
+    } catch (error) {
+      if (error instanceof Error)
+        presentMutationError(error, (text) => message.error(text));
+    }
+  };
+
+  const onUploadZip = async (file: File) => {
+    if (!/\.zip$/i.test(file.name || "")) {
+      message.error("仅支持 .zip 格式的官网压缩包");
+      return;
+    }
+    setUploading(true);
+    try {
+      const uploaded = await homepageApi.adminUploadCustomSite(file);
+      message.success("自定义官网已上传");
+      // 「自定义html官网」模式上传 zip 包即可生效：若当前模式尚未保存为 custom，自动保存一次。
+      if (mode === "custom" && data && data.mode !== "custom") {
+        await save.mutateAsync({
+          ...data,
+          mode: "custom",
+          customSite: uploaded,
+        });
+        message.success("已切换到自定义html官网，前台首页即时生效");
+      }
+      await reload();
+    } catch (error) {
+      if (error instanceof Error)
+        presentMutationError(error, (text) => message.error(text));
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const onRemoveZip = async () => {
+    try {
+      await removeCustomSite.mutateAsync(undefined);
+      message.success("自定义官网文件已删除");
       await reload();
     } catch (error) {
       if (error instanceof Error)
@@ -132,6 +203,79 @@ export function HomepageSettingsTab() {
           首页是未登录访客看到的静态落地页：顶部只有「登录 / 注册」两个入口，不放站内菜单；页脚 ICP、站点名与 Logo
           读取「站点设置」。这里修改的文案与图片保存后立即生效；列表类板块留空会回落到内置默认内容。
         </Notice>
+        <div
+          style={{
+            marginTop: 16,
+            marginBottom: 16,
+            padding: 16,
+            border: "1px solid #f0f0f0",
+            borderRadius: 8,
+            maxWidth: 860,
+          }}
+        >
+          <div style={{ fontWeight: 600, marginBottom: 8 }}>首页模式</div>
+          <Radio.Group
+            value={mode}
+            onChange={(event) =>
+              setMode(event.target.value as HomepageSettings["mode"])
+            }
+            disabled={loading}
+          >
+            <Radio value="builtin">本站动态生成首页</Radio>
+            <Radio value="custom">自定义html官网</Radio>
+          </Radio.Group>
+          <div className="text-12 muted" style={{ marginTop: 8 }}>
+            选择「本站动态生成首页」时，下方的官网落地页文案、图片与板块显隐配置生效；
+            选择「自定义html官网」时，下方配置不生效，访客访问首页会自动打开上传的 zip
+            包里的官网页面（入口默认 index.html）。
+          </div>
+          {mode === "custom" && (
+            <div style={{ marginTop: 16 }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                <Upload
+                  accept=".zip"
+                  showUploadList={false}
+                  disabled={uploading}
+                  beforeUpload={(file) => {
+                    void onUploadZip(file as unknown as File);
+                    return false;
+                  }}
+                >
+                  <Button loading={uploading}>
+                    {customReady ? "重新上传 zip 包" : "上传官网 zip 包"}
+                  </Button>
+                </Upload>
+                {customReady && (
+                  <Button
+                    danger
+                    loading={removeCustomSite.isPending}
+                    onClick={() => void onRemoveZip()}
+                  >
+                    删除已上传官网
+                  </Button>
+                )}
+                {customReady && (
+                  <Button href="/api/public/homepage-site/" target="_blank">
+                    预览自定义官网
+                  </Button>
+                )}
+              </div>
+              <div style={{ marginTop: 10 }}>
+                {customReady ? (
+                  <span className="text-12" style={{ color: "#389e0d" }}>
+                    已上传：{customSite?.fileName}（{customSite?.fileCount} 个文件，入口 {customSite?.entry}，
+                    {customSite?.uploadedAt
+                      ? `上传于 ${customSite.uploadedAt.slice(0, 19).replace("T", " ")}`
+                      : ""}
+                    ）
+                  </span>
+                ) : (
+                  <span className="text-12 muted">尚未上传自定义官网 zip 包。</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
         <Form
           form={form}
           layout="vertical"
@@ -139,6 +283,7 @@ export function HomepageSettingsTab() {
           onFinish={onSubmit}
           style={{ marginTop: 12, maxWidth: 860 }}
         >
+          {mode === "builtin" && (
           <Collapse
             defaultActiveKey={["hero"]}
             items={[
@@ -474,6 +619,7 @@ export function HomepageSettingsTab() {
               },
             ]}
           />
+          )}
 
           <div style={{ display: "flex", gap: 12, marginTop: 16 }}>
             <Button type="primary" htmlType="submit" loading={save.isPending}>

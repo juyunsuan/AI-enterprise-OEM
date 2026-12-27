@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  AI_IMAGE_TOOLS, AI_TOOL_DEFAULT_SETTINGS, aiImageTool, aiResultPlacement, aiToolNeedsPrompt,
-  buildAiToolInput, selectionRegion,
+  AI_IMAGE_TOOLS, AI_MAX_REFERENCE_LAYERS, AI_TOOL_DEFAULT_SETTINGS, aiImageTool, aiResultPlacement,
+  aiToolNeedsPrompt, aiToolUsesReferences, buildAiToolInput, selectionRegion,
   type AiToolSettings,
 } from '../src/client/editor/ai-tools.ts'
 import type { EditorDoc, ImageLayer } from '../src/client/editor/types.ts'
@@ -32,6 +32,14 @@ describe('AI image tools catalogue', () => {
   it('resolves an unknown id back to image-to-image', () => {
     expect(aiImageTool('image-restore').id).toBe('image-restore')
     expect(aiImageTool('nope').id).toBe('image-edit')
+  })
+
+  it('offers reference layers for every tool except text-to-image', () => {
+    expect(AI_MAX_REFERENCE_LAYERS).toBe(3)
+    expect(aiToolUsesReferences('image-generate')).toBe(false)
+    for (const tool of AI_IMAGE_TOOLS) {
+      if (tool.id !== 'image-generate') expect(aiToolUsesReferences(tool.id)).toBe(true)
+    }
   })
 
   it('requires a prompt only where the host executor does', () => {

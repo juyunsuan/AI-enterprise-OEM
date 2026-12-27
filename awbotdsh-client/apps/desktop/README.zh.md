@@ -14,6 +14,7 @@ Desktop 在原生应用中运行 Harness 工作区。本参考文档说明应用
 
 - [应用概览](#application-overview)
 - [终端命令](#terminal-command)
+- [打开本机文件](#opening-local-files)
 - [关闭窗口与退出](#closing-the-window-and-quitting)
 - [关键技术决策](#key-technical-decisions)
 - [内置命令运行时](#bundled-command-runtime)
@@ -68,6 +69,12 @@ Desktop Host 的 Platform API 请求与更新策略请求用相同的 Platform �
 macOS 安装会创建 `/usr/local/bin/dsh`；目录权限需要时，系统会请求管理员认证，不会修改 shell 启动文件。Windows 管理对话框将命令注册到当前用户的 PATH。切换已有命令前会要求确认；修复当前已选中的 Desktop 命令不会重复要求切换确认。macOS 链接会保留并恢复被替换的启动器；Windows 会保留其他 PATH 条目，包括注册前就已存在的条目。若其他命令的 PATH 优先级更高，对话框会显示其位置。移动应用后，macOS 使用“修复”，Windows 从新位置使用“安装”。“移除”不会改动无关安装。
 
 命令注册是安装 Desktop 后的可选操作。卸载 Desktop 前，请通过**管理 dsh 命令… → 移除**删除其 CLI 注册；应用卸载程序不会移除该注册。更新或卸载 Desktop 前请结束 CLI 命令。CLI 运行时版本随已安装的 Desktop 版本变化。Desktop 插件命令与运行时限制见[内置命令运行时](#bundled-command-runtime)。
+
+<a id="opening-local-files"></a>
+
+## 打开本机文件
+
+Windows 安装器为所有文件添加资源管理器的**用 AWBotDSH 打开**右键菜单项（`HKCU\Software\Classes\*\shell\AWBotDSH`，带 `Icon` 与 `MultiSelectModel`，卸载时清除），并依据 [`scripts/file-associations.mjs`](scripts/file-associations.mjs) 这一份清单为文档、图片、PSD 与 3D 模型注册文件关联（同时输出为 macOS `CFBundleDocumentTypes`，角色 Editor）。`src/open-files.ts` 从启动命令行与 `second-instance` 命令行解析文件路径，`src/main.ts` 同时监听 macOS 的 `open-file`，全部进入有上限的待处理队列（`OpenFileQueue`，最多 50 条、自动去重）。渲染端经 preload 桥 `window.dshDesktop.openFiles.{take,subscribe}` 取出，再由 `awbotdsh-api-link` 插件的分发基座 `ctx.openWithAwbotdsh` 按扩展名交给登记的功能插件（智慧生态处理办公文档 / PDF / 思维导图 / 原型包，创作处理图片 / PSD / 3D 模型）。导入的文件总是生成新文档。`.json`（PPT JSON）与 `.zip`（原型包）不注册为全局文件关联，但仍可通过资源管理器右键菜单打开。
 
 <a id="closing-the-window-and-quitting"></a>
 

@@ -24,6 +24,24 @@ const DETAIL_MAX = 16000
 const MAX_STORED = 20
 /** 自报循环防护标记：带这个标记的消息一律跳过。 */
 const SELF_MARKER = 'awbotdsh-error-report:'
+/**
+ * 浏览器对 ResizeObserver 通知未投递完的提示性报错，无害且不影响功能，
+ * 不是用户代码异常：不弹窗、不记录、不上报。
+ * Chromium 使用第一句，旧版 Chromium / Safari 使用第二句。
+ */
+const IGNORED_MESSAGES: ReadonlySet<string> = new Set([
+  'ResizeObserver loop completed with undelivered notifications.',
+  'ResizeObserver loop limit exceeded',
+])
+
+/**
+ * 判断一条原始错误消息是否属于应忽略的浏览器提示性报错。
+ * @param message - window error / unhandledrejection / console.error 的原始消息。
+ * @returns 应跳过时为 true。
+ */
+export function isIgnoredErrorMessage(message: string): boolean {
+  return IGNORED_MESSAGES.has(message.trim())
+}
 
 /**
  * 生成一个随机 id（uuid 优先）。
@@ -165,7 +183,7 @@ export function installErrorCapture(options: {
       const thrown: unknown = event.error
       const error = thrown instanceof Error ? thrown : null
       const message = event.message || error?.message || ''
-      if (message.includes(SELF_MARKER)) return
+      if (message.includes(SELF_MARKER) || isIgnoredErrorMessage(message)) return
       emit(deriveIssue({
         message,
         name: error?.name || 'Error',
@@ -184,7 +202,7 @@ export function installErrorCapture(options: {
       const error = reason instanceof Error ? reason : null
       // 拒绝原因可能是任意值：Error 取 message，字符串直接用，其余用 JSON/类型名兜底。
       const message = error?.message ?? (typeof reason === 'string' ? reason : JSON.stringify(reason))
-      if (message.includes(SELF_MARKER)) return
+      if (message.includes(SELF_MARKER) || isIgnoredErrorMessage(message)) return
       emit(deriveIssue({
         message,
         name: error?.name ?? 'UnhandledRejection',
@@ -206,7 +224,7 @@ export function installErrorCapture(options: {
         .map(arg => (typeof arg === 'string' ? arg : arg instanceof Error ? arg.message : ''))
         .filter(text => text !== '')
         .join(' ')
-      if (message && !message.includes(SELF_MARKER)) {
+      if (message && !message.includes(SELF_MARKER) && !isIgnoredErrorMessage(message)) {
         emit(deriveIssue({
           message,
           name: errorArg?.name ?? 'ConsoleError',

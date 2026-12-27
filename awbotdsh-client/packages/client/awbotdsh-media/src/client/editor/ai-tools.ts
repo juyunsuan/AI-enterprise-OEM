@@ -486,25 +486,18 @@ export const AI_TOOL_GROUPS: ReadonlyArray<{ id: AiToolGroup; titleKey: EditorSo
   { id: 'portrait', titleKey: 'Portrait & scene' },
 ]
 
+/** Most reference layers one run may carry (the host executors cap `images` at 4). */
+export const AI_MAX_REFERENCE_LAYERS = 3
+
 /**
- * Tools matching a search query, grouped in {@link AI_TOOL_GROUPS} order.
+ * Whether a tool reads reference layers alongside the source image.
  *
- * Matching runs against the English title and description (the dictionary
- * source strings), case-insensitively; an empty query keeps everything.
- * Groups left empty are dropped, so the grid never renders an empty heading.
- * @param query - user-typed filter; trimmed and compared case-insensitively.
- * @param tools - catalogue to filter; defaults to {@link AI_IMAGE_TOOLS}.
+ * Text-to-image has no source to sit next to, so it never offers references;
+ * every other image tool sends the source first and the references after it.
+ * @param tool - capability being run.
  */
-export function groupedAiTools(
-  query: string,
-  tools: readonly AiImageToolDef[] = AI_IMAGE_TOOLS,
-): Array<{ id: AiToolGroup; titleKey: EditorSourceKey; tools: AiImageToolDef[] }> {
-  const needle = query.trim().toLowerCase()
-  const matches = tools.filter(tool => needle === ''
-    || `${tool.titleKey} ${tool.descKey}`.toLowerCase().includes(needle))
-  return AI_TOOL_GROUPS
-    .map(group => ({ ...group, tools: matches.filter(tool => tool.group === group.id) }))
-    .filter(group => group.tools.length > 0)
+export function aiToolUsesReferences(tool: AiImageToolId): boolean {
+  return tool !== 'image-generate'
 }
 
 /** Whether the prompt must be filled before this tool can run. */

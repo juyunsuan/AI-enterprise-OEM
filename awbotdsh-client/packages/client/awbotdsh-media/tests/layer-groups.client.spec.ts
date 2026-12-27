@@ -7,6 +7,8 @@ import {
   flattenGroups,
   groupChildren,
   groupDepth,
+  groupMemberCounts,
+  layerTreeRows,
   moveGroup,
   visibleGroupRows,
   type GroupNode,
@@ -258,5 +260,54 @@ describe('input immutability', () => {
     moveGroup(tree, 'grand-a1x', 'root-b')
     expect(tree).toEqual(snapshot)
     expect(grandA1x.parentId).toBe('child-a1')
+  })
+})
+
+describe('layerTreeRows', () => {
+  const layers = [
+    { id: 'bg', groupId: null },
+    { id: 'l1', groupId: 'g1' },
+    { id: 'l2', groupId: 'g1' },
+    { id: 'top', groupId: null },
+    { id: 'inner', groupId: 'g2' },
+  ]
+  const groups = [
+    group('g1'),
+    group('g2', 'g1'),
+  ]
+
+  it('renders groups as folders with their layers indented below, matching stacking order', () => {
+    const rows = layerTreeRows(layers, groups)
+    // inner 是最上层成员，组 g1 因此排在 top 之上；g1 内先子组 g2 再直属成员（自上而下）。
+    expect(rows.map(row => (row.kind === 'group' ? `group:${row.group.id}` : `layer:${row.layer.id}`)))
+      .toEqual(['group:g1', 'group:g2', 'layer:inner', 'layer:l2', 'layer:l1', 'layer:top', 'layer:bg'])
+    const folder = rows.find(row => row.kind === 'group' && row.group.id === 'g1')
+    expect(folder && folder.kind === 'group' ? folder.layerCount : -1).toBe(2)
+    expect(folder && folder.kind === 'group' ? folder.hasChildGroups : false).toBe(true)
+    const inner = rows.find(row => row.kind === 'layer' && row.layer.id === 'inner')
+    expect(inner && inner.kind === 'layer' ? inner.depth : -1).toBe(2)
+  })
+
+  it('hides the layers of a collapsed group while keeping the folder row', () => {
+    const collapsed = [group('g1', null, { expanded: false }), group('g2', 'g1')]
+    const rows = layerTreeRows(layers, collapsed)
+    expect(rows.map(row => (row.kind === 'group' ? `group:${row.group.id}` : `layer:${row.layer.id}`)))
+      .toEqual(['group:g1', 'layer:top', 'layer:bg'])
+  })
+
+  it('shows an empty folder and treats orphan layers as root layers', () => {
+    const rows = layerTreeRows(
+      [{ id: 'orphan', groupId: 'missing' }],
+      [group('empty')],
+    )
+    expect(rows.map(row => (row.kind === 'group' ? `group:${row.group.id}` : `layer:${row.layer.id}`)))
+      .toEqual(['layer:orphan', 'group:empty'])
+    const empty = rows.find(row => row.kind === 'group')
+    expect(empty && empty.kind === 'group' ? empty.layerCount : -1).toBe(0)
+  })
+
+  it('counts direct and descendant layers of a group', () => {
+    expect(groupMemberCounts(layers, groups, 'g1')).toEqual({ directLayers: 2, totalLayers: 3 })
+    expect(groupMemberCounts(layers, groups, 'g2')).toEqual({ directLayers: 1, totalLayers: 1 })
   })
 })
