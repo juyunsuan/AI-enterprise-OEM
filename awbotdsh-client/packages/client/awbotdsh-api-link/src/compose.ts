@@ -342,6 +342,18 @@ export async function apply(ctx: Context, digitalAssets?: Volatile<DigitalAssets
       const status = await store.assetStatus()
       return { ready: status.storageReady, detail: status.detail, source: 'platform' }
     },
+    // 写入「数字资产 → 本地资产」根目录：产物工作台把生成产物存入本地数字资产。
+    saveLocal: async (input: {
+      path?: string
+      bytes?: Uint8Array
+      base64?: string
+      name?: string
+      folder?: string
+      root?: string
+    }) => {
+      if (assetsService === undefined) throw new Error('数字资产服务不可用：请确认 awbotdsh-api-link 已加载')
+      return await assetsService.saveLocal(input)
+    },
   } satisfies PlatformAssetService))
 
   const pluginPackages = createPluginPackageService(ctx, {

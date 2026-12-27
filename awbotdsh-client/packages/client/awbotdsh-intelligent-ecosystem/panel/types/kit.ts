@@ -83,9 +83,10 @@ export interface PanelKit {
   openMail?: () => void
   /**
    * 打开宿主的三栏 AI Agent（右栏为当前功能页）并预填提示词。
+   * autoSend 为 true 时，宿主写进草稿后直接提交给 Agent。
    * 独立打开面板（没有宿主）时返回 false，调用方可退回页内 AI 侧栏。
    */
-  askAiAgent?: (input: { kind: string; title?: string; prompt: string; what?: string; id?: number }) => boolean
+  askAiAgent?: (input: { kind: string; title?: string; prompt: string; what?: string; id?: number; autoSend?: boolean }) => boolean
   /**
    * 带选区/指令的 AI 编辑：打开对应 AI 处理面并把指令与选中内容预填进对话。
    * 返回 false 表示没有宿主（独立打开面板时退回页内 AI 助手）。

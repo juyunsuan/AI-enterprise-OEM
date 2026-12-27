@@ -119,13 +119,21 @@ export class LocalAssetService {
   /** 根目录是否可读：不存在或没权限时给出原因，面板据此标红。 */
   async checkRoot(): Promise<{ path: string; ok: boolean; reason: string } | null> {
     if (!this.root) return null
+    return await this.checkRootFor(this.root)
+  }
+
+  /**
+   * 检查任意目录是否可作为本地资产根使用：目录存在且可读。
+   * @param root - 绝对路径；不存在或不是文件夹时返回 `ok: false` 与原因。
+   */
+  async checkRootFor(root: string): Promise<{ path: string; ok: boolean; reason: string }> {
     try {
-      const info = await stat(this.root)
-      if (!info.isDirectory()) return { path: this.root, ok: false, reason: '不是文件夹' }
-      await readdir(this.root)
-      return { path: this.root, ok: true, reason: '' }
+      const info = await stat(root)
+      if (!info.isDirectory()) return { path: root, ok: false, reason: '不是文件夹' }
+      await readdir(root)
+      return { path: root, ok: true, reason: '' }
     } catch (error) {
-      return { path: this.root, ok: false, reason: error instanceof Error ? error.message : String(error) }
+      return { path: root, ok: false, reason: error instanceof Error ? error.message : String(error) }
     }
   }
 

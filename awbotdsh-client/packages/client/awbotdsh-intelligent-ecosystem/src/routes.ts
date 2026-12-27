@@ -14,7 +14,7 @@ import type { InsightAnalysisService } from './analysis-service.ts'
 import type { CorpusScope } from './corpus/constants.ts'
 import type { CorpusService } from './corpus/service.ts'
 import { dailyAction } from './daily/routes.ts'
-import { imageMime, imageStore } from './daily/artifacts.ts'
+import { exportArtifact, imageMime, imageStore } from './daily/artifacts.ts'
 import {
   digestOfBytes, findWorkspaceImport, recordWorkspaceImport, removeWorkspaceImport, type WorkspaceImportKind,
 } from './daily/workspace-imports.ts'
@@ -51,7 +51,7 @@ type Peer = Parameters<Handler>[2]
 
 const host = createPanelHost({
   packageRoot: new URL('../', import.meta.url),
-  staticFiles: ['panel.css', 'dist/locales.js', 'dist/ui-icons.js', 'dist/analysis-views.js', 'dist/word-editor.js', 'dist/excel-editor.js', 'dist/ppt-editor.js', 'dist/prototype-canvas.js', 'dist/artifact-image.js', 'dist/artifact-preview.js', 'dist/creation-views.js', 'dist/daily-views.js', 'dist/prototype-views.js', 'dist/meeting-views.js', 'dist/asset-views.js', 'dist/collect-views.js', 'dist/app.js', 'icon.svg'],
+  staticFiles: ['panel.css', 'dist/locales.js', 'dist/ui-icons.js', 'dist/analysis-views.js', 'dist/word-editor.js', 'dist/excel-editor.js', 'dist/ppt-editor.js', 'dist/prototype-canvas.js', 'dist/artifact-image.js', 'dist/artifact-preview.js', 'dist/daily-views.js', 'dist/prototype-views.js', 'dist/meeting-views.js', 'dist/asset-views.js', 'dist/collect-views.js', 'dist/app.js', 'icon.svg'],
   csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'",
 })
 const { staticFiles: STATIC_FILES } = host
@@ -1053,6 +1053,30 @@ export function registerRoutes (
           await writeFile(target, bytes, { mode: 0o600 })
           const uploaded = await platformAssets.upload({ path: target, filename: name, type: 'file' })
           return reply(200, { path: `ai-docs/${name}`, name, bytes: bytes.length, assetId: uploaded.id, url: uploaded.url })
+        }
+        if (daily && action === 'daily/artifacts/save-asset') {
+          // 把一个产物导出成文件并写入「数字资产 → 本地资产」根目录。
+          const platformAssets = ctx.get('awbotdshPlatformAssets') as {
+            saveLocal?(input: {
+              path?: string
+              bytes?: Uint8Array
+              base64?: string
+              name?: string
+              folder?: string
+              root?: string
+            }): Promise<{ rel: string; path: string; name: string; bytes: number; deduped: boolean }>
+          } | undefined
+          if (!platformAssets || typeof platformAssets.saveLocal !== 'function') {
+            return reply(400, { error: '数字资产服务不可用：请在插件管理中启用 awbotdsh-api-link' })
+          }
+          const exported = await exportArtifact(daily, body.kind, body.id)
+          const folder = typeof body.folder === 'string' ? body.folder : 'ai-artifacts'
+          const saved = await platformAssets.saveLocal({
+            bytes: exported.bytes,
+            name: exported.filename,
+            folder,
+          })
+          return reply(200, { ...saved, filename: exported.filename, type: exported.type })
         }
         if (meeting && action.startsWith('meeting/')) {
           try {

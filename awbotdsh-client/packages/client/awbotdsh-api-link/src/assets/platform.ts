@@ -15,7 +15,9 @@ import { apiRoot } from '../core/platform-url.ts'
  *
  * - `upload` / `status`：平台数字资产台账（需要平台返回的资产 id 时用）；
  * - `uploadCloud` / `cloudStatus`：当前生效的云端资产来源（平台云资产或用户绑定的 OSS）。
- *   官方模型接口需要公网 URL 时，素材必须经这里上传换取公网地址。
+ *   官方模型接口需要公网 URL 时，素材必须经这里上传换取公网地址；
+ * - `saveLocal`：把一个本机文件或字节写入「数字资产 → 本地资产」的根文件夹
+ *   （生态的产物工作台把生成产物存入本地数字资产时使用）。
  */
 export interface PlatformAssetService {
   upload(input: { path: string; filename?: string; name?: string; type?: string }): Promise<{ id: number; url: string }>
@@ -27,6 +29,15 @@ export interface PlatformAssetService {
     key?: string
   }>
   cloudStatus?(): Promise<{ ready: boolean; detail: string; source: string }>
+  /** 把文件写入本地数字资产根目录；`folder` 为相对根目录的子目录。 */
+  saveLocal?(input: {
+    path?: string
+    bytes?: Uint8Array
+    base64?: string
+    name?: string
+    folder?: string
+    root?: string
+  }): Promise<{ rel: string; path: string; name: string; bytes: number; deduped: boolean }>
 }
 
 function assetKindOf(filename: string): 'image' | 'video' | 'audio' | 'file' {

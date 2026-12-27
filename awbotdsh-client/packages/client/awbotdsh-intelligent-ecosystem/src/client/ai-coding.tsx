@@ -112,12 +112,31 @@ function PrinciplesStrip({ t }: { t: (key: Parameters<PropsLocale<'awbotdsh-inte
 
 /**
  * 三栏工作台页签（sidebar.right.pane.tab 的 body）。
- * @param props - 页签运行 props、工厂渲染口、会话标准 props（含 inputActions）与本地化。
+ * @param props - 页签运行 props（含 tabInfo 与 inputActions）、工厂渲染口与本地化。
  */
 export function AiCodingWorkbench(
   props: PropsRuntime<'sidebar.right.pane.tab'> & PropsRenderFactories & PropsLocale<'awbotdsh-intelligent-work'>,
 ): ReactNode {
-  const { renderFactorySlot, sessionId, inputActions, t } = props
+  const { renderFactorySlot, sessionId, inputActions, t, useTabInfo } = props
+  // 宿主通过 open-ai-coding 带过来的提示词：写进输入框，autoSend 时直接发送。
+  // 用导航 revision 去重：同一次打开只处理一次，重新点击同内容也会再次发送。
+  const navigation = useTabInfo?.().tab.navigation
+  const params = navigation?.params as { prompt?: unknown; autoSend?: unknown } | undefined
+  const pendingPrompt = typeof params?.prompt === 'string' ? params.prompt : ''
+  const pendingAutoSend = params?.autoSend === true
+  const pendingRevision = navigation?.revision ?? 0
+  const handledRef = useRef('')
+  useEffect(() => {
+    if (pendingPrompt === '') return
+    const stamp = pendingRevision + '\u0000' + pendingPrompt + (pendingAutoSend ? '\u0000send' : '')
+    if (handledRef.current === stamp) return
+    handledRef.current = stamp
+    inputActions.setDraft(pendingPrompt)
+    if (!pendingAutoSend) return
+    // setDraft 之后等一帧，让编辑器与提交机看到新草稿再提交。
+    const timer = setTimeout(() => { inputActions.submit() }, 0)
+    return () => { clearTimeout(timer) }
+  }, [pendingRevision, pendingPrompt, pendingAutoSend, inputActions])
   // 联动：工作区点文件 → @引用插进左栏输入框；输入框未就绪时下一帧用新快照重试一次，绝不覆盖草稿。
   const insertReference = useCallback((path: string): void => {
     const reference = '@' + path.replace(/\\/g, '/') + ' '

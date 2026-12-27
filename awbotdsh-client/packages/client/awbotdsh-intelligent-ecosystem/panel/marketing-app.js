@@ -1561,124 +1561,274 @@
     )
   }
 
-  // GEO 渠道来源 key 对应到新媒体矩阵运营（hub）平台的别名；不在表里的来源（官网、媒体报道等）保持文本输入。
-  var HUB_SOURCE_PLATFORMS = {
-    douyin: ['douyin'],
-    xhs: ['xhs', 'xiaohongshu'],
-    xiaohongshu: ['xiaohongshu', 'xhs'],
-    rednote: ['rednote'],
-    kuaishou: ['kuaishou'],
-    channels: ['channels', 'wechat_channels'],
-    wechat_channels: ['wechat_channels', 'channels'],
-    wechat_mp: ['wechat_mp'],
-    bilibili: ['bilibili'],
-    tiktok: ['tiktok'],
-    instagram: ['instagram'],
-    twitter: ['twitter'],
-    facebook: ['facebook'],
-    youtube: ['youtube'],
-    toutiao: ['toutiao'],
-    zhihu: ['zhihu'],
-    baijiahao: ['baijiahao'],
-    sohu: ['sohu'],
-    netease: ['netease'],
-    baidu_baike: ['baidu_baike']
+  /** 投放矩阵的行：从后端下发的 channelCatalog（已过滤为平台级渠道）去重汇总，每个渠道带适用平台与 hubPlatforms。 */
+  function matrixSources () {
+    var catalog = ((S.state && S.state.meta && S.state.meta.channelCatalog) || [])
+    var map = {}
+    var list = []
+    catalog.forEach(function (item) {
+      var platform = item && item.platform ? String(item.platform) : ''
+      if (!platform) return
+      ;(item.sources || []).forEach(function (source) {
+        if (!source || !source.key || !Array.isArray(source.hubPlatforms) || !source.hubPlatforms.length) return
+        var row = map[source.key]
+        if (!row) {
+          row = map[source.key] = {
+            key: source.key,
+            name: source.name || source.key,
+            hint: source.hint || '',
+            hubPlatforms: source.hubPlatforms.slice(),
+            platforms: []
+          }
+          list.push(row)
+        }
+        if (row.platforms.indexOf(platform) < 0) row.platforms.push(platform)
+      })
+    })
+    return list
   }
 
-  /** 取新媒体矩阵运营里对应平台的账号（只读快照；不存在时返回空数组）。 */
-  function hubAccountsFor (hubPlatforms) {
+  /** 某个渠道在「新媒体矩阵运营」里对应平台的账号列表（只读快照）。 */
+  function hubAccountsForSource (source) {
     var accounts = (S.projectData && S.projectData.hubAccounts) || []
-    if (!hubPlatforms || !hubPlatforms.length) return []
+    var hubPlatforms = source && Array.isArray(source.hubPlatforms) ? source.hubPlatforms : []
+    if (!hubPlatforms.length) return []
     return accounts.filter(function (item) { return item && hubPlatforms.indexOf(item.platform) >= 0 })
   }
 
-  /** 按 GEO 来源 key 取可选的 hub 账号；该来源没有对应的矩阵平台时返回 null（用普通文本框）。 */
-  function hubAccountsForSource (sourceKey) {
-    var hubPlatforms = HUB_SOURCE_PLATFORMS[sourceKey]
-    if (!hubPlatforms) return null
-    return hubAccountsFor(hubPlatforms)
+  /** 点击「去配置账号」：切到新媒体矩阵运营的账号矩阵页。 */
+  function goConfigureHubAccounts () {
+    void openFeature('creator-hub').then(function () {
+      popDetail()
+      setHubNav('accounts')
+    })
   }
 
-  function taskChannelField (existing) {
+  /**
+   * 渠道 × 投放平台矩阵：把「投放平台」与「渠道账号与数据来源」融合成一张表。
+   * - 行 = 平台级渠道（抖音、头条、公众号、…
+）；列 = GEO 投放平台（豆包、千问、DeepSeek、元宝、…
+）；
+   * - 第二列显示账号配置状态：已配置可选账号，未配置提供「去配置账号」按钮；
+   * - 单元格勾选表示该渠道投放到该平台；新建任务时已配置好账号的单元格默认勾选；
+   * - 顶部按投放平台汇总「可全量投放 / 部分可投 / 不可投放」并列出缺失账号的渠道。
+   */
+  function taskChannelMatrixField (existing, draft) {
     var meta = S.state.meta || {}
-    var catalog = meta.channelCatalog || []
-    var picked = {}
-    catalog.forEach(function (platform) {
-      picked[platform.platform] = {}
-      ;(platform.sources || []).forEach(function (source) {
-        var key = platform.platform + ':' + source.key
-        picked[platform.platform][source.key] = {
-          checked: Boolean(existing && existing.channels && (existing.channels[platform.platform] || []).indexOf(source.key) >= 0),
-          account: (existing && existing.accounts && (existing.accounts[key] || existing.accounts[platform.platform])) || ''
-        }
+    var allPlatforms = (meta.platforms || []).map(function (item) { return String(item) })
+    var sources = matrixSources()
+    // 只把有可投放渠道的投放平台作为矩阵列；没有平台级渠道的平台（如仅有官网 / 媒体的通用平台）不列入投放范围。
+    var platformOptions = allPlatforms.filter(function (platform) {
+      return sources.some(function (source) { return source.platforms.indexOf(platform) >= 0 })
+    })
+    var unavailablePlatforms = allPlatforms.filter(function (platform) {
+      return platformOptions.indexOf(platform) < 0
+    })
+    // 草稿（例如新建蒸馏问题后重开表单）优先于已保存任务。
+    var draftChannels = draft && draft.channels && typeof draft.channels === 'object' ? draft.channels : null
+    var draftAccounts = draft && draft.accounts && typeof draft.accounts === 'object' ? draft.accounts : null
+    var existingChannels = draftChannels || (existing && existing.channels) || {}
+    var existingAccounts = draftAccounts || (existing && existing.accounts) || {}
+    // 没有已保存的渠道数据时，已配置好账号的渠道默认勾选。
+    var useDefaults = !draftChannels && !(existing && existing.channels)
+    // checked[platform + ':' + sourceKey] = boolean；account[sourceKey] = 行级账号名。
+    var checked = {}
+    var account = {}
+    var accountLists = {}
+    sources.forEach(function (source) {
+      var list = hubAccountsForSource(source)
+      accountLists[source.key] = list
+      var initialAccount = ''
+      if (!useDefaults) {
+        platformOptions.forEach(function (platform) {
+          if (initialAccount) return
+          var saved = existingAccounts[platform + ':' + source.key]
+          if (saved) initialAccount = String(saved)
+        })
+      }
+      // 没有保存过账号时回退到第一个 hub 账号：新建任务据此默认勾选，编辑任务只作为下拉展示值，不改变已保存的勾选。
+      if (!initialAccount && list.length) initialAccount = String(list[0].name || '')
+      account[source.key] = initialAccount
+      platformOptions.forEach(function (platform) {
+        var key = platform + ':' + source.key
+        var applicable = source.platforms.indexOf(platform) >= 0
+        var savedChecked = applicable && (existingChannels[platform] || []).indexOf(source.key) >= 0
+        checked[key] = useDefaults ? (applicable && list.length > 0) : savedChecked
       })
     })
-    var nodes = catalog.map(function (platform) {
-      var sourceNodes = platform.sources.map(function (source) {
-        var box = h('input', { type: 'checkbox', checked: picked[platform.platform][source.key].checked })
-        box.addEventListener('change', function () { picked[platform.platform][source.key].checked = box.checked })
-        var hubAccounts = hubAccountsForSource(source.key)
-        var current = String(picked[platform.platform][source.key].account || '')
-        var acc
-        if (hubAccounts === null) {
-          // 官网 / 媒体 / 行业平台等：没有对应的矩阵账号，保留自由输入。
-          acc = h('input', { type: 'text', value: current, placeholder: t('geo.channelAccount') })
-          acc.addEventListener('input', function () { picked[platform.platform][source.key].account = acc.value })
-        } else {
-          var selectOptions = [{ value: '', label: hubAccounts.length ? t('geo.channelAccountPick') : t('geo.channelAccountNone') }].concat(hubAccounts.map(function (item) {
-            var label = item.name + (item.handle ? ' · ' + item.handle : '')
-            return { value: String(item.name), label: label }
-          }))
-          if (current && !hubAccounts.some(function (item) { return String(item.name) === current })) {
-            selectOptions.push({ value: current, label: current })
-          }
-          acc = singleSelect(selectOptions, current, function (value) {
-            picked[platform.platform][source.key].account = value
-            // 选了账号即自动勾选该来源，避免「选了账号却没勾选」导致账号不保存。
-            if (value) { box.checked = true; picked[platform.platform][source.key].checked = true }
-          })
-          acc.setAttribute('aria-label', source.name + ' ' + t('geo.channelAccount'))
+
+    var boxes = {}
+    var accountControls = {}
+    var summaryNode = h('div', { class: 'geo-matrix-status', id: 'geo-matrix-status' })
+
+    function statusOf (platform) {
+      var cells = sources.filter(function (source) { return source.platforms.indexOf(platform) >= 0 })
+      var configured = cells.filter(function (source) { return (accountLists[source.key] || []).length > 0 })
+      var missing = cells.filter(function (source) { return (accountLists[source.key] || []).length === 0 })
+      return { total: cells.length, configured: configured.length, missing: missing }
+    }
+
+    function updateSummary () {
+      clear(summaryNode)
+      var unconfigured = {}
+      var rows = []
+      platformOptions.forEach(function (platform) {
+        var st = statusOf(platform)
+        if (st.total === 0) {
+          rows.push(h('div', { class: 'geo-matrix-status-row' },
+            badge(platform, 'gray'), ' ', badge(t('geo.coverageNone'), 'gray'), ' ', h('span', { class: 'muted' }, t('geo.coverageNoSource'))))
+          return
         }
-        var links = []
-        if (source.registerUrl) links.push(h('a', { href: source.registerUrl, target: '_blank', rel: 'noreferrer' }, t('geo.channelRegister')))
-        if (source.loginUrl) links.push(h('a', { href: source.loginUrl, target: '_blank', rel: 'noreferrer' }, t('geo.channelLogin')))
-        if (hubAccounts !== null && !hubAccounts.length) {
-          links.push(h('button', {
+        if (st.configured === st.total) {
+          rows.push(h('div', { class: 'geo-matrix-status-row' },
+            badge(platform, 'green'), ' ', badge(t('geo.coverageFull'), 'green')))
+          return
+        }
+        var names = st.missing.map(function (source) {
+          unconfigured[source.key] = source
+          return source.name
+        })
+        var tone = st.configured === 0 ? 'orange' : 'orange'
+        var label = st.configured === 0
+          ? t('geo.coverageNone')
+          : t('geo.coveragePartial', { configured: st.configured, total: st.total })
+        rows.push(h('div', { class: 'geo-matrix-status-row' },
+          badge(platform, tone), ' ', badge(label, tone), ' ',
+          h('span', { class: 'muted' }, t('geo.coverageMissing', { channels: names.join('、') }))))
+      })
+      var missingNames = Object.keys(unconfigured).map(function (key) { return unconfigured[key].name })
+      if (missingNames.length) {
+        rows.unshift(h('div', { class: 'notice warn geo-matrix-warn' },
+          h('div', null, t('geo.matrixUnconfiguredChannels', { channels: missingNames.join('、') })),
+          h('div', { class: 'muted' }, t('geo.matrixPartialHint'))))
+      }
+      if (unavailablePlatforms.length) {
+        rows.push(h('div', { class: 'muted' },
+          t('geo.matrixUnavailablePlatforms', { platforms: unavailablePlatforms.join('、') })))
+      }
+      rows.forEach(function (node) { summaryNode.appendChild(node) })
+    }
+
+    function headCells () {
+      var cells = [
+        h('th', null, t('geo.matrixChannelCol')),
+        h('th', null, t('geo.matrixAccountCol'))
+      ]
+      platformOptions.forEach(function (platform) {
+        var st = statusOf(platform)
+        var stateBadge = st.total === 0
+          ? badge(t('geo.coverageNoneShort'), 'gray')
+          : st.configured === st.total
+            ? badge(t('geo.coverageFullShort'), 'green')
+            : st.configured === 0
+              ? badge(t('geo.coverageNoneShort'), 'orange')
+              : badge(t('geo.coveragePartialShort', { configured: st.configured, total: st.total }), 'orange')
+        cells.push(h('th', { class: 'geo-matrix-col' },
+          h('div', null, platform),
+          h('div', { class: 'geo-matrix-col-state' }, stateBadge)))
+      })
+      return h('tr', null, cells)
+    }
+
+    function accountCell (source) {
+      var list = accountLists[source.key] || []
+      if (!list.length) {
+        return h('div', { class: 'geo-account-status is-missing' },
+          badge(t('geo.accountMissing'), 'orange'),
+          h('button', {
             type: 'button', class: 'btn small',
-            onclick: function () { void openFeature('creator-hub').then(function () { popDetail(); setHubNav('accounts') }) }
+            'data-geo-account-go': source.key,
+            onclick: function () { goConfigureHubAccounts() }
           }, t('geo.channelAccountGo')))
-        }
-        if (source.needsSite) links.push(h('span', { class: 'muted' }, t('geo.channelSiteHint')))
-        return h('div', { class: 'check', style: 'align-items:flex-start;flex-wrap:wrap;gap:6px;padding:4px 0' },
-          h('label', { class: 'check' }, box, source.name),
-          acc, links,
-          source.hint ? h('div', { class: 'hint', style: 'width:100%' }, source.hint) : null)
+      }
+      var options = list.map(function (item) {
+        var statusSuffix = item.status && item.status !== 'ACTIVE' ? '（' + t('hub.acc.status.' + item.status) + '）' : ''
+        var label = item.name + (item.handle ? ' · ' + item.handle : '') + statusSuffix
+        return { value: String(item.name), label: label }
       })
-      return h('details', { style: 'margin-bottom:6px' },
-        h('summary', null, platform.platform),
-        h('div', { class: 'hint' }, t('geo.channelSourcesHint')),
-        sourceNodes)
-    })
+      var select = singleSelect(options, account[source.key], function (value) {
+        account[source.key] = value
+        // 选了账号即自动勾选该渠道适用的全部单元格。
+        source.platforms.forEach(function (platform) {
+          var key = platform + ':' + source.key
+          checked[key] = Boolean(value)
+          if (boxes[key]) boxes[key].checked = Boolean(value)
+        })
+      })
+      select.setAttribute('aria-label', source.name + ' ' + t('geo.channelAccount'))
+      select.setAttribute('data-geo-account-select', source.key)
+      accountControls[source.key] = select
+      return h('div', { class: 'geo-account-status is-config' },
+        badge(t('geo.accountConfigured', { count: list.length }), 'green'),
+        select)
+    }
+
+    function sourceRow (source) {
+      var cells = [
+        h('th', { class: 'geo-matrix-source', scope: 'row' },
+          h('div', { class: 'geo-matrix-source-name' }, source.name),
+          source.hint ? h('div', { class: 'hint' }, source.hint) : null),
+        h('td', { class: 'geo-matrix-account' }, accountCell(source))
+      ]
+      platformOptions.forEach(function (platform) {
+        var applicable = source.platforms.indexOf(platform) >= 0
+        if (!applicable) {
+          cells.push(h('td', { class: 'geo-matrix-cell is-na' }, h('span', { class: 'muted', 'aria-hidden': 'true' }, '—')))
+          return
+        }
+        var key = platform + ':' + source.key
+        var box = h('input', {
+          type: 'checkbox', checked: Boolean(checked[key]),
+          'data-geo-platform': platform, 'data-geo-source': source.key,
+          'aria-label': platform + ' · ' + source.name
+        })
+        box.addEventListener('change', function () {
+          checked[key] = box.checked
+          // 勾选单元格时，已配置/已选择的账号不会被清除；账号列为空时保持原样，由 getter 决定是否写入。
+        })
+        boxes[key] = box
+        cells.push(h('td', { class: 'geo-matrix-cell' }, h('label', { class: 'check' }, box)))
+      })
+      return h('tr', { 'data-geo-source-row': source.key }, cells)
+    }
+
+    function build () {
+      updateSummary()
+      return h('div', { class: 'geo-matrix-wrap' },
+        summaryNode,
+        h('div', { class: 'geo-matrix-scroll' },
+          h('table', { class: 'tbl geo-matrix' },
+            h('thead', null, headCells()),
+            h('tbody', null, sources.map(sourceRow)))),
+        h('div', { class: 'hint' }, t('geo.matrixHint')))
+    }
+
     return {
-      name: 'channelSelection',
+      name: 'channelMatrix',
       label: t('geo.channelAccountConfig'),
       type: 'custom',
       full: true,
-      render: function () { return h('div', null, nodes) },
+      render: build,
       getter: function () {
+        var platforms = []
         var channels = {}
         var accounts = {}
-        catalog.forEach(function (platform) {
+        platformOptions.forEach(function (platform) {
           var list = []
-          platform.sources.forEach(function (source) {
-            var row = picked[platform.platform][source.key]
-            if (row.checked) list.push(source.key)
-            var value = String(row.account || '').trim()
-            if (value) accounts[platform.platform + ':' + source.key] = value
+          sources.forEach(function (source) {
+            if (source.platforms.indexOf(platform) < 0) return
+            var key = platform + ':' + source.key
+            if (!checked[key]) return
+            list.push(source.key)
+            var value = String(account[source.key] || '').trim()
+            if (value) accounts[key] = value
           })
-          if (list.length) channels[platform.platform] = list
+          if (list.length) {
+            platforms.push(platform)
+            channels[platform] = list
+          }
         })
-        return { channels: channels, accounts: accounts }
+        return { platforms: platforms, channels: channels, accounts: accounts }
       }
     }
   }
@@ -1763,14 +1913,28 @@
       var value = readValue(name)
       if (value !== undefined) draft[name] = value
     })
-    // 多选平台：勾选框 id 为 field-platforms-<formId>-<index>，值取平台选项列表的同一索引。
-    var platformOptions = ((S.state && S.state.meta && S.state.meta.platforms) || []).map(String)
-    var platforms = []
-    platformOptions.forEach(function (platform, index) {
-      var box = document.getElementById('field-platforms-' + (formId || '0') + '-' + index)
-      if (box && box.checked) platforms.push(platform)
+    // 渠道矩阵：按勾选框（data-geo-platform / data-geo-source）与行账号下拉还原草稿。
+    var channels = {}
+    var accounts = {}
+    var boxes = document.querySelectorAll('#app [data-geo-platform][data-geo-source]')
+    Array.prototype.forEach.call(boxes, function (box) {
+      if (!box.checked) return
+      var platform = box.getAttribute('data-geo-platform') || ''
+      var source = box.getAttribute('data-geo-source') || ''
+      if (!platform || !source) return
+      channels[platform] = channels[platform] || []
+      channels[platform].push(source)
     })
-    if (platforms.length) draft.platforms = platforms
+    Array.prototype.forEach.call(document.querySelectorAll('#app [data-geo-account-select]'), function (select) {
+      var source = select.getAttribute('data-geo-account-select') || ''
+      var value = String(select.value || '').trim()
+      if (!source || !value) return
+      Object.keys(channels).forEach(function (platform) {
+        if (channels[platform].indexOf(source) >= 0) accounts[platform + ':' + source] = value
+      })
+    })
+    draft.channels = channels
+    draft.accounts = accounts
     return draft
   }
 
@@ -1840,8 +2004,7 @@
     if (knowledgeProjects.length === 0) fields.push(noticeNode())
     fields.push(
       { name: 'name', label: t('geo.taskName') + ' *', value: value.name || '', required: true, placeholder: t('geo.taskNamePlaceholder') },
-      { name: 'platforms', label: t('geo.platforms') + ' *', type: 'multiselect', value: value.platforms || [], options: (meta.platforms || []).map(function (item) { return { value: item, label: item } }) },
-      taskChannelField(row),
+      taskChannelMatrixField(row, draft),
       {
         name: 'questionId', label: t('geo.taskQuestion') + ' *', type: 'select', required: true,
         value: value.questionId || '',
@@ -1872,14 +2035,15 @@
       notice: t('geo.taskFormHint'),
       fields: fields,
       onSubmit: async function (values) {
-        var channelSelection = values.channelSelection || { channels: {}, accounts: {} }
+        var matrix = values.channelMatrix || { platforms: [], channels: {}, accounts: {} }
+        if (!matrix.platforms.length) throw new Error(t('geo.matrixEmpty'))
         var payload = {
           projectId: S.projectId,
           id: row ? row.id : 0,
           name: values.name,
-          platforms: values.platforms,
-          channels: channelSelection.channels,
-          accounts: channelSelection.accounts,
+          platforms: matrix.platforms,
+          channels: matrix.channels,
+          accounts: matrix.accounts,
           questionId: Number(values.questionId || 0),
           enterpriseKnowledgeProject: values.enterpriseKnowledgeProject || '',
           productKnowledgeProject: values.productKnowledgeProject || '',

@@ -190,9 +190,10 @@ describe('insight panel', () => {
     await flush()
     expect(document.body.textContent).toContain('AI-FDE 实施分析')
     expect(document.body.textContent).toContain('企业基本信息')
-    expect(document.body.textContent).toContain('历史分析')
-    expect(document.body.textContent).toContain('测试制造')
-    expect(document.body.textContent).toContain('已完成')
+    // 页面只保留填写区与提示词，不再展示历史分析与选模型。
+    expect(document.body.textContent).not.toContain('历史分析')
+    expect(document.body.textContent).not.toContain('选择模型')
+    expect(document.body.textContent).toContain('AI 分析')
 
     const backToTools = [...document.querySelectorAll('button')].find(node => node.textContent === '← 返回首页')
     if (!backToTools) throw new Error('back button missing on the AI-FDE page')
@@ -202,7 +203,11 @@ describe('insight panel', () => {
     await flush()
     expect(document.body.textContent).toContain('咨询框架')
     expect(document.body.textContent).toContain('SWOT')
-    expect(document.body.textContent).toContain('还没有咨询诊断')
+    expect(document.body.textContent).not.toContain('历史分析')
+    // 咨询页的顺序：先框架，再补充信息，最后提示词与按钮。
+    const text = document.body.textContent || ''
+    expect(text.indexOf('咨询框架')).toBeLessThan(text.indexOf('补充信息（可选）'))
+    expect(text.indexOf('补充信息（可选）')).toBeLessThan(text.indexOf('用一句话说明你要分析什么'))
   })
 
   it('lands on the daily workbench with AI bidding, AI PPT, AI Word, AI Excel, table, coding and mailbox cards', async () => {
@@ -228,7 +233,7 @@ describe('insight panel', () => {
     await flush()
 
     expect(document.body.textContent).toContain('日常工作')
-    expect(toolTitles()).toEqual(['产物与文件', '创作', 'AI Word/Markdown/HTML/社媒', 'AI PPT', 'AI Excel', 'AI PDF', '多维表格', '全能格式转换', '编程', '原型设计', '思维导图', '流程图', 'AI 邮箱', '随手记', '演示画布', 'AI 招投标', 'AI 科研'])
+    expect(toolTitles()).toEqual(['AI Word/Markdown/HTML/社媒', 'AI PPT', 'AI Excel', 'AI PDF', '多维表格', '全能格式转换', '编程', '原型设计', '思维导图', '流程图', 'AI 邮箱', '随手记', '演示画布', 'AI 招投标', 'AI 科研'])
     // 工作台即本页根节点，不给「返回工具」按钮。
     expect([...document.querySelectorAll('button')].some(node => node.textContent === '← 返回首页')).toBe(false)
     // 日常工作自带加载节奏，顶部不提供刷新按钮。
@@ -240,7 +245,7 @@ describe('insight panel', () => {
     settingsButton.click()
     await flush()
     expect([...document.querySelectorAll<HTMLElement>('.settings-nav-item')].map(node => node.textContent))
-      .toEqual(['AI 招投标', '创作', 'AI PPT', '多维表格', '编程', 'AI 邮箱'])
+      .toEqual(['AI 招投标', 'AI PPT', '多维表格', '编程', 'AI 邮箱'])
     expect(document.body.textContent).toContain('招投标数据源（可多选）')
     const bidNav = [...document.querySelectorAll<HTMLElement>('.settings-nav-item')].find(node => node.textContent === 'AI 招投标')
     if (!bidNav) throw new Error('daily settings nav missing AI bidding section')
@@ -251,7 +256,7 @@ describe('insight panel', () => {
     if (!settingsBack) throw new Error('daily settings back button missing')
     settingsBack.click()
     await flush()
-    expect(toolTitles()).toEqual(['产物与文件', '创作', 'AI Word/Markdown/HTML/社媒', 'AI PPT', 'AI Excel', 'AI PDF', '多维表格', '全能格式转换', '编程', '原型设计', '思维导图', '流程图', 'AI 邮箱', '随手记', '演示画布', 'AI 招投标', 'AI 科研'])
+    expect(toolTitles()).toEqual(['AI Word/Markdown/HTML/社媒', 'AI PPT', 'AI Excel', 'AI PDF', '多维表格', '全能格式转换', '编程', '原型设计', '思维导图', '流程图', 'AI 邮箱', '随手记', '演示画布', 'AI 招投标', 'AI 科研'])
 
     openTool('AI 招投标')
     await flush()
@@ -491,7 +496,7 @@ describe('insight panel', () => {
     expect(document.body.textContent).not.toContain('下载结果')
   })
 
-  it('keeps the failed FDE record with its error in history and does not resubmit while busy', async () => {
+  it('hands the composed FDE prompt to the three-column agent directly without calling analyze', async () => {
     vi.spyOn(window, 'setInterval').mockReturnValue(0 as never)
     const panelDir = [resolve(process.cwd(), 'panel'), resolve(process.cwd(), 'packages/client/awbotdsh-intelligent-ecosystem/panel')]
       .find(candidate => existsSync(join(candidate, 'app.ts')))
@@ -503,74 +508,64 @@ describe('insight panel', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : ''
       calls.push({ url, body: typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : null })
-      // 失败记录已在服务端落库（带 error）：刷新历史并留在页面上，用户能看到失败原因。
-      if (url.includes('/fde/analyses')) return json([{ id: 7, companyName: '失败制造', industryLabel: '制造', status: 'failed', readinessScore: 0, oneLineDiagnosis: '', error: '模型返回的分析结果不完整', createdAt: '2026-12-10T02:00:00.000Z' }])
-      if (url.includes('/consulting/analyses')) return json([])
       if (url.includes('/api/intelligent-work/state')) {
         return json({
           settings: {},
           meta: {
-            analysis: { fdeFields: [], fdeGroups: [], consultingFields: [], consultingGroups: [], frameworks: [], frameworkGroups: [] },
+            analysis: {
+              fdeFields: [{ key: 'companyName', label: '企业名称', control: 'text', required: true, group: 'base' }],
+              fdeGroups: [{ key: 'base', label: '企业基本信息', desc: '' }],
+              consultingFields: [], consultingGroups: [], frameworks: [], frameworkGroups: [],
+            },
           },
         })
       }
       return json({})
     }))
-    const post = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined)
-    runScript(locales)
-    runScript(views)
-    runScript(app)
-    await flush()
-    openTool('AI-FDE 实施分析')
-    await flush()
+    const posted: unknown[] = []
+    const originalParent = window.parent
+    // 模拟面板嵌在宿主 iframe 里：postMessage 被记录，消息由宿主处理。
+    Object.defineProperty(window, 'parent', { value: { postMessage: (message: unknown) => { posted.push(message) } }, configurable: true })
+    try {
+      runScript(locales)
+      runScript(views)
+      runScript(app)
+      await flush()
+      openTool('AI-FDE 实施分析')
+      await flush()
 
-    // 失败记录仍在历史里，并显示失败原因而不是空白摘要。
-    expect(document.body.textContent).toContain('失败制造')
-    expect(document.body.textContent).toContain('模型返回的分析结果不完整')
+      // 填企业名称（补充信息字段）。
+      const companyInput = [...document.querySelectorAll<HTMLInputElement>('input[type="text"]')][0]
+      if (!companyInput) throw new Error('companyName input missing')
+      companyInput.value = '测试制造'
+      companyInput.dispatchEvent(new Event('input'))
 
-    // 与面板 t() 相同的查词逻辑：字典未收录时回退到 key 本身。
-    const dictionary = (window as unknown as { InsightLocales?: { zh?: Record<string, string> } }).InsightLocales?.zh || {}
-    const t = (key: string, vars?: Record<string, string>): string => {
-      let value = dictionary[key] || key
-      Object.keys(vars || {}).forEach((name) => { value = value.split('{' + name + '}').join(String(vars![name])) })
-      return value
+      const promptInput = document.getElementById('analysis-prompt') as HTMLTextAreaElement | null
+      if (!promptInput) throw new Error('analysis prompt input missing')
+      promptInput.value = '帮我看看客服场景'
+      promptInput.dispatchEvent(new Event('input'))
+
+      const runButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === 'AI 分析')
+      if (!runButton) throw new Error('AI analysis button missing')
+      runButton.click()
+      await flush()
+
+      // 不弹确认框、不调用 fde/analyze，直接通知宿主打开三栏 AI Agent（中间是对话）并自动发送。
+      expect(document.querySelector('#modal-root .modal')).toBeNull()
+      expect(calls.some(call => call.url.includes('/fde/analyze'))).toBe(false)
+      const message = posted.find((item): item is { type: string; kind: string; prompt: string; autoSend: boolean } =>
+        Boolean(item && (item as { type?: string }).type === 'awbotdsh-intelligent-work:ask-ai'))
+      if (!message) throw new Error('ask-ai message not posted')
+      expect(message.kind).toBe('insight-fde')
+      expect(message.autoSend).toBe(true)
+      // 提示词包含已填字段、用户描述以及 analysis_fde 工具提示。
+      expect(message.prompt).toContain('测试制造')
+      expect(message.prompt).toContain('帮我看看客服场景')
+      expect(message.prompt).toContain('analysis_fde')
+      expect(document.getElementById('toast-root')?.textContent).toContain('已发送给 AI Agent')
+    } finally {
+      Object.defineProperty(window, 'parent', { value: originalParent, configurable: true })
     }
-
-    const runButton = (): HTMLButtonElement => {
-      const node = [...document.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === '开始分析')
-      if (!node) throw new Error('run button missing')
-      return node
-    }
-    const promptInput = document.getElementById('analysis-prompt') as HTMLTextAreaElement | null
-    if (!promptInput) throw new Error('analysis prompt input missing')
-    promptInput.value = '帮我看看客服场景'
-    promptInput.dispatchEvent(new Event('input'))
-
-    // 「开始分析」不再直接提交，而是打开交给三栏工作台 Agent 的提示词弹窗。
-    runButton().click()
-    await flush()
-    const modal = document.querySelector('#modal-root .modal')
-    if (!modal) throw new Error('agent handoff modal missing')
-    expect(modal.querySelector('h3')?.textContent).toBe(t('analysis.agentTitle'))
-    const promptTextarea = document.getElementById('analysis-agent-prompt') as HTMLTextAreaElement | null
-    if (!promptTextarea) throw new Error('agent prompt textarea missing')
-    // 预填的提示词包含用户输入，并附带 analysis_fde 工具的提示。
-    expect(promptTextarea.value).toContain('帮我看看客服场景')
-    expect(promptTextarea.value).toContain(t('analysis.agentToolsHint', { tool: 'analysis_fde' }))
-    if (dictionary['analysis.agentToolsHint']?.includes('{tool}')) expect(promptTextarea.value).toContain('analysis_fde')
-    // 打开弹窗不发起分析请求，按钮也不进入提交中禁用态。
-    expect(calls.some(call => call.url.includes('/fde/analyze'))).toBe(false)
-    expect(runButton().disabled).toBe(false)
-
-    // 发送：面板处于顶层窗口（没有宿主 iframe）时只提示无法打开工作台，不通知宿主、不发请求。
-    const send = [...document.querySelectorAll<HTMLButtonElement>('#modal-root .modal button')].find(node => node.textContent === t('analysis.agentSend'))
-    if (!send) throw new Error('agent send button missing')
-    send.click()
-    await flush()
-    expect(document.getElementById('toast-root')?.textContent).toContain(t('analysis.agentNoHost'))
-    expect(calls.some(call => call.url.includes('/fde/analyze'))).toBe(false)
-    expect(post.mock.calls.some(([message]) => Boolean(message && (message as { type?: string }).type === 'awbotdsh-intelligent-work:open-ai-coding'))).toBe(false)
-    expect(runButton().disabled).toBe(false)
   })
 
   it('summarizes truncated asset tables instead of silently dropping rows', async () => {
@@ -660,6 +655,53 @@ describe('insight panel', () => {
     await flush()
     const activeTab = document.querySelector('.tabs [role="tab"][data-tab][aria-selected="true"]')
     expect(activeTab?.textContent).toBe('相关性')
+  })
+
+  it('hands the asset analysis prompt with the filled inputs to the three-column agent', async () => {
+    vi.spyOn(window, 'setInterval').mockReturnValue(0 as never)
+    const panelDir = [resolve(process.cwd(), 'panel'), resolve(process.cwd(), 'packages/client/awbotdsh-intelligent-ecosystem/panel')]
+      .find(candidate => existsSync(join(candidate, 'app.ts')))
+    if (!panelDir) throw new Error('panel directory not found for the panel suite')
+    const locales = await readFile(join(panelDir, 'locales.ts'), 'utf8')
+    const assetViews = await readFile(join(panelDir, 'asset-views.ts'), 'utf8')
+    const app = await readFile(join(panelDir, 'app.ts'), 'utf8')
+    vi.stubGlobal('fetch', vi.fn(async () => json({})))
+    const posted: unknown[] = []
+    const originalParent = window.parent
+    Object.defineProperty(window, 'parent', { value: { postMessage: (message: unknown) => { posted.push(message) } }, configurable: true })
+    try {
+      runScript(locales)
+      runScript(assetViews)
+      runScript(app)
+      await flush()
+      openTool('资产分析')
+      await flush()
+      // 页面上没有模型下拉：分析交给 Agent，模型在 Agent 里选。
+      expect(document.body.textContent).not.toContain('选择模型')
+      const sample = [...document.querySelectorAll('button')].find(node => node.textContent === '填入示例')
+      if (!sample) throw new Error('load-sample button missing')
+      sample.click()
+      await flush()
+      const prompt = document.getElementById('asset-ai-prompt') as HTMLTextAreaElement | null
+      if (!prompt) throw new Error('asset ai prompt missing')
+      prompt.value = '帮我看看收益和风险'
+      prompt.dispatchEvent(new Event('input'))
+      const run = [...document.querySelectorAll('button')].find(node => node.textContent === 'AI 分析')
+      if (!run) throw new Error('asset AI analysis button missing')
+      run.click()
+      await flush()
+      const message = posted.find((item): item is { type: string; kind: string; prompt: string; autoSend: boolean } =>
+        Boolean(item && (item as { type?: string }).type === 'awbotdsh-intelligent-work:ask-ai'))
+      if (!message) throw new Error('ask-ai message not posted')
+      expect(message.kind).toBe('insight-asset')
+      expect(message.autoSend).toBe(true)
+      expect(message.prompt).toContain('帮我看看收益和风险')
+      // 已填的表单输入被写进提示词。
+      expect(message.prompt).toContain('12.4')
+      expect(message.prompt).toContain('intelligent_work_asset_metrics')
+    } finally {
+      Object.defineProperty(window, 'parent', { value: originalParent, configurable: true })
+    }
   })
 
   it('creates a presentation deck and adds a markdown frame from the canvas page', async () => {

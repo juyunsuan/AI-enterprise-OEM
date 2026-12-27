@@ -85,8 +85,8 @@ function taskPayload (questionId: number, extra: Record<string, unknown> = {}): 
   return {
     name: '星链周投放',
     platforms: ['DeepSeek'],
-    channels: { DeepSeek: ['official_site'] },
-    accounts: { 'DeepSeek:official_site': '官网编辑' },
+    channels: { DeepSeek: ['baidu_baike'] },
+    accounts: { 'DeepSeek:baidu_baike': '百科编辑' },
     questionId,
     auto: true,
     cron: 'weekly',

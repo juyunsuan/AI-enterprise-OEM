@@ -105,8 +105,10 @@ import {
   buildGeoDashboard,
   buildGeoTaskMonitor,
   channelSourcesOf,
+  deliverableChannelSourcesOf,
   geoChannelCatalog,
   geoDiagnosisSuggestions,
+  isGeoDeliverableSource,
 } from './geo-workspace.ts'
 import { createLlmRunner, parseJsonReply, type LlmRunner } from './llm.ts'
 import {
@@ -1902,7 +1904,8 @@ export class MarketingService {
   }
 
   private normalizeTaskSources(platform: string, value: unknown): string[] {
-    const valid = new Set(channelSourcesOf(platform).map(item => item.key))
+    // 只接受平台级（可通过新媒体矩阵账号投放）的渠道来源。
+    const valid = new Set(deliverableChannelSourcesOf(platform).map(item => item.key))
     const list = Array.isArray(value) ? value.flatMap(item => typeof item === 'string' ? [item] : []) : asStringList(value)
     return [...new Set(list.filter(item => valid.has(item)))]
   }
@@ -2208,8 +2211,11 @@ export class MarketingService {
     const now = nowIso()
     const runs: GeoTaskRun[] = []
     for (const platform of task.platforms) {
-      const sourceCatalog = channelSourcesOf(platform)
-      const sourceKeys = task.channels[platform]?.length ? task.channels[platform] : [sourceCatalog[0]?.key || 'official_site']
+      const sourceCatalog = deliverableChannelSourcesOf(platform)
+      // 旧任务可能保存了非平台级来源（官网、媒体等）：运行时只投平台级来源；
+      // 没有勾选任何可投放来源时回退到该平台的第一个平台级来源，没有则跳过该平台。
+      const saved = (task.channels[platform] || []).filter(source => isGeoDeliverableSource(source))
+      const sourceKeys = saved.length ? saved : (sourceCatalog[0] ? [sourceCatalog[0].key] : [])
       for (const source of sourceKeys) {
         const account = task.accounts[`${platform}:${source}`] || task.accounts[platform] || ''
         const content = await this.generatePlacementContent(db, task, platform, source, account)

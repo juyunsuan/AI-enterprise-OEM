@@ -1,6 +1,9 @@
 /**
- * 数字资产面板（React）：本地资产 / 云端资产 / P2P 资产搜索 三个页签，设置是独立入口。
+ * 数字资产面板（React）：产物与文件 / 本地资产 / 云端资产 / P2P 资产搜索 四个页签，设置是独立入口。
  *
+ * - 产物与文件：内嵌生态的产物工作台（`/intelligent-work/daily?view=artifacts`），统一浏览、预览、
+ *   编辑与管理日常工作生成的全部产物（Word / Excel / PPT / PDF / 思维导图 / 流程图 / 原型 /
+ *   演示画布 / 多维表格 / 备忘录 / 图片 / 创作项目），并可把产物存入本地数字资产。
  * - 本地资产：读出用户设定的本地根文件夹下的全部文件；后端与配置存于 api-link 的共享设置
  *   （`/api/platform/link/assets/*`），单根目录。
  * - 云端资产：连接已绑定的云平台，按来源查看对应账号的资产（平台数字资产、阿里云 OSS、
@@ -8,7 +11,7 @@
  * - P2P 资产搜索：搜 DHT 上他人发布的资产名称索引，命中后可下载到本地根目录。
  * - 设置（右上角入口）：本地根文件夹、生效云端来源与 OSS 连接、P2P 开通与精简环境配置。
  */
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, fileSizeText, Input, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS as InsightNS } from './locales.ts'
@@ -65,7 +68,7 @@ async function link<T>(action: string, payload: Record<string, unknown> = {}): P
 
 
 type T = PropsLocale<typeof InsightNS>['t']
-type Tab = 'local' | 'cloud' | 'p2p' | 'settings'
+type Tab = 'artifacts' | 'local' | 'cloud' | 'p2p' | 'settings'
 interface TabProps {
   t: T
   status: LinkStatus | null
@@ -195,19 +198,29 @@ const row = { display: 'flex', gap: 8, alignItems: 'center' as const, flexWrap: 
 const hint = { margin: 0, fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#6b7280)' }
 const fieldLabel = { display: 'flex', flexDirection: 'column' as const, gap: 4, flex: 1, minWidth: 170 }
 
-/** 数字资产主面板：三个页签；状态在面板级加载，各页签共用。 */
+/** 数字资产主面板：产物与文件 / 本地资产 / 云端资产 / P2P 资产搜索 四个页签；状态在面板级加载，各页签共用。 */
 export function AssetsPanel(props: PropsLocale<typeof InsightNS> & {
   pickDirectory?: () => Promise<string | null>
   openBinding?: () => void
+  /** 面板 iframe 连接器：把产物与文件的内嵌工作台接到主题 / 语言 / 会话消息协议。 */
+  connectFrame?: (frame: HTMLIFrameElement) => () => void
 }): ReactNode {
   const { t } = props
-  const [tab, setTab] = useState<Tab>('local')
+  const [tab, setTab] = useState<Tab>('artifacts')
   const [status, setStatus] = useState<LinkStatus | null>(null)
   const [message, setMessage] = useState('')
+  const artifactFrameRef = useRef<HTMLIFrameElement>(null)
   const refresh = useCallback(async () => { setStatus(await link<LinkStatus>('status')) }, [])
   useEffect(() => {
     void refresh().catch((error: unknown) => { setMessage(error instanceof Error ? error.message : String(error)) })
   }, [refresh])
+  // 产物与文件页签内嵌同源产物工作台 iframe：接入宿主 connectFrame，主题 / 语言 / 会话 id 与主面板一致。
+  const connectFrame = props.connectFrame
+  useEffect(() => {
+    const element = artifactFrameRef.current
+    if (tab !== 'artifacts' || !element || !connectFrame) return
+    return connectFrame(element)
+  }, [tab, connectFrame])
   const tabButton = (value: Tab, text: string) =>
     <button type="button" aria-pressed={value === tab} onClick={() => { setTab(value) }}
       style={{ padding: '6px 12px', borderRadius: 8, font: 'inherit', fontSize: 13, cursor: 'pointer', border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', background: value === tab ? 'var(--dsw-alias-button-primary-fill,#111827)' : 'var(--dsw-alias-bg-layer-3,#fff)', color: value === tab ? 'var(--dsw-alias-label-primary-inverted,#fff)' : 'inherit' }}>
@@ -218,11 +231,12 @@ export function AssetsPanel(props: PropsLocale<typeof InsightNS> & {
     ...(props.pickDirectory ? { pickDirectory: props.pickDirectory } : {}),
     ...(props.openBinding ? { openBinding: props.openBinding } : {}),
   }
-  return <div style={{ flex: 1, height: '100%', minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, padding: 16, maxWidth: 1080 }}>
+  const isArtifacts = tab === 'artifacts'
+  return <div style={{ flex: 1, height: '100%', minHeight: 0, overflowY: isArtifacts ? 'hidden' : 'auto', display: 'flex', flexDirection: 'column', gap: 12, padding: 16, maxWidth: isArtifacts ? 'none' : 1080 }}>
     <div style={row}>
       <h2 style={{ margin: 0, fontSize: 17, flex: 1 }}>{t('assets.title')}</h2>
       {tab === 'settings'
-        ? tabButton('local', t('assets.back'))
+        ? tabButton('artifacts', t('assets.back'))
         : <button type="button" aria-pressed={false} onClick={() => { setTab('settings') }}
           style={{ padding: '6px 12px', borderRadius: 8, font: 'inherit', fontSize: 13, cursor: 'pointer', border: '1px solid var(--dsw-alias-border-l2,#d1d5db)', background: 'var(--dsw-alias-bg-layer-3,#fff)', color: 'inherit' }}>
           {t('assets.settingsTab')}
@@ -231,15 +245,23 @@ export function AssetsPanel(props: PropsLocale<typeof InsightNS> & {
     {tab === 'settings'
       ? null
       : <div style={row}>
+        {tabButton('artifacts', t('assets.artifactsTab'))}
         {tabButton('local', t('assets.localTab'))}
         {tabButton('cloud', t('assets.cloudTab'))}
         {tabButton('p2p', t('assets.p2pTab'))}
       </div>}
-    {tab === 'local' ? <LocalTab {...shared} />
-      : tab === 'cloud' ? <CloudTab {...shared} />
-        : tab === 'p2p' ? <P2PSearchTab {...shared} />
-          : <SettingsTab {...shared} />}
-    {tab !== 'cloud' && message ? <p style={hint}>{message}</p> : null}
+    {tab === 'artifacts'
+      ? <iframe
+        ref={artifactFrameRef}
+        src="/intelligent-work/daily?view=artifacts&aiSurface=side&embed=1"
+        title={t('assets.artifactsTab')}
+        style={{ flex: 1, width: '100%', minHeight: 0, border: 0, background: 'var(--dsw-alias-bg-layer-1)' }}
+      />
+      : tab === 'local' ? <LocalTab {...shared} />
+        : tab === 'cloud' ? <CloudTab {...shared} />
+          : tab === 'p2p' ? <P2PSearchTab {...shared} />
+            : <SettingsTab {...shared} />}
+    {tab !== 'cloud' && tab !== 'artifacts' && message ? <p style={hint}>{message}</p> : null}
   </div>
 }
 

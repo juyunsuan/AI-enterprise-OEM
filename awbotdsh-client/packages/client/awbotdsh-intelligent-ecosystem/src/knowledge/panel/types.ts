@@ -99,7 +99,7 @@ export interface KbState {
   jobs: Job[]
   tools: Tool[]
   entries: EntryRow[]
-  pending: Record<string, { title: string; updatedAt: string }>
+  pending: Record<string, { title: string; updatedAt: string; missing?: boolean }>
   warnings: string[]
   projects?: string[]
   stats: { cards: number; notes: number; tools: number; available: number; pending: number; runs: number }

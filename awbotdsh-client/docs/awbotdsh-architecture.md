@@ -141,7 +141,7 @@ Web 客户端的界面由 `@deepseek-ai/dsh-client-ui-slots` 的槽位系统组�
 约束：
 - **单向依赖**：`api-link` 不 import 任何业务插件；`secret-realm` 只 import 生态的 `./api` 类型，运行时经 `ctx.get` 解析服务；`media` 只依赖 `api-link` 与 `host-kit`。
 - **契约镜像防漂移**：`secret-realm/src/contract.ts` 镜像 `ECOSYSTEM_SERVICE_NAMES`，`contract-drift.spec.ts` 对照生态常量；生态更新服务名时必须同步镜像，否则测试失败（本次已补上 `creation`）。
-- **创作域归属**：`awbotdsh-intelligent-ecosystem/src/creations/` 是按生态模型融合的创作域（设置 42 字段、项目/分集/分镜、提示词、6 个文本工具箱执行器、图片生成、ComfyUI 连接、AIPDDCut 只读草稿、产物工作台聚合）；`awbotdsh-media` 仍是完整创作功能的实现（72 项工具箱、ComfyUI 工作台、AIPDDCut 41 个工具等），尚未全部迁完。两者数据根不同（生态 `$DSH_HOME/awbotdsh-ecosystem/creations`，media `$DSH_HOME/awbotdsh-media`，后者仅作为生态的只读导入源）；融合完成后 `awbotdsh-media` 从 `DEFAULT_PROFILE_PLUGINS` 移除并进入 `RETIRED_BUNDLES`。
+- **创作域归属**：`awbotdsh-intelligent-ecosystem/src/creations/` 是按生态模型融合的创作域（设置 42 字段、项目/分集/分镜、提示词、6 个文本工具箱执行器、图片生成、ComfyUI 连接、AIPDDCut 只读草稿、产物工作台聚合），**只提供 Agent / MCP 工具（`daily_creation_*`）与 `awbotdshCreation` 服务，没有面板界面**（日常工作台不列「创作」卡片，日常工作设置不设「创作」分区，`?view=creation` 不渲染创作页；创作页脚本 `panel/creation-views.ts` 已移除）；`awbotdsh-media` 仍是完整创作功能的实现（72 项工具箱、ComfyUI 工作台、AIPDDCut 41 个工具等），尚未全部迁完。两者数据根不同（生态 `$DSH_HOME/awbotdsh-ecosystem/creations`，media `$DSH_HOME/awbotdsh-media`，后者仅作为生态的只读导入源）；融合完成后 `awbotdsh-media` 从 `DEFAULT_PROFILE_PLUGINS` 移除并进入 `RETIRED_BUNDLES`。
 
 各插件详情：
 - **awbotdsh-api-link**：底层插件。承载 API 连接、模型网关、P2P 环境配置、平台资产与消息中心等共享能力，以及 AI 处理面与浏览器工作台（原独立 `awbotdsh-ai-surface`、`awbotdsh-browser` 已并入）；很多插件依赖它的配置与服务。

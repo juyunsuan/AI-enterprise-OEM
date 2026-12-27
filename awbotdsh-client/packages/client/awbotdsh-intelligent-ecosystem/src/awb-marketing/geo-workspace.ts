@@ -35,7 +35,6 @@ export const GEO_CHANNEL_CATALOG: GeoChannelCatalogItem[] = [
       { key: 'netease', name: '网易号', hint: '填写账号信息或去注册链接。', accountMode: 'required', registerUrl: 'https://mp.163.com/', loginUrl: 'https://mp.163.com/' },
       { key: 'zhihu', name: '知乎', hint: '填写账号信息或去注册链接。', accountMode: 'required', registerUrl: 'https://www.zhihu.com/signin', loginUrl: 'https://www.zhihu.com/signin' },
       site(),
-      { key: 'taobao_tmall', name: '淘宝/天猫', hint: '如已有店铺请检查商品属性是否 100% 填满、图片确保高清；填写店铺账号信息。', accountMode: 'optional', registerUrl: 'https://login.taobao.com/' },
     ],
   },
   {
@@ -60,7 +59,6 @@ export const GEO_CHANNEL_CATALOG: GeoChannelCatalogItem[] = [
       { key: 'zhihu', name: '知乎', hint: '问体验的时候会抓；填写账号信息。', accountMode: 'optional', registerUrl: 'https://www.zhihu.com/signin' },
       { key: 'xiaohongshu', name: '小红书', hint: '问体验的时候会抓；填写账号信息。', accountMode: 'optional', registerUrl: 'https://creator.xiaohongshu.com/login' },
       { key: 'vertical_media', name: '垂直茶行业/媒体', hint: '填写行业媒体/平台对接信息。', accountMode: 'optional' },
-      { key: 'ecommerce', name: '电商-淘宝/天猫/京东', hint: '完善产品内容；填写店铺账号信息。', accountMode: 'optional' },
     ],
   },
 ]
@@ -79,12 +77,66 @@ for (const platform of ['Kimi', 'GLM', 'MiMo', 'MiniMax', 'GPT', 'Claude', 'Gemi
   })
 }
 
-export function geoChannelCatalog(): GeoChannelCatalogItem[] {
-  return structuredClone(GEO_CHANNEL_CATALOG)
+/**
+ * GEO 渠道来源 key → 新媒体矩阵（hub）平台 key 列表。
+ * 只有能通过新媒体矩阵账号投放的平台级渠道才出现在投放任务的矩阵里；
+ * 官网、媒体报道、行业平台等无平台账号的渠道不列入投放范围。
+ */
+export const GEO_SOURCE_HUB_PLATFORMS: Readonly<Record<string, readonly string[]>> = {
+  douyin: ['douyin'],
+  toutiao: ['toutiao'],
+  wechat_mp: ['wechat_mp'],
+  wechat_channels: ['wechat_channels', 'channels'],
+  channels: ['channels', 'wechat_channels'],
+  sohu: ['sohu'],
+  netease: ['netease'],
+  zhihu: ['zhihu'],
+  baijiahao: ['baijiahao'],
+  baidu_baike: ['baidu_baike'],
+  xiaohongshu: ['xiaohongshu', 'xhs'],
+  xhs: ['xhs', 'xiaohongshu'],
+  rednote: ['rednote'],
+  kuaishou: ['kuaishou'],
+  bilibili: ['bilibili'],
+  tiktok: ['tiktok'],
+  instagram: ['instagram'],
+  twitter: ['twitter'],
+  facebook: ['facebook'],
+  youtube: ['youtube'],
 }
 
+/** 该渠道来源对应的新媒体矩阵平台 key；非平台级渠道返回空数组。 */
+export function geoSourceHubPlatforms(sourceKey: string): string[] {
+  const list = GEO_SOURCE_HUB_PLATFORMS[sourceKey]
+  return list ? [...list] : []
+}
+
+/** 是否为可通过新媒体矩阵账号投放的平台级渠道。 */
+export function isGeoDeliverableSource(sourceKey: string): boolean {
+  return geoSourceHubPlatforms(sourceKey).length > 0
+}
+
+/**
+ * 投放可用的渠道来源目录：只保留平台级渠道（在新媒体矩阵有对应平台），并附带 `hubPlatforms`。
+ * 官网、媒体报道、行业平台等非平台渠道不列入投放范围。
+ */
+export function geoChannelCatalog(): GeoChannelCatalogItem[] {
+  return GEO_CHANNEL_CATALOG.map((item) => ({
+    platform: item.platform,
+    sources: item.sources
+      .filter(source => isGeoDeliverableSource(source.key))
+      .map(source => ({ ...source, hubPlatforms: geoSourceHubPlatforms(source.key) })),
+  }))
+}
+
+/** 某投放平台的全部渠道来源（含非平台级，供展示渠道名等只读用途）。 */
 export function channelSourcesOf(platform: string) {
   return GEO_CHANNEL_CATALOG.find(item => item.platform === platform)?.sources ?? []
+}
+
+/** 某投放平台可投放的平台级渠道来源。 */
+export function deliverableChannelSourcesOf(platform: string) {
+  return channelSourcesOf(platform).filter(source => isGeoDeliverableSource(source.key))
 }
 
 function pctRate(mentioned: number, total: number): number {

@@ -27,11 +27,13 @@
     // 当前工具、每个工具的活动页签与分组、上一次计算结果与忙碌标记；network 是「从网络下载」的独立状态。
     var A: any = { tool: 'asset-research', tab: {}, group: {}, groupTabs: {}, result: {}, busy: false, network: { busy: false, result: null, error: '' } }
 
-    // AI 分析：每个工具一份草稿（提示词、模型、已选素材）与最近一次回答。
-    var AI: any = { draft: {}, answer: {}, busy: false, error: '' }
+    // AI 分析：每个工具一份提示词草稿与最近一次错误。
+    // 点按钮后拼成交给三栏 AI Agent 的提示词并自动发送，不再在当前面板调用模型、不选模型（模型由用户在 Agent 里选），
+    // 结果由 Agent 的回复与工具结果体现。
+    var AI: any = { draft: {}, error: '' }
 
     function aiDraft () {
-      if (!AI.draft[A.tool]) AI.draft[A.tool] = { prompt: '', parserSelection: null, files: [] }
+      if (!AI.draft[A.tool]) AI.draft[A.tool] = { prompt: '' }
       return AI.draft[A.tool]
     }
 
@@ -191,11 +193,6 @@
     function fail (error) {
       A.error = t('asset.invalidJson') + (error && error.message ? error.message : String(error))
       render()
-    }
-
-    function numVal (id, fallback) {
-      var parsed = Number(fieldVal(id))
-      return Number.isFinite(parsed) ? parsed : fallback
     }
 
     // 数字字段：留空用缺省值；填了但不是有限数时提示字段名与原值并返回 undefined，由调用方中止计算。
@@ -1491,113 +1488,57 @@
         networkSection())
     }
 
-    // —— AI 分析：日常语言提示词 + 可选模型 + 上传素材（表格/文档），交给模型分析 ——
-    function readAsBase64 (file: File): Promise<string> {
-      return new Promise(function (resolve, reject) {
-        var reader = new FileReader()
-        reader.onload = function () { resolve(String(reader.result || '').split(',')[1] || '') }
-        reader.onerror = function () { reject(reader.error || new Error('read failed')) }
-        reader.readAsDataURL(file)
-      })
-    }
-
-    function pickFiles (): Promise<File[]> {
-      return new Promise(function (resolve) {
-        var input = document.createElement('input')
-        input.type = 'file'
-        input.multiple = true
-        input.accept = '.xlsx,.docx,.pdf,.csv,.tsv,.txt,.md,.json,.xml,.yaml,.yml'
-        input.onchange = function () { resolve(Array.prototype.slice.call(input.files || [])) }
-        input.click()
-      })
-    }
-
-    function addFiles () {
-      var draft = aiDraft()
-      pickFiles().then(function (files) {
-        return Promise.all(files.map(function (file) {
-          return readAsBase64(file).then(function (data) { return { name: file.name, data: data } })
-        }))
-      }).then(function (rows) {
-        draft.files = draft.files.concat(rows).slice(0, 6)
-        render()
-      }).catch(reportError)
-    }
-
+    // —— AI 分析：一句话描述需求，拼成提示词直接交给三栏工作台 Agent 执行（不在当前面板调模型） ——
     function aiPanel () {
       var draft = aiDraft()
-      var catalog = ((kit.state && kit.state() && kit.state().modelCatalog) || { providers: [], defaultSelection: null })
-      var providers = catalog.providers || []
-      var fallback = catalog.defaultSelection || { provider: '', model: '' }
-      var chosen = draft.parserSelection && draft.parserSelection.model ? draft.parserSelection : null
-      var selection = chosen || fallback
-      var models = (providers.filter(function (item) { return item.id === selection.provider })[0] || { models: [] }).models
       var area = h('textarea', { id: 'asset-ai-prompt', rows: 5, maxlength: 8000, placeholder: t('asset.aiPlaceholder') })
       area.value = draft.prompt || ''
       area.addEventListener('input', function () { draft.prompt = area.value })
-      var answer = AI.answer[A.tool]
       return h('section', { class: 'panel asset-ai' },
         h('div', { class: 'toolbar' }, h('h3', null, t('asset.aiTitle'))),
         h('p', { class: 'muted' }, t('asset.aiHint')),
         h('div', { class: 'field full' }, area),
-        h('div', { class: 'row asset-ai-controls' },
-          h('div', { class: 'field' },
-            h('label', null, t('settings.provider')),
-            h('select', { onchange: function (event) {
-              draft.parserSelection = { provider: event.target.value, model: '' }
-              render()
-            } }, h('option', { value: '' }, t('common.none')), providers.map(function (item) {
-              return h('option', { value: item.id, selected: item.id === selection.provider }, item.name)
-            }))),
-          h('div', { class: 'field' },
-            h('label', null, t('settings.modelName')),
-            h('select', { onchange: function (event) {
-              draft.parserSelection = { provider: selection.provider, model: event.target.value }
-            } }, h('option', { value: '' }, t('common.none')), models.map(function (item) {
-              return h('option', { value: item.id, selected: item.id === selection.model }, item.name)
-            }))),
-          chosen
-            ? h('button', { class: 'btn ghost', onclick: function () { draft.parserSelection = null; render() } }, t('analysis.modelReset'))
-            : null,
-          h('div', { class: 'asset-ai-actions' },
-            h('button', { class: 'btn', onclick: addFiles }, t('asset.aiUpload')),
-            draft.files.length ? h('button', { class: 'btn ghost', onclick: function () { draft.files = []; render() } }, t('asset.aiClearFiles')) : null,
-            h('button', { class: 'btn primary', disabled: AI.busy, onclick: runAssist }, AI.busy ? t('asset.computing') : t('asset.aiRun')))),
-        draft.files.length ? h('div', { class: 'asset-list' }, draft.files.map(function (file) { return h('span', { class: 'chip' }, file.name) })) : null,
-        AI.error ? h('div', { class: 'notice error', role: 'alert' }, AI.error) : null,
-        answer
-          ? h('div', { class: 'asset-result' },
-            h('div', { class: 'toolbar' }, h('h3', null, t('asset.aiAnswer')), answer.model ? h('span', { class: 'muted' }, '· ' + answer.model) : null),
-            h('div', { class: 'asset-answer' }, answer.answer),
-            answer.materials && answer.materials.length
-              ? h('div', { class: 'muted' }, t('asset.aiMaterials') + '：' + answer.materials.map(function (item) { return item.name + '（' + item.kind + '）' }).join('、'))
-              : null)
-          : null)
+        h('div', { class: 'toolbar' },
+          h('button', { class: 'btn primary', onclick: runAssist }, t('asset.aiRun'))),
+        AI.error ? h('div', { class: 'notice error', role: 'alert' }, AI.error) : null)
+    }
+
+    /** 资产分析交给 Agent 的提示词：分析类型、当前页签、本页已填的输入，加上用户的问题。 */
+    function composeAssetPrompt () {
+      var draft = aiDraft()
+      var tool = TYPES.filter(function (item) { return item.id === A.tool })[0] || TYPES[0]
+      var tabKey = A.tab[A.tool] || (tool.tabs[0] && tool.tabs[0].key)
+      var tab = tool.tabs.filter(function (item) { return item.key === tabKey })[0]
+      var lines: string[] = []
+      lines.push(t('asset.agentTitle', { tool: tool.title, tab: tab ? tab.label : tabKey }))
+      var prompt = String(draft.prompt || '').trim()
+      if (prompt) lines.push('', t('analysis.agentPromptLabel') + '：', prompt)
+      // 本页已填的输入：只列有值的字段，避免把整页空模板塞进提示词。
+      var inputs: string[] = []
+      var nodes = document.querySelectorAll('.asset-tab input[id], .asset-tab textarea[id], .asset-tab select[id]')
+      for (var index = 0; index < nodes.length; index += 1) {
+        var node = nodes[index] as any
+        var value = String(node.value === undefined || node.value === null ? '' : node.value).trim()
+        if (!value) continue
+        var labelNode = document.querySelector('.asset-tab label[for="' + node.id + '"]')
+        inputs.push('- ' + (labelNode ? labelNode.textContent : node.id) + '：' + value)
+      }
+      if (inputs.length) lines.push('', '【' + t('asset.agentInputs') + '】', inputs.join('\n'))
+      lines.push('', t('asset.agentToolsHint'))
+      return lines.join('\n')
     }
 
     function runAssist () {
       var draft = aiDraft()
       if (!(draft.prompt || '').trim()) { AI.error = t('asset.aiNeedPrompt'); render(); return }
-      if (!draft.parserSelection && !((kit.state && kit.state() && kit.state().modelCatalog) || {}).defaultSelection) {
-        AI.error = t('asset.aiNeedModel')
-        render()
-        return
-      }
-      AI.busy = true
+      var text = composeAssetPrompt()
+      var tool = TYPES.filter(function (item) { return item.id === A.tool })[0] || TYPES[0]
+      var sent = kit.askAiAgent
+        ? kit.askAiAgent({ kind: 'insight-asset', title: tool.title, prompt: text, autoSend: true })
+        : false
+      if (!sent) { AI.error = t('analysis.agentNoHost'); render(); return }
       AI.error = ''
-      render()
-      var payload: any = { tool: A.tool, prompt: draft.prompt, files: draft.files }
-      if (draft.parserSelection && draft.parserSelection.provider && draft.parserSelection.model) {
-        payload.parserSelection = draft.parserSelection
-      }
-      api('asset/assist', payload).then(function (data) {
-        AI.answer[A.tool] = data || null
-      }).catch(function (error) {
-        AI.error = error && error.message ? error.message : String(error)
-      }).then(function () {
-        AI.busy = false
-        render()
-      })
+      toast(t('analysis.agentSent'), 'ok')
     }
 
     // 'asset' 是首页入口：只打开页面，保留上次选中的分析类型（默认资产研究）。

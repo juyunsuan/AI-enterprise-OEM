@@ -2308,6 +2308,12 @@ table.tbl { width: 100%; border-collapse: collapse; min-width: 680px; }
 
 .wrd-outline-toggle .ui-icon, .pp2-slide-action .ui-icon { width: 14px; height: 14px; }
 
+/* 嵌入模式（数字资产面板的产物与文件页签）：宿主已提供标题与页签，隐藏本页顶栏并收紧边距。 */
+.in-embed .page { max-width: none; padding: 12px 16px 24px; }
+.in-embed .art-page { padding: 12px 16px 24px; }
+.in-embed .hero { padding: 14px 16px; margin-bottom: 12px; border-radius: var(--in-radius-card); }
+.in-embed .hero h2 { font-size: 18px; }
+
 /* 右栏 AI 表面（约 500-620px 宽）：收紧页面边距、单列卡组并让编辑器栅格自适应。 */
 .in-ai-side .page { padding: 12px 12px 40px; }
 .in-ai-side .topbar { padding: 10px 12px; gap: 8px; }

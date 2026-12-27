@@ -102,6 +102,12 @@ function artifactFetch (options: { failListTimes?: number; delayListMs?: number 
     if (url.includes('/daily/export-to-workspace')) {
       return json({ path: 'ai-docs/word-1-周报.docx', name: 'word-1-周报.docx', bytes: 10 })
     }
+    if (url.includes('/daily/artifacts/save-asset')) {
+      return json({
+        rel: 'ai-artifacts/周报.docx', path: '/assets/ai-artifacts/周报.docx', name: '周报.docx', bytes: 10,
+        filename: '周报.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', deduped: false,
+      })
+    }
     return json({})
   }))
   return recorded
@@ -147,7 +153,6 @@ function resetPanelGlobals (): void {
   const host = window as unknown as Record<string, unknown>
   host.AwbotdshInsightArtifactPreview = undefined
   host.AwbotdshInsightArtifactImage = undefined
-  host.AwbotdshInsightCreationViews = undefined
   host.AwbotdshInsightDailyViews = undefined
   host.AwbotdshInsightWordEditor = undefined
   host.AwbotdshInsightExcelEditor = undefined
@@ -156,11 +161,11 @@ function resetPanelGlobals (): void {
 }
 
 /** 加载演示用到的全部面板脚本，并进入日常工作落地页。 */
-async function bootPanel (): Promise<void> {
+async function bootPanel (url: string = '/intelligent-work/daily'): Promise<void> {
   const dir = panelDir()
-  const files = ['locales.ts', 'word-editor.ts', 'excel-editor.ts', 'ppt-editor.ts', 'artifact-image.ts', 'artifact-preview.ts', 'creation-views.ts', 'daily-views.ts', 'app.ts']
+  const files = ['locales.ts', 'word-editor.ts', 'excel-editor.ts', 'ppt-editor.ts', 'artifact-image.ts', 'artifact-preview.ts', 'daily-views.ts', 'app.ts']
   const sources = await Promise.all(files.map(file => readFile(join(dir, file), 'utf8')))
-  window.history.pushState({}, '', '/intelligent-work/daily')
+  window.history.pushState({}, '', url)
   for (const source of sources) runScript(source)
   await flush()
 }
@@ -181,15 +186,12 @@ async function asHostedPanel (run: (postSpy: ReturnType<typeof vi.spyOn>) => Pro
   }
 }
 
-/** 点「产物与文件」卡片进入产物工作台，并取一次列表。 */
+/**
+ * 进入产物工作台并取一次列表：产物工作台的入口已从日常工作台卡片迁到
+ * 「数字资产 → 产物与文件」页签，这里用它的同源深链 `?view=artifacts` 进入。
+ */
 async function openWorkbench (): Promise<void> {
-  await bootPanel()
-  const title = zhText('daily.artifactsTitle')
-  const card = [...document.querySelectorAll<HTMLElement>('.feature-card')].find(node => (node.textContent || '').includes(title))
-  if (!card) throw new Error('artifacts card missing')
-  const action = card.querySelector('button')
-  if (!action) throw new Error('artifacts card button missing')
-  action.click()
+  await bootPanel('/intelligent-work/daily?view=artifacts')
   await flush()
   await dailyViewsApi().artifact.loadArtifacts()
   await flush()
@@ -218,16 +220,9 @@ afterEach(() => {
 })
 
 describe('artifact workbench', () => {
-  it('shows the artifacts card and opens the workbench with the list auto-loaded', async () => {
+  it('opens the workbench by deep link with the list auto-loaded', async () => {
     const calls = artifactFetch()
-    await bootPanel()
-    const title = zhText('daily.artifactsTitle')
-    expect(title).toBe('产物与文件')
-    const card = [...document.querySelectorAll<HTMLElement>('.feature-card')].find(node => (node.textContent || '').includes(title))
-    if (!card) throw new Error('artifacts card missing')
-    const action = card.querySelector('button')
-    if (!action) throw new Error('artifacts card button missing')
-    action.click()
+    await bootPanel('/intelligent-work/daily?view=artifacts')
     await flush()
     await flush()
     expect(document.querySelector('.art-page')).not.toBeNull()
@@ -238,14 +233,18 @@ describe('artifact workbench', () => {
     expect(items.map(node => node.dataset.kind)).toEqual(['word', 'image'])
   })
 
+  it('hides the panel topbar when embedded in the digital assets panel', async () => {
+    artifactFetch()
+    await bootPanel('/intelligent-work/daily?view=artifacts&aiSurface=side&embed=1')
+    await flush()
+    expect(document.documentElement.classList.contains('in-embed')).toBe(true)
+    expect(document.querySelector('.topbar')).toBeNull()
+    expect(document.querySelector('.art-page')).not.toBeNull()
+  })
+
   it('does not loop when the list request fails, and retries from the error notice', async () => {
     const calls = artifactFetch({ failListTimes: 1 })
-    await bootPanel()
-    const card = [...document.querySelectorAll<HTMLElement>('.feature-card')]
-      .find(node => (node.textContent || '').includes(dictionary()['daily.artifactsTitle'] || ''))
-    const action = card?.querySelector('button')
-    if (!action) throw new Error('artifacts card button missing')
-    action.click()
+    await bootPanel('/intelligent-work/daily?view=artifacts')
     await flush()
     await flush()
     // 失败后只发一次请求，不因重绘反复重试。
@@ -436,6 +435,23 @@ describe('artifact workbench', () => {
         window.location.origin,
       )
     })
+  })
+
+  it('saves an artifact into the digital assets local repo from the toolbar', async () => {
+    const calls = artifactFetch()
+    await openWorkbench()
+    const hit = document.querySelector<HTMLButtonElement>('.art-item[data-kind="word"] .art-item-hit')
+    if (!hit) throw new Error('word item hit missing')
+    hit.click()
+    await flush()
+
+    requireButton(zhText('art.saveToAssets'), toolbar()).click()
+    await flush()
+    const saveCall = calls.calls.find(call => call.url.includes('/daily/artifacts/save-asset'))
+    expect(saveCall).toBeTruthy()
+    expect(saveCall?.method).toBe('POST')
+    expect(saveCall?.body).toEqual({ kind: 'word', id: 1 })
+    expect(document.getElementById('toast-root')?.textContent).toContain('已存入数字资产：ai-artifacts/周报.docx')
   })
 
   it('reports an unsupported kind instead of falling back to the Word editor', async () => {

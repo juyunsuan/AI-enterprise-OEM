@@ -143,6 +143,19 @@ interface SidebarRightOpenFace {
   openTab?: (kind: string, options?: Record<string, unknown>) => void
 }
 
+/** 「AI 编程」页签的导航参数：可携带一条提示词，autoSend 表示打开后直接发送。 */
+interface AiCodingTabParams {
+  prompt?: string
+  autoSend?: boolean
+}
+
+declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
+  interface SidebarRightTabParamsMap {
+    /** AI 编程工作台：可带一条要发送的提示词。 */
+    'awbotdsh-ai-coding': AiCodingTabParams
+  }
+}
+
 /** 右栏页签类型注册表的最小写入面。 */
 interface SidebarRightTabsFace {
   register?: (definition: Record<string, unknown>) => () => void
@@ -158,13 +171,22 @@ const AI_CODING_RETRY_DELAY_MS = 300
  * 此时先按工程目录（或最近工作区）启动会话，切回对话后再重试打开页签。
  * @param ctx - 客户端上下文。
  * @param path - 面板当前绑定的工程目录；空串表示没有工程。
+ * @param prompt - 可选：要交给工作台对话的提示词（来自 AI-FDE / 咨询 / 资产分析）。
+ * @param autoSend - 可选：打开后是否自动发送该提示词。
  */
-async function openAiCodingTab(ctx: Context, path: string): Promise<void> {
+async function openAiCodingTab(ctx: Context, path: string, prompt?: string, autoSend?: boolean): Promise<void> {
+  const params: AiCodingTabParams = {
+    ...(prompt === undefined || prompt === '' ? {} : { prompt }),
+    ...(autoSend === true ? { autoSend: true } : {}),
+  }
+  const hasParams = Object.keys(params).length > 0
   const tryOpen = (): string => {
     const sidebar = ctx.get('sidebarRight') as SidebarRightOpenFace | undefined
     if (typeof sidebar?.openTab !== 'function') return 'sidebarRight service is unavailable'
     try {
-      sidebar.openTab(AI_CODING_KIND)
+      // 没有携带参数时保持单参调用，避免给已有调用方和测试引入无意义的第二个参数。
+      if (hasParams) sidebar.openTab(AI_CODING_KIND, { params })
+      else sidebar.openTab(AI_CODING_KIND)
       return ''
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
@@ -318,6 +340,49 @@ function fillConversationDraft(ctx: Context, prompt: string, mode: 'replace' | '
   } catch {
     // 没有可用工作区或会话时静默，不影响面板。
   }
+}
+
+/**
+ * 提交当前会话的对话草稿（输入框里的内容按回车发送同一条路径）。
+ * 会话作用域或其输入门面尚未就绪时返回 false，调用方可稍后重试。
+ * @param ctx - 客户端上下文。
+ * @returns 是否成功发起提交。
+ */
+function submitConversationDraft(ctx: Context): boolean {
+  const sessionId = currentSessionId(ctx)
+  if (sessionId === '') return false
+  const sessions = ctx.get('sessions') as { scope?: (id: string) => Context | undefined } | undefined
+  if (typeof sessions?.scope !== 'function') return false
+  const actx = sessions.scope(sessionId)
+  if (actx === undefined) return false
+  const conversation = actx.get('conversation') as {
+    input?: { for?: (scope: Context) => { submit?: () => void } }
+  } | undefined
+  const input = conversation?.input?.for?.(actx)
+  if (input === undefined || typeof input.submit !== 'function') return false
+  try {
+    input.submit()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 写进对话草稿后自动提交：会话刚切回对话时作用域可能还没挂好，
+ * 按短间隔重试若干次；成功即停，全部失败静默（草稿仍在，用户可手动按回车）。
+ * @param ctx - 客户端上下文。
+ * @param attempts - 最多尝试次数。
+ * @param delayMs - 两次尝试的间隔毫秒数。
+ */
+function submitConversationDraftWhenReady(ctx: Context, attempts = 20, delayMs = 150): void {
+  const attempt = (left: number): void => {
+    if (submitConversationDraft(ctx)) return
+    if (left <= 0) return
+    setTimeout(() => { attempt(left - 1) }, delayMs)
+  }
+  // 先等一拍：草稿是刚写进编辑器的，让投影与提交机看到最新文本再提交。
+  setTimeout(() => { attempt(attempts) }, 0)
 }
 
 /** 右栏「AI 处理」页面里待打开的文档（面板点击 AI 时登记，页面 ready 后投递）。 */
@@ -675,19 +740,24 @@ function connectFrame(
       if (typeof kind === 'string' && kind !== '') ctx.aiSurface.openPage(kind)
     }
     // 编辑器里的「AI」按钮：自动打开三栏、把提示词写进对话输入框，并把当前文档带到右栏功能页。
+    // autoSend=true（AI-FDE / 咨询 / 资产分析）时，写进草稿后自动提交，由 Agent 立即执行。
     if ('type' in event.data && event.data.type === 'awbotdsh-intelligent-work:ask-ai') {
-      const payload = event.data as { kind?: unknown; prompt?: unknown; what?: unknown; id?: unknown }
+      const payload = event.data as { kind?: unknown; prompt?: unknown; what?: unknown; id?: unknown; autoSend?: unknown }
       const kind = typeof payload.kind === 'string' ? payload.kind : ''
       const prompt = typeof payload.prompt === 'string' ? payload.prompt.trim() : ''
       const what = payload.what === 'word' || payload.what === 'excel' || payload.what === 'ppt' ? payload.what : ''
       const id = Math.floor(Number(payload.id) || 0)
+      const autoSend = payload.autoSend === true
       if (kind !== '') {
         ctx.aiSurface.openPage(kind)
         if (what !== '' && id > 0 && options.aiSide !== undefined) {
           options.aiSide.pending.push({ what, id })
           flushAiSideDocuments(options.aiSide)
         }
-        if (prompt !== '') fillConversationDraft(ctx, prompt)
+        if (prompt !== '') {
+          fillConversationDraft(ctx, prompt)
+          if (autoSend) submitConversationDraftWhenReady(ctx)
+        }
       }
     }
     // 产物工作台「加到对话」：把产物引用（或预览文本）追加到当前对话草稿，不覆盖用户已写的内容。
@@ -775,10 +845,13 @@ function connectFrame(
       frame.contentWindow?.postMessage({ type: OPEN_SETTINGS_RESULT, ok }, window.location.origin)
     }
     // 编程卡片的「AI 编程」：在右侧栏打开三栏工作台页签；没有会话上屏时先按工程目录启动会话。
+    // AI-FDE / 咨询 / 资产分析也会发这条消息并带上 prompt（autoSend=true 时打开后直接发送）。
     if ('type' in event.data && event.data.type === 'awbotdsh-intelligent-work:open-ai-coding') {
-      const request = event.data as { path?: unknown }
+      const request = event.data as { path?: unknown; prompt?: unknown; autoSend?: unknown }
       const path = typeof request.path === 'string' ? request.path : ''
-      void openAiCodingTab(ctx, path)
+      const prompt = typeof request.prompt === 'string' ? request.prompt : ''
+      const autoSend = request.autoSend === true
+      void openAiCodingTab(ctx, path, prompt, autoSend)
     }
     // 编程卡片要选工程目录：调用宿主原生的目录选择器，把结果回传给面板。
     if ('type' in event.data && event.data.type === 'awbotdsh-intelligent-work:pick-directory') {
@@ -1046,7 +1119,6 @@ export function apply(ctx: Context): void {
   ]
   const dailyPages: ReadonlyArray<{ readonly kind: string; readonly titleKey: InsightKey; readonly view: string }> = [
     { kind: 'daily-artifacts', titleKey: 'aiPage.daily.artifacts', view: 'artifacts' },
-    { kind: 'daily-creation', titleKey: 'aiPage.daily.creation', view: 'creation' },
     { kind: 'daily-word', titleKey: 'aiPage.daily.word', view: 'word' },
     { kind: 'daily-ppt', titleKey: 'aiPage.daily.ppt', view: 'ppt' },
     { kind: 'daily-excel', titleKey: 'aiPage.daily.excel', view: 'excel' },
@@ -1175,14 +1247,17 @@ export function apply(ctx: Context): void {
     pickDirectory,
   })))
   registerDocumentHandoff(ctx, handoff)
-  // 数字资产：与工作台同属本插件，独立菜单入口与主面板（本地 / 云端 / 设置三页签）。
+  // 数字资产：与工作台同属本插件，独立菜单入口与主面板（产物与文件 / 本地 / 云端 / P2P / 设置页签）。
+  // 产物与文件页签内嵌同源产物工作台 iframe，经 connectFrame 接入主题 / 语言 / 会话消息协议。
   const ASSETS_PANEL_ID = 'awbotdsh-intelligent-work-assets' as MainPanelId
   const openBinding = (): void => { openSettingsSection(ctx, 'account') }
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: ASSETS_PANEL_ID,
     locale: NS,
-  }, (props: PropsLocale<typeof NS>) => createElement(AssetsPanel, { ...props, pickDirectory, openBinding })))
+  }, (props: PropsLocale<typeof NS>) => createElement(AssetsPanel, {
+    ...props, pickDirectory, openBinding, connectFrame: frameConnector,
+  })))
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
     id: ASSETS_PANEL_ID,

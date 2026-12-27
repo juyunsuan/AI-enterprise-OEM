@@ -11,8 +11,14 @@
   var AI_SURFACE_SIDE = (function () {
     try { return new URLSearchParams(window.location.search).get('aiSurface') === 'side' } catch (error) { return false }
   })()
+  // 嵌入模式（EMBED=1）：被数字资产面板等宿主页面以 iframe 内嵌时，隐藏本页顶栏、收紧内边距，
+  // 由宿主页面提供标题与页签，避免两层导航重复。
+  var EMBED = (function () {
+    try { return new URLSearchParams(window.location.search).get('embed') === '1' } catch (error) { return false }
+  })()
   // 右栏三栏内的页面宽度通常只有 500-600px：给根元素打标，窄屏样式据此收紧内边距与栅格。
   if (AI_SURFACE_SIDE && document.documentElement) document.documentElement.classList.add('in-ai-side')
+  if (EMBED && document.documentElement) document.documentElement.classList.add('in-embed')
   // 这些工具 id 由 daily-views.js 接管。
   var DAILY_TOOLS = ['daily', 'tender', 'bid', 'meeting', 'ppt', 'tables', 'code', 'mindmap', 'prototype']
   // 资产分析：五种分析类型共用一个入口（资产研究 / 组合与策略 / 信贷组合 / 信用建模 / 链上资产），由 asset-views.js 接管（无状态确定性计算，不落库）。
@@ -45,7 +51,6 @@
     dailyAccount: null,
     dailySection: 'bid-suite',
     dailySettings: false,
-    analyses: { fde: null, consulting: null },
     corpusStatus: null,
     intelStatus: null,
     prospect: {
@@ -552,7 +557,6 @@
       var page = dailyViews.currentPage ? dailyViews.currentPage() : ''
       var map: Record<string, any> = {
         artifacts: ['daily-artifacts', 'daily.artifactsTitle'],
-        creation: ['daily-creation', 'daily.creationTitle'],
         word: ['daily-word', 'daily.wordTitle'], 'word-project': ['daily-word', 'daily.wordTitle'],
         ppt: ['daily-ppt', 'daily.pptTitle'], 'ppt-project': ['daily-ppt', 'daily.pptTitle'],
         excel: ['daily-excel', 'daily.excelTitle'], 'excel-project': ['daily-excel', 'daily.excelTitle'],
@@ -603,10 +607,11 @@
   /**
    * 把提示词交给宿主的三栏 AI Agent：宿主打开当前功能页的 AI 处理面（左对话 / 右功能页），
    * 并把提示词写进对话输入框；有文档时同时把该文档打开到右栏。
+   * autoSend 为 true 时，宿主在写进草稿后直接提交，由 Agent 立即执行。
    * 本身已经在右栏 AI 处理面里（aiSurface=side）或没有父窗口时返回 false，调用方退回页内 AI 侧栏。
    * @returns 是否成功投递给宿主。
    */
-  function askAiAgent (input: { kind: string; title?: string; prompt: string; what?: string; id?: number }): boolean {
+  function askAiAgent (input: { kind: string; title?: string; prompt: string; what?: string; id?: number; autoSend?: boolean }): boolean {
     if (AI_SURFACE_SIDE) return false
     try {
       if (!window.parent || window.parent === window) return false
@@ -617,6 +622,7 @@
         prompt: String(input.prompt || ''),
         what: input.what ? String(input.what) : '',
         id: Number(input.id) || 0,
+        autoSend: input.autoSend === true,
       }, window.location.origin)
       return true
     } catch (error) {
@@ -824,12 +830,9 @@
       return
     }
     if ((tool === 'fde' || tool === 'consulting') && analysisViews) {
-      // 表单字段与模型目录来自 state.meta.analysis，历史记录单独取：取完再绘一次，列表不空。
+      // 表单字段来自 state.meta.analysis；分析结果与历史不再在面板里展示（交给 Agent）。
       if (!S.state || !S.state.meta || !S.state.meta.analysis) loadState(false)
-      else {
-        render()
-        void loadAnalyses(tool).then(function () { if (S.tool === tool) render() })
-      }
+      else render()
       return
     }
     if (assetViews && ASSET_TOOLS.indexOf(tool) >= 0) {
@@ -1073,7 +1076,6 @@
   var DAILY_SETTING_SECTIONS = function () {
     var sections = [
       { id: 'bid-suite', title: t('daily.bidSuiteTitle') },
-      { id: 'creation', title: t('daily.creationTitle') },
       { id: 'ppt', title: t('daily.pptTitle') },
       { id: 'tables', title: t('daily.tableTitle') },
       { id: 'code', title: t('daily.codeTitle') },
@@ -1107,22 +1109,6 @@
   }
 
   function dailySectionPage () {
-    // 创作设置由日常工作面板渲染（表单字段与创作域 CreationSettings 一一对应）。
-    if (dailyViews && dailyViews.creation && typeof dailyViews.creation.reset === 'function' && S.dailySection !== 'creation') {
-      // 切出「创作」分区时清掉停留在旧项目详情的状态，下次进来回到项目列表。
-      dailyViews.creation.reset()
-    }
-    if (S.dailySection === 'creation') {
-      if (dailyViews && dailyViews.creation && typeof dailyViews.creation.settingsPage === 'function') {
-        if (!dailyViews.creation.loaded || !dailyViews.creation.loaded()) {
-          // 加载中或上次加载失败时不重复发起请求（失败时由页面内的重试按钮触发）。
-          var creationState = typeof dailyViews.creation.state === 'function' ? dailyViews.creation.state() : null
-          if (!creationState || (!creationState.loading && !creationState.error)) void dailyViews.creation.load()
-        }
-        return h('div', { class: 'panel-embed' }, dailyViews.creation.settingsPage())
-      }
-      return h('div', { class: 'panel' }, h('h3', null, t('daily.creationTitle')), h('div', { class: 'muted' }, t('daily.creationNextHint')))
-    }
     if (S.dailySection === 'bid-suite') {
       void loadDailySources()
       return h('div', { class: 'panel' },
@@ -1531,7 +1517,7 @@
           h('button', { class: 'btn', disabled: !(result && result.hasMore), onclick: function () { S.intel.creatorPage = (S.intel.creatorPage || 1) + 1; S.intel.creators = null; void loadIntelCreators() } }, t('intel.next')))))
   }
 
-  var DAILY_VIEWS = ['artifacts', 'creation', 'word', 'ppt', 'excel', 'tables', 'code', 'prototype', 'mindmap', 'flowchart', 'meeting', 'bid-suite', 'tender', 'bid', 'research']
+  var DAILY_VIEWS = ['artifacts', 'word', 'ppt', 'excel', 'tables', 'code', 'prototype', 'mindmap', 'flowchart', 'meeting', 'bid-suite', 'tender', 'bid', 'research']
   var INSIGHT_VIEWS = ['collect', 'hotspot', 'trend', 'intel', 'fde', 'consulting', 'prospect', 'asset', 'settings']
 
   function boot () {
@@ -1599,10 +1585,6 @@
       S.loading = false
       if (S.view === 'tool' && S.tab[S.scope] === 'items') {
         return loadItems(true).then(function () { render() })
-      }
-      if (S.tool === 'fde' || S.tool === 'consulting') {
-        void loadAnalyses(S.tool).then(function () { render() })
-        return
       }
       render()
       if (S.scope === 'intel') return ensureIntelTab(S.tab.intel)
@@ -1709,7 +1691,7 @@
     var caretStart = focusId && typeof focused.selectionStart === 'number' ? focused.selectionStart : null
     var caretEnd = focusId && typeof focused.selectionEnd === 'number' ? focused.selectionEnd : null
     clear(app)
-    app.appendChild(header())
+    if (!EMBED) app.appendChild(header())
     if (S.quickSearch.open) app.appendChild(quickSearchPage())
     else if (S.view === 'home') app.appendChild(homePage())
     else if (S.tool === 'collect') app.appendChild(collectPage())
@@ -3581,15 +3563,6 @@
     afterRender?: () => void
     /** 全局搜索命中后按类型打开文档（pdf / word / excel / ppt / mindmap / flowchart / prototype / artifacts）。 */
     openDocument?: (kind: string, id: any) => void
-    /** 创作域（panel/creation-views.ts）的入口：load 读取状态、page 渲染工作台、settingsPage 只渲染设置表单、reset 回到项目列表。 */
-    creation?: {
-      load: (options?: { keepProject?: boolean; keepScroll?: boolean }) => Promise<void>
-      page: () => HTMLElement
-      settingsPage?: () => HTMLElement
-      reset?: () => void
-      loaded: () => boolean
-      state?: () => { loading?: boolean; error?: string }
-    }
     /** 产物工作台（panel/artifact-preview.ts）的公共入口；脚本缺失时为 undefined。 */
     artifact?: {
       openArtifact?: (kind: string, rawId: any, options?: { reveal?: boolean }) => void
@@ -3621,17 +3594,12 @@
 
   // analysis-views.js 同理：缺失时 AI-FDE / 企业咨询入口不出现。
   var analysisViews: { fdePage: () => HTMLElement; consultingPage: () => HTMLElement } | null = null
-  function loadAnalyses (kind) {
-    // 历史列表只更新状态，不重绘：分析页的输入框不能被后台刷新重建。
-    return apiGet(kind + '/analyses').then(function (rows) {
-      S.analyses[kind] = rows || []
-    }).catch(function () { S.analyses[kind] = [] })
-  }
   analysisViews = (window as any).AwbotdshInsightAnalysisViews
     ? (window as any).AwbotdshInsightAnalysisViews.install({
       h: h, t: t, api: api, apiGet: apiGet, table: table, toast: toast,
       reportError: reportError, showModal: showModal, confirmDialog: confirmDialog, formatTime: formatTime,
       render: render,
+      askAiAgent: askAiAgent,
       state: function () { return S.state },
       busy: function () {
         return function (value) {
@@ -3639,8 +3607,6 @@
           S.busy = !!value
         }
       },
-      history: function (kind) { return S.analyses[kind] || [] },
-      reload: function () { return Promise.all([loadAnalyses('fde'), loadAnalyses('consulting')]) },
     })
     : null
 
@@ -3651,6 +3617,7 @@
       h: h, t: t, api: api, apiGet: apiGet, table: table, toast: toast,
       reportError: reportError, showModal: showModal, confirmDialog: confirmDialog, formatTime: formatTime,
       render: render,
+      askAiAgent: askAiAgent,
       state: function () { return S.state },
     })
     : null

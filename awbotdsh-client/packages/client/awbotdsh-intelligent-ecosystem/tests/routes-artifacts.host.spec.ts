@@ -85,13 +85,14 @@ function fakeDaily () {
 
 function routes (
   service: InsightService,
-  extra?: { daily?: unknown; workspaceFiles?: unknown },
+  extra?: { daily?: unknown; workspaceFiles?: unknown; platformAssets?: unknown },
 ): CapturedRoute[] {
   const ctx = new Context()
   const captured: CapturedRoute[] = []
   Object.defineProperty(ctx, 'effect', { value: (fn: () => unknown) => { fn() } })
   ctx.logger.warn = (message: unknown) => { warnings.push(String(message)) }
   if (extra?.workspaceFiles) ctx.provide('workspaceFiles', extra.workspaceFiles as never)
+  if (extra?.platformAssets) ctx.provide('awbotdshPlatformAssets', extra.platformAssets as never)
   ctx.provide('webServer', {
     register (route: CapturedRoute) {
       captured.push(route)
@@ -232,5 +233,49 @@ describe('daily artifact direct routes', () => {
     )
     expect(missing.status()).toBe(400)
     expect(missing.text()).toContain('会话工作区不可用')
+  })
+
+  it('exports an artifact and saves it into the local digital asset repo', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    const platformAssets = {
+      saveLocal: vi.fn(async (input: Record<string, unknown>) => {
+        calls.push(input)
+        return { rel: 'ai-artifacts/' + String(input.name), path: '/assets/ai-artifacts/' + String(input.name), name: String(input.name), bytes: (input.bytes as Uint8Array).length, deduped: false }
+      }),
+    }
+    const daily = {
+      pdf: {
+        list: vi.fn(() => [{ id: 4, name: '合同.pdf', pages: 1, bytes: 4 }]),
+        bytes: vi.fn(async () => ({ record: { name: '合同.pdf' }, bytes: new Uint8Array([37, 80, 68, 70]) })),
+      },
+    }
+    const captured = routes(stubService(), { daily, platformAssets })
+    const api = routeOf(captured, '/api/intelligent-work')
+
+    const saved = reply()
+    await api.handler(request('POST', '/api/intelligent-work/daily/artifacts/save-asset', { kind: 'pdf', id: 4 }), saved.res, peer())
+    expect(saved.status()).toBe(200)
+    const body = JSON.parse(saved.text()) as { rel: string; filename: string; type: string; deduped: boolean }
+    expect(body.rel).toBe('ai-artifacts/合同.pdf')
+    expect(body.filename).toBe('合同.pdf')
+    expect(body.type).toBe('application/pdf')
+    expect(body.deduped).toBe(false)
+    expect(calls[0]?.folder).toBe('ai-artifacts')
+    expect(Array.from(calls[0]?.bytes as Uint8Array)).toEqual([37, 80, 68, 70])
+
+    // 自定义子目录透传给本地仓库。
+    const custom = reply()
+    await api.handler(request('POST', '/api/intelligent-work/daily/artifacts/save-asset', { kind: 'pdf', id: 4, folder: '我的产物' }), custom.res, peer())
+    expect(custom.status()).toBe(200)
+    expect(calls[1]?.folder).toBe('我的产物')
+  })
+
+  it('reports an actionable error when the digital asset service is unavailable', async () => {
+    const captured = routes(stubService(), { daily: fakeDaily() })
+    const api = routeOf(captured, '/api/intelligent-work')
+    const out = reply()
+    await api.handler(request('POST', '/api/intelligent-work/daily/artifacts/save-asset', { kind: 'pdf', id: 4 }), out.res, peer())
+    expect(out.status()).toBe(400)
+    expect(out.text()).toContain('数字资产服务不可用')
   })
 })

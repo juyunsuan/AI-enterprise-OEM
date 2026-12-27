@@ -284,18 +284,7 @@ function fakeService (state: FakeState = fakeState()) {
     get: vi.fn(() => ({ id: 7, name: '备忘' })),
     remove: vi.fn(async () => ({ deleted: true })),
   }
-  const creation = {
-    listProjects: vi.fn(async () => ({
-      projects: [{
-        id: 'proj-1', title: '短剧项目', sourceChars: 120, hasSource: true, createdAt: CREATED, updatedAt: UPDATED,
-        aspectRatio: '9:16', targetEpisodes: 12, targetBeats: 18, chapters: 2, episodes: 3, characters: 1, scenes: 1,
-      }],
-      warnings: [],
-    })),
-    removeProject: vi.fn(async () => ({ removed: true, id: 'proj-1' })),
-    renameProject: vi.fn(async () => ({})),
-  }
-  return { word, ppt, excel, pdf, mindmap, flowchart, prototype, presentation, local, memos, creation }
+  return { word, ppt, excel, pdf, mindmap, flowchart, prototype, presentation, local, memos }
 }
 
 type FakeMocks = ReturnType<typeof fakeService>
@@ -308,14 +297,14 @@ describe('listArtifacts', () => {
   it('aggregates all kinds with stable ids, counts and recent-first order', async () => {
     const mocks = fakeService()
     const result = await listArtifacts(asService(mocks))
-    expect(result.total).toBe(11)
+    expect(result.total).toBe(10)
     expect(result.items.map(item => item.id).sort()).toEqual([
-      'creation:proj-1', 'excel:3', 'flowchart:f1', 'memo:7', 'mindmap:m1', 'pdf:4',
+      'excel:3', 'flowchart:f1', 'memo:7', 'mindmap:m1', 'pdf:4',
       'ppt:2', 'presentation:5', 'prototype:p1', 'table:6', 'word:1',
     ])
     expect(result.counts).toMatchObject({
       word: 1, ppt: 1, excel: 1, pdf: 1, mindmap: 1, flowchart: 1,
-      prototype: 1, presentation: 1, table: 1, memo: 1, creation: 1,
+      prototype: 1, presentation: 1, table: 1, memo: 1,
     })
     expect(result.items.find(item => item.id === 'word:1')).toMatchObject({
       kind: 'word', rawId: 1, title: '周报', previewKind: 'word', editable: true,
@@ -338,13 +327,6 @@ describe('listArtifacts', () => {
     expect(result.items.find(item => item.id === 'memo:7')).toMatchObject({
       title: '备忘', subtitle: '备忘录 · 一段内容',
     })
-    expect(result.items.find(item => item.id === 'creation:proj-1')).toMatchObject({
-      kind: 'creation', rawId: 'proj-1', title: '短剧项目', previewKind: 'creation', editable: true,
-      subtitle: '创作项目 · 2 章 · 3 集 · 120 字', createdAt: CREATED, updatedAt: UPDATED,
-    })
-    expect(result.items.find(item => item.id === 'creation:proj-1')?.previewUrl).toBeUndefined()
-    expect(result.items.find(item => item.id === 'creation:proj-1')?.downloadUrl).toBeUndefined()
-    expect(artifactKindLabel('creation')).toBe('创作项目')
   })
 
   it('sorts by updatedAt desc, then title, and by title when requested', async () => {
@@ -372,7 +354,7 @@ describe('listArtifacts', () => {
     expect(onlyWord.counts.pdf).toBe(1)
 
     const all = await listArtifacts(asService(mocks), { kind: 'all' })
-    expect(all.total).toBe(11)
+    expect(all.total).toBe(10)
 
     const search = await listArtifacts(asService(mocks), { q: '周报' })
     expect(search.items.map(item => item.id)).toEqual(['word:1'])
@@ -386,14 +368,14 @@ describe('listArtifacts', () => {
 
     const page1 = await listArtifacts(asService(mocks), { limit: 3, offset: 0 })
     expect(page1.items).toHaveLength(3)
-    expect(page1.total).toBe(11)
+    expect(page1.total).toBe(10)
     const page2 = await listArtifacts(asService(mocks), { limit: 3, offset: 3 })
     expect(page2.items).toHaveLength(3)
-    expect(page2.total).toBe(11)
+    expect(page2.total).toBe(10)
     expect(page2.items.map(item => item.id)).not.toEqual(page1.items.map(item => item.id))
     const page4 = await listArtifacts(asService(mocks), { limit: 3, offset: 9 })
-    expect(page4.items).toHaveLength(2)
-    expect(page4.total).toBe(11)
+    expect(page4.items).toHaveLength(1)
+    expect(page4.total).toBe(10)
   })
 
   it('isolates a failing domain without dropping the others', async () => {
@@ -403,8 +385,8 @@ describe('listArtifacts', () => {
     const result = await listArtifacts(asService(mocks))
     expect(result.items.map(item => item.id)).not.toContain('word:1')
     expect(result.items.map(item => item.id)).not.toContain('memo:7')
-    expect(result.items).toHaveLength(9)
-    expect(result.total).toBe(9)
+    expect(result.items).toHaveLength(8)
+    expect(result.total).toBe(8)
   })
 })
 
@@ -425,19 +407,6 @@ describe('getArtifact', () => {
     expect(await getArtifact(service, 'pdf', '4')).toMatchObject({ id: 'pdf:4', title: '合同.pdf' })
   })
 
-  it('resolves a creation project with chapter, episode and source stats', async () => {
-    const service = asService(fakeService())
-    const project = await getArtifact(service, 'creation', 'proj-1')
-    expect(project).toMatchObject({
-      id: 'creation:proj-1', kind: 'creation', rawId: 'proj-1', title: '短剧项目',
-      previewKind: 'creation', editable: true, createdAt: CREATED, updatedAt: UPDATED,
-    })
-    expect(project?.subtitle).toContain('2 章')
-    expect(project?.subtitle).toContain('3 集')
-    expect(project?.subtitle).toContain('120 字')
-    expect(await getArtifact(service, '', 'creation:proj-1')).toMatchObject({ id: 'creation:proj-1', title: '短剧项目' })
-    expect(await getArtifact(service, 'creation', 'missing')).toBeNull()
-  })
 })
 
 describe('historyOf', () => {
@@ -483,7 +452,6 @@ describe('historyOf', () => {
     expect(mocks.pdf.snapshots).toHaveBeenCalledWith(4)
     expect(mocks.mindmap.snapshots).toHaveBeenCalledWith('m1')
     expect(await historyOf(service, 'presentation', 5)).toEqual([])
-    expect(await historyOf(service, 'creation', 'proj-1')).toEqual([])
     expect(await historyOf(service, '', 1)).toEqual([])
     expect(await historyOf(service, 'word', '')).toEqual([])
   })
@@ -623,8 +591,6 @@ describe('removeArtifact', () => {
     expect(mocks.local.remove).toHaveBeenCalledWith(6)
     expect(await removeArtifact(service, 'memo', 7)).toEqual({ removed: true })
     expect(mocks.memos.remove).toHaveBeenCalledWith(7)
-    expect(await removeArtifact(service, 'creation', 'proj-1')).toEqual({ removed: true })
-    expect(mocks.creation.removeProject).toHaveBeenCalledWith('proj-1')
   })
 
   it('routes image removal to imageStore().remove', async () => {
@@ -673,9 +639,6 @@ describe('renameArtifact', () => {
     await expect(renameArtifact(service, 'presentation', 5, '新画布')).resolves.toMatchObject({ id: 'presentation:5', title: '新画布' })
     expect(mocks.presentation.update).toHaveBeenCalledWith(5, { title: '新画布' })
 
-    await expect(renameArtifact(service, 'creation', 'proj-1', '新标题')).resolves.toMatchObject({ id: 'creation:proj-1' })
-    expect(mocks.creation.renameProject).toHaveBeenCalledWith('proj-1', '新标题')
-
     await expect(renameArtifact(service, 'table', 6, '新表名')).resolves.toMatchObject({ id: 'table:6', title: '新表名' })
     expect(mocks.local.update).toHaveBeenCalledWith(6, { name: '新表名' })
   })
@@ -711,22 +674,6 @@ describe('renameArtifact', () => {
   })
 })
 
-describe('listAllArtifacts tolerates creation failures', () => {
-  it('keeps other domains when creation.listProjects throws', async () => {
-    const mocks = fakeService()
-    mocks.creation.listProjects.mockImplementation(async () => { throw new Error('创作项目读盘失败') })
-    const result = await listArtifacts(asService(mocks))
-    expect(result.items.map(item => item.id)).not.toContain('creation:proj-1')
-    expect(result.total).toBe(10)
-  })
-
-  it('works with a legacy service that has no creation domain', async () => {
-    const { creation: _creation, ...legacy } = fakeService()
-    const result = await listArtifacts(asService(legacy as unknown as FakeMocks))
-    expect(result.items.map(item => item.id)).not.toContain('creation:proj-1')
-    expect(result.total).toBe(10)
-  })
-})
 
 describe('listAllArtifacts includes shared image store records', () => {
   it('merges saved images into the aggregate list', async () => {

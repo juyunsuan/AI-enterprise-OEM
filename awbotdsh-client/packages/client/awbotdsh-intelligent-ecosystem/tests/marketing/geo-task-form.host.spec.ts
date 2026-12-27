@@ -26,8 +26,15 @@ const state = {
       {
         platform: '豆包',
         sources: [
-          { key: 'douyin', name: '抖音', hint: '最好是企业认证蓝V。', accountMode: 'required', registerUrl: 'https://creator.douyin.com/', loginUrl: 'https://www.douyin.com/' },
-          { key: 'toutiao', name: '头条', hint: '填写账号信息或去注册链接。', accountMode: 'required', registerUrl: 'https://mp.toutiao.com/', loginUrl: 'https://mp.toutiao.com/' },
+          { key: 'douyin', name: '抖音', hint: '最好是企业认证蓝V。', accountMode: 'required', registerUrl: 'https://creator.douyin.com/', loginUrl: 'https://www.douyin.com/', hubPlatforms: ['douyin'] },
+          { key: 'toutiao', name: '头条', hint: '填写账号信息或去注册链接。', accountMode: 'required', registerUrl: 'https://mp.toutiao.com/', loginUrl: 'https://mp.toutiao.com/', hubPlatforms: ['toutiao'] },
+        ],
+      },
+      {
+        platform: 'DeepSeek',
+        sources: [
+          { key: 'douyin', name: '抖音', hint: '最好是企业认证蓝V。', accountMode: 'required', hubPlatforms: ['douyin'] },
+          { key: 'baidu_baike', name: '百度百科', hint: '填写账号信息。', accountMode: 'required', hubPlatforms: ['baidu_baike'] },
         ],
       },
     ],
@@ -192,7 +199,7 @@ describe('GEO delivery task form', () => {
     expect(input?.value).toBe('值')
   }, 25_000)
 
-  it('lists new-media-matrix accounts for each channel source and offers a go button when empty', async () => {
+  it('renders the channel x platform matrix with default-checked configured channels and configure buttons for missing ones', async () => {
     mockFetch(projectDetailOf({
       knowledgeProjects: [{ name: '企业知识库', count: 0 }],
       hubAccounts: [
@@ -200,22 +207,65 @@ describe('GEO delivery task form', () => {
         { id: 2, platform: 'xhs', name: '星链小红书', handle: 'xinglian_xhs', status: 'ACTIVE' },
       ],
     }))
-    await mountPanel()
-    await openNewTaskForm()
-    const selects = Array.from(document.querySelectorAll('#app select'))
-    const douyinSelect = selects.find(node => node.getAttribute('aria-label') === '抖音 账号信息/对接方式')
+    const meta = (state as { meta: Record<string, unknown> }).meta
+    const previousPlatforms = meta.platforms
+    meta.platforms = ['DeepSeek', '豆包']
+    try {
+      await mountPanel()
+      await openNewTaskForm()
+
+    // 表格矩阵：行=渠道，列=投放平台。
+    const matrix = document.querySelector('#app table.geo-matrix')
+    expect(matrix).toBeTruthy()
+    const headers = Array.from(matrix!.querySelectorAll('thead th')).map(node => node.textContent || '')
+    expect(headers[0]).toContain('渠道')
+    expect(headers[1]).toContain('账号配置')
+    expect(headers.some(text => text.includes('豆包'))).toBe(true)
+    expect(headers.some(text => text.includes('DeepSeek'))).toBe(true)
+    // 旧的独立「投放平台」多选与「自由文本账号」输入框不再出现。
+    expect(document.getElementById('field-platforms-')).toBeNull()
+    expect(Array.from(document.querySelectorAll('#app input')).some(node => node.getAttribute('placeholder') === '账号信息/对接方式')).toBe(false)
+
+    // 已配置账号的渠道：显示账号下拉，且单元格默认勾选。
+    const douyinSelect = document.querySelector<HTMLSelectElement>('#app select[data-geo-account-select="douyin"]')
     expect(douyinSelect).toBeTruthy()
     const douyinOptions = Array.from(douyinSelect!.querySelectorAll('option')).map(node => node.textContent || '')
-    expect(douyinOptions).toContain('选择新媒体矩阵运营账号')
     expect(douyinOptions.some(label => label.includes('星链抖音号') && label.includes('xinglian_dy'))).toBe(true)
-    // 没有配置账号的来源（头条）给出提示与跳转按钮。
-    const toutiaoSelect = selects.find(node => node.getAttribute('aria-label') === '头条 账号信息/对接方式')
-    expect(toutiaoSelect).toBeTruthy()
-    expect(Array.from(toutiaoSelect!.querySelectorAll('option')).map(node => node.textContent || '')).toContain('新媒体矩阵运营暂无该平台账号')
-    expect(document.body.textContent).toContain('去新媒体矩阵运营配置账号')
+    expect(douyinSelect!.value).toBe('星链抖音号')
+    const douyinBoxes = Array.from(document.querySelectorAll<HTMLInputElement>('#app input[data-geo-source="douyin"]'))
+    expect(douyinBoxes.length).toBe(2)
+    expect(douyinBoxes.every(box => box.checked)).toBe(true)
+
+    // 未配置账号的渠道：显示「未配置」与「去配置账号」按钮，单元格默认不勾选。
+    const toutiaoRow = document.querySelector('#app tr[data-geo-source-row="toutiao"]')
+    expect(toutiaoRow).toBeTruthy()
+    expect(toutiaoRow!.textContent).toContain('未配置')
+    expect(toutiaoRow!.querySelector('[data-geo-account-go="toutiao"]')).toBeTruthy()
+    expect((toutiaoRow!.querySelector<HTMLInputElement>('input[data-geo-source="toutiao"]'))!.checked).toBe(false)
+
+    // 投放平台级提示：列出未配置渠道，并标明豆包 / DeepSeek 为部分可投（1/2）。
+    const summary = document.getElementById('geo-matrix-status')
+    expect(summary?.textContent).toContain('以下渠道尚未在新媒体矩阵配置账号')
+    expect(summary?.textContent).toContain('头条')
+    expect(summary?.textContent).toContain('百度百科')
+    expect(summary?.textContent).toContain('部分可投（已配置 1/2）')
+    expect(summary?.textContent).toContain('未配置账号：头条')
+    // 列头按平台展示可投状态。
+    const headText = matrix!.querySelector('thead')?.textContent || ''
+    expect(headText).toContain('1/2 可投')
+
+    // 点击「去配置账号」进入新媒体矩阵运营的账号矩阵。
+    const go = document.querySelector<HTMLButtonElement>('[data-geo-account-go="toutiao"]')
+    go!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(document.body.textContent).toContain('账号矩阵')
+    expect(document.body.textContent).toContain('新建矩阵组')
+    } finally {
+      meta.platforms = previousPlatforms
+    }
   }, 25_000)
 
-  it('keeps a free-text account input for channel sources without a matrix platform', async () => {
+  it('does not list non-platform channel sources in the matrix', async () => {
     mockFetch(projectDetailOf({ knowledgeProjects: [{ name: '企业知识库', count: 0 }], hubAccounts: [] }))
     const meta = (state as { meta: Record<string, unknown> }).meta
     const previous = meta.channelCatalog
@@ -223,12 +273,72 @@ describe('GEO delivery task form', () => {
     try {
       await mountPanel()
       await openNewTaskForm()
-      const textInput = Array.from(document.querySelectorAll('#app input')).find(node => node.getAttribute('type') === 'text' && node.getAttribute('placeholder') === '账号信息/对接方式')
-      expect(textInput).toBeTruthy()
-      expect(document.querySelector('#app select[aria-label="官网 账号信息/对接方式"]')).toBeNull()
+      expect(document.querySelector('#app tr[data-geo-source-row="official_site"]')).toBeNull()
+      expect(document.body.textContent).not.toContain('官网')
     } finally {
       meta.channelCatalog = previous
     }
+  }, 25_000)
+
+  it('saves the matrix selection as platforms, channels and accounts', async () => {
+    mockFetch(projectDetailOf({
+      knowledgeProjects: [{ name: '企业知识库', count: 0 }],
+      hubAccounts: [
+        { id: 1, platform: 'douyin', name: '星链抖音号', handle: 'xinglian_dy', status: 'ACTIVE' },
+        { id: 2, platform: 'baidu_baike', name: '百科号', handle: 'baike', status: 'ACTIVE' },
+      ],
+    }))
+    const meta = (state as { meta: Record<string, unknown> }).meta
+    const previousPlatforms = meta.platforms
+    meta.platforms = ['DeepSeek', '豆包']
+    try {
+      await mountPanel()
+      await openNewTaskForm()
+      // 默认勾选：抖音（豆包、DeepSeek）与百度百科（DeepSeek）。
+      // 取消 DeepSeek 列的抖音，保留豆包列抖音与 DeepSeek 列百度百科。
+      const dsDouyin = document.querySelector<HTMLInputElement>('#app input[data-geo-platform="DeepSeek"][data-geo-source="douyin"]')
+      expect(dsDouyin).toBeTruthy()
+      dsDouyin!.checked = false
+      dsDouyin!.dispatchEvent(new Event('change', { bubbles: true }))
+      // 填写任务名并选择蒸馏问题后提交。
+      const nameInput = document.querySelector<HTMLInputElement>('#app input[id^="field-name-"]')
+      expect(nameInput).toBeTruthy()
+      nameInput!.value = '矩阵任务'
+      const questionSelect = document.querySelector<HTMLSelectElement>('#app select[id^="field-questionId-"]')
+      expect(questionSelect).toBeTruthy()
+      questionSelect!.value = '1'
+      const save = Array.from(document.querySelectorAll('#app button')).find(node => node.textContent === '保存')
+      expect(save).toBeTruthy()
+      save!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await flush()
+      await flush()
+      const call = apiCalls.find(item => item.url.startsWith('/api/marketing/task/save'))
+      expect(call).toBeTruthy()
+      expect(call!.body).toMatchObject({
+        name: '矩阵任务',
+        platforms: ['DeepSeek', '豆包'],
+        channels: { 豆包: ['douyin'], DeepSeek: ['baidu_baike'] },
+        accounts: { '豆包:douyin': '星链抖音号', 'DeepSeek:baidu_baike': '百科号' },
+      })
+    } finally {
+      meta.platforms = previousPlatforms
+    }
+  }, 25_000)
+
+  it('rejects submitting a matrix with nothing checked', async () => {
+    mockFetch(projectDetailOf({ knowledgeProjects: [{ name: '企业知识库', count: 0 }], hubAccounts: [] }))
+    await mountPanel()
+    await openNewTaskForm()
+    const nameInput = document.querySelector<HTMLInputElement>('#app input[id^="field-name-"]')
+    if (nameInput) nameInput.value = '空矩阵'
+    const questionSelect = document.querySelector<HTMLSelectElement>('#app select[id^="field-questionId-"]')
+    if (questionSelect) questionSelect.value = '1'
+    const save = Array.from(document.querySelectorAll('#app button')).find(node => node.textContent === '保存')
+    expect(save).toBeTruthy()
+    save!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(apiCalls.some(item => item.url.startsWith('/api/marketing/task/save'))).toBe(false)
+    expect(document.body.textContent).toContain('请至少勾选一个渠道与投放平台的组合')
   }, 25_000)
 
   it('creates a new distilled question inline and reopens the task form with it selected', async () => {

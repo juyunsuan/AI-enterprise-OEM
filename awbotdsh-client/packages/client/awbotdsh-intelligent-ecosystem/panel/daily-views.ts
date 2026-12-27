@@ -310,11 +310,6 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
     var artifactPreview = (window as any).AwbotdshInsightArtifactPreview
       ? (window as any).AwbotdshInsightArtifactPreview.install(kit)
       : null
-    // 创作域（设置与项目）：独立脚本，缺失时页面给出提示。
-    var creationViews = (window as any).AwbotdshInsightCreationViews
-      ? (window as any).AwbotdshInsightCreationViews.install(kit)
-      : null
-
     var D: any = {
       page: 'home',
       suiteTab: 'overview',
@@ -607,7 +602,6 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
         else if (D.suiteTab === 'overview') { void loadTenderReviews(); void loadProjects(); void loadTender() }
         else void loadTender()
       }
-      if (page === 'creation' && creationViews) void creationViews.load()
       if (page === 'research') void loadResearchProjects()
       if (page === 'memos') void loadMemos()
       if (page === 'presentations') void loadPresentations()
@@ -689,8 +683,6 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
       // 按用途分组：专业类 / 文档表格 / 开发 / 图示 / 沟通，卡片顺序与分组标题保持一致。
       var groups = [
         { title: t('daily.groupDocuments'), cards: [
-          { tag: 'ART', title: t('daily.artifactsTitle'), desc: t('daily.artifactsDesc'), id: 'artifacts' },
-          { tag: 'CREATE', title: t('daily.creationTitle'), desc: t('daily.creationDesc'), id: 'creation' },
           { tag: 'WORD', title: t('daily.wordTitle'), desc: t('daily.wordDesc'), id: 'word' },
           { tag: 'PPT', title: t('daily.pptTitle'), desc: t('daily.pptDesc'), id: 'ppt' },
           { tag: 'XLS', title: t('daily.excelTitle'), desc: t('daily.excelDesc'), id: 'excel' },
@@ -9912,11 +9904,6 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
       if (view === 'workspace') return h('div', { class: 'page code-page code-embed' }, workspaceOnly())
       if (view === 'project') return h('div', { class: 'page code-page code-embed' }, projectOnly())
       if (D.page === 'artifacts') return artifactPreview ? artifactPreview.page() : h('div', { class: 'page' }, h('div', { class: 'notice error' }, t('art.scriptMissing')))
-      if (D.page === 'creation') {
-        return creationViews
-          ? creationViews.page()
-          : h('div', { class: 'page' }, h('div', { class: 'notice error' }, t('daily.creationScriptMissing')))
-      }
       if (D.page === 'meeting' && meetingViews) return meetingViews.page()
       // 文档 / 表格 / 演示三件套只由独立编辑器脚本渲染；旧表单页已移除。
       if (D.page === 'word' || D.page === 'word-project') return wordEditor ? wordEditor.page() : editorMissing('word')
@@ -10129,17 +10116,6 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
           }
           return
         }
-        if (kind === 'creation') {
-          go('creation')
-          // go('creation') 会触发 creationViews.load()（默认回到项目列表）；等它完成后
-          // 再打开目标项目，避免 load 的 reset 把刚打开的项目清掉。
-          if (creationViews && typeof creationViews.openProject === 'function') {
-            Promise.resolve(creationViews.load({ keepProject: true })).then(function () {
-              return creationViews.openProject(id)
-            }).catch(function () { /* 加载失败时页面已显示错误，不重复提示。 */ })
-          }
-          return
-        }
         if (kind === 'artifacts' || kind === 'image') {
           D.page = 'artifacts'
           render()
@@ -10173,7 +10149,6 @@ if (!(window as any).AwbotdshInsightDailyViews) (function () {
         else { D.error = t('daily.editorMissing', { editor: target }); render() }
       },
       artifact: artifactPreview,
-      creation: creationViews,
       /** 打开产物工作台并定位到指定产物（创作图片列表等入口复用）。 */
       openArtifact: function (kind: string, rawId: any) {
         go('artifacts')

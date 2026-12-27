@@ -12,11 +12,11 @@ import type { DailyService } from './service.ts'
 
 export type ArtifactKind =
   | 'word' | 'excel' | 'ppt' | 'pdf' | 'mindmap' | 'flowchart' | 'prototype'
-  | 'presentation' | 'table' | 'memo' | 'code' | 'image' | 'creation'
+  | 'presentation' | 'table' | 'memo' | 'code' | 'image'
 
 export type PreviewKind =
   | 'word' | 'excel' | 'ppt' | 'pdf' | 'mindmap' | 'flowchart' | 'prototype'
-  | 'presentation' | 'table' | 'memo' | 'code' | 'image' | 'creation' | 'html' | 'markdown' | 'text'
+  | 'presentation' | 'table' | 'memo' | 'code' | 'image' | 'html' | 'markdown' | 'text'
 
 export interface ArtifactSummary {
   /** 稳定 id：`${kind}:${rawId}`。 */
@@ -301,7 +301,6 @@ export function classifyPreview (kind: ArtifactKind): PreviewKind {
 const KIND_LABELS: Record<ArtifactKind, string> = {
   word: 'Word', excel: 'Excel', ppt: 'PPT', pdf: 'PDF', mindmap: '思维导图', flowchart: '流程图',
   prototype: '原型', presentation: '演示画布', table: '多维表格', memo: '备忘录', code: '代码', image: '图片',
-  creation: '创作项目',
 }
 
 export function artifactKindLabel (kind: ArtifactKind): string {
@@ -420,22 +419,6 @@ function fromMemo (item: RawItem): ArtifactSummary {
   }
 }
 
-/** 创作项目没有文件预览，通过创作页打开；editable 表示可改名/删除。 */
-function fromCreation (project: RawItem): ArtifactSummary {
-  const id = String(project.id)
-  return {
-    id: `creation:${id}`, kind: 'creation', rawId: id, title: titleOf(project.title, '未命名项目'),
-    subtitle: `创作项目 · ${numOf(project.chapters)} 章 · ${numOf(project.episodes)} 集 · ${numOf(project.sourceChars)} 字`,
-    previewKind: 'creation', createdAt: strOf(project.createdAt), updatedAt: strOf(project.updatedAt),
-    editable: true,
-  }
-}
-
-/** 创作项目域的最小读取接口：旧服务或测试 fake 可能没有该域，需要容错。 */
-interface CreationLister {
-  listProjects?: () => Promise<{ projects?: Array<Record<string, unknown>> }>
-}
-
 function collectSafe<T> (read: () => T[], fallback: T[] = []): T[] {
   try {
     const value = read()
@@ -462,13 +445,6 @@ export async function listAllArtifacts (service: DailyService): Promise<Artifact
     const store = await imageStore()
     for (const item of store.list()) items.push(imageRecordSummary(item))
   } catch { /* 图片库尚未初始化或读取失败时不影响其它产物。 */ }
-  try {
-    const creation = (service as unknown as { creation?: CreationLister }).creation
-    if (creation && typeof creation.listProjects === 'function') {
-      const result = await creation.listProjects()
-      for (const item of result.projects ?? []) items.push(fromCreation(item as RawItem))
-    }
-  } catch { /* 创作项目读取失败不影响其它产物。 */ }
   return items
 }
 
@@ -669,7 +645,6 @@ export async function removeArtifact (service: DailyService, kindInput: unknown,
     case 'table': await service.local.remove(Number(rawId)); break
     case 'memo': await service.memos.remove(Number(rawId)); break
     case 'image': await (await imageStore()).remove(rawId); break
-    case 'creation': await service.creation.removeProject(rawId); break
     default: throw new Error(`不支持的产物类型：${kind}`)
   }
   return { removed: true }
@@ -694,7 +669,6 @@ export async function renameArtifact (
     case 'presentation': await service.presentation.update(Number(rawId), { title }); break
     case 'table': await service.local.update(Number(rawId), { name: title }); break
     case 'image': await (await imageStore()).rename(rawId, title); break
-    case 'creation': await service.creation.renameProject(rawId, title); break
     case 'memo': throw new Error('备忘录没有名称，不支持重命名')
     default: throw new Error(`不支持的产物类型：${kind}`)
   }
@@ -706,4 +680,127 @@ export async function renameArtifact (
 /** 内容指纹：图片产物与 OCR 结果缓存等场景的稳定摘要。 */
 export function digestOf (bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex')
+}
+
+/** 产物导出结果：文件名（含扩展名）、内容类型与字节。 */
+export interface ArtifactExport {
+  filename: string
+  type: string
+  bytes: Buffer
+}
+
+/** 可导出为文件的产物类型（产物工作台「存入数字资产」与下载共用）。 */
+export const EXPORTABLE_ARTIFACT_KINDS: readonly ArtifactKind[] = [
+  'word', 'excel', 'ppt', 'pdf', 'mindmap', 'flowchart', 'prototype', 'presentation', 'table', 'memo', 'image',
+]
+
+/**
+ * 把一个产物导出成具体文件内容：Word 为 docx、Excel 为 xlsx、PPT 为 pptx、PDF 为原文件、
+ * 思维导图为 xmind、流程图 / 原型为 html、演示画布为放映页 html、多维表格为 csv、
+ * 备忘录为 md、图片为原图、创作项目为说明 md。
+ * @param service - 日常工作域服务。
+ * @param kindInput - 产物类型。
+ * @param rawIdInput - 产物在该类型下的 id。
+ * @returns 文件名、内容类型与字节。
+ * @throws 类型不支持或产物不存在时给出可行动错误。
+ */
+export async function exportArtifact (service: DailyService, kindInput: unknown, rawIdInput: unknown): Promise<ArtifactExport> {
+  const kind = strOf(kindInput).trim()
+  const rawId = rawIdText(rawIdInput)
+  if (!kind || !rawId) throw new Error('缺少产物类型或 id')
+  if (!(EXPORTABLE_ARTIFACT_KINDS as readonly string[]).includes(kind)) throw new Error(`该产物类型暂不支持导出：${kind}`)
+  const summary = await getArtifact(service, kind, rawId)
+  if (!summary) throw new Error('产物不存在或已被删除')
+  let filename = safeExportName(summary.title)
+  let type = 'application/octet-stream'
+  let body: string | Uint8Array
+  switch (kind) {
+    case 'word': {
+      const exported = service.word.export(Number(rawId), 'docx')
+      filename = exported.filename
+      type = exported.type
+      body = exported.body
+      break
+    }
+    case 'excel': {
+      const exported = service.excel.exportXlsx(Number(rawId))
+      filename = exported.filename
+      type = exported.type
+      body = exported.body
+      break
+    }
+    case 'ppt': {
+      const exported = service.ppt.export(Number(rawId), 'pptx')
+      filename = exported.filename
+      type = exported.type
+      body = exported.body
+      break
+    }
+    case 'pdf': {
+      const { record, bytes } = await service.pdf.bytes(Number(rawId))
+      filename = record.name
+      type = 'application/pdf'
+      body = bytes
+      break
+    }
+    case 'mindmap': {
+      const exported = await service.mindmap.export(rawId, 'xmind')
+      filename = exported.filename
+      type = exported.type
+      body = exported.body
+      break
+    }
+    case 'flowchart': {
+      const exported = await service.flowchart.export(rawId, 'html')
+      filename = exported.filename
+      type = exported.type
+      body = exported.body
+      break
+    }
+    case 'prototype': {
+      const exported = await service.prototype.export(rawId, 'html')
+      filename = exported.filename
+      type = exported.type
+      body = exported.body
+      break
+    }
+    case 'presentation': {
+      const html = await service.presentation.presentHtml(Number(rawId))
+      filename = `${safeExportName(summary.title)}.html`
+      type = 'text/html; charset=utf-8'
+      body = html
+      break
+    }
+    case 'table': {
+      const exported = service.local.exportCsv(Number(rawId))
+      filename = exported.filename
+      type = 'text/csv; charset=utf-8'
+      body = exported.body
+      break
+    }
+    case 'memo': {
+      const memo = service.memos.get(Number(rawId))
+      filename = `${safeExportName(memo.name || `memo-${rawId}`)}.md`
+      type = 'text/markdown; charset=utf-8'
+      body = memo.content
+      break
+    }
+    case 'image': {
+      const { record, bytes } = await (await imageStore()).bytes(rawId)
+      filename = record.name
+      type = imageMime(record.ext)
+      body = bytes
+      break
+    }
+    default:
+      throw new Error(`该产物类型暂不支持导出：${kind}`)
+  }
+  const bytes = typeof body === 'string' ? Buffer.from(body, 'utf8') : Buffer.from(body)
+  return { filename: filename || `${safeExportName(summary.title)}.bin`, type, bytes }
+}
+
+/** 文件名净化：只保留单段文件名，去掉非法字符。 */
+function safeExportName (value: unknown): string {
+  const text = strOf(value).trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '')
+  return (text || '产物').slice(0, 120)
 }

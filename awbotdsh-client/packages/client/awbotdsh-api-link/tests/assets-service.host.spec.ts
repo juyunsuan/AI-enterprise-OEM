@@ -3,7 +3,7 @@
  * 单一根目录扫描与迁移、路径越界防护、来源查看与切换保留旧配置、
  * OSS 保存与平台来源切换、P2P 开通门禁与下载落盘位置。
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -314,6 +314,45 @@ describe('P2P 网络资产', () => {
     const service = new AssetsService(fakeCtx(), source, fakePlatform(), fakeP2P())
     expect((await service.setP2PEnabled(true)).p2pEnabled).toBe(true)
     expect(source.writes).toEqual([{ path: ['p2pEnabled'], value: true }])
+    service.dispose()
+  })
+
+  it('saveLocal 把文件写入本地根目录并按内容去重', async () => {
+    const root = tempDir()
+    const sourceFile = join(tempDir(), '周报.docx')
+    writeFileSync(sourceFile, 'hello world')
+    const service = new AssetsService(fakeCtx(), reader(config({ localRoot: root })), fakePlatform())
+    service.init()
+    const saved = await service.saveLocal({ path: sourceFile, name: '周报.docx' })
+    expect(saved).toMatchObject({ rel: '周报.docx', name: '周报.docx', bytes: 11, deduped: false })
+    expect(saved.path).toBe(join(normalizeRoot(root), '周报.docx'))
+    expect(readFileSync(saved.path, 'utf8')).toBe('hello world')
+
+    // 相同内容再次写入：命中去重，不重复写盘。
+    const again = await service.saveLocal({ path: sourceFile, name: '周报.docx' })
+    expect(again).toMatchObject({ rel: '周报.docx', deduped: true })
+
+    // 支持相对子目录，并拒绝越界子目录。
+    const nested = await service.saveLocal({ bytes: Buffer.from('nested-body'), name: 'a.txt', folder: '产物/2026' })
+    expect(nested.rel).toBe('产物/2026/a.txt')
+    expect(readFileSync(nested.path, 'utf8')).toBe('nested-body')
+    await expect(service.saveLocal({ bytes: Buffer.from('x'), name: 'b.txt', folder: '../escape' })).rejects.toThrow('不能包含 ..')
+    // 前导斜杠被规整为相对目录，不会写到根目录之外。
+    const slashFolder = await service.saveLocal({ bytes: Buffer.from('x'), name: 'c.txt', folder: '/abs' })
+    expect(slashFolder.path.startsWith(normalizeRoot(root))).toBe(true)
+    service.dispose()
+  })
+
+  it('saveLocal 在未配置根目录或根目录不可用时给出可行动错误', async () => {
+    const service = new AssetsService(fakeCtx(), reader(config()), fakePlatform())
+    service.init()
+    await expect(service.saveLocal({ bytes: Buffer.from('x'), name: 'a.txt' })).rejects.toThrow('请先在「数字资产 → 设置」里选择本地根文件夹')
+    const missingRoot = join(tempDir(), 'missing-dir')
+    await expect(service.saveLocal({ bytes: Buffer.from('x'), name: 'a.txt', root: missingRoot })).rejects.toThrow('本地根文件夹不可用')
+    await expect(service.saveLocal({ bytes: Buffer.from(''), name: 'a.txt', root: missingRoot })).rejects.toThrow('本地根文件夹不可用')
+    const root = tempDir()
+    await expect(service.saveLocal({ bytes: Buffer.from(''), name: 'a.txt', root })).rejects.toThrow('文件内容为空')
+    await expect(service.saveLocal({ name: 'a.txt', root })).rejects.toThrow('缺少要存入数字资产的文件内容')
     service.dispose()
   })
 })

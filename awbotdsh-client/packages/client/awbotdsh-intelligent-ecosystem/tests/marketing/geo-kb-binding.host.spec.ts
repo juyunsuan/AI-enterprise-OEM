@@ -88,8 +88,8 @@ describe('GEO knowledge base uses the shared knowledge projects', () => {
       const payload = {
         name: '星链投放任务',
         platforms: ['DeepSeek'],
-        channels: { DeepSeek: ['official_site'] },
-        accounts: { 'DeepSeek:official_site': '官网编辑' },
+        channels: { DeepSeek: ['baidu_baike'] },
+        accounts: { 'DeepSeek:baidu_baike': '百科编辑' },
         questionId: batch.created[0]!.id,
         auto: false,
         cron: 'daily',
@@ -118,8 +118,8 @@ describe('GEO knowledge base uses the shared knowledge projects', () => {
       const base = {
         name: '星链投放任务',
         platforms: ['DeepSeek'],
-        channels: { DeepSeek: ['official_site'] },
-        accounts: { 'DeepSeek:official_site': '官网编辑' },
+        channels: { DeepSeek: ['baidu_baike'] },
+        accounts: { 'DeepSeek:baidu_baike': '百科编辑' },
         questionId: batch.created[0]!.id,
         enterpriseKnowledgeProject: '项目A',
         productKnowledgeProject: '项目B',
@@ -144,8 +144,8 @@ describe('GEO knowledge base uses the shared knowledge projects', () => {
       const payload = {
         name: '星链投放任务',
         platforms: ['DeepSeek'],
-        channels: { DeepSeek: ['official_site'] },
-        accounts: { 'DeepSeek:official_site': '官网编辑' },
+        channels: { DeepSeek: ['baidu_baike'] },
+        accounts: { 'DeepSeek:baidu_baike': '百科编辑' },
         questionId: batch.created[0]!.id,
       }
       await expect(app.saveGeoTask(project.id, { ...payload, enterpriseKnowledgeProject: '不存在' }))
@@ -167,8 +167,8 @@ describe('GEO knowledge base uses the shared knowledge projects', () => {
       const task = await app.saveGeoTask(project.id, {
         name: '星链投放任务',
         platforms: ['DeepSeek'],
-        channels: { DeepSeek: ['official_site'] },
-        accounts: { 'DeepSeek:official_site': '官网编辑' },
+        channels: { DeepSeek: ['baidu_baike'] },
+        accounts: { 'DeepSeek:baidu_baike': '百科编辑' },
         questionId: batch.created[0]!.id,
         enterpriseKnowledgeProject: '项目A',
         productKnowledgeProject: '项目B',
@@ -199,8 +199,8 @@ describe('GEO knowledge base uses the shared knowledge projects', () => {
       const task = await app.saveGeoTask(project.id, {
         name: '星链投放任务',
         platforms: ['DeepSeek'],
-        channels: { DeepSeek: ['official_site'] },
-        accounts: { 'DeepSeek:official_site': '官网编辑' },
+        channels: { DeepSeek: ['baidu_baike'] },
+        accounts: { 'DeepSeek:baidu_baike': '百科编辑' },
         questionId: batch.created[0]!.id,
         enterpriseKnowledgeProject: '项目A',
       }) as { id: number; enterpriseKnowledgeProject: string }
@@ -233,8 +233,8 @@ describe('GEO knowledge base uses the shared knowledge projects', () => {
       const task = await app.saveGeoTask(project.id, {
         name: '星链投放任务',
         platforms: ['DeepSeek'],
-        channels: { DeepSeek: ['official_site'] },
-        accounts: { 'DeepSeek:official_site': '官网编辑' },
+        channels: { DeepSeek: ['baidu_baike'] },
+        accounts: { 'DeepSeek:baidu_baike': '百科编辑' },
         questionId: batch.created[0]!.id,
         enterpriseKnowledgeProject: '项目A',
         auto: false,

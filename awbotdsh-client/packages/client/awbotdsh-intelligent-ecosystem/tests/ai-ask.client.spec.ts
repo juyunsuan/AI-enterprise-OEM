@@ -30,6 +30,7 @@ interface Mounted {
   opened: string[]
   startSession: ReturnType<typeof vi.fn>
   requestDraftInitialization: ReturnType<typeof vi.fn>
+  submitInput: ReturnType<typeof vi.fn>
   bindingSession: ReturnType<typeof vi.fn>
   connect: (key: string, frame: HTMLIFrameElement) => () => void
   aiSideFrame: (src: string) => { frame: HTMLIFrameElement; posted: unknown[]; connect: () => () => void }
@@ -41,6 +42,7 @@ async function mount(options: MountOptions = {}): Promise<Mounted> {
   const opened: string[] = []
   const startSession = vi.fn()
   const requestDraftInitialization = vi.fn(() => 'applied')
+  const submitInput = vi.fn()
   const bindingSession = vi.fn((id: string) => ({ id }))
   const sessionSource = { getSnapshot: () => ({ key: options.sessionKey ?? 'session-1' }), subscribe: () => () => {} }
 
@@ -62,7 +64,16 @@ async function mount(options: MountOptions = {}): Promise<Mounted> {
   ctx.provide('layout', { selectPanel: vi.fn() } as never)
   ctx.provide('uiWorkspace', { startSession } as never)
   if (options.sessions !== false) {
-    ctx.provide('sessions', { binding: bindingSession } as never)
+    // 会话作用域：宿主通过 sessions.scope(id) 拿到 actx，再取该会话的 conversation.input 提交草稿。
+    const actx = {
+      get: (name: string) => name === 'conversation'
+        ? { input: { for: () => ({ submit: submitInput }) } }
+        : undefined,
+    }
+    ctx.provide('sessions', {
+      binding: bindingSession,
+      scope: (id: string) => (id === 'session-1' ? actx : undefined),
+    } as never)
   }
   if (options.conversation !== false) {
     ctx.provide('conversation', { input: { requestDraftInitialization } } as never)
@@ -99,7 +110,7 @@ async function mount(options: MountOptions = {}): Promise<Mounted> {
     return { frame, posted, connect: () => connect('awbotdsh-intelligent-work', frame) }
   }
 
-  return { ctx, registrations, opened, startSession, requestDraftInitialization, bindingSession, connect, aiSideFrame }
+  return { ctx, registrations, opened, startSession, requestDraftInitialization, submitInput, bindingSession, connect, aiSideFrame }
 }
 
 function mainFrame(): HTMLIFrameElement {
@@ -142,6 +153,38 @@ describe('ai ask bridge', () => {
       { prompt: '帮我润色这段文字', whenDraftExists: 'replace' },
     )
     expect(mounted.startSession).not.toHaveBeenCalled()
+    dispose()
+    frame.remove()
+  })
+
+  it('submits the draft automatically when autoSend is true, and only fills it otherwise', async () => {
+    const mounted = await mount()
+    const frame = mainFrame()
+    const dispose = mounted.connect('awbotdsh-intelligent-work', frame)
+
+    postFrom(frame, {
+      type: 'awbotdsh-intelligent-work:ask-ai',
+      kind: 'insight-fde',
+      title: 'AI-FDE',
+      prompt: '请做一次 AI-FDE 分析',
+      autoSend: true,
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(mounted.opened).toEqual(['insight-fde'])
+    expect(mounted.requestDraftInitialization).toHaveBeenCalledWith(
+      { id: 'session-1' },
+      { prompt: '请做一次 AI-FDE 分析', whenDraftExists: 'replace' },
+    )
+    expect(mounted.submitInput).toHaveBeenCalledTimes(1)
+
+    // 不带 autoSend 时只预填草稿，不自动发送。
+    postFrom(frame, {
+      type: 'awbotdsh-intelligent-work:ask-ai',
+      kind: 'insight-asset',
+      prompt: '分析资产',
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(mounted.submitInput).toHaveBeenCalledTimes(1)
     dispose()
     frame.remove()
   })

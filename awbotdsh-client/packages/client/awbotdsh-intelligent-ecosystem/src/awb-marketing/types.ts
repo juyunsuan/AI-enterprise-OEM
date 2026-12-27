@@ -110,6 +110,8 @@ export interface GeoChannelSource {
   needsSite?: boolean
   /** 登录/开通地址。 */
   loginUrl?: string
+  /** 对应的新媒体矩阵（hub）平台 key 列表；只有平台级渠道才有值，用于账号配置与投放矩阵。 */
+  hubPlatforms?: string[]
 }
 
 export interface GeoChannelCatalogItem {

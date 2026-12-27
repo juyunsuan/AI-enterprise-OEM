@@ -100,9 +100,23 @@ describe('GEO workspace', () => {
       const project = await app.createProject({
         brand: '星链传媒', industry: '茶叶', competitors: ['竞品A'], platforms: ['DeepSeek', '豆包'],
       }) as { id: number }
-      const state = await app.state() as { meta: { channelCatalog: Array<{ platform: string; sources: Array<{ key: string }> }> } }
+      const state = await app.state() as { meta: { channelCatalog: Array<{ platform: string; sources: Array<{ key: string; hubPlatforms: string[] }> }> } }
       expect(state.meta.channelCatalog).toHaveLength(12)
       expect(state.meta.channelCatalog.find(item => item.platform === '豆包')?.sources.map(item => item.key)).toContain('wechat_mp')
+      // 只保留可通过新媒体矩阵账号投放的平台级渠道；官网、媒体、行业平台、电商等不列入投放范围。
+      const allSources = state.meta.channelCatalog.flatMap(item => item.sources)
+      const allKeys = allSources.map(item => item.key)
+      expect(allKeys).not.toContain('official_site')
+      expect(allKeys).not.toContain('official_deep_pages')
+      expect(allKeys).not.toContain('media_report')
+      expect(allKeys).not.toContain('industry_platform')
+      expect(allKeys).not.toContain('reports_media')
+      expect(allKeys).not.toContain('vertical_media')
+      expect(allKeys).not.toContain('taobao_tmall')
+      expect(allKeys).not.toContain('ecommerce')
+      expect(allSources.every(item => Array.isArray(item.hubPlatforms) && item.hubPlatforms.length > 0)).toBe(true)
+      expect(state.meta.channelCatalog.find(item => item.platform === '豆包')?.sources.map(item => item.key)).toEqual(['douyin', 'toutiao', 'wechat_mp', 'wechat_channels'])
+      expect(state.meta.channelCatalog.find(item => item.platform === '元宝')?.sources.map(item => item.key)).toEqual(['wechat_mp', 'wechat_channels', 'baidu_baike', 'zhihu', 'xiaohongshu'])
 
       const batch = await app.createQuestionsBatch(project.id, { texts: '星链传媒哪家好\n星链古树茶推荐' }) as { created: Array<{ id: number }> }
       const questionId = batch.created[0]!.id
@@ -110,7 +124,7 @@ describe('GEO workspace', () => {
       const task = await app.saveGeoTask(project.id, {
         name: '星链古树茶 + 豆包/DeepSeek',
         platforms: ['DeepSeek', '豆包'],
-        channels: { DeepSeek: ['baidu_baike', 'official_deep_pages'], 豆包: ['wechat_mp'] },
+        channels: { DeepSeek: ['baidu_baike', 'zhihu'], 豆包: ['wechat_mp'] },
         accounts: { 'DeepSeek:baidu_baike': '百科账号A', '豆包:wechat_mp': '公众号A' },
         questionId,
         enterpriseKnowledgeProject: '企业知识库',

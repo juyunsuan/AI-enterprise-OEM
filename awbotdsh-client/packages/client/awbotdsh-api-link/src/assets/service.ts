@@ -7,7 +7,8 @@
  * OSS 的 AccessKeySecret 只进本机凭据库，设置里只存 AccessKeyId 与引用。
  * P2P 网络（搜索与下载别人的资产）由用户显式开通后才可用。
  */
-import { mkdir, readFile, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
@@ -295,6 +296,67 @@ export class AssetsService {
   /** 本地根目录下的全部文件；超出上限时截断。 */
   async listLocal(limit: number = 2000): Promise<LocalAsset[]> {
     return this.local.list(limit)
+  }
+
+  /**
+   * 把一个本机文件或字节写入本地数字资产根目录，供其它插件把生成产物存入数字资产。
+   *
+   * 目标要么是用户已配置的本地根目录，要么是显式 `root`（非空时覆盖，用于测试与离线部署）；
+   * 两种情况的目录都必须真实存在或是可创建的新目录，且子目录（`folder`）只能是相对路径，
+   * 不允许绝对路径或 `..` 跳出根目录。同名文件存在时按内容摘要去重：内容相同直接返回原路径。
+   * @param input - `{ path }`（源文件绝对路径）或 `{ bytes }`（字节），可选 `name` / `folder` / `root`。
+   * @returns 写入后的相对路径、绝对路径、字节数与是否去重命中。
+   */
+  async saveLocal(input: Record<string, unknown>): Promise<{
+    rel: string
+    path: string
+    name: string
+    bytes: number
+    deduped: boolean
+  }> {
+    const root = input.root === undefined || input.root === null || input.root === ''
+      ? this.local.getRoot()
+      : normalizeRoot(strOf(input.root))
+    if (!root) throw new Error('请先在「数字资产 → 设置」里选择本地根文件夹，或为「数字资产 → 本地资产」配置根目录')
+    const check = await this.local.checkRootFor(root)
+    if (!check.ok) throw new Error(`本地根文件夹不可用：${check.reason || root}（请在「数字资产 → 设置」重新选择根文件夹）`)
+
+    const folder = typeof input.folder === 'string' ? input.folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '') : ''
+    if (folder !== '') {
+      const segments = folder.split('/')
+      if (segments.some(segment => segment === '' || segment === '.' || segment === '..' || /^[a-zA-Z]:$/.test(segment) || segment.includes('\u0000'))) {
+        throw new Error('资产存放子目录只能是相对路径，且不能包含 ..')
+      }
+    }
+    const rawName = strOf(input.name).trim() || (typeof input.path === 'string' ? basename(input.path) : '')
+    const name = portableNameOf(rawName.split(/[\\/]/).pop() ?? '') || 'artifact'
+    const directory = folder === '' ? root : join(root, folder)
+    const target = join(directory, name)
+
+    let bytes: Buffer
+    if (typeof input.path === 'string' && input.path.trim() !== '') {
+      const source = resolve(input.path.trim())
+      const info = await stat(source).catch(() => null)
+      if (!info?.isFile()) throw new Error(`要存入数字资产的文件不存在：${source}`)
+      bytes = await readFile(source)
+    } else if (input.bytes instanceof Uint8Array) {
+      bytes = Buffer.from(input.bytes)
+    } else if (typeof input.base64 === 'string' && input.base64 !== '') {
+      bytes = Buffer.from(input.base64.replace(/^data:[^,]*,/, ''), 'base64')
+    } else {
+      throw new Error('缺少要存入数字资产的文件内容')
+    }
+    if (bytes.length === 0) throw new Error('文件内容为空，无法存入数字资产')
+
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    const existing = await readFile(target).catch(() => null)
+    if (existing !== null && createHash('sha256').update(existing).digest('hex') === digest) {
+      return { rel: folder === '' ? name : `${folder}/${name}`, path: target, name, bytes: bytes.length, deduped: true }
+    }
+    await mkdir(directory, { recursive: true })
+    await writeFile(target, bytes)
+    if (this.cache.p2pEnabled) await this.publishRootFiles().catch(() => 0)
+    return { rel: folder === '' ? name : `${folder}/${name}`, path: target, name, bytes: bytes.length, deduped: false }
   }
 
   /**

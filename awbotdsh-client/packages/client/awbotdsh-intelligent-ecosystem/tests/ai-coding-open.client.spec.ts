@@ -185,6 +185,19 @@ describe('ai coding tab opener', () => {
     frame.remove()
   })
 
+  it('passes the prompt and autoSend flag to the AI coding tab as navigation params', async () => {
+    const mounted = await mount({ openTabSucceeds: true, sessionId: 'session-1' })
+    const frame = mainFrame()
+    const dispose = mounted.connect(frame)
+
+    postFrom(frame, { type: 'awbotdsh-intelligent-work:open-ai-coding', prompt: '请帮我分析这段行情', autoSend: true })
+    await Promise.resolve()
+
+    expect(mounted.openTab).toHaveBeenCalledWith('awbotdsh-ai-coding', { params: { prompt: '请帮我分析这段行情', autoSend: true } })
+    dispose()
+    frame.remove()
+  })
+
   it('starts a session in the project workspace and retries until the right sidebar opens', async () => {
     vi.useFakeTimers()
     const mounted = await mount({

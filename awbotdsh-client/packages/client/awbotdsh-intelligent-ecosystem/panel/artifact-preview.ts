@@ -102,7 +102,7 @@ if (!(window as any).AwbotdshInsightArtifactPreview) (function () {
     word: 'art.kind.word', excel: 'art.kind.excel', ppt: 'art.kind.ppt', pdf: 'art.kind.pdf',
     mindmap: 'art.kind.mindmap', flowchart: 'art.kind.flowchart', prototype: 'art.kind.prototype',
     presentation: 'art.kind.presentation', table: 'art.kind.table', memo: 'art.kind.memo',
-    image: 'art.kind.image', code: 'art.kind.code', creation: 'art.kind.creation',
+    image: 'art.kind.image', code: 'art.kind.code',
   }
 
   function formatBytes (value: any): string {
@@ -462,6 +462,17 @@ if (!(window as any).AwbotdshInsightArtifactPreview) (function () {
       }).catch(function () { /* atomically 已报错。 */ })
     }
 
+    /** 把产物导出成文件并写入「数字资产 → 本地资产」根目录，成功后提示保存位置。 */
+    function saveToAssets (item: any): void {
+      if (!item) return
+      atomically(function () {
+        return kit.api('daily/artifacts/save-asset', { kind: item.kind, id: item.rawId })
+      }).then(function (result: any) {
+        if (result && result.deduped) toast(t('art.savedToAssetsDeduped', { name: result.rel || result.name || '' }), 'ok')
+        else toast(t('art.savedToAssets', { name: (result && (result.rel || result.name)) || '' }), 'ok')
+      }).catch(function () { /* atomically 已报错。 */ })
+    }
+
     function addToChat (item: any, text?: string): void {
       if (!item) return
       var sent = postToHost({
@@ -571,7 +582,7 @@ if (!(window as any).AwbotdshInsightArtifactPreview) (function () {
         return kind === 'all' || list.indexOf(kind) === index
       })
       // 固定顺序：常用类型在前，未知类型追加在后面。
-      var order = ['all', 'word', 'excel', 'ppt', 'pdf', 'mindmap', 'flowchart', 'prototype', 'presentation', 'table', 'memo', 'image', 'creation']
+      var order = ['all', 'word', 'excel', 'ppt', 'pdf', 'mindmap', 'flowchart', 'prototype', 'presentation', 'table', 'memo', 'image']
       kinds.sort(function (a, b) {
         var ia = order.indexOf(a), ib = order.indexOf(b)
         return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib)
@@ -704,6 +715,10 @@ if (!(window as any).AwbotdshInsightArtifactPreview) (function () {
         class: 'btn small', type: 'button',
         onclick: function () { addToChat(item) },
       }, t('art.addToChat')))
+      actions.push(h('button', {
+        class: 'btn small', type: 'button', disabled: S.busy,
+        onclick: function () { saveToAssets(item) },
+      }, t('art.saveToAssets')))
       actions.push(h('button', {
         class: 'btn small', type: 'button',
         onclick: function () {
